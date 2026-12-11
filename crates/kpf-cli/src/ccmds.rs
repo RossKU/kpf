@@ -762,11 +762,18 @@ pub fn hold_witness_cmd(a: &Args) -> R<()> {
 /// `kpf-out/price-<t0>-<key>.json`). What the key signed is kept in a journal beside the key file, and a second price
 /// for a signed price it holds is refused (`second` overrides).
 pub(crate) fn sign_and_write(key_path: &str, kp: &secp256k1::Keypair, m: &CMarket, t0: i64, p: i64, out: Option<PathBuf>, second: bool) -> R<(SignedPrice, PathBuf)> {
+    sign_and_write_of(key_path, kp, &m.committee_id, &m.id(), t0, p, out, second)
+}
+
+/// `sign_and_write` of the market `market` of the committee `committee` (a token's market is named by its token, not
+/// by a market's file: `member run --token-market`, docs/DESIGN-TOKEN-LIVE.md 2.3).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sign_and_write_of(key_path: &str, kp: &secp256k1::Keypair, committee: &[u8; 32], market: &[u8; 32], t0: i64, p: i64, out: Option<PathBuf>, second: bool) -> R<(SignedPrice, PathBuf)> {
     // Review C4 (C4-N2): what this key signed is kept in a journal beside the key file (no secret in it), and a second
     // price for a signed price it holds is refused wherever the first was written: with the forfeit, one sompi of difference
     // costs the member its stake.
     let journal = PathBuf::from(format!("{}.signed.jsonl", key_path));
-    let (jr, jm) = (to_hex(&m.committee_id), to_hex(&m.id()));
+    let (jr, jm) = (to_hex(committee), to_hex(market));
     let before = std::fs::read_to_string(&journal).unwrap_or_default();
     let mut known = false;
     for v in before.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
@@ -780,7 +787,7 @@ pub(crate) fn sign_and_write(key_path: &str, kp: &secp256k1::Keypair, m: &CMarke
             }
         }
     }
-    let t = sign_price(kp, &m.committee_id, &m.id(), t0, p);
+    let t = sign_price(kp, committee, market, t0, p);
     if !known {
         use std::io::Write as _;
         // The journal is written before the signature leaves the tool: a signature nobody recorded is the risk.
@@ -790,12 +797,12 @@ pub(crate) fn sign_and_write(key_path: &str, kp: &secp256k1::Keypair, m: &CMarke
     let out = PathBuf::from(out.map(|o| o.display().to_string()).unwrap_or(format!("kpf-out/price-{t0}-{}.json", &to_hex(&t.key)[..8])));
     // A member signs one price a signed price: a second price for the same time is proof against it, so the tool does not write
     // one over the first (review C2, C2-N2).
-    if let Ok(old) = price_from(&out.display().to_string(), &m.committee_id, &m.id()) {
+    if let Ok(old) = price_from(&out.display().to_string(), committee, market) {
         if old.key == t.key && old.t0 == t0 && old.price != p && !second {
             return Err(format!("REFUSED: {} already holds this member's price {} KAS for the time {t0}; a second price for one time is proof against the member", out.display(), fmt_kas(old.price as i128)));
         }
     }
-    write_json(&out, &price_json(&t, &m.committee_id, &m.id()))?;
+    write_json(&out, &price_json(&t, committee, market))?;
     Ok((t, out))
 }
 
@@ -853,12 +860,22 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// once every `--sync-secs` (default 10) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
-    a.only(&["market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate"])?;
+    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate"])?;
     if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit"].iter().any(|f| a.has(f)) {
         return Err("--lib, --post-max, --epoch-table, --committee and --submit are of --answer (the member posts its kept signature of a disputed price)".into());
     }
     let mut node = connect(a)?;
     let m = cmarket_from(a.need("market")?)?.0;
+    // (A token's market, docs/DESIGN-TOKEN-LIVE.md 2.3: named by its token, of the position's committee, the market file's;
+    // its price the token's log, `tools/feed/kob_token.py`'s `price.txt`. The member signs and answers that market.)
+    let mid = match a.get("token-market") {
+        Some(h) => {
+            let t = hex32(h).map_err(|_| "--token-market HEX: the token's market, 64 hex digits (`position deposit-token` says it)".to_string())?;
+            println!("--token-market: the member signs the token's market {} under the committee {} of {} (its feed: the token's log)", &to_hex(&t)[..16], &to_hex(&m.committee_id)[..16], a.need("market")?);
+            t
+        }
+        None => m.id(),
+    };
     let key_path = a.need("key")?;
     let k = keys::load(std::path::Path::new(key_path))?;
     let kp = secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &k.secret).map_err(e)?;
@@ -885,16 +902,15 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     let mut base = now(a, &mut node)? as i64;
     let mut at = std::time::Instant::now();
     let key8 = to_hex(&kp.x_only_public_key().0.serialize())[..8].to_string();
-    println!("member {key8}…: signing market {} every {grid} DAA into {}; the node is asked once every {sync} s", &to_hex(&m.id())[..16], dir.display());
+    println!("member {key8}…: signing market {} every {grid} DAA into {}; the node is asked once every {sync} s", &to_hex(&mid)[..16], dir.display());
     // (Form P, docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2 item 1: `--answer`, the member posts its kept signature of a price
     // the dispute of a library it serves asks; it listens to the two dispute scripts' addresses between grid times.)
-    let answer = if a.has("answer") { Some(answer_of(a, &m, key_path, &kp, &dir, live)?) } else { None };
+    let answer = if a.has("answer") { Some(answer_of(a, &m, mid, key_path, &kp, &dir, live)?) } else { None };
     // (Live run 37: the answers run in a thread of their own, on a connection of their own, so that a long answer round
     // never passes a grid time over; the signer keeps its clock alone.)
     let answer_net = network(a)?;
     let stop = std::sync::atomic::AtomicBool::new(false);
     let (mut signed, mut failed, mut late, mut rounds, mut last) = (0i64, 0i64, 0i64, 0i64, -1i64);
-    let mid = m.id();
     // (A test's node is of its own thread: there the answers run in the signer's thread, after each signature.)
     let (answer, inline) = if crate::node::has_test_wire() { (None, answer) } else { (answer, None) };
     std::thread::scope(|sc| -> R<()> {
@@ -966,7 +982,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
             rounds += 1;
             // (The kept file names the market: one key's two markets in one folder overwrote each other's, IR13-9.)
             let out = dir.join(crate::posts::kept_name(t0, &kp.x_only_public_key().0.serialize(), &mid));
-            match feed_price(a).and_then(|p| sign_and_write(key_path, &kp, &m, t0, p, Some(out), false)) {
+            match feed_price(a).and_then(|p| sign_and_write_of(key_path, &kp, &m.committee_id, &mid, t0, p, Some(out), false)) {
                 Ok((t, out)) => {
                     signed += 1;
                     println!("signed: {} KAS at DAA {t0}   {}", fmt_kas(t.price as i128), out.display());
@@ -1025,7 +1041,7 @@ const SIGN_LATE: i64 = 30;
 
 /// What `member run --answer` answers with: its libraries (`--lib GENESIS-tx.json`, each checked), its budget (`--post-max`
 /// KAS a day, 1 by default), the epoch tables given and the committee's file it rolls (`--committee`).
-fn answer_of<'a>(a: &'a Args, m: &'a CMarket, key_path: &'a str, kp: &secp256k1::Keypair, dir: &std::path::Path, live: bool) -> R<crate::posts::Member<'a>> {
+fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a str, kp: &secp256k1::Keypair, dir: &std::path::Path, live: bool) -> R<crate::posts::Member<'a>> {
     if !live {
         return Err("--answer reads the disputes and posts at the node: give --node URL".into());
     }
@@ -1049,7 +1065,7 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, key_path: &'a str, kp: &secp256k1:
     let mut keys = kpf_protocol::tx::KeySet::new();
     let key = keys.add_keypair(*kp);
     println!("--answer: the disputes of {} librar{} read at the node; a disputed price of this market at a time this member kept a signature of is posted once, at most {} KAS of posts a day{}", libs.len(), if libs.len() == 1 { "y" } else { "ies" }, fmt_kas(post_max as i128), if a.has("submit") { "" } else { " (a dry run: add --submit)" });
-    Ok(crate::posts::Member { a, net, key_path, keys, key, m, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]) })
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]) })
 }
 
 const KAS_ONE: i64 = 100_000_000;

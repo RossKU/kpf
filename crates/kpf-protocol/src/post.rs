@@ -274,8 +274,10 @@ pub fn dispute_payload(ask: &Ask, legs: &Legs) -> Vec<u8> {
     [ask.payload(), legs.payload()].concat()
 }
 
-/// The scripts whose entry `state` writes a statement on a position of either live form.
-pub const STATE_SCRIPTS: [&str; 3] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind"];
+/// The scripts whose entry `state` writes a statement on a position of either live form, and on a position with a token
+/// leg (`KpfBiStateToken`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1": its `form` shows the token leg after the root of
+/// the other legs, and the token's price is the last leg's).
+pub const STATE_SCRIPTS: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken"];
 
 /// An entry of a script of a library with bilateral positions as a signature script calls it: the script, the entry, and
 /// its arguments by name (the pushes before the entry's tag and the code, held to the entry's count of parameters).
@@ -305,12 +307,14 @@ pub struct Shown {
 
 impl Shown {
     /// Whether `l` are this position's legs: of its fixed part, folding to its root, and that root and its terms the
-    /// fixed part (of one leg `blake2b(terms ‖ push(root))`, of several of the 249 form the mark more).
+    /// fixed part (of one leg `blake2b(terms ‖ push(root))`, of several of the 249 form the mark more, of a position with
+    /// a token leg the token's mark before: `blake2b(push8(35) ‖ terms ‖ push(root))`, `token::TokenPosition::fixed_hash`).
     pub fn holds(&self, l: &Legs) -> bool {
         let root = l.root();
         let one = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..]].concat());
         let many = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..], &[&[0x08u8][..], &crate::state::sm8(crate::either::LEGS_TAG)[..]].concat()[..]].concat());
-        l.fixed == self.fixed && root == self.root && (self.fixed == one || self.fixed == many)
+        let token = crate::committee::blake2b(&[&[0x08u8][..], &crate::state::sm8(crate::token::TOKEN_TAG)[..], &self.terms[..], &[0x20], &root[..]].concat());
+        l.fixed == self.fixed && root == self.root && (self.fixed == one || self.fixed == many || self.fixed == token)
     }
 
     /// The keys of side A and side B (the first two pushes of the moving part).
@@ -333,14 +337,19 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
     let arg = |n: &str| args.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
     let (fixed, moving, form) = (arg("fixed")?, arg("moving")?, arg("form")?);
     let fixed: [u8; 32] = fixed.try_into().ok()?;
-    if form.len() != 122 {
-        return None;
-    }
+    // (A token statement's form: the terms, the root of the other legs and the token leg, whose root is that root with
+    // the token leg folded in; every other statement's: the terms and the root.)
+    let root: [u8; 32] = match (script, form.len()) {
+        ("KpfBiStateToken", n) if n == crate::token::TOKEN_FORM_LEN => crate::committee::blake2b(&form[90..]),
+        ("KpfBiStateToken", _) => return None,
+        (_, 122) => form[90..].try_into().ok()?,
+        _ => return None,
+    };
     let (_, position) = tx.inputs.iter().find_map(|i| crate::thin_read::slot_of(&i.signature_script))?;
     if crate::committee::blake2b(&[&[0x20u8][..], &fixed[..], &moving[..]].concat()) != position {
         return None;
     }
-    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root: form[90..].try_into().ok()?, position })
+    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root, position })
 }
 
 /// The object of the library `lib` a transaction spends (its first input that is an object of it): the output spent.

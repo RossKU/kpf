@@ -16,7 +16,9 @@
 //! (`--price`, or `--prices` one a leg), and the time from the reading's appearance to the node's acceptance is said.
 //!
 //! Several logs are one a market, in the order the position's legs first name their markets (as `--price` once a
-//! market of a position of both margins); one log is every leg's, of a position of one market.
+//! market of a position of both margins); one log is every leg's, of a position of one market. A token position's
+//! `--token-feed FILE` (T0: docs/DESIGN-TOKEN-LIVE.md, "As built, T0") is waited for beside them, a reading of the same
+//! time, a price of 0 among its readings; the statement reads the token's price there.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -77,13 +79,21 @@ pub(crate) fn accepted() {
 /// The time and the price of a line of a feed's log (`tools/feed --tick`: `{"tick": DAA, "t": ms, "p": price, ...}`),
 /// where it says both and the price is above nothing.
 pub(crate) fn reading_of(line: &str) -> Option<(i64, i64)> {
+    reading_any(line).filter(|(_, p)| *p > 0)
+}
+
+/// The time and the price of a line of a feed's log, a price of 0 among them: a token's log says 0 where nothing sells
+/// at its depth (`tools/feed/kob_token.py`; docs/DESIGN-TOKEN-LIVE.md 2.3, S4), and that is its market's word.
+pub(crate) fn reading_any(line: &str) -> Option<(i64, i64)> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
     let tick = v.get("tick")?.as_i64()?;
     let p = match v.get("p")? {
         Value::String(s) => s.clone(),
+        // (A small price a feed writes as Python's float does, `1e-05`: read as its eight decimals.)
+        Value::Number(n) if n.to_string().contains(['e', 'E']) => format!("{:.8}", n.as_f64()?),
         n => n.to_string(),
     };
-    let p = crate::args::kas(&p).ok().filter(|p| *p > 0)?;
+    let p = crate::args::kas(&p).ok().filter(|p| *p >= 0)?;
     Some((tick, p))
 }
 
@@ -102,15 +112,27 @@ pub(crate) struct Tail {
     base: Option<i64>,
     /// The new readings by their time: the price and when it was seen.
     new: BTreeMap<i64, (i64, Instant)>,
+    /// Whether a price of 0 is a reading (a token's log: `reading_any`).
+    zero: bool,
 }
 
 impl Tail {
     /// The log at `path` as it stands: its newest time (of its last two hundred lines: a feed writes its times in order).
     pub(crate) fn open(path: &str) -> R<Tail> {
+        Tail::opened(path, false)
+    }
+
+    /// A token's log (`--token-feed`), whose price of 0 is a reading.
+    pub(crate) fn open_token(path: &str) -> R<Tail> {
+        Tail::opened(path, true)
+    }
+
+    fn opened(path: &str, zero: bool) -> R<Tail> {
         let bytes = std::fs::read(path).map_err(|x| format!("--next-grid {path}: {x}"))?;
         let whole = whole_lines(&bytes);
-        let base = String::from_utf8_lossy(&bytes[..whole]).lines().rev().take(200).filter_map(reading_of).map(|(t, _)| t).max();
-        Ok(Tail { path: path.to_string(), at: whole as u64, base, new: BTreeMap::new() })
+        let read = if zero { reading_any } else { reading_of };
+        let base = String::from_utf8_lossy(&bytes[..whole]).lines().rev().take(200).filter_map(read).map(|(t, _)| t).max();
+        Ok(Tail { path: path.to_string(), at: whole as u64, base, new: BTreeMap::new(), zero })
     }
 
     /// Reads the whole lines the log gained since it was last read; a log written anew, shorter, is read from its start
@@ -131,7 +153,8 @@ impl Tail {
         let whole = whole_lines(&buf);
         self.at += whole as u64;
         let now = Instant::now();
-        for (tick, p) in String::from_utf8_lossy(&buf[..whole]).lines().filter_map(reading_of) {
+        let read = if self.zero { reading_any } else { reading_of };
+        for (tick, p) in String::from_utf8_lossy(&buf[..whole]).lines().filter_map(read) {
             if self.base.is_none_or(|b| tick > b) {
                 self.new.entry(tick).or_insert((p, now));
             }
@@ -345,8 +368,14 @@ pub(crate) fn run(a: &Args) -> R<()> {
     if logs.len() != 1 && logs.len() != legs.markets.len() || logs.len() == 1 && legs.markets.len() > 1 {
         return Err(format!("REFUSED: --next-grid takes one log a market, in the order the position's legs first name their markets (one log for a position of one market): its legs are of {} market(s), and {} log(s) are given. Nothing is sent", legs.markets.len(), logs.len()));
     }
+    // (T0, docs/DESIGN-TOKEN-LIVE.md, "As built, T0": a token position's `--token-feed` is waited for too, its reading of
+    // the same time as the markets'; the statement reads it there.)
+    let token_log = if legs.form == Form::Token { a.get("token-feed").map(String::from) } else { None };
     // (Each log read now: one that is not there is said before anything is opened.)
     logs.iter().map(|l| Tail::open(l)).collect::<R<Vec<_>>>()?;
+    if let Some(t) = &token_log {
+        Tail::open_token(t)?;
+    }
     let began = Instant::now();
     let mut node = crate::cmds::connect(a)?.ok_or("--node URL")?;
     println!("--next-grid: the node's connection open and its network checked in {:.2} s; it is kept for the command", began.elapsed().as_secs_f64());
@@ -372,11 +401,15 @@ pub(crate) fn run(a: &Args) -> R<()> {
                 false
             }
         };
-    println!("--next-grid: waiting for the next reading of the grid (a multiple of {GRID} DAA) in {}, {} s at the most", logs.join(", "), WAIT.as_secs());
+    let shown: Vec<String> = logs.iter().cloned().chain(token_log.iter().map(|t| format!("{t} (the token's)"))).collect();
+    println!("--next-grid: waiting for the next reading of the grid (a multiple of {GRID} DAA) in {}, {} s at the most", shown.join(", "), WAIT.as_secs());
     let out = (|| -> R<()> {
         // (The next reading is one that appears once all is ready: one that came while the connection was opened is
         // passed over, its time of appearance not known.)
         let mut tails = logs.iter().map(|l| Tail::open(l)).collect::<R<Vec<_>>>()?;
+        if let Some(t) = &token_log {
+            tails.push(Tail::open_token(t)?);
+        }
         let r = wait_next(&mut tails, WAIT, &mut || {
             let t = Instant::now();
             // (What the node notified is taken in: the connection stays answered, and a change of a read output is heard.)
@@ -392,7 +425,7 @@ pub(crate) fn run(a: &Args) -> R<()> {
         println!(
             "--next-grid: the reading of DAA {} appeared ({}); the node is at DAA {d}, {} DAA after it",
             r.t0,
-            r.prices.iter().zip(&logs).map(|(p, l)| format!("{} KAS in {l}", fmt_kas(*p as i128))).collect::<Vec<_>>().join(", "),
+            r.prices.iter().zip(&shown).map(|(p, l)| format!("{} KAS in {l}", fmt_kas(*p as i128))).collect::<Vec<_>>().join(", "),
             d - r.t0
         );
         // (A statement is taken from the DAA score after its time: a node behind the feed's is waited for, a little.)
@@ -521,6 +554,33 @@ mod tests {
         append(&y, &format!("{}{}", line(31_300, "510"), line(31_400, "511")));
         let r = wait_next(&mut t2, Duration::from_secs(1), &mut nap).unwrap();
         assert_eq!((r.t0, r.prices), (31_400, vec![1_050_000_000, 51_100_000_000]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A token's log (`--token-feed`, T0) waited for beside the market's: the reading of the same time, a price of 0 (its
+    /// market's word that nothing sells at its depth) a reading of it; a small price Python writes as `1e-05` read as its
+    /// decimals.
+    #[test]
+    fn a_tokens_log_is_waited_for_beside_the_markets() {
+        let d = dir("token");
+        let (m, t) = (d.join("market.jsonl"), d.join("token.jsonl"));
+        std::fs::write(&m, line(31_000, "10")).unwrap();
+        std::fs::write(&t, line(31_000, "0.5")).unwrap();
+        let mut tails = vec![Tail::open(m.to_str().unwrap()).unwrap(), Tail::open_token(t.to_str().unwrap()).unwrap()];
+        append(&m, &line(31_100, "10.2"));
+        let (t2, m2) = (t.clone(), m.clone());
+        let w = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            append(&t2, &line(31_100, "0"));
+        });
+        let r = wait_next(&mut tails, Duration::from_secs(10), &mut nap).unwrap();
+        w.join().unwrap();
+        assert_eq!((r.t0, r.prices), (31_100, vec![1_020_000_000, 0]), "the token's 0 is a reading");
+        // A market's log takes no price of 0.
+        let mut one = vec![Tail::open(m2.to_str().unwrap()).unwrap()];
+        append(&m2, &line(31_200, "0"));
+        assert!(wait_next(&mut one, Duration::from_millis(50), &mut nap).is_err());
+        assert_eq!(reading_any("{\"tick\": 31200, \"t\": 1, \"p\": 1e-05}"), Some((31_200, 1_000)));
         let _ = std::fs::remove_dir_all(&d);
     }
 

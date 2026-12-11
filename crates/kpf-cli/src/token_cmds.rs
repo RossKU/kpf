@@ -1,7 +1,8 @@
 //! The command line of token collateral on the form of both margins in the position, step T1
 //! (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1"): tokens of one side enter its margin (`position deposit-token`, both
 //! sides sign), a token position is added to (`position deposit`), closed or liquidated (`position close`, `position
-//! liquidate` with `--token-price`), its end disputed, answered and applied (`statement dispute`, `statement answer`,
+//! liquidate` with `--token-feed`, the token's log read at the statement's time (T0), or `--token-price` by hand), its
+//! end disputed, answered and applied (`statement dispute`, `statement answer`,
 //! `statement apply`), and its vault note paid (`vault pay`). As every command of the live forms: offline unless
 //! `--node`, nothing sent without `--submit`, every transaction verified in the script engine first, on testnet-10 alone.
 //!
@@ -64,8 +65,11 @@ Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step 
   token send       --tokens FILE --amount N --to KEY   N units of a holding owned by a key go to --to, the rest back to
                    its owner, each a holding with its file (output 0 the units sent, output 1 the rest). The owner
                    signs: the funder, or --key FILE
-  (A token position's file is read by `position close` and `position liquidate`, with --token-price KAS the token's
-   price at --t0 beside --price; by `position deposit` (coins added: the token side's cheaper way to close); and its
+  (A token position's file is read by `position close` and `position liquidate`, the token's price beside the market's
+   (--t0 and --price, --feed-log FILE, or --next-grid LOG): --token-feed FILE, the token's log (`tools/feed/kob_token.py
+   --tick 100`: what a set depth of KAS fetches sold into its KOB book's bids, averaged over ten minutes), its reading of
+   that very grid time held to the cap and refused where it has none (with --next-grid waited for beside the
+   market's), or --token-price KAS by hand; by `position deposit` (coins added: the token side's cheaper way to close); and its
    end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement
    apply`. Its end pays the token side's coins first, then what it owes beyond them in its tokens at the same price and
    haircut, to the other side's key; a token price of 0 in a close by either side's key is right with no citation. A
@@ -125,13 +129,14 @@ fn opts(a: &Args, extra: &[&str]) -> R<Network> {
 }
 
 /// A token object of the file at `path`, its library and its file.
-struct TLoaded {
-    f: ObjFile,
-    lib: [u8; 32],
-    obj: TokenObj,
+pub(crate) struct TLoaded {
+    pub(crate) f: ObjFile,
+    pub(crate) lib: [u8; 32],
+    pub(crate) obj: TokenObj,
+    pub(crate) v: Value,
 }
 
-fn tload(path: &str, node: &mut N, net: Network) -> R<TLoaded> {
+pub(crate) fn tload(path: &str, node: &mut N, net: Network) -> R<TLoaded> {
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a token object"));
@@ -140,10 +145,10 @@ fn tload(path: &str, node: &mut N, net: Network) -> R<TLoaded> {
     if pinned::kit().read(&f.redeem) != Some((lib, obj.hash())) {
         return Err(format!("{path}: the state in the file is not the one its script carries"));
     }
-    Ok(TLoaded { f, lib, obj })
+    Ok(TLoaded { f, lib, obj, v })
 }
 
-fn tlive<T>(l: &TLoaded, s: T) -> OLive<T> {
+pub(crate) fn tlive<T>(l: &TLoaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
@@ -156,7 +161,7 @@ fn tokens_of(a: &Args, flag: &str, node: &mut N, net: Network) -> R<OLive<TokenS
 }
 
 /// What a transaction made that a later command takes as a file.
-enum Made {
+pub(crate) enum Made {
     Obj(usize, TokenObj),
     Script(usize, &'static str),
     Tokens(usize, TokenState),
@@ -164,7 +169,7 @@ enum Made {
 
 /// Verifies, prints and (with `--submit`) sends the signed transaction, then writes the files of what it made: under
 /// `dry-run/` unless the node took it. Nothing is written of a transaction the engine refuses.
-fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made]) -> R<Vec<String>> {
+pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made]) -> R<Vec<String>> {
     if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
         return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
     }
@@ -172,34 +177,43 @@ fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[
     let r = finish_signed(a, title, sg, net, node, submit);
     let mut paths = vec![];
     if !a.has("no-save") {
-        let dir = out_dir(a, !(submit && r.is_ok()));
-        let tag: String = sg.tx.id().to_string().chars().take(8).collect();
-        for m in made {
-            let (i, name, v) = match m {
-                Made::Obj(i, o) => {
-                    let mut v = file_of(sg.tx.id(), None, &sg.tx, *i, pinned::kit().object(lib, &o.hash()), net);
-                    v["kind"] = Value::from(o.kind());
-                    v["token"] = Value::from(to_hex(&o.encode()));
-                    v["library"] = Value::from(to_hex(lib));
-                    v["state"] = Value::from(format!("{o:?}"));
-                    (*i, o.kind().replace(' ', "-"), v)
-                }
-                Made::Script(i, n) => {
-                    let mut v = file_of(sg.tx.id(), None, &sg.tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
-                    v["kind"] = Value::from("library script");
-                    v["script"] = Value::from(*n);
-                    v["library"] = Value::from(to_hex(lib));
-                    (*i, format!("script-{n}"), v)
-                }
-                Made::Tokens(i, t) => (*i, "tokens".to_string(), file_of(sg.tx.id(), None, &sg.tx, *i, t.redeem(), net)),
-            };
-            let p = dir.join(format!("{tag}-out{i}-{name}.json"));
-            write_json(&p, &v)?;
-            println!("written: {}", p.display());
-            paths.push(p.display().to_string());
-        }
+        paths = write_made(&sg.tx, made, lib, net, &out_dir(a, !(submit && r.is_ok())))?;
     }
     r.map(|_| paths)
+}
+
+/// The files of what `tx` made, in `dir` (the loop writes those of its own sends into its folder): their paths, in the
+/// order of `made`. A token object's file says the copies of the library's scripts the transaction spent (`by`), as a
+/// bilateral object's does.
+pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir: &std::path::Path) -> R<Vec<String>> {
+    let tag: String = tx.id().to_string().chars().take(8).collect();
+    let mut paths = vec![];
+    for m in made {
+        let (i, name, v) = match m {
+            Made::Obj(i, o) => {
+                let mut v = file_of(tx.id(), None, tx, *i, pinned::kit().object(lib, &o.hash()), net);
+                v["kind"] = Value::from(o.kind());
+                v["token"] = Value::from(to_hex(&o.encode()));
+                v["library"] = Value::from(to_hex(lib));
+                v["state"] = Value::from(format!("{o:?}"));
+                v["by"] = Value::from(crate::bilateral_cmds::copies_spent(tx));
+                (*i, o.kind().replace(' ', "-"), v)
+            }
+            Made::Script(i, n) => {
+                let mut v = file_of(tx.id(), None, tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
+                v["kind"] = Value::from("library script");
+                v["script"] = Value::from(*n);
+                v["library"] = Value::from(to_hex(lib));
+                (*i, format!("script-{n}"), v)
+            }
+            Made::Tokens(i, t) => (*i, "tokens".to_string(), file_of(tx.id(), None, tx, *i, t.redeem(), net)),
+        };
+        let p = dir.join(format!("{tag}-out{i}-{name}.json"));
+        write_json(&p, &v)?;
+        println!("written: {}", p.display());
+        paths.push(p.display().to_string());
+    }
+    Ok(paths)
 }
 
 fn word(side: i64) -> &'static str {
@@ -245,6 +259,7 @@ pub fn deposit_token_cmd(a: &Args) -> R<()> {
     println!("{amount} of the token enter side {}'s margin as the position's last leg; a vault is born that owns them ({})", word(side), to_hex(&t.vault));
     println!("they count at min(the stated price, {} KAS) less {} basis points: {} KAS at the cap, in side {}'s standing alone; no coin leaves against them. Its end pays side {}'s coins first, then what it owes beyond them in these tokens at the same count, to side {}", fmt_kas(cap as i128), h, fmt_kas(t.tk_cap() as i128), word(side), word(side), word(3 - side));
     println!("a statement on it stakes {} KAS more (a fifth of what the token counts at its cap); the position holds {} KAS more for its vault note", fmt_kas((t.tk_cap() / kpf_protocol::token::BOND_PART) as i128), fmt_kas(VAULT_VALUE as i128));
+    println!("the token's market (its name, of the token): {}; a close states it from its log (--token-feed FILE), and the loop judges it by --feed-log {}=FILE", to_hex(&t.market), to_hex(&t.market));
     let sg = b.sign(&keys).map_err(e)?;
     let change = (tokens.s.amount > amount).then(|| TokenState { amount: tokens.s.amount - amount, ..tokens.s.clone() });
     let mut made = vec![Made::Obj(0, TokenObj::Position(d.position)), Made::Script(1, "KpfBiDepositToken"), Made::Obj(2, TokenObj::Vault(d.vault)), Made::Tokens(3, d.custody)];
@@ -276,22 +291,54 @@ fn add_cmd(a: &Args) -> R<()> {
     sent(a, "position deposit", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Position(next)), Made::Script(1, "KpfBiDeposit")]).map(|_| ())
 }
 
+/// T0 (docs/DESIGN-TOKEN-LIVE.md 2.3, "As built, T0"): the token's price at the grid time `t0` from its log at `path`
+/// (`tools/feed/kob_token.py --tick`, the lines `tools/feed/quote.py` writes): the reading of exactly that time (the last
+/// line of it where a feed wrote it twice), a price of 0 among the readings (nothing sells at its depth: 2.3, S4).
+/// Refused where the log has none of that time: no other time's price is the token's at `t0`.
+pub(crate) fn token_feed_at(path: &str, t0: i64) -> R<i64> {
+    let text = std::fs::read_to_string(path).map_err(|x| format!("--token-feed {path}: {x}"))?;
+    text.lines().rev().filter_map(crate::next_grid::reading_any).find(|(t, _)| *t == t0).map(|(_, p)| p).ok_or_else(|| {
+        let newest = text.lines().rev().filter_map(crate::next_grid::reading_any).map(|(t, _)| t).max();
+        format!("REFUSED: the token's log {path} has no reading of the grid time {t0}, the statement's (its newest of DAA {}): the token is stated at its market's reading of the same time as the other legs' price (`tools/feed/kob_token.py --tick 100`, its spacing dividing 100). Nothing is sent", newest.map_or("none".to_string(), |t| t.to_string()))
+    })
+}
+
+/// The token's price of a statement of `t0` on `t`: `--token-price KAS` as typed, or `--token-feed FILE`'s reading of
+/// `t0` (`token_feed_at`) held to the cap (decision 6 of T1: a price above the cap is wrong at its row, so the honest
+/// statement states the cap where the market is above it).
+pub(crate) fn token_price_of(a: &Args, t: &TokenPosition, t0: i64) -> R<i64> {
+    match (a.get("token-price"), a.get("token-feed")) {
+        (Some(_), Some(_)) => Err("REFUSED: the token's price is --token-price KAS (by hand) or --token-feed FILE (its log), not both. Nothing is sent".into()),
+        (None, None) => Err("give the token's price: --token-feed FILE (its log, `tools/feed/kob_token.py --tick`, read at the statement's grid time) or --token-price KAS".into()),
+        (Some(_), None) => price(a, "token-price"),
+        (None, Some(f)) => {
+            let read = token_feed_at(f, t0)?;
+            let p = t.tl.p_star(read);
+            println!("the token's price at DAA {t0}, read from {f}: {} KAS{}", fmt_kas(read as i128), if p < read { format!("; stated at its cap of {} KAS (a price above the cap is wrong at its row: it counts and pays nothing more)", fmt_kas(p as i128)) } else { String::new() });
+            Ok(p)
+        }
+    }
+}
+
 /// `position close` and `position liquidate` of a token position: the end at `--price` (each of the other legs, of one
-/// market) and `--token-price` of `--t0`.
+/// market; or `--feed-log FILE`'s reading of its last grid time) of `--t0`, and the token's price (`token_price_of`).
 fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "price", "token-price", "t0", "script", "no-wait"])?;
+    let net = opts(a, &["position", "side", "price", "token-price", "token-feed", "feed-log", "t0", "script", "no-wait"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
-    let t0 = int_or(a, "t0", -1)?;
-    if t0 < 0 {
-        return Err("give --t0 DAA (a time of the members' grid) with --price and --token-price".into());
-    }
-    let p = price(a, "price")?;
-    let pt = price(a, "token-price")?;
     if t.x.legs.iter().any(|g| g.market != t.x.legs[0].market) {
         return Err("REFUSED: a token position of several markets is not closed at the command line in T1 (one --price)".into());
     }
+    if !a.has("token-price") && !a.has("token-feed") {
+        return Err("give the token's price: --token-feed FILE (its log, `tools/feed/kob_token.py --tick`, read at the statement's grid time) or --token-price KAS".into());
+    }
+    if !a.has("t0") && !a.has("feed-log") && node.is_none() {
+        return Err("give --t0 DAA (a time of the members' grid) with --price, or --feed-log FILE (the market's log: its last grid time and its reading)".into());
+    }
+    // (The time and the market's price as a statement of either form takes them: `--t0` and `--price`, or `--feed-log`.)
+    let (t0, p) = crate::bilateral_cmds::tick_of(a, &mut node, t.x.t.late_daa)?;
+    let pt = token_price_of(a, &t, t0)?;
     let prices = vec![p; t.x.legs.len()];
     let script = script_in(a, &l.lib, "KpfBiStateToken", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
