@@ -1089,7 +1089,9 @@ form, then T3.3 (T3.2 is larger than one build: below). Not run on testnet-10 (n
   writes, as the command line writes it). What the chain shows is rebuilt (`made_of`: the statement; the apply's token
   position, or its vault note with the plain position beside, `made_beside`). The two scripts are walked where the
   folder holds a token object of the 183 form (`WALKED_TOKEN_WITHDRAW`; the statement among the first), two calls of
-  `getUtxosByAddresses` a round there. The loop states no withdrawal of its own of a token position.
+  `getUtxosByAddresses` a round there. The loop states no withdrawal of its own of a token position. The members read a
+  disputed price of a withdrawal from its own transaction as any (`post::STATE_SCRIPTS` holds `KpfBiStateTokenWithdraw`),
+  so it is answered from their posts.
 
 ### What was built: T3.3, a hand-over of a token position
 
@@ -1099,7 +1101,8 @@ form, then T3.3 (T3.2 is larger than one build: below). Not run on testnet-10 (n
   the form of both margins the built `KpfBiHandOver` takes a token position as any (2.5), either side. The side goes
   with its tokens: the vault note of the end pays the key at the side's place.
 - **The library of the live forms is 67**, 77 outputs, 7 KAS a copy ((67 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.84), the
-  genesis at the least copy 434,265 storage grams; one of 66 is read (`lib_has_token_hand` false), the hand-over without
+  genesis at the least copy 434,265 storage grams; at 6 KAS a copy it no longer fits a block (it did with 66), so the
+  tool's least copy of 7 KAS is now the only one; one of 66 is read (`lib_has_token_hand` false), the hand-over without
   the two of T3.1 refused.
 - **The model**: `TokenPosition::handed` (`Bilateral::passed` on the 183 form, `Either::handed` of the side in the
   position on the 249 form; the position holding its pot and the vault note's coins). **The builders**:

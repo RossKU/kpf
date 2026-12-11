@@ -92,7 +92,8 @@ its reserve (the 249 form, step T2):
    floor in coins, no token counted; a part (--cut) of a futures leg; --token-out, the token side's alone: its token leg
    leaves, the side keeping its whole floor in coins, every unit paid back to its key by a vault note (`vault pay`); a
    side standing on its tokens is not withdrawn against (the other side liquidates it instead), and its own part cuts
-   a leg with nothing out. `statement answer` and `statement apply` take its file. On the 249 form the side in the position closes at any time (the liquidation fee below its line, its
+   a leg with nothing out. `statement answer` and `statement apply` take its file. On the 249 form the side in the
+   position closes at any time (the liquidation fee below its line, its
    token counted), the side behind closes at any time for nothing and is never liquidated; the side in the position's
    coins go into the note of the side behind (`statement apply` writes its file; `reserve apply-note` applies it to its
    reserve), and a gain it won is asked of that reserve. `position close --reserve FILE`: anyone's close of the side

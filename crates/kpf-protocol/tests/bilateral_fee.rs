@@ -379,7 +379,8 @@ fn fee_library_of_94() {
     assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(67 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 6.84 KAS: 7 KAS a copy (6.76 for the 66 before the hand-over, 6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral: 5.87)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let before = tb::bilateral_lib_names_before();
-    for (names, kas, fits) in [(&bilateral_lib_names(), 7u64, true), (&bilateral_lib_names(), 6, true), (&bilateral_lib_names(), 5, false), (&before, 13, true), (&before, 12, true), (&before, 11, true), (&before, 10, false), (&before, 9, false)] {
+    // (Of the 67 since the hand-over of T3.3, 6 KAS a copy no longer fits a block: the tool's least copy, 7 KAS, does.)
+    for (names, kas, fits) in [(&bilateral_lib_names(), 7u64, true), (&bilateral_lib_names(), 6, false), (&bilateral_lib_names(), 5, false), (&before, 13, true), (&before, 12, true), (&before, 11, true), (&before, 10, false), (&before, 9, false)] {
         // (Below these the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis_of(names, 1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());

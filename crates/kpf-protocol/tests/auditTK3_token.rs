@@ -506,6 +506,12 @@ fn the_points_of_a_withdrawal() {
         let (b, _) = ans(Some(false));
         assert!(!w.takes(&b), "point {point}: WRONG refused");
     }
+    // What a member reads of it: the statement's own transaction shows the position it spent, the token's mark and its
+    // legs (`post::state_shown`), so that a disputed price of a withdrawal is posted for as any.
+    let shown = kpf_protocol::post::state_shown(&sg.tx).expect("the withdrawal's own transaction is read");
+    assert_eq!((shown.script, shown.fixed, shown.root), ("KpfBiStateTokenWithdraw", pos.s.fixed_hash(), pos.s.legs_root()));
+    let legs = kpf_protocol::post::legs_in(&sg.tx.payload).expect("the withdrawal carries the legs");
+    assert!(shown.holds(&legs) && legs.market_of(1) == Some((pos.s.tl.committee, tm)), "the token row's price is the token's market's");
     let q1 = disputed(&w, &sg, &st, 1);
     let fc = w.coin(&w.f);
     let (b, right) = tb::bilateral_answer_row(&w.lib, &q1, &tk, 1, &[0; 32], &pos.s.x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.f), w.payer(&w.f, &fc), None).expect("an answer");
