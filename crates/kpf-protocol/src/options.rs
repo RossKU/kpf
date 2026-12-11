@@ -229,7 +229,7 @@ impl Series {
 
     /// The leg a match writes of `n` units at the premium `x` (2.3): side A the holder, the entry K, the line worthless.
     pub fn leg(&self, n: i64, x: i64) -> Leg {
-        Leg::option(self.terms.market, self.terms.committee, self.terms.scale, n, self.is_call(), true, self.strike, self.day, x)
+        Leg::option(self.terms.market, self.terms.committee, self.terms.scale, n, self.is_call(), true, self.strike, self.day, x).with_limit(self.terms.price_max)
     }
 }
 
@@ -254,12 +254,14 @@ pub struct Leg {
     pub premium: i64,
     /// The holder's line (an option's): `WORTHLESS` or `EXERCISED`.
     pub line: i64,
+    /// The market's price limit, which the leg's bytes carry (84..93); 0 where a model's leg does not say it.
+    pub price_max: i64,
 }
 
 impl Leg {
     /// A futures leg of `size` units at `entry`, side A long or short.
     pub fn futures(market: [u8; 32], committee: [u8; 32], scale: i64, size: i64, a_long: bool, entry: i64) -> Leg {
-        Leg { market, committee, scale, size, dir: if a_long { LONG } else { SHORT }, entry, day: 0, premium: 0, line: WORTHLESS }
+        Leg { market, committee, scale, size, dir: if a_long { LONG } else { SHORT }, entry, day: 0, premium: 0, line: WORTHLESS, price_max: 0 }
     }
 
     /// An option leg as a match writes it: the entry K, the line worthless.
@@ -271,7 +273,24 @@ impl Leg {
             (false, true) => 5,
             (false, false) => 6,
         };
-        Leg { market, committee, scale, size, dir: code + 8 * strike, entry: strike, day, premium, line: WORTHLESS }
+        Leg { market, committee, scale, size, dir: code + 8 * strike, entry: strike, day, premium, line: WORTHLESS, price_max: 0 }
+    }
+
+    /// The same leg with its market's price limit (what its bytes carry).
+    pub fn with_limit(self, price_max: i64) -> Leg {
+        Leg { price_max, ..self }
+    }
+
+    /// The leg's bytes as the chain folds them (2.3): a futures leg's 111 (its market, committee, scale, price limit,
+    /// units, direction and entry, each pushed), an option's 138 (then D, x and the line).
+    pub fn bytes(&self) -> Vec<u8> {
+        let p33 = |h: &[u8; 32]| [&[0x20][..], &h[..]].concat();
+        let base = [p33(&self.market), p33(&self.committee), i9(self.scale), i9(self.price_max), i9(self.size), i9(self.dir), i9(self.entry)].concat();
+        if self.is_option() {
+            [base, i9(self.day), i9(self.premium), i9(self.line)].concat()
+        } else {
+            base
+        }
     }
 
     /// The same leg on the line `line`.
@@ -870,4 +889,150 @@ pub fn bond_base(writer_margin: i64, n_s: i64, cap_bps: i64, mmr_bps: i64) -> i6
 /// of N_s, the maintenance's rate of it where it asks 0, rounded up.
 pub fn writer_least(n_s: i64, ask_bps: i64, mmr_bps: i64) -> i64 {
     counter_margin(n_s, ask_bps, mmr_bps)
+}
+
+// ---------------------------------------------------------------- an option position on chain, and the match
+
+/// A position of the 183 form with option legs as the chain holds it (2.3 to 2.5): the moving part of 183 bytes as any
+/// position of both margins (`x`, its futures legs unused), its legs of 111 or 138 bytes, and the bond's base in its
+/// fixed part, `blake2b(push8(38) + push8(base) + terms(90) + push(root))`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionBilateral {
+    pub x: crate::bilateral::Bilateral,
+    pub legs: Vec<Leg>,
+    pub base: i64,
+}
+
+impl OptionBilateral {
+    /// The root of the legs' chain: `g_0` 32 zero bytes, `g_i = blake2b(g_(i-1) + leg_i)`.
+    pub fn legs_root(&self) -> [u8; 32] {
+        self.legs.iter().fold([0u8; 32], |g, l| blake2b(&[&g[..], &l.bytes()].concat()))
+    }
+
+    /// The marked fixed part (2.5).
+    pub fn fixed_hash(&self) -> [u8; 32] {
+        blake2b(&[i9(OPTION_MARK), i9(self.base), self.x.terms(), [&[0x20][..], &self.legs_root()[..]].concat()].concat())
+    }
+
+    /// The state's hash: the push of the fixed part and the 183 bytes.
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&[&[0x20][..], &self.fixed_hash()[..], &self.x.moving()].concat())
+    }
+
+    /// The position as the model of R reads it (2.6).
+    pub fn position(&self) -> Position {
+        let t = Terms { mmr_bps: self.x.t.mmr_bps, g_bps: self.x.t.g_bps, liq_fee_bps: self.x.t.liq_fee_bps, late_daa: self.x.t.late_daa, dispute_period: self.x.dispute_period, bond_bps: self.x.bond_bps };
+        Position { t, legs: self.legs.clone(), a_margin: self.x.a_margin, b_margin: self.x.b_margin, a_ask: self.x.a_counter_margin, b_ask: self.x.b_counter_margin, base: self.base }
+    }
+}
+
+/// A match of two orders of a series' book (`KpfOrderMatchOption`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionMatched {
+    pub position: OptionBilateral,
+    /// The premium moved from A's share into B's margin.
+    pub premium: i64,
+    /// The two tips' shares: whoever sends the match has them.
+    pub tips: i64,
+    pub long: crate::bilateral::BilateralRest,
+    pub short: crate::bilateral::BilateralRest,
+}
+
+/// `KpfOrderMatchOption` (2.4): a long order holding `long_value` (the holder, A) and a short one holding `short_value`
+/// (the writer, B) of the series `s`, whose outputs landed at `landed`, matched for `n` units at the premium `x` a unit,
+/// the resting order's limit. Refuses what the script refuses: a fee on either order, D not a day of its market's hour or
+/// not after both orders' first landings, K or x out of their bounds, a limit above 10^14, a share of A short of the
+/// premium, B's share before it short of A's ask (the maintenance's rate where A asks nothing), an ask above what the
+/// other side's cap accepts. The counter margins: each side's order's of N_s, nothing where it asks nothing; the base:
+/// the lesser of B's margin after the premium and A's cap of N_s, the maintenance's rate at the least.
+#[allow(clippy::too_many_arguments)]
+pub fn option_match(s: &Series, long: &crate::bilateral::BilateralOrder, long_value: i64, short: &crate::bilateral::BilateralOrder, short_value: i64, n: i64, x: i64, landed: [i64; 2]) -> Result<OptionMatched> {
+    use crate::bilateral::{first_landing, match_price, match_stamp, side_birth, Bilateral, BilateralOrder, BilateralRest, MARK, NOTE_MIN};
+    s.check()?;
+    let h = s.hash();
+    if long.tpl != h || short.tpl != h {
+        return no("the two orders are not of this series' book");
+    }
+    if long.check().is_err() || short.check().is_err() || long.side_way() != LONG || short.side_way() != SHORT {
+        return no("a match takes a buying order (the holder's) and a selling one (the writer's)");
+    }
+    if long.owner == short.owner {
+        return no("the two orders are one key's");
+    }
+    if long.fee != 0 || short.fee != 0 {
+        return no("an order of a series has no fee (docs/DESIGN-OPTIONS.md 2.5): an option's price is its premium, paid once");
+    }
+    if n <= 0 || n > long.left || n > short.left {
+        return no("the units matched are above zero and within what both orders have left");
+    }
+    for o in [long, short] {
+        if n < o.min_fill && n != o.left {
+            return no(format!("an order takes at least {} units a match, or all {} it has left", o.min_fill, o.left));
+        }
+    }
+    let first = [first_landing(long.first, landed[0]), first_landing(short.first, landed[1])];
+    if s.day <= first[0] || s.day <= first[1] {
+        return no(format!("the day DAA {} is not after both orders' first landings ({} and {}): an order placed after its day is refused", s.day, first[0], first[1]));
+    }
+    let at = match_price(long.price, short.price, first);
+    if x != at || x > long.price || x < short.price {
+        return no(format!("the premium a unit is the resting order's limit, {at} sompi"));
+    }
+    if x > s.premium_bound() {
+        return no(format!("a {}'s premium a unit is at most {} sompi (docs/DESIGN-OPTIONS.md 2.4, 6)", if s.is_call() { "call" } else { "put" }, s.premium_bound()));
+    }
+    s.terms.script_check()?;
+    if !s.terms.leg_ok(n) {
+        return no("the leg is beyond what is computed at its market's limit");
+    }
+    let mmr = s.terms.t.mmr_bps;
+    let birth = [side_birth(&long.seed, landed[0]), side_birth(&short.seed, landed[1])];
+    let (am, lf, lrest) = long.filled(long_value, n)?;
+    let (bm, sf, srest) = short.filled(short_value, n)?;
+    let rest = |r: BilateralRest, first: i64, seed: [u8; 8]| match r {
+        BilateralRest::Order(o, v) => BilateralRest::Order(BilateralOrder { first, seed, ..o }, v),
+        r => r,
+    };
+    let (lrest, srest) = (rest(lrest, first[0], birth[0]), rest(srest, first[1], birth[1]));
+    if bm <= 0 || am + bm < NOTE_MIN {
+        return no("the writer brings margin, and the two bring a note's least or more");
+    }
+    let premium = small(s.premium(n, x))?;
+    if premium <= 0 || am < premium {
+        return no(format!("the holder's share, {am} sompi, does not hold the premium of {premium} sompi: the match is refused, not clamped"));
+    }
+    let ns = small(s.notional(n, x))?;
+    let up = |r: i64| crate::bilateral::rate_up(ns, r.max(mmr));
+    if bm < up(long.counter_margin) {
+        return no(format!("the writer's share before the premium, {bm} sompi, is below what the holder asks of N_s, {} sompi", up(long.counter_margin)));
+    }
+    if long.counter_margin > 0 && long.counter_margin.max(mmr) > short.margin_cap.max(mmr) {
+        return no("the holder asks more counter margin than the writer's cap accepts");
+    }
+    if short.counter_margin > 0 && short.counter_margin.max(mmr) > long.margin_cap.max(mmr) {
+        return no("the writer asks more counter margin than the holder's cap accepts");
+    }
+    let ca = if long.counter_margin > 0 { up(long.counter_margin) } else { 0 };
+    let cb = if short.counter_margin > 0 { up(short.counter_margin) } else { 0 };
+    let base = bond_base(bm + premium, ns, long.margin_cap, mmr);
+    let x183 = Bilateral {
+        t: s.terms.t,
+        legs: vec![],
+        a_key: long.owner,
+        b_key: short.owner,
+        a_margin: am - premium,
+        b_margin: bm + premium,
+        cooldown: 0,
+        dispute_period: s.terms.dispute_period,
+        bond_bps: s.terms.bond_bps,
+        a_counter_margin: ca,
+        b_counter_margin: cb,
+        birth,
+        count: 1 + if long.marked() && short.marked() { MARK } else { 0 },
+        a_cooldown: 0,
+        b_cooldown: 0,
+        fees: vec![],
+    }
+    .stamped(match_stamp(landed[0].max(0) as u64, landed[1].max(0) as u64));
+    Ok(OptionMatched { position: OptionBilateral { x: x183, legs: vec![s.leg(n, x)], base }, premium, tips: lf + sf, long: lrest, short: srest })
 }

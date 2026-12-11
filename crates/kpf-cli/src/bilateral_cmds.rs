@@ -103,7 +103,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    book: docs/DESIGN-ONE-BOOK.md; review IR20-4)
   order place      --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N]
                    [--margin-cap-bps N] [--tip KAS] [--min-fill N] [--expiry DAA | --days N] [--dispute-period 600]
-                   [--bond-bps 1000] [--small] [--market-only] [--apart] [--fee-bps N]
+                   [--bond-bps 1000] [--small] [--market-only] [--apart] [--fee-bps N] [--series S.json (refused)]
                    --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE [--dir DIR]
                    [--judge-stake FILE]] [--force]   an order for a bilateral
                    position, in the funder's name. MARKED by default (direction 31 or 32, 11 or 12 with
@@ -1034,7 +1034,13 @@ pub fn place_cmd(a: &Args) -> R<()> {
 /// `order place`, and the path of the order's file it wrote (none with `--no-save`). `told`: the cell's sentences said
 /// (a `buy` says them once, before its first order).
 fn place(a: &Args, told: bool) -> R<Option<String>> {
-    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps", "coins-only", "takes-behind"])?;
+    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps", "coins-only", "takes-behind", "series"])?;
+    // (Options, step O1, docs/DESIGN-OPTIONS.md, "As built, O1": the match of a series' book is built and pinned beside
+    // the library, in no library's genesis; the option position's statement, its answers and its companion are not. A
+    // series' order is refused until a position it is matched into can be ended.)
+    if a.has("series") {
+        return Err("REFUSED: an order of a series is not placed by this build: the series' match is built (KpfOrderMatchOption, pinned beside the library and written by no library's genesis), but the statement of an option position and its answers are not, so a position it matched could be closed by nobody (docs/DESIGN-OPTIONS.md, \"As built, O1\")".into());
+    }
     // (One book a market, docs/DESIGN-ONE-BOOK.md: --fee-bps N is the order's number, what this side pays a day, N basis
     // points of the match's price a unit; below zero what it is paid; 0, no fee. Resting, the fee it asks; crossing, the
     // most it pays.)

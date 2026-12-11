@@ -171,6 +171,10 @@ fn a_committee_that_writes_day_tables() {
     // The table retired thirty days after its day, to its roller.
     let d3 = built(&["day", "retire", "--day-table", &table]);
     let _ = d3;
+    // A series' order: refused while an option position cannot be ended (docs/DESIGN-OPTIONS.md, "As built, O1").
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--day", &ds, "--out", &sf]);
+    assert!(h.fail(&["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "1", "--price", "0.5", "--margin", "1"]).contains("REFUSED: an order of a series is not placed by this build"));
     // A market of a committee that writes no day tables.
     let og = h.p("old-committee.json");
     built(&["committee", "create", "--daa", "30000", "--out", &og]);

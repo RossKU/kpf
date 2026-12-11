@@ -38,7 +38,7 @@ fn bv(b: Vec<u8>) -> Arg {
 
 /// The bytes of a script of a library with the fourteen: the default library's, or one of the fourteen.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
-    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
+    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).or_else(|| crate::option_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
 }
 
 /// The address of a script of such a library (the same in every library).

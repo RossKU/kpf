@@ -289,6 +289,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_bilateral(&r, &cite));
     files.extend(generate_either(&r, &cite));
     files.extend(generate_token(&r, &cite));
+    files.extend(generate_option(&r));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -340,6 +341,47 @@ fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = TOKEN.iter().zip(jsons).map(|(n, j)| (format!("artifacts/token/{n}.json"), j)).collect();
     files.push(("artifacts/token/manifest.json".into(), manifest_text));
     files.push(("artifacts/token/SHA256SUMS".into(), sums));
+    files
+}
+
+/// The scripts of options on the live forms built so far (docs/DESIGN-OPTIONS.md, step O1: `option_artifacts::OPTION`),
+/// pinned under `contracts/artifacts/option/` with a manifest and `SHA256SUMS` of their own, so that no built script's
+/// pinned bytes move. Each is compiled as a library holds it (version 1). No library's genesis writes them yet.
+fn generate_option(r: &Path) -> Vec<(String, String)> {
+    let names = kpf_protocol::option_artifacts::OPTION;
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let arts: Vec<SilAbiArtifact> = names.iter().zip(&srcs).map(|(n, s)| compile(n, s, &[ArtifactValue::Int(1)])).collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/option-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/option/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/option/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/option/{n}.json"), j)).collect();
+    files.push(("artifacts/option/manifest.json".into(), manifest_text));
+    files.push(("artifacts/option/SHA256SUMS".into(), sums));
     files
 }
 

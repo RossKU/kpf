@@ -1,0 +1,413 @@
+pragma silverscript ^0.1.0;
+
+// KpfOrderMatchOption matches two crossing orders of a series' book into a
+// position of both margins with one option leg. A series is a market's 201
+// bytes of terms and a call (code 3) or a put (5), a strike K and a day D at
+// the market's hour, 228 bytes whose hash is the orders' terms. The long
+// order's owner A holds the option and the short's B writes it. The price is
+// the resting order's limit, the premium a unit. The premium of the units
+// moves from A's share into B's margin at once. Neither order has a fee.
+//
+// Entries:
+//   match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)
+//       Anyone sends it, as KpfOrderMatch's, the series' 228 bytes in tpl.
+//       The leg is of 138 bytes: n at the entry K, its code with K, then D,
+//       the premium x and the holder's line, worthless.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: two orders of tag 32 that name no reserve. Writes: a position whose
+// fixed part is marked with the tag 38 and the bond's base, its moving part
+// of 183 bytes, and what rests of each order.
+// Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 2.2 to 2.5.
+contract KpfOrderMatchOption(int init_version) {
+    int version = init_version;
+
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant ORDER_TAG = 32;
+    int constant NOTE_MIN = 20000000;
+    int constant PAY_MIN = 10000000;
+    int constant SIZE_MAX = 2000000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant SCALE_MAX = 1000000000;
+    int constant BPS = 10000;
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    int constant LATE_AGAIN = 499999999999;
+    int constant DISPUTE_MIN = 600;
+    int constant WINDOW_MAX = 864000;
+    int constant MARK = 1000;
+    // The mark of an option position's fixed part.
+    int constant OPTION_TAG = 38;
+    // The most price limit of a market of options, so that a price times
+    // BPS stays within 64 bits.
+    int constant OPTION_LIMIT = 100000000000000;
+    // A day of DAA and an hour: a market's days fall at its hour.
+    int constant DAY = 864000;
+    int constant HOUR = 36000;
+    int constant MMR_AT = 10;
+    int constant TERMS_LATE_AT = 73;
+    int constant MARKET_AT = 91;
+    int constant SCALE_AT = 157;
+    int constant PMAX_AT = 166;
+    int constant LATE_AT = 175;
+    int constant DISPUTE_AT = 184;
+    int constant BOND_AT = 193;
+    int constant CODE_AT = 202;
+    int constant STRIKE_AT = 211;
+    int constant DAY_AT = 220;
+
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
+    }
+
+    function orderHash(byte[32] th, byte[32] owner, byte[] f) : byte[32] {
+        byte[] z8 = byte[](0 as byte[8]);
+        return blake2b(i9(ORDER_TAG) + p33(th) + p33(owner) + byte[](0x20) + z8 + z8 + z8 + z8 + f);
+    }
+
+    // `quoteAt(n, sc, p)`: n p / sc, rounded down, within 64 bits.
+    function quoteAt(int n, int sc, int r) : int {
+        int m = n % sc;
+        int q = n / sc;
+        return q * r + m * (r / sc) + (m * (r % sc)) / sc;
+    }
+
+    // The rate r of w, rounded up.
+    function rateUp(int w, int r) : int {
+        int q = w / BPS;
+        int m = w % BPS;
+        return q * r + (m * r + BPS - 1) / BPS;
+    }
+
+    function ranges(byte[] f) {
+        require(int(byte[8](f.slice(10, 18))) > 0);
+        require(int(byte[8](f.slice(10, 18))) <= SIZE_MAX);
+        require(int(byte[8](f.slice(19, 27))) > 0);
+        require(int(byte[8](f.slice(28, 36))) > 0);
+        require(int(byte[8](f.slice(28, 36))) <= MARGIN_MAX);
+        require(int(byte[8](f.slice(37, 45))) >= 0);
+        require(int(byte[8](f.slice(37, 45))) <= MARGIN_MAX);
+        require(int(byte[8](f.slice(46, 54))) >= 0);
+        require(int(byte[8](f.slice(46, 54))) <= BPS);
+        require(int(byte[8](f.slice(55, 63))) >= 0);
+        require(int(byte[8](f.slice(55, 63))) <= BPS);
+        require(int(byte[8](f.slice(64, 72))) >= 0);
+        require(int(byte[8](f.slice(64, 72))) <= SIZE_MAX);
+        require(int(byte[8](f.slice(73, 81))) >= 0);
+        require(int(byte[8](f.slice(73, 81))) < LOCK_TIME_THRESHOLD);
+        require(int(byte[8](f.slice(82, 90))) == 0);
+    }
+
+    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[228] tpl, byte[32] lk, byte[108] lf, byte[32] sk, byte[108] sf, int n, int x) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The long order at input j1, the short one at j2.
+        int j1 = int(byte[8](who.slice(0, 8)));
+        int j2 = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(j1 != j2);
+        byte[] r1 = slotOf(j1, slotLen);
+
+        // The orders. Both are of the series shown, of a side in the
+        // position, and of two keys.
+        byte[] t = byte[](tpl);
+        byte[32] th = blake2b(t);
+        byte[] l = byte[](lf);
+        byte[] s = byte[](sf);
+        {
+            require(orderHash(th, lk, l) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
+        }
+        {
+            byte[] r2 = slotOf(j2, slotLen);
+            require(orderHash(th, sk, s) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
+        }
+        require(byte[](lk) != byte[](sk));
+
+        // The directions. A buys, B sells, with the mark or without.
+        int ld = int(byte[8](l.slice(1, 9)));
+        int sd = int(byte[8](s.slice(1, 9)));
+        require(ld % 10 == 1);
+        require(ld <= 31);
+        require(sd % 10 == 2);
+        require(sd <= 32);
+
+        // Stray guard. The two are under one id, and no other object of it
+        // is spent.
+        byte[32] id = OpInputCovenantId(j1);
+        require(OpInputCovenantId(j2) == id);
+        require(OpCovInputCount(id) == 2);
+
+        // Ranges. Each order is held to every range a placement asks, and
+        // to a fee of nothing.
+        {
+            ranges(l);
+        }
+        {
+            ranges(s);
+        }
+
+        // The pushes. Every push byte of the terms and of the code, the
+        // strike and the day is that of 8 bytes, so no built script that
+        // opens a fixed part of any length opens this one.
+        for (q, 0, 10, 10) {
+            require(t.slice(9 * q, 9 * q + 1) == byte[](0x08));
+        }
+        require(t.slice(CODE_AT - 1, CODE_AT) == byte[](0x08));
+        require(t.slice(STRIKE_AT - 1, STRIKE_AT) == byte[](0x08));
+        require(t.slice(DAY_AT - 1, DAY_AT) == byte[](0x08));
+
+        int ll = int(byte[8](l.slice(10, 18)));
+        int sl = int(byte[8](s.slice(10, 18)));
+
+        // The units. Above zero, within what both have left, each order's
+        // min fill or all that is left of it.
+        require(n > 0);
+        require(n <= ll);
+        require(n <= sl);
+        require(n >= int(byte[8](l.slice(64, 72))) || n == ll);
+        require(n >= int(byte[8](s.slice(64, 72))) || n == sl);
+
+        // First landings. The one a state carries, else its output's.
+        int e1 = OpTxInputDaaScore(j1);
+        int e2 = OpTxInputDaaScore(j2);
+        {
+            int g1 = int(byte[8](l.slice(91, 99)));
+            require(g1 >= 0);
+            if (g1 > 0) { e1 = g1; }
+            int g2 = int(byte[8](s.slice(91, 99)));
+            require(g2 >= 0);
+            if (g2 > 0) { e2 = g2; }
+        }
+
+        // The series. A call or a put, K above nothing and below the limit,
+        // the limit OPTION_LIMIT or below, D a day of the market's hour and
+        // after both orders' first landings.
+        int code = int(byte[8](t.slice(CODE_AT, CODE_AT + 8)));
+        int k = int(byte[8](t.slice(STRIKE_AT, STRIKE_AT + 8)));
+        int pm = int(byte[8](t.slice(PMAX_AT, PMAX_AT + 8)));
+        require(code == 3 || code == 5);
+        require(k > 0);
+        require(k < pm);
+        require(pm <= OPTION_LIMIT);
+        {
+            int d = int(byte[8](t.slice(DAY_AT, DAY_AT + 8)));
+            int h = int(byte[8](t.slice(MARKET_AT, MARKET_AT + 8))) % 24;
+            if (h < 0) { h = h + 24; }
+            require(d > 0);
+            require(d % DAY == HOUR * h);
+            require(d > e1);
+            require(d > e2);
+        }
+
+        // The price. The resting order's limit, the long's at one DAA score,
+        // within both limits. A put's premium is K at the most, a call's the
+        // limit.
+        {
+            int rp = int(byte[8](l.slice(19, 27)));
+            if (e2 < e1) {
+                rp = int(byte[8](s.slice(19, 27)));
+            }
+            require(x == rp);
+        }
+        require(x <= int(byte[8](l.slice(19, 27))));
+        require(x >= int(byte[8](s.slice(19, 27))));
+        if (code == 5) {
+            require(x <= k);
+        } else {
+            require(x <= pm);
+        }
+
+        // The leg's bound. Its notional at the limit fits within 64 bits.
+        int sc = int(byte[8](t.slice(SCALE_AT, SCALE_AT + 8)));
+        require(sc > 0);
+        require(sc <= SCALE_MAX);
+        require(n / sc <= MARGIN_MAX / pm - 1);
+
+        // The terms and the periods, as KpfOrderMatch holds them.
+        int mmr = int(byte[8](t.slice(MMR_AT, MMR_AT + 8)));
+        require(mmr > 0);
+        require(mmr <= BPS);
+        {
+            int late = int(byte[8](t.slice(LATE_AT, LATE_AT + 8)));
+            require(late == int(byte[8](t.slice(TERMS_LATE_AT, TERMS_LATE_AT + 8))));
+            require(late >= 0);
+            require(late < LATE_AGAIN);
+            require(int(byte[8](t.slice(DISPUTE_AT, DISPUTE_AT + 8))) >= DISPUTE_MIN);
+            require(int(byte[8](t.slice(DISPUTE_AT, DISPUTE_AT + 8))) <= WINDOW_MAX);
+            require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) >= 1);
+            require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) <= BPS);
+        }
+
+        // The shares. Each order brings n of what is left of its margin,
+        // rounded down. The pot is a note's least or more.
+        int am = 0;
+        int bm = 0;
+        {
+            int lm = int(byte[8](l.slice(28, 36)));
+            int sm = int(byte[8](s.slice(28, 36)));
+            am = (lm / ll) * n + ((lm % ll) * n) / ll;
+            bm = (sm / sl) * n + ((sm % sl) * n) / sl;
+        }
+        require(am >= 0);
+        require(bm > 0);
+        require(am + bm >= NOTE_MIN);
+
+        // The premium. x n at the scale moves from A's share into B's margin
+        // whole. A's share holds it.
+        int pr = quoteAt(n, sc, x);
+        require(pr > 0);
+        require(am >= pr);
+
+        // The asks and the base, of the series' notional: (K + x) n for a
+        // call, K n for a put. B's share before the premium is at least A's
+        // ask, the maintenance where A asks nothing. Each side's ask is its
+        // order's, nothing where it asks nothing, and no more than the other
+        // accepts. The base is the lesser of B's margin after the premium and
+        // A's cap, the maintenance at the least.
+        int ca = 0;
+        int cb = 0;
+        int base = 0;
+        {
+            int ns = quoteAt(n, sc, k);
+            if (code == 3) {
+                ns = quoteAt(n, sc, k + x);
+            }
+            int qa = int(byte[8](l.slice(46, 54)));
+            int qb = int(byte[8](s.slice(46, 54)));
+            int ka = int(byte[8](l.slice(55, 63)));
+            int kb = int(byte[8](s.slice(55, 63)));
+            if (ka < mmr) { ka = mmr; }
+            if (kb < mmr) { kb = mmr; }
+            int wa = qa;
+            if (wa < mmr) { wa = mmr; }
+            require(bm >= rateUp(ns, wa));
+            if (qa > 0) {
+                require(wa <= kb);
+                ca = rateUp(ns, wa);
+            }
+            if (qb > 0) {
+                int wb = qb;
+                if (wb < mmr) { wb = mmr; }
+                require(wb <= ka);
+                cb = rateUp(ns, wb);
+            }
+            base = rateUp(ns, ka);
+            if (bm + pr < base) { base = bm + pr; }
+        }
+
+        // What is left of each order. An order rests where it has units left.
+        int lr = 0;
+        if (ll - n > 0) { lr = 1; }
+        int sr = 0;
+        if (sl - n > 0) { sr = 1; }
+
+        // The births, as KpfOrderMatch writes them.
+        byte[] ba = byte[](blake2b(l.slice(99, 108) + i9(OpTxInputDaaScore(j1))));
+        byte[] bb = byte[](blake2b(s.slice(99, 108) + i9(OpTxInputDaaScore(j2))));
+
+        // The position. The first output of the id, with the one leg of 138
+        // bytes, its fixed part marked with the tag and the base. A's margin
+        // less the premium, B's more. Its count is 1, MARK more where both
+        // orders carry the mark. Each side's time is the later landing, even.
+        require(OpCovOutputCount(id) == 1 + lr + sr);
+        {
+            int ao = OpCovOutputIdx(id, 0);
+            int from = OpTxInputDaaScore(j1);
+            if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
+            int ts = from + from % 2;
+            byte[] z8 = byte[](0 as byte[8]);
+            byte[] lg = z8 + z8 + z8 + z8 + t.slice(90, 174) + i9(n) + i9(code + 8 * k) + i9(k) + t.slice(DAY_AT - 1, DAY_AT + 8) + i9(x) + i9(0);
+            byte[32] fixed = blake2b(i9(OPTION_TAG) + i9(base) + t.slice(0, 90) + p33(blake2b(lg)));
+            int g = ((ld / 10) % 2) * ((sd / 10) % 2);
+            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am - pr) + i9(bm + pr) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + ba.slice(0, 8) + byte[](0x08) + bb.slice(0, 8) + i9(1 + MARK * g) + i9(ts) + i9(ts)), slotLen));
+            require(tx.outputs[ao].value >= am + bm);
+        }
+
+        // The long order. What rests of it is the next output of the id,
+        // carrying its first landing and its side's birth as its seed. Used
+        // up, what it held beyond its shares is paid to its owner from
+        // PAY_MIN.
+        {
+            int lm0 = int(byte[8](l.slice(28, 36)));
+            int lt0 = int(byte[8](l.slice(37, 45)));
+            int lt = (lt0 / ll) * n + ((lt0 % ll) * n) / ll;
+            int lv = tx.inputs[j1].value - am - lt;
+            require(lv >= 0);
+            if (lr == 1) {
+                int lo = OpCovOutputIdx(id, 1);
+                require(lv >= NOTE_MIN);
+                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm0 - am) + i9(lt0 - lt) + l.slice(45, 90) + i9(e1) + byte[](0x08) + ba.slice(0, 8)), slotLen));
+                require(tx.outputs[lo].value >= lv);
+            } else {
+                if (lv >= PAY_MIN) {
+                    require(tx.outputs[j1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(lk))));
+                    require(tx.outputs[j1].value >= lv);
+                }
+            }
+        }
+
+        // The short order. The same, after the long's rest.
+        {
+            int sm0 = int(byte[8](s.slice(28, 36)));
+            int st0 = int(byte[8](s.slice(37, 45)));
+            int st = (st0 / sl) * n + ((st0 % sl) * n) / sl;
+            int sv = tx.inputs[j2].value - bm - st;
+            require(sv >= 0);
+            if (sr == 1) {
+                int so = OpCovOutputIdx(id, 1 + lr);
+                require(sv >= NOTE_MIN);
+                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm0 - bm) + i9(st0 - st) + s.slice(45, 90) + i9(e2) + byte[](0x08) + bb.slice(0, 8)), slotLen));
+                require(tx.outputs[so].value >= sv);
+            } else {
+                if (sv >= PAY_MIN) {
+                    require(tx.outputs[j2].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(sk))));
+                    require(tx.outputs[j2].value >= sv);
+                }
+            }
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

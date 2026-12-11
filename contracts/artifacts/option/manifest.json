@@ -1,0 +1,14 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfOrderMatchOption": {
+      "artifact": "KpfOrderMatchOption.json",
+      "artifact_sha256": "54102d708cfe2ac5dffc2728137b95c2210bf63a5d01222dad36fbe3bc9216ad",
+      "script_len": 3620,
+      "source": "contracts/KpfOrderMatchOption.sil",
+      "source_sha256": "cba322226b1744d181c4563955c776d745077440bf6f46346cf8de20ecef73f6"
+    }
+  },
+  "format": "kpf-artifacts/option-1",
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write"
+}
