@@ -1,13 +1,14 @@
 # Design: options on the live forms (12 December 2026)
 
-Status: a design on paper by one protocol designer, from `main` at `1e9f0a8`; revised the same day after review R1
-(one reviewer, by reading and by its own scripts), from `562f130`. Nothing compiled, run or sent to a node; no script
-or source changed. `docs/PRINCIPLES.md` holds over this page. It is the paper of `docs/GOAL.md`'s fifth item of work
-("5. Options") on the forms as they stand after token legs (`docs/DESIGN-TOKEN-LIVE.md`: T1 and T2 built, T2 run on
-testnet-10 in live run 40): positions of 183 bytes with both margins in them, and of 249 bytes with a side behind its
-own reserve. Where it differs from `docs/DESIGN-PORTS-LIVE.md` section 1 (options O1 and O2, 8 December 2026), this page
-holds; section 1.2 says what changed and why. Section 14 lists review R1's findings and where each fix is written; the
-sections above carry the fixes. The founder's rule stands: the whole of it is read once before any of it is built.
+Status: a design on paper by one protocol designer, from `main` at `1e9f0a8`; revised the same day after review R1 (one
+reviewer, by reading and by its own scripts), from `562f130`, and after its second round R2, from `1ca8856`. Nothing
+compiled, run or sent to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. It is the paper
+of `docs/GOAL.md`'s fifth item of work ("5. Options") on the forms as they stand after token legs
+(`docs/DESIGN-TOKEN-LIVE.md`: T1 and T2 built, T2 run on testnet-10 in live run 40): positions of 183 bytes with both
+margins in them, and of 249 bytes with a side behind its own reserve. Where it differs from `docs/DESIGN-PORTS-LIVE.md`
+section 1 (options O1 and O2, 8 December 2026), this page holds; section 1.2 says what changed and why. Sections 14 and
+15 list the findings of review R1 and R2 and where each fix is written; the sections above carry the fixes. The
+founder's rule stands: the whole of it is read once before any of it is built.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -19,11 +20,11 @@ the manifests' (`contracts/artifacts/*/manifest.json`, m).
 Words: **the holder**, the side that holds an option and paid its premium; **the writer**, the side that wrote it; **a
 series**, a market, a call or a put, a strike **K** and a day **D**; **x** its premium a unit, **n** its units; **the
 day**, the grid time D, at its market's hour of the day (2.2); **the day note**, the committee's price of a market at a
-day, kept as an object, and **the day table**, the committee's object it is written from (2.8); **R**, a side's risk
-number (2.6); **L** and **U**, a row's price moved down and up by the rate a test uses; **the line**, how a held option
-is counted (2.6); **the base**, what a statement's bond is counted from (2.4). **P183-O**, the example throughout
-(PORTS-LIVE 1.3's): A holds a call of 10 units at K 10 and x 0.5; A brings 5 KAS of premium and 0.2 more, B brings 10
-and holds 15 after the match.
+day, kept as an object under the committee's id, and **the day table**, the committee's object that writes it (2.8);
+**R**, a side's risk number (2.6); **L** and **U**, a row's price moved down and up by the rate a test uses; **the
+line**, how a held option is counted (2.6); **the base**, what a statement's bond is counted from (2.4). **P183-O**, the
+example throughout (PORTS-LIVE 1.3's): A holds a call of 10 units at K 10 and x 0.5; A brings 5 KAS of premium and 0.2
+more, B brings 10 and holds 15 after the match.
 
 ## 0. The answer first
 
@@ -39,21 +40,25 @@ and holds 15 after the match.
 3. **One position, one risk number, netted.** A side is asked R: for each market, the worse of its two losses at L and
    at U, every leg priced at the same two prices by the ends' own arithmetic (futures, options it wrote) or along a line
    below its payoff that the holder fixes in the leg (options it holds: worthless or exercised); the markets summed. R
-   is the liquidation line, and, with the counter margins asked, the withdrawal's floor. With options the sum is concave
-   in the price, so its worst point over the move is one of the two ends: R was never below the worst loss (0 of 20,000
-   random groups; 0 of 3,000 more at every integer price; c). For futures alone it is never below the built rule and
-   above it by less than a sompi a unit; opposite legs of one market net. A covered call is asked 5 KAS where the built
-   gross rule asks 10, and 0.75 where it asks 11.5 at a price of 11.5 (2.6, 3.4).
-4. **The day's price is a note that stays, written from a table that stays.** Each market's days fall at an hour of the
-   day of its own, from its id. The roll writes a day table for each such hour that serves that one grid time, writes a
-   day note at every spend, and lives thirty days; members post their kept signatures at their markets' hours unasked;
-   anyone writes the day note. Holding a day table busy for its life costs 15,600 to 31,100 KAS (e), against 3.6 to 7.2
-   to hold an epoch table's window. No rule ends an option worthless where no note stands (2.8).
-5. **The 183 form first (O1): eight new scripts in the library and a new committee (its roll and a day table); no built
-   script of the library changes** (28,710 bytes by my reading, 53,211 at four times; e). R is computed once, by a
-   companion the ends are shown (`KpfBiRiskOption`). A mark in the fixed part (tag 38) keeps every built script that
-   opens a position off an option position; the four that take one unopened (an addition, a close by both, a hand-over,
-   taking an offered side) are wanted. **O2, merges: one script** (3,200; 5,119), which is where the netting pays (3).
+   is the liquidation line. The withdrawal's floor is the greatest of R, the maintenance's rate of what a side has
+   written and not yet ended, and the counter margin asked of it, so that no writer leaves with the premium while its
+   option is out of the money (review R2, N1). With options the sum is concave in the price, so its worst point over the
+   move is one of the two ends: R was never below the worst loss (0 of 20,000 random groups; 0 of 3,000 more at every
+   integer price; c). For futures alone it is never below the built rule and above it by less than a sompi a unit;
+   opposite legs of one market net. A covered call is liquidated at 5 KAS where the built gross rule asks 10, and 0.75
+   where it asks 11.5 at a price of 11.5; it keeps 5.75 where the asks summed keep 10.75 (2.6, 3.4).
+4. **The day's price is a note that stays, written by a table that stays.** Each market's days fall at an hour of the
+   day of its own, from its id. The roll writes a day table for each such hour that serves that one grid time and lives
+   thirty days; at every spend it writes itself a day note under the committee's id, which stays for good; members post
+   their kept signatures at their markets' hours unasked. Holding a day table busy for its life leaves 2.6 million KAS
+   of day notes behind (c), against 3.6 to 7.2 KAS of fees to hold an epoch table's window. Its members' stakes stay
+   chargeable as long as it lives (review R2, N2). No rule ends an option worthless where no note stands (2.8).
+5. **The 183 form first (O1): seven new scripts in the library and a new committee (its roll, a day table, a day note,
+   and an exit of thirty days); no built script of the library changes** (27,600 bytes by my reading, 51,050 at four
+   times; e). R is computed once, by a companion the ends are shown (`KpfBiRiskOption`). A mark in the fixed part (tag
+   38) keeps every built script that opens a position off an option position; the four that take one unopened (an
+   addition, a close by both, a hand-over, taking an offered side) are wanted. **O2, merges: one script** (3,200;
+   5,119), which is where the netting pays, after the futures markets it nets with have moved to the new committee (3).
 6. **The 249 form (O3)**: the holder behind its reserve first (four scripts; the reserve is not spent and owes nothing:
    the premium comes from the holder's order, the payoff goes into the reserve), then the writer behind (three more: a
    written call counted as a short row entered at K for the owner's withdrawal and at K + x for the floor and the gate,
@@ -70,9 +75,9 @@ and holds 15 after the match.
    10). A hedged side's whole liquidation is refused where any step restores, which a test of the deepest steps alone
    missed (review R1, M1: a cut of two to seven calls restores where nine does not).
 9. **The order** (10): O0 now, with no script (the series file, the market's hour, the model of R, the members' posts
-   at their markets' hours, a log of realized volatility); O1 after this page is read again, then a testnet run; O2;
-   O3a; O3b once the taker values options; both behind and a token leg beside an option leg later. Fourteen questions
-   for the founder, each with a recommendation (11).
+   at their markets' hours, a log of realized volatility); O1, the new committee first, then a testnet run; the futures
+   markets moved to the new committee; O2; O3a; O3b once the taker values options; both behind and a token leg beside
+   an option leg later. Sixteen questions for the founder, each with a recommendation (11).
 
 ## 1. What was there
 
@@ -146,7 +151,9 @@ PORTS-LIVE's O1 (three scripts, the built ends serving) does not hold as the cod
 
 - **A series** is a market's 201 bytes of terms (`docs/spec/forms.md`, "An order of a market's one book") and `i9(code)
   + i9(K) + i9(D)`: 228 bytes. `code` 3 a call, 5 a put; K above nothing, below the market's limit; D one of its
-  market's days.
+  market's days. The terms name the committee, so a series stands only on a market of a committee that writes day
+  tables (2.8): the new committee. No script can tell a committee's version from its id; the tool refuses a series on
+  any other, whose day could never be proved (review R2, N4; S16).
 - **A market's days.** D is a grid time at its market's hour of the day: `D mod 864,000 = 36,000 h`, h the first eight
   bytes of the market's id read as a number, modulo 24. 864,000 DAA (a day at ten a second), 36,000 (an hour) and 24
   are library numbers. Markets' days are spread over the day, so no two markets' notes need the same table at the same
@@ -198,14 +205,18 @@ the scale.
    the maintenance's rate of N_s where A's order asks 0 (L4: checked after the premium, a deep in-the-money write at K
    5, a price of 10 and x 5.1 would start at a due of 1.00 against R of 4.50; checked before it, at 6.05; c).
 4. **The counter margins are the built ones** (bytes 121 and 130): A's ask, what B keeps in a withdrawal, is A's order's
-   counter margin of N_s, and **nothing where it asks 0**, so that R alone is the writer's floor; B's ask, what A keeps,
-   is B's order's counter margin of N_s, nothing where it asks 0, and no more than A's `marginCap` of N_s. They are
-   floors and the least of a bond as built, and nothing else (review R1, H1).
+   counter margin of N_s, nothing where it asks 0; B's ask, what A keeps, is B's order's counter margin of N_s, nothing
+   where it asks 0, and no more than A's `marginCap` of N_s. They are floors and the least of a bond as built, and
+   nothing else (review R1, H1). An ask of nothing does not leave R alone as a writer's floor: the floor keeps the
+   maintenance's rate of N_s while the option stands (2.6, 4; review R2, N1).
 5. **The bond base** is written in the fixed part (2.5): the lesser of B's margin after the premium and A's `marginCap`
    of N_s (0: the maintenance's rate), the most A accepts to stake (review R1, M3). Every statement on the position, and
    its dispute, stakes twice the greatest of the base, the lesser margin and the counter margin asked of the stater, at
    the bond rate, 0.2 KAS at the least (S1). The tool's default `marginCap` for a holder's series order is 1,500 bp,
-   which on P183-O (N_s 105) leaves the base at B's 15.
+   which on P183-O (N_s 105) leaves the base at B's 15. The cap is the holder's alone and goes no lower than the
+   maintenance's rate (5.25 on P183-O: a bond of 1.05, break-even 0.935 against 0.833; c); the writer names no least
+   base, and sees the holder's cap before the match only where it takes the holder's resting order. That is how a
+   futures order's counter margins stand too, and it is said so at the order (review R2, L-a).
 6. **D** is one of its market's days (2.2), after both orders' landings: an order placed after its day is refused. Both
    orders' fee is 0. The limit is 10^14 or below; K below it; a put's x at most K, a call's at most the limit (L4).
    **Every push byte of the terms** (0, 9, ... 81) is `0x08` (review R1, L3: 2.5).
@@ -253,9 +264,13 @@ leg of M:
    its whole worth exercised on the worthless line (the built "kept whole"); how far it is out of the money on the
    exercised line. Less what the pot cannot pay s and not below nothing, as built.
 4. **R_s** is the sum of R_s(M) over the markets and of the lines' parts. A side is liquidated where its due (its margin
-   and its whole gain at the rows' prices) is below R_s at the liquidation's rate; a withdrawal's floor is the greater
-   of R_s at the line's rate and the counter margin asked of s, no more than its due, as the built floor with R in the
-   maintenance's place (review R1, H1).
+   and its whole gain at the rows' prices) is below R_s at the liquidation's rate. **A withdrawal's floor is the
+   greatest of R_s at the line's rate, W_s and the counter margin asked of s**, no more than its due, W_s being the
+   maintenance's rate of N_s summed over the unended options s wrote (review R1, H1; R2, N1). Without W_s a writer out
+   of the money withdraws its premium: P183-O's writer at a price of 9 has R of nothing at the line's rate (U is 9.495)
+   and would take all 15, then be liquidated at 9.6 (R 0.32 at 4.5 %) with the option closed at its worth exercised,
+   nothing, the holder getting 0.2 of its 5.2; with W_s it keeps 5.25 and takes 9.75 (c). R alone stays the
+   liquidation's line.
 5. **Near the day** (N68): within T of D, T the position's own statement life (its max delay, its dispute period and
    the longer of that period and `P_PRICE`: 2,500 DAA at the tool's terms, 4,100 with a period of 2,000), a held option
    counts on the worthless line whatever its leg says, so that no hedge that ends by the clock is credited while a
@@ -290,9 +305,10 @@ opposite leg), which the built gross rule does not.
 | the same | B, short and holding the call | 10; 11.5 | 5.00; 10.75 | 5.00; 10.75 | 10.00; 0 |
 | A long 10 at 10, and A holds a put at 9.5 | A | 9; 10; 11 | 9.50; 5.00; 5.50 | 9.50; 5.00; 5.50 | 0; 5.00; 15.00 |
 
-R is what a side is liquidated at, and its floor where the counter margins asked of it are below R (a series' order
-that asks 0 writes no counter margin: 2.4). The holder's loop sets the line that asks less by a withdrawal of its own,
-of no amount where it takes nothing out (a protective put: exercised below its strike, worthless well above it).
+R is what a side is liquidated at, and its floor where W_s and the counter margins asked of it are below R (4 above: a
+series' order that asks 0 writes no counter margin, 2.4, but W_s stays while the option stands). The holder's loop sets
+the line that asks less by a withdrawal of its own, of no amount where it takes nothing out (a protective put:
+exercised below its strike, worthless well above it).
 
 **The model** (c): 20,000 random groups of one to six legs (futures both ways, options written and held on either line,
 strikes from half to one and a half times the price, prices of 10^6 to 10^10 sompi a unit): R never below the worst
@@ -347,7 +363,10 @@ writing: 440.9 at 1,001).
   the side's own share. **A ticket that names an option leg has `after` at or after that leg's day**, which the option
   state scripts hold (the leg is shown in `xn`, its day is bound by `h`, which they rebuild; `KpfOfferPlaceBilateral`
   does not read `h`, so the binding is theirs: review R1, H2). A level on an option leg is refused, since it would fire
-  before the day; levels on a futures leg of a merged position fire parts.
+  before the day. A level on a futures leg of a position that holds an unended option fires a part only: one that
+  keeps nothing would fire a close, WRONG before the day. The tool refuses to place such a level, and an Executor's loop
+  judges a ticket's statement by the day's rule before it states it, as it judges any, since a close it stated before
+  D would cost it its bond (8.1; review R2, L-d).
 - **After the day** an option leg asks no maintenance and keeps nothing whole: its payoff is final and in the gain. A
   position whose legs have all ended takes no part (its notional is nothing): it is closed whole.
 - **A side's exit before the day** is its sale (`position exit --at`) or a close both sign; `position exit --now` is
@@ -360,30 +379,42 @@ writing: 440.9 at 1,001).
    `docs/RESEARCH-COMMITTEE-ONCHAIN.md` 2.1), as it posts on a dispute, and keeps it until a day note of it stands.
 2. **The day table** (`KpfDayTable`, of the committee; review R1, C1). The roll that writes the epoch tables of an epoch
    holding a day-hour time D (or the roll of the epoch after it, the roll one epoch back) writes beside them one day
-   table: the epoch's members, weights and quorum, **its window D alone**, its `attest` taken only beside
-   `KpfPriceWriteDay` (so that every spend of it writes a day note of D), **retired by anyone only thirty days after D**
-   (25,920,000 DAA, a library number). One a day-hour: 24 a day, 720 standing, each holding what an epoch table holds
-   (1 KAS, back to the roll's key at its retire). It is a change of the committee's roll and a new script of its family:
-   a new committee, as the roll one epoch back was (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 10).
-3. **The day note** (`KpfPriceWriteDay`, anyone): written beside a table's attest for that market and day (the day
-   table's, or an epoch table's while it stands), with the band as `KpfPriceWrite` writes it:
-   `blake2b(push8(39) + push(committee) + push(market) + push8(D) + push8(p) + push8(spread) + push8(lo) + push8(hi))`,
-   under the library's id in the fee pool's form, holding 1 KAS (as the vault note holds, for its storage mass:
-   TOKEN-LIVE S6), with no owner. `copy` writes another of the same state, so that two answers in one block each read
-   one.
+   table: the epoch's members, weights and quorum, **its window D alone**, **retired by anyone only thirty days after
+   D** (25,920,000 DAA, a number of the committee). One a day-hour: 24 a day, 720 standing, each holding what an epoch
+   table holds (1 KAS, back to the roll's key at its retire). It is a change of the committee's roll and new scripts of
+   its family: a new committee, as the roll one epoch back was (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 10). Anyone rolls;
+   a committee rolled by nobody for two epochs across D leaves D without a table, so each side's loop rolls in D's epoch
+   where no roll has (8.1; review R2, L-c).
+3. **The day note** (`KpfDayNote`, of the committee; review R2, N3): **written by the day table itself**, at every spend
+   of its `attest` (which takes nothing else), as an output under the committee's own id: a committee script sees an
+   output's script and value but not its covenant id, so a note it only asked to stand beside it could be written under
+   any genesis, or none, and its coin taken back. Its state, with the band as `KpfPriceWrite` writes it:
+   `blake2b(push8(39) + push(committee) + push(market) + push8(D) + push8(p) + push8(spread) + push8(lo) + push8(hi))`;
+   it holds 1 KAS (as the vault note holds, for its storage mass: TOKEN-LIVE S6), has no owner, and leaves its place
+   only written again as it was (`read`, which the price answer spends beside it) or beside a second of the same state
+   (`copy`, anyone's, so that two answers in one block each read one). An answer holds it by the leg's committee id
+   (33..66) and its script: no note under another id is read. No epoch table writes one.
 4. **Holding it busy.** A day table is one output; a writer that wants no note of D can chain spends of it (about 600
-   every ten minutes, review R1), but every spend writes a day note of a market whose day is D, signed by its quorum: a
-   market alone at its hour cannot be held at all, and one that shares its hour is held only by writing the others'
-   notes for thirty days, 15,600 to 31,100 KAS of fees at the floor (6,000 to 12,000 grams a send; e). The epoch tables'
-   window of the first writing was held for 3.6 to 7.2 KAS.
-5. **Who writes it**: any loop that holds an option of that market and day, and any member's, whichever first sees the
-   quorum's posts. Two notes of one day may stand; no price is RIGHT by one and WRONG by the other (the band's rule,
-   `docs/spec/forms.md`, "A price point and its note").
-6. **The answer of an ended price** (point 2i of an option row stated at or after D) is by the day note, shown and
+   every ten minutes, review R1), but every spend writes a day note of a market whose day is D, signed by its quorum and
+   holding 1 KAS under the committee's id for good: a market alone at its hour cannot be held at all, and one that
+   shares its hour is held only by writing the others' notes, 2.6 million KAS of them in thirty days (2,592,000 sends;
+   c), and fees. The epoch tables' window of the first writing was held for 3.6 to 7.2 KAS of fees.
+5. **Its signers stay chargeable while it lives** (review R2, N2). A signature says no time of signing; a stake leaves
+   `exitDaa` after the last epoch its member sat in (72,000 DAA, two hours, as built). So a quorum of D's members gone
+   for two hours could sign another price of D with nothing to lose and spend the day table for a second note, under
+   which a statement right by the first is WRONG, and the first answer to land decides. **The new committee's `exitDaa`
+   is the day table's life and two epochs at the least, 25,926,000 DAA**, for a member that leaves and for one whose
+   seat is taken alike (both leave by `KpfExit` at `exitDaa`), and its roll writes no day table that would outlive it: a
+   second price of D is then two prices of one time from stakes still under the committee, which `member forfeit`
+   charges. Told to members: a seat binds its stake thirty days past its last epoch.
+6. **Who writes it**: any loop that holds an option of that market and day, and any member's, whichever first sees the
+   quorum's posts, by spending the day table. Two honest notes of one day may stand; no price is RIGHT by one and WRONG
+   by the other (the band's rule, `docs/spec/forms.md`, "A price point and its note").
+7. **The answer of an ended price** (point 2i of an option row stated at or after D) is by the day note, shown and
    written again in the answer's transaction: a stater of either side's key held to the spread in its favour (by the
    code) and to g against it, a stranger to the spread both ways, as built. An unended option's price (a liquidation
    before the day) is answered by a citation of the statement's own time, as any price.
-7. **Where no day note stands** (the members holding the quorum silent for the day table's thirty days), no ended price
+8. **Where no day note stands** (the members holding the quorum silent for the day table's thirty days), no ended price
    of that day can be answered: a loser disputes every close, and each lapses with both bonds back. **No rule ends the
    option worthless**: that pays the writer the whole payoff for a silence, which the first writing's fallback did and
    which made holding the table worth its cost (review R1, C1). The ways out are a close both sign and the sale of a
@@ -402,14 +433,14 @@ writing: 440.9 at 1,001).
 | `KpfOrderMatchOption` | `KpfOrderMatch` 3,022 | the series' 228 bytes; A the holder; the premium out of A's share (refused where short) into B's margin; B's share before it at least A's counter margin of N_s; the asks of 2.4, nothing for 0; the base, capped by A's `marginCap`; D a day of the market's hour, after both landings; no fee; the limit, K and x bounded; the terms' push bytes; the 138-byte leg; the mark | 3,820 | 6,222 |
 | `KpfBiStateOption` | `KpfBiState` 3,858 | the mark and the base; N the greater of the two notionals (parts, steps); a withdrawal of no amount; f no more than the proportional (its cap held by the answer); the called mark refused; a ticket naming a leg of 111 or 138 bytes, `after` at or after an option leg's day; the bond of 2.4, 5 | 4,350 | 5,858 |
 | `KpfBiAnswerRowOption` | `KpfStmtAnswerRow` 2,871 | a 138-byte leg; the option arithmetic without the 171 rule of the holder's side alone; the day's rules, the called mark's exception; an ended row (no notional, nothing kept whole); the tail in the second chain, the line changed only in the holder's own withdrawal (the moving part shown) | 3,520 | 5,471 |
-| `KpfBiAnswerPriceOption` | `KpfBiAnswerPrice` 1,764 | the mark and the base; legs of 111 or 138 bytes; the favour by the code; an ended row by the day note; a moving part of 183 or 249 bytes (O3) | 2,510 | 4,764 |
-| `KpfBiRiskOption` | an answer's head of `KpfBiAnswerClose`, about 1,000 | the companion (review R1, M4): shown the statement and the legs, held to the root and the rows; one price a market and a day; R of both sides at both rates; of a cut, the stepped side's R after u and u - 1 and the stater's after u; of a whole liquidation, the search of 2.7; of 183 or 249 bytes. Writes nothing: its head holds the change's hash and those numbers, which the ends read and hold, as a citation's head is read | 5,100 | 17,400 |
+| `KpfBiAnswerPriceOption` | `KpfBiAnswerPrice` 1,764 | the mark and the base; legs of 111 or 138 bytes; the favour by the code; an ended row by the day note, held by the leg's committee id; a moving part of 183 or 249 bytes (O3) | 2,510 | 4,764 |
+| `KpfBiRiskOption` | an answer's head of `KpfBiAnswerClose`, about 1,000 | the companion (review R1, M4): shown the statement and the legs, held to the root and the rows; one price a market and a day; R of both sides at both rates; W of both sides (R2, N1); of a cut, the stepped side's R after u and u - 1 and the stater's after u; of a whole liquidation, the search of 2.7; of 183 or 249 bytes. Writes nothing: its head holds the change's hash and those numbers, which the ends read and hold, as a citation's head is read | 5,250 | 18,000 |
 | `KpfBiAnswerCloseOption` | `KpfBiAnswerClose` 4,077 | the mark and the base; the companion's head in place of the notional and the whole's refusal; ended options; the fee on the greater gross notional | 3,900 | 5,277 |
-| `KpfBiAnswerWithdrawOption` | `KpfBiAnswerWithdraw` 3,858 | the mark and the base; the floor and the other side's line by the companion's R; a withdrawal of no amount; a part of an option leg only from D; a step's least u; f capped | 4,250 | 5,458 |
-| `KpfPriceWriteDay` | `KpfPriceWriteExpiry` 761 | the band; a day of the market's hour; tag 39; 1 KAS; `copy`; beside a day table or an epoch table | 1,260 | 2,761 |
-| **O1, the library** | | eight new; no built script of the library changes | **28,710** | **53,211** |
-| `KpfDayTable` (the committee's) | `KpfEpochTable` 3,249 | a window of one time; its attest only beside `KpfPriceWriteDay` (the day note's output held); its retire thirty days after D | 3,600 | 4,649 |
-| `KpfCommittee.roll` (changed) | `KpfCommittee` 16,796 | the day table of each day-hour time of its epoch, or of the epoch before it | +300 | +1,200 |
+| `KpfBiAnswerWithdrawOption` | `KpfBiAnswerWithdraw` 3,858 | the mark and the base; the floor of R, W and the ask, and the other side's line, by the companion's head; a withdrawal of no amount; a part of an option leg only from D; a step's least u; f capped | 4,250 | 5,458 |
+| **O1, the library** | | seven new; no built script of the library changes | **27,600** | **51,050** |
+| `KpfDayTable` (the committee's) | `KpfEpochTable` 3,249 | a window of one time; its attest writing the day note under the committee's id, in its state's form; its retire thirty days after D | 3,700 | 5,049 |
+| `KpfDayNote` (the committee's) | new | the day note: `read` (written again as it was) and `copy`; no owner, no retire | 450 | 1,800 |
+| `KpfCommittee.roll` (changed) | `KpfCommittee` 16,796 | the day table of each day-hour time of its epoch, or of the epoch before it, only where `exitDaa` outlasts it; `exitDaa` of 25,926,000 a parameter of the new committee's genesis | +350 | +1,400 |
 
 **Stacks and bytes** (e): the review judged the first writing's two ends 1.5 to 2 times low, each computing R three
 times or more (review R1, M4). Here R is computed once, by the companion, and the ends stay near the built ones (121
@@ -458,14 +489,16 @@ counts summed, the bases summed; **the counter margins summed by a merge of one 
 greater of the two by a merge both sign** (each side then agrees to net what it asked of the other); the built merge's
 rules of signatures, parity and cooldowns; across markets only where both positions carry the mark (the founder's
 decision 2 of 3 December 2026). **3,200 bytes by my reading, 5,119 at four times.** No net is needed: R sets a market's
-legs against each other without setting them off.
+legs against each other without setting them off. **Legs of one market and one committee are netted**; the futures
+positions an option position merges with must be of a market of the new committee (2.2), so before O2 the futures
+markets that options stand on move to it (10; review R2, N4).
 
 A merge never puts a side below its line where it stood in both positions: R of the sum is at most the sum of the R's
 (the greater of two sums is at most the sum of the greater of each), and the margins add. **What it gives** (2.6's
-table): the covered call's liquidation line halved (5 KAS against 10), and its withdrawal's floor too where the counter
-margins asked are below R: series' orders that asked 0 bring none, and the futures position brings its own (5, the
-maintenance at its match), so the floor is 5, not the 10.75 the first writing's rule gave; a merge of one key leaves
-asks summed and so keeps more (review R1, H1).
+table; c): the covered call (A long 10 futures at 10, wrote 10 calls at 11, x 0.5) is liquidated at 5 KAS against
+10, and keeps 5.75, W_A of N_s 115, against the 10.75 of the asks summed (the futures position's 5 and the call's 5.75);
+at a price of 11.5 its R is 1.325 at the line's rate and it still keeps 5.75 (review R1, H1; R2, N1). A merge of one
+key leaves the counter margins summed and so keeps more.
 
 ## 4. The 249 form (step O3)
 
@@ -488,7 +521,9 @@ of it for a held option (the premium is the order's coins, so no premium overpai
   beside `BEHIND_LEAST`; the position of 249 bytes names that reserve at A; the premium moves into B's margin. The
   reserve is not spent: it owes nothing and risks nothing, so neither the rest nor the quiet of the exposure rule
   applies. **Its `end`**: a series' order that names a reserve is ended by anyone from its expiry, its coins to its
-  owner, as `KpfOrderMatchBehind.end` ends a market's (review R1, M5).
+  owner, as `KpfOrderMatchBehind.end` ends a market's (review R1, M5), and by its owner's signature before that: at any
+  time for a holder's order (O3a: no reserve is spent, so no exposure rule holds it firm), and for a writer's order
+  from the end of the minute and more the exposure rule keeps it open to anyone (O3b) (review R2, L-b).
 - **The end** (`KpfBiAnswerCloseOptionBehind`): the writer in the position is measured by R with its whole gain (RE-2),
   liquidated by the holder's key, closes by its own from the day; the holder behind is never liquidated and closes from
   the day. Its note brings what the writer pays (the payoff, a liquidation's fee) into the holder's reserve as coins: a
@@ -530,14 +565,14 @@ of it for a held option (the premium is the order's coins, so no premium overpai
 
 | Script (new) | From (bytes, m) | Step | What it adds | Mine | Four times |
 |---|---|---|---|---|---|
-| `KpfOrderMatchBehindOption` | `KpfOrderMatchBehind` 4,594 | O3a | O1's match on 249 bytes; the holder behind paying from its order, no take; the writer behind through `KpfResTakeOption`; `end` of a series' order naming a reserve | 5,600 | 8,594 |
+| `KpfOrderMatchBehindOption` | `KpfOrderMatchBehind` 4,594 | O3a | O1's match on 249 bytes; the holder behind paying from its order, no take; the writer behind through `KpfResTakeOption`; `end` of a series' order naming a reserve, by anyone from its expiry and by its owner before it | 5,700 | 8,994 |
 | `KpfBiStateOptionBehind` | `KpfBiStateLegsBehind` 4,577 | O3a | the mark and the base on 249 bytes; N the greater notional; the holder's note of no legs; the called mark where shown the writer's reserve called | 5,100 | 6,657 |
 | `KpfBiAnswerCloseOptionBehind` | `KpfBiAnswerCloseLegsBehind` 5,204 | O3a | the companion's R for the side in the position with its whole gain; the note's coins and ask; ended options | 5,600 | 6,804 |
 | `KpfBiAnswerWithdrawOptionBehind` | `KpfBiAnswerWithdrawBehind` 4,322 | O3a | the writer in the position by the companion's R; the holder's mark in the position (O3b) | 4,900 | 6,642 |
 | `KpfResTakeOption` | `KpfResTakeLeg` 3,771 | O3b | the series' row; the floor and the gate by the code; the premium in | 4,400 | 6,287 |
 | `KpfBiApplyWithdrawOptionBehind` | `KpfBiApplyWithdrawBehind` 6,678 | O3b | the holder's mark applied out of the writer's reserve | 7,300 | 9,166 |
 | `KpfResApplyLeftOption` | `KpfResApplyLeftBilateral` 4,760 | O3b | a written option leaving its reserve | 5,300 | 6,920 |
-| **O3** | | | seven new; O1's row and price answers, the companion and the day note serve both forms; `KpfResWithdrawBilateral` unchanged | **38,200** | **51,070** |
+| **O3** | | | seven new; O1's row and price answers and the companion serve both forms, as the committee's day note does; `KpfResWithdrawBilateral` unchanged | **38,300** | **51,470** |
 
 ## 5. With the rest
 
@@ -565,14 +600,19 @@ by a step and summed by a merge, so nothing either side adds later moves it: a w
 its holder must post to dispute it. At the match the writer raises it only to the holder's cap: on the review's deep
 out-of-the-money call (K 20, a price of 10, x 0.01, n 1,000: a premium of 10 KAS) a writer's 1,010.5 makes a bond of
 202 KAS under the tool's default cap of 1,500 bp (3,001.5); a holder that will not post that much sets its cap lower,
-and a writer sees the cap before it matches. The counter margins stay floors and nothing more: the holder's floor is
-its R and what the writer asked of it, so it withdraws its least and changes its line.
+as low as the maintenance's rate of N_s. The cap is the holder's alone: on P183-O a cap of 0 makes the base 5.25, the
+bond 1.05 and the break-even 0.935 (c); the writer names no least, and sees the cap before the match only where it
+takes the holder's order, as with a futures order's counter margins (review R2, L-a). The counter margins stay floors
+and nothing more: the holder's floor is its R and what the writer asked of it, so it withdraws its least and changes its
+line; the writer's keeps W besides (S17).
 
-**S2, the day's evidence** (review R1, C1). A day note is written from a day table that serves D alone for thirty days
-and writes a day note at every spend (2.8): denying it means writing other markets' notes of the same hour for thirty
-days (15,600 to 31,100 KAS, e), and is impossible for a market alone at its hour. Members post at their markets' hours
-and each side's loop writes the note. Where no note stands, the position waits for a close both sign; no rule pays a
-side for a silence (2.8, 7). How often a note is written in its first minutes on a node is O0's first measure.
+**S2, the day's evidence** (review R1, C1; R2, N2 and N3). A day note is written by a day table that serves D alone for
+thirty days and writes a note under the committee's id at every spend (2.8): denying it means writing other markets'
+notes of the same hour, 1 KAS each kept for good, 2.6 million KAS in thirty days (c), and is impossible for a market
+alone at its hour. Its signers' stakes stay under the committee as long as it lives, so a second price of D is charged.
+Members post at their markets' hours and each side's loop writes the note, and rolls where nobody has. Where no note
+stands, the position waits for a close both sign; no rule pays a side for a silence (2.8, 8). How often a note is
+written in its first minutes on a node is O0's first measure.
 
 **S3, an exercise before the day.** A close, or a part that cuts an option, stated before D is WRONG at the option row,
 which the other side's loop disputes (2.7), whoever states it, through a ticket or not; the one exception is a called
@@ -631,35 +671,46 @@ every ticket naming an option leg has `after` at or after its day.
 **S15, the stater's margin on the cut** (review R1, L5): capped at the stater's surplus after the cut (2.7), so a step
 never leaves its stater below its line by what it was paid.
 
+**S16, the committee of a series** (review R2, N4). The terms name the committee; a series on a committee that writes no
+day tables could never prove its day, and no script can tell a committee's version from its id. The tool refuses such
+a series, and the futures markets options stand on move to the new committee before O2 (10): a leg's market and
+committee together make the market R nets.
+
+**S17, the writer's floor** (review R2, N1). R covers a move of the rate and nothing of an option's worth beyond it, so
+a writer far out of the money at R alone could withdraw its premium and leave the holder an option that a liquidation
+then closes at nothing. W, the maintenance's rate of what it wrote, stays in its floor until the option ends (2.6, 4).
+
 ## 7. Economics
 
 - **Who pays what.** The holder pays the premium, a price the two orders agree at the match; it gets the payoff at the
   day. The writer is paid the premium and pays the payoff. Bonds are returned; an Executor's close through a ticket is
   paid the ticket's fee out of the side's share. Nobody is paid for a role (principle 5).
-- **Capital.** The writer keeps R, about 5.5 % of the underlying's notional at the money and nothing far out of it
-  (2.6), and what the holder's order asked of it; the holder locks its premium and a least, and posts a bond in coins
-  when it states or disputes, at most twice its cap at the bond rate (S1; review R1, M3). Merged with futures of its
-  market (O2), a covered call or a protective put is liquidated at half or less, and keeps half or less where the
-  counter margins asked are below R (3.4).
+- **Capital.** The writer is liquidated at R, about 5.5 % of the underlying's notional at the money and nothing far out
+  of it (2.6), and keeps in a withdrawal the greatest of R, W (5 % of N_s: 5.25 on P183-O) and what the holder's order
+  asked of it (review R2, N1); the holder locks its premium and a least, and posts a bond in coins when it states or
+  disputes, at most twice its cap at the bond rate (S1; review R1, M3). Merged with futures of its market (O2), a
+  covered call is liquidated at 5 against 10 and keeps 5.75 against 10.75 (3.4).
+- **The members** (review R2, N2): a seat of the new committee binds its stake thirty days and two epochs past its
+  last epoch, not two hours.
 - **Sizes against the measure** (1 kB reasonable, over 3 kB large; e, from the measured futures path,
   `docs/DESIGN-OPEN.md` "Why paper first", and the token's, TOKEN-LIVE "As built, T1"): a match about 5.1 kB (futures
-  4.4, m); a close stated about 5.7 kB (a futures close about 5.4, e: its script and about 1.5 kB); the apply 2.7 kB
-  (m, as built); the end answered about 10 kB with its companion; an ended price answered from the day note about 4 kB,
-  an unended one with a citation about 8.6 kB (the token's, m); a day note about 6 kB (`KpfPriceWrite`'s note 5.8 to
-  6.1, m). Every one is above 1 kB and most above 3 kB, as is every operation of the live forms: the measure is matter
-  H, left by decision to the last phase. An option's undisputed life (match, close, apply) is about 13.5 kB against a
-  futures position's 12.5: about 8 % more.
+  4.4, m); a close stated about 5.7 kB (a futures close about 5.4, e: its script and about 1.5 kB); the apply 2.7 kB (m,
+  as built); the end answered about 10 kB with its companion; an ended price answered from the day note about 4 kB, an
+  unended one with a citation about 8.6 kB (the token's, m); a day note written by its day table about 6 kB
+  (`KpfPriceWrite`'s note 5.8 to 6.1, m). Every one is above 1 kB and most above 3 kB, as is every operation of the live
+  forms: the measure is matter H, left by decision to the last phase. An option's undisputed life (match, close, apply)
+  is about 13.5 kB against a futures position's 12.5: about 8 % more.
 - **Fees** (e, at the relay floor, 100 sompi a gram): about 0.01 KAS an operation; about 0.03 KAS an undisputed option.
 - **The committee** (c): one post a member a market a day, 0.0018 to 0.0036 KAS each
   (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 0): 2.0 to 3.9 KAS a year a market with three members, 9.9 to 19.7 with
   fifteen. A disputed price, 0.05 to 0.09 KAS as for any. The day tables: 720 standing, 720 KAS kept by the rollers and
   returned at each retire (c).
-- **The day note**: about 0.006 KAS and 1 KAS kept for good, once a market a day where an option of that day is open:
-  365 KAS a year a market with options every day (question 6).
+- **The day note**: about 0.006 KAS and 1 KAS kept for good under the committee's id, once a market a day where an
+  option of that day is open: 365 KAS a year a market with options every day (question 6).
 - **The library** (c, the tool's rule of 4 x 10^12 grams over 450,000 an output): 64 names and 74 outputs now, 7 KAS a
-  copy (m: TOKEN-LIVE, "As built, T2"); with O1, 72 and 82, 8 KAS (410,000 grams); with O2, 73, 8 KAS; with O3, 80 and
-  90, 8 KAS (450,000 grams, 720 KAS kept). Within a block's 500,000 grams throughout. The day table is the committee's,
-  not the library's.
+  copy (m: TOKEN-LIVE, "As built, T2"); with O1, 71 and 81, 8 KAS (405,000 grams); with O2, 72, 8 KAS; with O3, 79 and
+  89, 8 KAS (445,000 grams, 712 KAS kept). Within a block's 500,000 grams throughout. The day table and the day note are
+  the committee's, not the library's.
 
 ## 8. Duties
 
@@ -670,14 +721,17 @@ never leaves its stater below its line by what it was paid.
    liquidate or step the other side below its line by R at the market's grid reading (job liquidate), stepping where a
    step restores; withdraw a writer's margin above its floor where its owner says (job keep); set the holder's line
    that asks less by a withdrawal of no amount; **add coins before D - T** where a held option's credit lapses there and
-   would leave its side below its line (review R1, L6).
+   would leave its side below its line (review R1, L6). An Executor's loop states no close through a ticket of a
+   position with an unended option before its day, whatever level fired (review R2, L-d).
 2. **Orders of a series**: place them with an expiry before D; cancel or end them at it (job `days`).
-3. **At the day**: where no day note of a market and day it holds stands once the members' posts reach the quorum, write
-   it from the day table (job `days`); close its option positions at the first grid time at or after D, by its own key
-   or, for others, through their tickets.
-4. **After the day**: answer a disputed ended price from the day note; apply what stood; drop ended options from a
+3. **In D's epoch**: where no roll has written D's day table by the epoch's middle, roll the committee (a roll costs
+   0.023 to 0.055 KAS: `docs/RESEARCH-COMMITTEE-ONCHAIN.md` 3; review R2, L-c).
+4. **At the day**: where no day note of a market and day it holds stands once the members' posts reach the quorum, write
+   it by spending the day table (job `days`); close its option positions at the first grid time at or after D, by its
+   own key or, for others, through their tickets.
+5. **After the day**: answer a disputed ended price from the day note; apply what stood; drop ended options from a
    merged position by a withdrawal.
-5. **On the 249 form**: the holder in the position marks its gain out of a writer's reserve near the floor (O3b); the
+6. **On the 249 form**: the holder in the position marks its gain out of a writer's reserve near the floor (O3b); the
    reserve's owner's loop takes its writer's orders off the market as for futures; the taker values a writer's order
    behind a reserve before taking it (O3b).
 
@@ -688,8 +742,11 @@ never leaves its stater below its line by what it was paid.
    it until a day note of it stands.
 3. Answer disputes from posts as now, including the price of an unended option.
 4. **Roll every epoch**, so that each day-hour time has its day table (a roll that jumps past an epoch and the one after
-   it leaves that hour's day without one); the roll one epoch back is built.
+   it leaves that hour's day without one); the roll one epoch back is built. Each side's loop rolls too where nobody has
+   (8.1, 3).
 5. Optionally, write the day note: any member's loop may, as any loop.
+6. **Keep its stake under the committee thirty days and two epochs past its last epoch**, as the new committee's exit
+   holds it, whether it left or its seat was taken (2.8, 5).
 
 ## 9. Tests to write
 
@@ -703,12 +760,14 @@ committee's in its own crate's tests):
 | The day's rules: a close before D WRONG at the option row, by a side's key, a stranger's through a ticket with `after` before D (refused by the state) or a friend's key; a part of the option before D WRONG; a step and a withdrawal of no amount before D RIGHT; a close at and after D RIGHT at its day's price; an ended price other than the day note's WRONG; the called mark refused by the 183 state and by the 249 state without a called reserve, taken with one (O3b) | `day_rules`, `called_mark` |
 | R: every row of 2.6's table and 3.3's to the sompi, each line a sompi off WRONG; the thresholds 10.90/10.91 and 11.00/11.01; the review's rounding cases (1,001 to 1,033 sompi a unit) never below the worst; futures alone never below the built rule; the two lines; no credit within the position's T of D; one price a market and one a day, two prices WRONG; ended rows of two days at two prices RIGHT; legs of one market apart counted apart; 20,000 random positions of up to six legs against a brute grid, never below | `risk_*`, `risk_model` |
 | Steps and the whole's refusal: 3.3's step of four units, three not restoring, five not least; the review's hedged side (cuts of two to seven calls restore, the deepest steps do not): its whole liquidation WRONG and a step of two RIGHT; a whole liquidation RIGHT where no step restores; the stater's f capped (2.7's case); a gap | `steps_*` |
-| The bond: either side's statement and its dispute at twice the base; a writer's addition after the match moving no bond; the base capped by the holder's `marginCap` (the review's deep out-of-the-money call); a step scaling it, a merge summing it | `bond_*` |
-| The day table and note: the roll writing a day table at each day-hour time; its attest refused for another time and without the day note's output; a chain of spends each writing a day note; the retire refused before thirty days; a note written beside an epoch table too; copied; read by the price answer | `day_table_*`, `day_note_*` |
-| Tickets: an Executor's close from D through a ticket naming the option leg, its fee from the side's share; a level on an option leg refused | `ticket_day` |
+| The bond: either side's statement and its dispute at twice the base; a writer's addition after the match moving no bond; the base capped by the holder's `marginCap` (the review's deep out-of-the-money call), and at a cap of 0 at the maintenance's rate (5.25 on P183-O); a step scaling it, a merge summing it | `bond_*` |
+| The writer's floor (R2, N1): P183-O's writer at a price of 9 withdrawing 9.75 and refused 9.76 (W 5.25 where R is nothing); the covered call keeping 5.75 at 10 and at 11.5; W gone once the option has ended | `floor_*` |
+| The day table and note (the committee's): the roll writing a day table at each day-hour time, and none where `exitDaa` is shorter than its life; its attest refused for another time, and taken only with the day note written under the committee's id in its form; a chain of spends each leaving a note of 1 KAS that nothing takes back; the retire refused before thirty days; `read` and `copy`; a note of the same state under another genesis, or none, not read by the price answer | `day_table_*`, `day_note_*` |
+| The exit (R2, N2): a member that leaves and one whose seat is taken each released at 25,926,000 DAA after its last epoch, not before; two prices of D from such a member charged by `member forfeit` within the day table's life | `exit_*` |
+| Tickets: an Executor's close from D through a ticket naming the option leg, its fee from the side's share; a level on an option leg refused; a close level on a futures leg of a position with an unended option refused by the tool, and a close through it before D WRONG (R2, L-d) | `ticket_day` |
 | The line: changed by the holder's own withdrawal of no amount, refused in another's, held to the worthless line near the day | `line_*` |
 | O2: merges of futures and option positions; 2.6's covered call and protective put; asks summed by one key and the greater by both; a merge that never puts a side below its line (4,000 random pairs) | `merge_*` |
-| O3: each cell's entry, end, steps and notes; a series' order naming a reserve ended at its expiry; a written call's keep (limit - K) n by the built withdrawal; the floor at K + x; the holder's mark; a called writer's reserve closed by anyone before the day | `behind_*` |
+| O3: each cell's entry, end, steps and notes; a series' order naming a reserve ended at its expiry, a holder's taken back by its owner at any time and a writer's only after its open minute (R2, L-b); a written call's keep (limit - K) n by the built withdrawal; the floor at K + x; the holder's mark; a called writer's reserve closed by anyone before the day | `behind_*` |
 | Sizes, stacks (each within 230 of 244, the companion first) and masses of every operation | `sizes_and_masses` |
 
 At the command line (`crates/kpf-cli/tests/options_cli.rs`): a series file; `order place --series` (its expiry, its
@@ -716,22 +775,28 @@ cap), `buy` and `sell --series`, `book --series`; `position show` (the payoff at
 `position close` refused before D and taken at it; `position exit --at` before D and `--now` refused; `day write`;
 `statement answer` of an ended price from a day note; the loop's `days` job (orders cancelled or ended at their expiry,
 the day note written, positions closed), its disputes of an early close, its step of a writer where a step restores,
-its line set by a withdrawal of no amount, its coins added before D - T; `member run` posting at its markets' hours;
-`committee roll` writing day tables.
+its line set by a withdrawal of no amount, its coins added before D - T, its roll in D's epoch where nobody rolled;
+`member run` posting at its markets' hours; `committee roll` writing day tables; a series on an old committee refused.
 
 ## 10. The order of steps, and whether to build now
 
-**Recommended: read this page once more, then O0 at once and O1 after.** Token legs ran on a node (T2, live run 40), so
-nothing else waits.
+**Recommended: O0 at once; O1 after this page is read once more**, the reviewer's verdict after R2 (O0 may start; O1
+once N1 and N2 are on paper, which they now are; N3 decided before the roll and the day table are written, which it
+now is: the day note is the committee's). Token legs ran on a node (T2, live run 40), so nothing else waits.
 
 - **O0, now, no script**: the series file, the market's hour and `book --series` from orders' payloads; the model of R
   in Rust (`kpf_protocol::options`) with the companion's search and its random tests against a brute grid; the members'
   posts at their markets' hours and a note written by `KpfPriceWrite` as a stand-in on testnet-10, to measure how soon
   one is written; a log of each market's realized volatility (O3b's taker).
-- **O1**: the new committee (the roll and `KpfDayTable`), then the eight scripts of 3.1, the model, builders, commands,
-  the loop's and members' duties, the engine's and command line's tests; then a testnet run: a series matched, a close
-  at the day answered from the day note, a lie of D's price disputed and answered, a writer's step and whole
-  liquidation, an Executor's close through a ticket.
+- **O1**: the new committee first (the roll, `KpfDayTable`, `KpfDayNote`, `exitDaa` of thirty days and two epochs; its
+  members joining it), then the seven scripts of 3.1, the model, builders, commands, the loop's and members' duties, the
+  engine's and command line's tests; then a testnet run: a series matched, a close at the day answered from the day
+  note, a lie of D's price disputed and answered, a writer's step and whole liquidation, an Executor's close through a
+  ticket.
+- **Before O2, the migration** (review R2, N4): each futures market options stand on gets its book on the new committee
+  (the same market's terms with the new committee: a new book). The tool lists the new book and takes no new order on
+  the old; the members serve both committees until the old one's positions have ended; positions are not moved (a
+  position's terms are its own), but closed and entered again by their sides where they want them netted.
 - **O2**: the merge (3.4) and its tests; a run of a covered call and a protective put.
 - **O3a**: the holder behind its reserve (4.2), four scripts; a run.
 - **O3b**: the writer behind its reserve (4.3), three scripts, once O0's volatility log gives the taker a value; a run.
@@ -755,14 +820,17 @@ option should be matched whose day cannot be proved.
 3. **A held option counted along a line its holder fixes by its own statement (worthless or exercised)?** Recommended:
    yes: safe at every price, no choice for a liquidator, no cliff (2.6).
 4. **The premium into the writer's margin at once; the counter margins as built; the bond counted from a base written
-   apart at the match and capped by the holder's order?** Recommended: yes, all three (2.4; review R1, H1 and M3).
+   apart at the match and capped by the holder's order alone?** Recommended: yes, all three (2.4; review R1, H1 and M3;
+   R2, L-a), the cap's effect said at the order.
 5. **Each market's days at an hour of its own, and a day table written by the roll for each such hour, serving that time
    alone for thirty days: a new committee?** Recommended: yes (2.8; review R1, C1). An hour's slots keep the standing
    day tables at 720; a slot an epoch would spread markets further at 8,640.
-6. **The day note kept for good, 1 KAS a market a day, with no owner?** Recommended: yes. A take-back after 90 days was
-   weighed: it saves the coin and makes every settlement later than that unanswerable.
+6. **The day note a committee object written by its day table, kept for good, 1 KAS a market a day, with no owner?**
+   Recommended: yes (2.8, 3; review R2, N3). A note the library writes beside the table was the first choice and is
+   refused: the table cannot see the id it is written under. A take-back after 90 days was weighed: it saves the coin
+   and makes every settlement later than that unanswerable.
 7. **No rule that ends an option worthless where no day note stands; the close by both meanwhile; and the committee's
-   general fallback, when built, unwinding an option (its premium back)?** Recommended: yes, told at the match (2.8, 7).
+   general fallback, when built, unwinding an option (its premium back)?** Recommended: yes, told at the match (2.8, 8).
 8. **A match after the day left to the order's owner (an expiry before the day; its loop cancelling, anyone refunding
    or ending it)?** Recommended: yes; no script can refuse it (S4).
 9. **Side A the holder, as on every book, with N the greater notional in the option scripts?** Recommended: yes.
@@ -776,6 +844,12 @@ option should be matched whose day cannot be proved.
     Recommended: yes; the ticket placed with the position by the tool, `after = D` and no level on the option.
 14. **A merge of one key sums the counter margins as built, a merge both sign keeps the greater of each?** Recommended:
     yes (3.4): what a side asked of the other is netted only with that side's signature.
+15. **A writer keeps the maintenance's rate of what it wrote (W) in every withdrawal until the option ends, beside R and
+    what was asked of it?** Recommended: yes (2.6, 4; review R2, N1): R alone let a writer out of the money take its
+    premium and leave the holder nothing.
+16. **The new committee's exit of thirty days and two epochs, and the futures markets options stand on moved to it
+    before O2?** Recommended: yes, both (2.8, 5; 10; review R2, N2 and N4). Members' stakes are bound a month past their
+    seats; a market's old book ends by its positions ending, none moved by script.
 
 ## 12. Not goals
 
@@ -797,6 +871,8 @@ option should be matched whose day cannot be proved.
   both forms, from nothing); then the match (`KpfOrderMatch` once asked 245 of 244 places); then the committee's roll,
   already the largest script of the committee (16,796 bytes, m).
 - Whether members post at their markets' hours and roll every epoch, and how soon a day note is written on a node (O0).
+- Whether members accept a stake bound a month past their seats, and how many leave the committee for it.
+- How long the old committee must be served beside the new one before its futures positions have ended.
 - Whether series find holders and writers on testnet, which strikes and days they ask, and what caps holders set.
 - Whether a realized volatility of a market's own grid prices is a fair enough value for O3b's taker.
 - Whether a node relays a match of about 5 kB and an end answered with its companion of about 10 kB at the floor fee.
@@ -832,3 +908,35 @@ the hour (24 slots), not by the epoch (288), so that 720 day tables stand and no
 still crowd one table, which the every-spend-writes-a-note rule makes costly rather than cheap (question 5). It asked
 for a cap in the holder's order; the order form is unchanged, so the cap is its `marginCap`, read for a series' holder
 as the most the holder is held to as counter margin or as the base of its bonds. Nothing in the review was found wrong.
+
+Two of these fixes were themselves corrected by R2 (section 15): H1's floor of "R or the counter margin" (N1: the
+writer's floor keeps W) and C1's cost of holding a day table, which a note the library writes beside the table did not
+bear (N3: the note is the committee's and stays). The table above is kept as R1's record.
+
+## 15. Review R2 and what changed (12 December 2026)
+
+The same reviewer read the revision (`1ca8856`) and confirmed the fixes of L1, L2, M1, L3, L4, L5, H2, the merge's
+asks, M2 and M5. Its verdict: O0 may start now; O1 after N1 and N2 are on paper; N3 decided before the new roll and the
+day table are written. Each new finding, and where its fix now stands:
+
+| Finding | What it found | Fix | Where |
+|---|---|---|---|
+| N1 (high) | "An order asking 0, no floor" left R alone as a writer's floor: P183-O's writer at 9 (R nothing at the line's rate) takes all 15, is liquidated at 9.6 (R 0.32), and the holder gets 0.2 of its 5.2; the first writing kept 5.25 | The withdrawal's floor is the greatest of R, W (the maintenance's rate of N_s over the unended options a side wrote) and the ask: 5.25 kept on P183-O, 9.75 withdrawn at 9 (c); the covered call keeps 5.75 against the 10.75 of asks summed (c) | 0.3, 2.4, 2.6, 3.4, S17, 7, Q15 |
+| N2 (high) | A signature says no time; a stake leaves two hours after its member's last epoch, and the day table keeps that epoch's members thirty days: a gone quorum could sign another price of D with nothing to lose and write a second note | The new committee's `exitDaa` is the day table's life and two epochs, 25,926,000 DAA, for a member that leaves and one whose seat is taken; the roll writes no day table that outlives it; a second price of D is charged by `member forfeit` | 2.8, 3.1, S2, 7, 8.2, Q16 |
+| N3 (medium) | A committee script sees an output's script and value, not its covenant id: a note it asks to stand beside it could be written under any genesis and its coin taken back, so holding a table cost fees only and a market alone at its hour could be held | The day note is the committee's own object (`KpfDayNote`), written by the day table at every spend under the committee's id, kept for good, read by the leg's committee id; `KpfPriceWriteDay` leaves the library; holding a table thirty days leaves 2.6 million KAS of notes (c) | 2.8, 3.1, S2, 7, Q6 |
+| N4 (medium) | The terms name the committee, so options stand only on the new committee's markets, and O2 nets them only with futures of those markets | The tool refuses a series on another committee; before O2 the futures markets options stand on get books on the new committee, the old served until their positions end | 2.2, 3.4, 10, S16, Q16 |
+| L-a (low) | The holder alone sets the cap, down to the maintenance's rate (P183-O: a bond of 1.05, break-even 0.935 against 0.833; c); the writer names no least and sees the cap only as the taker | Said at 2.4 and S1, and at the order, as for a futures order's counter margins | 2.4, S1, Q4 |
+| L-b (low) | The behind match's `end` had no owner's cancel before the expiry | The owner takes back a holder's order at any time and a writer's after its open minute | 4.2, 4.4 |
+| L-c (low) | A roll is anyone's; two epochs unrolled across D leave no day table | Each side's loop rolls in D's epoch where nobody has | 2.8, 8.1, 8.2 |
+| L-d (low) | A close through a ticket on a futures leg of a position with an unended option, before the day, is WRONG | The tool refuses a close level there; an Executor's loop states no such close before the day | 2.7, 8.1 |
+
+**Sizes after R2** (e): the library's O1 is seven scripts, 27,600 bytes by my reading and 51,050 at four times (the
+day note leaves it, the companion counts W); the committee's part is `KpfDayTable` (3,700; 5,049), `KpfDayNote` (450;
+1,800) and the roll (+350; +1,400); O3 is 38,300 and 51,470 (the owner's cancel in the behind match). The library holds
+71 names after O1, 72 after O2, 79 after O3, each at 8 KAS a copy (c). The order is unchanged but for the migration of
+futures markets before O2.
+
+**Where this writing differs from the review's words.** N2's fix is taken as the review's first choice, a longer exit,
+rather than its second (no exit until the last day table that holds the key retires), because the exit then needs to
+read no table. N3's day note keeps 1 KAS for good, as the first writing's did, so that each spend that would hold the
+table costs that coin; the review's figure of about 2.6 million KAS in thirty days is reproduced (c).
