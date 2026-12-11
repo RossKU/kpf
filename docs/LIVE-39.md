@@ -39,6 +39,37 @@ its max delay 100 DAA, the orders' dispute period 600 DAA. The founder's own key
 3. `position deposit-token` writes two holdings, `-out3-tokens.json` (the vault's) and `-out4-tokens.json` (the token
    side's rest); `vault pay --tokens` wants the first. A script that takes the newest file can take the wrong one.
 
-Not run here: a dispute of the token's price (the committee's members answered the library of run 38, not this one,
-and no one disputed); the token's price read from a market rather than given by
-hand (`--token-price`, T0).
+## A lie on a token position, disputed
+
+Three times side A closed a new token position (2 units, 10 tokens) at 1.1 times the feed's reading, sent by
+`--next-grid` on a log of the lie, while side B's own loop (`executor run --jobs keep,watch --listen`) watched and the
+committee's four members ran on both libraries. Each lie was accepted within 0.6 s of its reading.
+
+| try | build | the loop | the members | the end |
+|---|---|---|---|---|
+| 1 | `a864db7` | WRONG, disputed point 2 | posted nothing | lapsed: the token position again, both bonds back |
+| 2 | `32ce881` | the same | all four posted the price of the time | lapsed: the loop read no posts of a token statement |
+| 3 | `4f2def8`, the loop given `--committee` | the same; read the four posts, wrote the price note | as 2 | answered WRONG: the token position again, half the stater's bond to the funder |
+
+| transaction | fee (KAS) | bytes |
+|---|---|---|
+| the dispute (KpfStmtDisputePoint) | 0.008354 | 4,177 |
+| the lapse | 0.019889, 0.019843 | 3,900 |
+| the price note from the posts (KpfPriceWrite) | 0.013435 | 6,565 |
+| the answer (KpfBiAnswerPriceToken) | 0.030457 | 8,666 |
+
+What the tries found:
+
+1. The members followed the committee only 64 epochs past their file, and it was 182 past: each round read every block
+   of the log, about 27 minutes, longer than the log keeps, so the dispute was never seen. Their rolls failed on coins
+   under 1 KAS. Fixed in `32ce881`: the roll is searched to the present, a round reads at most the newest 100 blocks,
+   and a roll takes up to 16 coins.
+2. The loop's reading of the posts took the disputes of futures positions only. Fixed in `4f2def8`: a token
+   statement's disputed price, a leg's or the token's own, is read from the posts too.
+3. A reorganization took the statement out and put it back after the loop's dispute had spent it. The loop read it as
+   live again, tried a second dispute (refused as late) and after its answer kept saying that the statement's spender
+   is not read. Not fixed yet.
+4. With no log of the token's market (`--feed-log` of it), the loop says each round that the token's leg is not
+   judged. Here the token's price was given by hand (0.5 KAS), so the alarm was right.
+
+Not run here: the token's price read from a market rather than given by hand (`--token-price`, T0).
