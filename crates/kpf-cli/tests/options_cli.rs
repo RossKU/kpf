@@ -75,6 +75,110 @@ fn a_markets_days() {
     assert!(h.fail(&["series", "days", "--market", &market]).contains("--from DAA, or --node URL"));
 }
 
+/// Step O1, the committee (docs/DESIGN-OPTIONS.md 2.8): a committee that writes day tables (`committee create --days`,
+/// its exit thirty days and two epochs), three members, a roll whose window holds the market's day writing its day table,
+/// the members' signatures of the day, the day note written (`day write`) and shown, the table retired thirty days after
+/// its day. Refused: a day committee whose exit is too short, a day off the market's hour, signatures below the quorum,
+/// a market of a committee that writes no day tables.
+#[test]
+fn a_committee_that_writes_day_tables() {
+    let h = H::new("daycommittee");
+    let funder = h.p("funder.key.json");
+    h.ok(&["key", "create", "--out", &funder]);
+    let members: Vec<String> = (0..3).map(|i| {
+        let k = h.p(&format!("member{i}.key.json"));
+        h.ok(&["key", "create", "--out", &k]);
+        k
+    }).collect();
+    let n = std::cell::Cell::new(0u64);
+    let fund = || {
+        n.set(n.get() + 1);
+        let f = h.p(&format!("fund{}.json", n.get()));
+        std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x7d_0000u64 + n.get()), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+        f
+    };
+    // The out-dir of a dry run, and the object of a kind in it (its DAA written in).
+    let built = |args: &[&str]| -> String {
+        let out = h.p(&format!("out{}", n.get() + 1));
+        let f = fund();
+        let mut a = args.to_vec();
+        a.extend(["--funder", &funder, "--funding", &f, "--out-dir", &out]);
+        let said = h.ok(&a);
+        assert!(said.contains("not submitted"), "{said}");
+        format!("{out}/dry-run")
+    };
+    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+        let want = format!("-{}.json", kind.replace(' ', "-"));
+        let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with(&want)).unwrap_or_else(|| panic!("no {kind} in {dir}"));
+        let mut v = read(&f.display().to_string());
+        v["daa"] = json!(daa);
+        std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        f.display().to_string()
+    };
+    let f0 = fund();
+    assert!(h.fail(&["committee", "create", "--days", "--unbonding-daa", "72000", "--daa", "33000", "--funder", &funder, "--funding", &f0]).contains("REFUSED: --days with --unbonding-daa 72000"));
+    let genesis = h.p("committee.json");
+    let d = built(&["committee", "create", "--days", "--daa", "33000", "--out", &genesis]);
+    assert_eq!(read(&genesis)["params"]["days"], json!(true));
+    assert_eq!(read(&genesis)["params"]["exitDaa"], json!(25_926_000));
+    let mut committee = obj(&d, "committee", 33_000);
+    for (i, kas) in [(0usize, "30"), (1, "22"), (2, "15")] {
+        let d = built(&["member", "join", "--committee", &committee, "--genesis", &genesis, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]]);
+        committee = obj(&d, "committee", 33_100 + i as u64);
+    }
+    // A market of it, and its first day after 33,000: the first roll to the epoch after that day reaches back to it.
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let id = h.market_id(&market);
+    let day = options::next_day_of(&id, 33_000, DAY_DAA);
+    let steps = ((day - 33_000) / 3_000 + 1).to_string();
+    let roll_at = (day + 3_000).to_string();
+    let d = built(&["committee", "roll", "--committee", &committee, "--steps", &steps, "--daa", &roll_at]);
+
+    let table = obj(&d, "day table", day as u64 + 3_000);
+    assert_eq!(read(&table)["kind"], json!("day table"));
+    // The members sign the day; the note is written from their signatures.
+    let mut sigs = vec![];
+    for (i, k) in members.iter().enumerate() {
+        let f = h.p(&format!("sp{i}.json"));
+        h.ok(&["price", "sign", "--market", &market, "--t0", &day.to_string(), "--price", if i == 2 { "10.005" } else { "10" }, "--key", k, "--out", &f]);
+        sigs.push(f);
+    }
+    let ds = day.to_string();
+    let mut args = vec!["day", "write", "--market", &market, "--day", &ds, "--day-table", &table];
+    for s in &sigs {
+        args.extend(["--signed-price", s.as_str()]);
+    }
+    let d2 = built(&args);
+    let note = obj(&d2, "day note", day as u64 + 3_100);
+    let v = read(&note);
+    assert_eq!((v["dayNote"]["day"].clone(), v["dayNote"]["lo"].clone(), v["dayNote"]["hi"].clone()), (json!(day), json!(1_000_000_000), json!(1_000_500_000)));
+    let shown = h.ok(&["day", "show", "--day-note", &note]);
+    assert!(shown.contains("OK: the fields are those whose hash the note's script carries"), "{shown}");
+    // A file whose fields were changed is refused.
+    let mut w = v.clone();
+    w["dayNote"]["price"] = json!(2_000_000_000i64);
+    let bad = h.p("bad-note.json");
+    std::fs::write(&bad, serde_json::to_string_pretty(&w).unwrap()).unwrap();
+    assert!(h.fail(&["day", "show", "--day-note", &bad]).contains("its fields are not those whose hash"));
+    // Refused: a day off the market's hour; two members below the quorum.
+    let off = (day + 36_000).to_string();
+    let f = fund();
+    assert!(h.fail(&["day", "write", "--market", &market, "--day", &off, "--day-table", &table, "--signed-price", &sigs[0], "--funder", &funder, "--funding", &f]).contains("is not a day of the market's hour"));
+    assert!(h.fail(&["day", "write", "--market", &market, "--day", &ds, "--day-table", &table, "--signed-price", &sigs[1], "--signed-price", &sigs[2], "--funder", &funder, "--funding", &f]).contains("no price of the day"));
+    // The table retired thirty days after its day, to its roller.
+    let d3 = built(&["day", "retire", "--day-table", &table]);
+    let _ = d3;
+    // A market of a committee that writes no day tables.
+    let og = h.p("old-committee.json");
+    built(&["committee", "create", "--daa", "30000", "--out", &og]);
+    let old = h.p("old.market.json");
+    h.ok(&["market", "create", "--committee", &og, "--feed", &feed, "--out", &old]);
+    assert!(h.fail(&["day", "write", "--market", &old, "--day", &ds, "--day-table", &table, "--signed-price", &sigs[0], "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
+}
+
 fn read(f: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
 }

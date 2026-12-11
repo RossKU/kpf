@@ -1,0 +1,69 @@
+pragma silverscript ^0.1.0;
+
+// KpfDayNote is the committee's price of a market at a day, kept for good.
+// It is an output under the committee's covenant id whose state is the hash of
+// the committee, the market, the day D, the price, the spread and the band
+// (lo, hi). Only KpfDayTable writes one, at every spend of its attest. So a
+// note under the committee's id is the committee's word for that day. An
+// option's price answer reads it by spending it, and the note is written again
+// as it was.
+//
+// Carries: the hash of its state (stateHash), as KpfDayTable writes it.
+//
+// Entries:
+//   read()
+//       Anyone. The note is written again at its own index, with its script,
+//       the committee's id and at least its value. Other inputs of the id
+//       continue as many as they are.
+//   copy()
+//       Anyone. The note alone of the id, written again at its own index and
+//       once more at the next one, holding at least 1 KAS. Two answers in one
+//       block can then each read one.
+//
+// State: blake2b(push8(39) + push(committee) + push(market) + push8(D) +
+// push8(price) + push8(spread) + push8(lo) + push8(hi)).
+// Design: docs/DESIGN-OPTIONS.md, 2.8.
+contract KpfDayNote(byte[32] init_stateHash) {
+    byte[32] stateHash = init_stateHash;
+
+    // What a copy holds at the least: 1 KAS, as a note is written with.
+    int constant NOTE_VALUE = 100000000;
+
+    // Holds that the output at index `o` is this note again: its script, the
+    // committee's id and at least `v`.
+    function again(int o, int v) {
+        byte[32] rid = OpInputCovenantId(this.activeInputIndex);
+        require(tx.outputs[o].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+        require(OpOutputCovenantId(o) == rid);
+        require(tx.outputs[o].value >= v);
+    }
+
+    entry read() {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Nothing made. The id has as many outputs as inputs, so each input of
+        // it holds its own output and none is added.
+        require(OpCovOutputCount(rid) == OpCovInputCount(rid));
+
+        // The note again, at its own index.
+        again(self, tx.inputs[self].value);
+
+        // The state. The hash the note carries is 32 bytes.
+        require(byte[](stateHash).length == 32);
+    }
+
+    entry copy() {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Alone. The note is the only input of the id and it writes two.
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 2);
+
+        // The note and its copy. The copy holds at least 1 KAS.
+        again(self, tx.inputs[self].value);
+        again(self + 1, NOTE_VALUE);
+        require(byte[](stateHash).length == 32);
+    }
+}

@@ -797,6 +797,9 @@ pub(crate) struct Member<'a> {
     pub days: Option<i64>,
     /// The days of its market it said it could not post, once each.
     pub told: std::cell::RefCell<HashSet<i64>>,
+    /// `--day-notes` (docs/DESIGN-OPTIONS.md 2.8, 6 and 8.2, 5; step O1): it writes the day note of its market's day by
+    /// spending that day's table once the posts reach the quorum.
+    pub notes: bool,
 }
 
 /// How far back a member's loop with `--post-days` posts a day of its market it has not posted (ten minutes; it keeps
@@ -1007,6 +1010,9 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         }
     }
     if asked.is_empty() {
+        if mb.notes {
+            day_notes_duty(mb, node, &log, &tables, now);
+        }
         return Ok(out);
     }
     asked.sort();
@@ -1100,7 +1106,72 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             }
         }
     }
+    if mb.notes {
+        day_notes_duty(mb, node, &log, &tables, now);
+    }
     Ok(out)
+}
+
+/// The file a member's loop marks a day note it wrote with (`day-note-D-MARKET8.written`): one note a day a loop.
+fn day_note_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
+    dir.join(format!("day-note-{d}-{}.written", &to_hex(market)[..8]))
+}
+
+/// `member run --post-days --day-notes` (docs/DESIGN-OPTIONS.md 2.8, 6; step O1): for each day of its market in the last
+/// ten minutes it has not written a note of, the members' posts of that day read; where they reach the quorum, the day
+/// note written by spending the day table of that time (found at the node by the members of its epoch's table), paid by
+/// the member's key, once (a mark in its folder). Said, never an error of the round.
+fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, tables: &[OLive<EpochTable>], now: u64) {
+    let (committee, market) = (mb.m.committee_id, mb.market);
+    if mb.days != Some(kpf_protocol::options::DAY_DAA) {
+        return;
+    }
+    for d in kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, kpf_protocol::options::DAY_DAA) {
+        let mark = day_note_mark(&mb.dir, d, &market);
+        if mark.exists() {
+            continue;
+        }
+        if node.is_none() {
+            return;
+        }
+        let r = (|| -> R<Option<()>> {
+            let n = node.as_mut().expect("a node");
+            let table = table_for(tables, &committee, d, Some(&mut *n), mb.net)?;
+            let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|x| x.taken()).map(|x| x.key).collect();
+            let seen = posts_of(n, log, mb.net, &keys, d.max(0) as u64)?;
+            let signed = kpf_protocol::post::of_table(&table.s, &committee, &market, d, &records_of(&seen, &committee));
+            if kpf_protocol::committee::Attestation::collect(&table.s, &committee, &market, d, &signed).is_err() {
+                return Ok(None);
+            }
+            let mut known = tables.to_vec();
+            known.push(table);
+            let day = crate::ccmds::day_table_found(n, &known, &committee, d, mb.net)?.ok_or(format!("the posts of the day DAA {d} reach the quorum and no day table of it is at the node: no roll wrote it (the committee was not rolled in that time's epoch, or its exit is shorter than a day table's life)"))?;
+            let mut coins = vec![];
+            for c in mb.coins(n, &HashSet::new())? {
+                if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount).sum::<u64>() >= (kpf_protocol::committee::DAY_NOTE_VALUE + 10_000_000) as u64 || coins.len() >= ROLL_COINS_MAX {
+                    break;
+                }
+                coins.push(c);
+            }
+            let (b, note) = crate::ccmds::day_note_built(&day, &market, &signed, &coins, &mb.key, mb.rate())?;
+            println!("the day of its market at DAA {d}: the members' posts reach the quorum; its day note written ({} KAS, the band {} to {} KAS), 1 KAS under the committee's id for good (docs/DESIGN-OPTIONS.md 2.8, 6)", crate::args::fmt_kas(note.price as i128), crate::args::fmt_kas(note.lo as i128), crate::args::fmt_kas(note.hi as i128));
+            mb.send(node, "day write (a member's loop)", &b)?;
+            Ok(Some(()))
+        })();
+        match r {
+            Ok(Some(())) => {
+                if mb.submit() {
+                    let _ = std::fs::write(&mark, format!("{now}\n"));
+                }
+            }
+            Ok(None) => {}
+            Err(x) => {
+                if mb.told.borrow_mut().insert(-d) {
+                    println!("NO DAY NOTE of DAA {d}: {x}");
+                }
+            }
+        }
+    }
 }
 
 /// Two prices of one key read by a member's loop: their proof into its folder, and the forfeit sent where it holds the
@@ -1168,7 +1239,8 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
             return Err(format!("the committee was rolled to [{}, {}) and no table of that roll is known to this member: its roll's transaction was not read", live.s.from, live.s.from + live.s.p.epoch));
         };
         let n = node.as_mut().expect("a node");
-        let need = live.s.p.epoch_tables * live.s.p.epoch_table_value + 10_000_000;
+        // (A committee that writes day tables: its roll writes them too, each of an epoch table's value.)
+        let need = (live.s.p.epoch_tables + live.s.roll_days(m).len() as i64) * live.s.p.epoch_table_value + 10_000_000;
         // (Live run W3: four coins at the most, and members whose coins were of 1 KAS each could not pay four tables of
         // 1 KAS and the fee.)
         let mut coins = vec![];
@@ -1182,8 +1254,8 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
         if have < need {
             return Err(format!("the member's key holds {} KAS in its {} largest coins at the node, and the roll's {} epoch tables and fee need {} KAS: fund the key {}", crate::args::fmt_kas(have as i128), coins.len(), live.s.p.epoch_tables, crate::args::fmt_kas(need as i128), p2pk_address(&mb.key, mb.net)));
         }
-        let (b, r2, t) = kpf_protocol::committee_build::roll(&live, m, &coins, &mb.key, mb.rate()).map_err(crate::cmds::e)?;
-        println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to the epoch [{}, {}), its {} epoch tables (serving [{}, {})) paid by this member's key", r2.from, r2.from + r2.p.epoch, live.s.p.epoch_tables, t.from, t.until);
+        let (b, r2, t, days) = kpf_protocol::committee_build::roll_days(&live, m, &coins, &mb.key, mb.rate()).map_err(crate::cmds::e)?;
+        println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to the epoch [{}, {}), its {} epoch tables (serving [{}, {})) paid by this member's key{}", r2.from, r2.from + r2.p.epoch, live.s.p.epoch_tables, t.from, t.until, days.iter().map(|d| format!(", a day table of DAA {}", d.day)).collect::<String>());
         let sg = mb.send(node, "committee roll (a member's loop)", &b)?;
         let id = sg.tx.id();
         let o = &sg.tx.outputs[1];
@@ -1196,6 +1268,9 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
         }
         if mb.submit() {
             seen_line(mb.rolled_path().parent().unwrap_or(Path::new(".")), &mb.rolled_path().file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), json!({ "committee": to_hex(&committee), "txid": id.to_string(), "table": to_hex(&CObj::EpochTable(t).redeem()), "retireFrom": t.retire_from() }));
+            for d in &days {
+                seen_line(mb.rolled_path().parent().unwrap_or(Path::new(".")), &mb.rolled_path().file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), json!({ "committee": to_hex(&committee), "txid": id.to_string(), "table": to_hex(&CObj::DayTable(*d).redeem()), "retireFrom": d.retire_from() }));
+            }
         }
         Ok(())
     })();
@@ -1213,8 +1288,28 @@ fn retire_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
         if l["retireFrom"].as_i64().is_none_or(|r| r > now as i64) {
             continue;
         }
-        let Some(t) = l["table"].as_str().and_then(|h| kpf_protocol::error::from_hex(h).ok()).and_then(|r| match CObj::decode(&r) {
-            Ok(CObj::EpochTable(t)) => Some(t),
+        let decoded = l["table"].as_str().and_then(|h| kpf_protocol::error::from_hex(h).ok()).and_then(|r| CObj::decode(&r).ok());
+        // (A day table of its roll: retired thirty days after its day, as an epoch table is after its window.)
+        if let Some(CObj::DayTable(dt)) = decoded {
+            let Some(n) = node.as_mut() else { return };
+            let at = p2sh_address(&CObj::DayTable(dt).redeem(), mb.net);
+            let Ok(list) = n.utxos(std::slice::from_ref(&at)) else { continue };
+            let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+            let Some(u) = list.into_iter().find(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(committee) && !busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))) else { continue };
+            let live = OLive { s: dt, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa };
+            let r = mb.coins(n, &HashSet::new()).and_then(|c| {
+                let coin = c.into_iter().next().ok_or("no coin of the member's key")?;
+                let b = kpf_protocol::committee_build::day_retire(&live, std::slice::from_ref(&coin), &mb.key, mb.rate()).map_err(crate::cmds::e)?;
+                println!("retire: the day table of DAA {} of this member's roll, thirty days after its day: its {} KAS back to the member's key", dt.day, crate::args::fmt_kas(live.value as i128));
+                mb.send(node, "day retire (a member's loop)", &b).map(|_| ())
+            });
+            if let Err(x) = r {
+                println!("NOT RETIRED: {x}");
+            }
+            continue;
+        }
+        let Some(t) = decoded.and_then(|c| match c {
+            CObj::EpochTable(t) => Some(t),
             _ => None,
         }) else { continue };
         for _ in 0..8 {

@@ -218,6 +218,9 @@ pub struct ChargeParams {
     pub judge: JudgeMarket,
     pub bond: i64,
     pub daa: i64,
+    /// Of a committee that writes day tables (`KpfCommitteeDay`, docs/DESIGN-OPTIONS.md 2.8): its objects run that
+    /// family's templates (`committee_artifacts::day_kit`). No byte of a state says it: the template does.
+    pub days: bool,
 }
 
 impl ChargeParams {
@@ -233,7 +236,7 @@ impl ChargeParams {
     /// Testnet defaults: the judge's (a stake of 100 KAS aged 7 days, rounds of 12 hours), a bond of 10 KAS, an hour
     /// to contest.
     pub fn testnet() -> ChargeParams {
-        ChargeParams { judge: JudgeMarket { id: blake2b(b"kpf committee judge 1"), p: JudgeParams::testnet() }, bond: 10 * KAS, daa: 36_000 }
+        ChargeParams { judge: JudgeMarket { id: blake2b(b"kpf committee judge 1"), p: JudgeParams::testnet() }, bond: 10 * KAS, daa: 36_000, days: false }
     }
     /// The 107 bytes a committee, its exits and its charges share: the judge block as one push, `chargeBond`, `chargeDaa`.
     pub fn state_bytes(&self) -> Vec<u8> {
@@ -256,7 +259,7 @@ impl ChargeParams {
         let judge = JudgeMarket { id: j.b32()?, p: JudgeParams { mu_bps: j.int()?, age: j.int()?, unbond: j.int()?, round: j.int()?, burn_bps: j.int()?, min_stake: j.int()? } };
         j.done()?;
         c.at += 89;
-        Ok(ChargeParams { judge, bond: c.int()?, daa: c.int()? })
+        Ok(ChargeParams { judge, bond: c.int()?, daa: c.int()?, days: false })
     }
 }
 
@@ -424,7 +427,19 @@ impl CommitteeParams {
         chk(self.min_total >= self.min_member_stake && self.min_total <= TOTAL_MAX, "minTotal out of range")?;
         chk(self.epoch_tables >= 1 && self.epoch_tables <= MAX_EPOCH_TABLES, "epoch tables out of range")?;
         chk(self.epoch_table_value >= EPOCH_TABLE_MIN && self.epoch_table_value <= EPOCH_TABLE_MAX, "epochTableValue out of range")?;
+        chk(!self.days() || self.epoch <= crate::options::HOUR_DAA, "a committee that writes day tables has epochs of an hour at the most")?;
         self.charge.check()
+    }
+
+    /// Whether the committee writes day tables (`KpfCommitteeDay`): its objects run that family's templates.
+    pub fn days(&self) -> bool {
+        self.charge.days
+    }
+
+    /// Whether its rolls write day tables: its stakes stay chargeable as long as a day table lives, thirty days and two
+    /// epochs after their last epoch (docs/DESIGN-OPTIONS.md 2.8, 5).
+    pub fn writes_days(&self) -> bool {
+        self.days() && self.exit >= crate::options::exit_daa(self.epoch)
     }
 
     /// The testnet defaults (docs/DESIGN-COMMITTEE.md 6): epochs of 5 minutes, unbonding of 2 hours, a quorum of 67 %, four
@@ -564,9 +579,20 @@ impl Committee {
     /// Constructor arguments: the build constants (the epoch table's, the exit's and the charge's templates), then the
     /// state.
     pub fn ctor(&self, k: &RConsts) -> Vec<ArtifactValue> {
+        self.ctor_of(k, None)
+    }
+
+    /// Constructor arguments of `KpfCommitteeDay`: the day table's template after the epoch table's.
+    pub fn ctor_day(&self, k: &RConsts, day_table_tpl: [u8; 32]) -> Vec<ArtifactValue> {
+        self.ctor_of(k, Some(day_table_tpl))
+    }
+
+    fn ctor_of(&self, k: &RConsts, day_table_tpl: Option<[u8; 32]>) -> Vec<ArtifactValue> {
         let mut f = self.p.fields();
         f.push(F::I(self.from));
-        let mut a = vec![ArtifactValue::Bytes(k.epoch_table_tpl.to_vec()), ArtifactValue::Bytes(k.exit_tpl.to_vec())];
+        let mut a = vec![ArtifactValue::Bytes(k.epoch_table_tpl.to_vec())];
+        a.extend(day_table_tpl.map(|d| ArtifactValue::Bytes(d.to_vec())));
+        a.push(ArtifactValue::Bytes(k.exit_tpl.to_vec()));
         a.extend(k.charge_args());
         a.extend(to_args(&f));
         a.push(ArtifactValue::Bytes(table_bytes(&self.members)));
@@ -764,6 +790,115 @@ impl Committee {
         // changed since the last roll: then [nf, nf + E), "As built, the corrections of review IR13".)
         let back = if self.changed() { 0 } else { self.p.epoch };
         Ok((r, EpochTable { members: self.members, total, from: nf - back, until: nf + self.p.epoch, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps, pay: NO_PAY }))
+    }
+
+    /// The days a roll by `m` epochs writes day tables of (`KpfCommitteeDay.roll`, docs/DESIGN-OPTIONS.md 2.8, 2): every
+    /// multiple of an hour in the days' window, which is the new epoch, and the epoch before it where the window reaches
+    /// back and the roll jumped past it or is the first (so that each hour has one day table where every epoch is
+    /// rolled). None for a committee that writes no day tables, or whose exit is shorter than a day table's life and two
+    /// epochs.
+    pub fn roll_days(&self, m: i64) -> Vec<i64> {
+        if !self.p.writes_days() {
+            return vec![];
+        }
+        let (e, h) = (self.p.epoch, crate::options::HOUR_DAA);
+        let nf = self.from + m * e;
+        let back = !self.changed();
+        let from = if back && (m >= 2 || self.last == [0; 32]) { nf - e } else { nf }.max(0);
+        let d0 = (from + h - 1) / h * h;
+        (0..MAX_DAY_TABLES).map(|k| d0 + k * h).filter(|d| *d < nf + e).collect()
+    }
+
+    /// The day tables a roll by `m` epochs writes (`pay` zero: the roll's builder writes its roller's key).
+    pub fn day_tables(&self, m: i64) -> Vec<DayTable> {
+        let total = self.total();
+        self.roll_days(m).into_iter().map(|day| DayTable { members: self.members, total, day, pay: NO_PAY, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps }).collect()
+    }
+}
+
+/// The most day tables a roll writes: an epoch is an hour at the most, so its days' window holds two hours.
+pub const MAX_DAY_TABLES: i64 = 2;
+
+/// What a day note holds at the least (`KpfDayTable.NOTE_VALUE`, `KpfDayNote.NOTE_VALUE`): kept for good.
+pub const DAY_NOTE_VALUE: i64 = KAS;
+
+/// A committee's member table for one time, its day (`KpfDayTable`, docs/DESIGN-OPTIONS.md 2.8, 2): written by a roll of
+/// `KpfCommitteeDay`, serving that time alone, retired by anyone thirty days after it. Its attest writes a day note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayTable {
+    pub members: Table,
+    pub total: i64,
+    pub day: i64,
+    /// The key its roll named, whom its retire pays.
+    pub pay: [u8; 32],
+    pub quorum_bps: i64,
+    pub spread_bps: i64,
+}
+
+impl DayTable {
+    fn fields(&self) -> [F; 5] {
+        [F::I(self.total), F::I(self.day), F::B(self.pay), F::I(self.quorum_bps), F::I(self.spread_bps)]
+    }
+    pub fn state_bytes(&self) -> Vec<u8> {
+        let mut b = table_push(&self.members);
+        b.extend_from_slice(&encode(&self.fields()));
+        b
+    }
+    /// Constructor arguments: the day note's script before and after its state's hash, then the state.
+    pub fn ctor(&self, note_pre: &[u8], note_suf: &[u8]) -> Vec<ArtifactValue> {
+        let mut a = vec![ArtifactValue::Bytes(note_pre.to_vec()), ArtifactValue::Bytes(note_suf.to_vec()), ArtifactValue::Bytes(table_bytes(&self.members))];
+        a.extend(to_args(&self.fields()));
+        a
+    }
+    pub fn decode_state(b: &[u8]) -> Result<DayTable> {
+        let mut c = Cursor { b, at: 0 };
+        let members = read_table(&mut c)?;
+        let (total, day, pay) = (c.int()?, c.int()?, c.b32()?);
+        let t = DayTable { members, total, day, pay, quorum_bps: c.int()?, spread_bps: c.int()? };
+        c.done()?;
+        Ok(t)
+    }
+    /// The table as an epoch table that serves its day alone: what `Attestation` reads.
+    pub fn as_epoch_table(&self) -> EpochTable {
+        EpochTable { members: self.members, total: self.total, from: self.day, until: self.day + 1, quorum_bps: self.quorum_bps, spread_bps: self.spread_bps, pay: self.pay }
+    }
+    /// From when anyone may retire it: thirty days after its day.
+    pub fn retire_from(&self) -> i64 {
+        self.day + crate::options::DAY_TABLE_LIFE
+    }
+    /// `KpfDayTable.attest` at a lock time of `lock`: the note it writes, or why the table refuses.
+    pub fn attest(&self, a: &Attestation, committee_id: &[u8; 32], lock: i64) -> std::result::Result<DayNote, Refusal> {
+        chk(a.t0 == self.day, "a day table attests its own day alone")?;
+        a.check(&self.as_epoch_table(), committee_id, lock)?;
+        let (lo, hi) = a.band().ok_or("the attestation includes no member")?;
+        Ok(DayNote { committee: *committee_id, market: a.market, day: self.day, price: a.p, spread: self.spread_bps, lo, hi })
+    }
+}
+
+/// The committee's price of a market at a day (`KpfDayNote`, docs/DESIGN-OPTIONS.md 2.8, 3): an output under the
+/// committee's id that a day table writes and nothing takes back. Its script carries the hash of these fields alone; the
+/// fields are read from the attest that wrote it, or from the note's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayNote {
+    pub committee: [u8; 32],
+    pub market: [u8; 32],
+    pub day: i64,
+    pub price: i64,
+    pub spread: i64,
+    pub lo: i64,
+    pub hi: i64,
+}
+
+impl DayNote {
+    /// `blake2b(push8(39) + push(committee) + push(market) + push8(D) + push8(p) + push8(spread) + push8(lo) + push8(hi))`.
+    pub fn state_hash(&self) -> [u8; 32] {
+        let i9 = |v: i64| [&[0x08][..], &sm8(v)].concat();
+        let p33 = |h: &[u8; 32]| [&[0x20][..], &h[..]].concat();
+        blake2b(&[i9(crate::options::DAY_NOTE_TAG), p33(&self.committee), p33(&self.market), i9(self.day), i9(self.price), i9(self.spread), i9(self.lo), i9(self.hi)].concat())
+    }
+    /// The note's state as its script holds it: one push of the hash.
+    pub fn state_bytes(&self) -> Vec<u8> {
+        [&[0x20][..], &self.state_hash()[..]].concat()
     }
 }
 

@@ -154,16 +154,26 @@ The registry (the library of the live forms and its registry: `library create --
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
-                   [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json]   a new, empty
-                   committee; COMMITTEE.json holds its id and the facts the id is recomputed from; an epoch of 2,500
-                   DAA at the least (a time's last answer within one epoch: RESEARCH-COMMITTEE-ONCHAIN.md 10.5)
+                   [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json] [--days]   a new,
+                   empty committee; COMMITTEE.json holds its id and the facts the id is recomputed from; an epoch of
+                   2,500 DAA at the least (a time's last answer within one epoch: RESEARCH-COMMITTEE-ONCHAIN.md 10.5).
+                   --days: the committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8; options stand only on its
+                   markets): its rolls write a day table for each hour of their window, its epochs an hour at the
+                   most, its stakes released thirty days and two epochs after their last epoch (the default with it)
   committee check  --committee COMMITTEE.json [--object R.json]   the id is that of one empty committee
   committee show   --committee R.json [--daa N | --node URL] [--seen DIR...]   the members, their shares, what it takes
                    to outbid each; with --seen (a member's or a loop's folder), the disputed prices of the last day each
                    member posted for and those it did not, as that folder read them from the chain
   committee roll   --committee R.json [--steps M] [--wait]   anyone: start the epoch that holds the present and write
-                   its epoch tables (until someone rolls, no price can be signed)
+                   its epoch tables (until someone rolls, no price can be signed); a committee that writes day tables
+                   writes them too, one an hour of its window, each 1 KAS back to the roller thirty days after its day
   committee retire-table --epoch-table T.json   an epoch table a whole epoch after its end; its carrier to the funder
+  day write        --market M.json --day DAA (--day-table T.json | --epoch-table T.json) (--signed-price F... |
+                   --from-chain [--dir DIR])   anyone: the day note of a market at its day, written by spending the
+                   day table of that time with the members' signatures of it (given, or posted on chain); 1 KAS under
+                   the committee's id for good, read by an option's price answer (docs/DESIGN-OPTIONS.md 2.8, 3)
+  day retire       --day-table T.json   anyone, thirty days after its day: the table's 1 KAS to its roller
+  day show         --day-note FILE [--node URL]   a day note's price and band, held to the hash its script carries
   member join      --committee R.json --genesis COMMITTEE.json --member I --amount KAS [--owner KEY|HEX|ADDR]   an
                    empty place, or that of the least-staked member of a full table for a twentieth more than its
                    stake; the member signs from the next roll (--unchecked: without the genesis facts)
@@ -185,7 +195,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    With --answer --post-days [--day-daa N] (docs/DESIGN-OPTIONS.md 2.8, step O0): at each grid time
                    that is a day of its market (D mod 864,000 = 36,000 h; N, a multiple of 2,400, a shorter day of a
                    measurement on testnet-10), its kept signature of that time is posted unasked, once, within
-                   --post-max
+                   --post-max; with --day-notes too, once the posts of its market's day reach the quorum, it writes the
+                   day note by spending that day's table (a committee that writes day tables; 1 KAS a note for good)
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake
@@ -273,6 +284,7 @@ pub const COMMANDS: &[&str] = &[
     "series create", "series show", "series check", "series days",
     "library create", "library copy", "library check", "library status", "registry sync",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
+    "day write", "day retire", "day show",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
     "price sign", "price check", "price write", "price post", "price posts", "price cite", "price reclaim",
     "charge create", "charge stake", "charge contest", "charge answer", "charge decide", "charge settle",
@@ -589,6 +601,9 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         "committee show" => ccmds::committee_show_cmd(a),
         "committee roll" => ccmds::committee_roll_cmd(a),
         "committee retire-table" => ccmds::epoch_table_retire_cmd(a),
+        "day write" => ccmds::day_write_cmd(a),
+        "day retire" => ccmds::day_retire_cmd(a),
+        "day show" => ccmds::day_show_cmd(a),
         "member join" => ccmds::committee_join_cmd(a),
         "member top-up" => ccmds::committee_topup_cmd(a),
         "member leave" => ccmds::committee_leave_cmd(a),

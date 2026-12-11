@@ -45,7 +45,7 @@ pub fn rparams() -> CommitteeParams {
 /// 5 KAS and waits 300 DAA for a contest.
 pub fn cparams() -> ChargeParams {
     use kpf_protocol::judge::{JudgeMarket, JudgeParams};
-    ChargeParams { judge: JudgeMarket { id: [0x6a; 32], p: JudgeParams { mu_bps: 12_500, age: 200, unbond: 200, round: 100, burn_bps: 1_000, min_stake: 20 * KAS } }, bond: 5 * KAS, daa: 300 }
+    ChargeParams { judge: JudgeMarket { id: [0x6a; 32], p: JudgeParams { mu_bps: 12_500, age: 200, unbond: 200, round: 100, burn_bps: 1_000, min_stake: 20 * KAS } }, bond: 5 * KAS, daa: 300, days: false }
 }
 
 pub const RID: Hash = Hash::from_bytes([0x52; 32]);

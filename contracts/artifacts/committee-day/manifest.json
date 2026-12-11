@@ -1,0 +1,77 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfCharge": {
+      "artifact": "KpfCharge.json",
+      "artifact_sha256": "35305d8e1373a7857b4bc824c0ceaec5411eb0ca77460dfb21e8cea65d1b1695",
+      "prefix_len": 1,
+      "script_len": 1819,
+      "source": "contracts/committee/KpfCharge.sil",
+      "source_sha256": "c9363598a8feaeded72dd83d3b068ec85bb1ebdb823698391ada6edaedf37bec",
+      "state_len": 284,
+      "suffix_len": 1534,
+      "template_hash": "230c1678f030f58ca608b8ec3cb20ddce76ba707ac4a89d6a4fb5e8c69ca2ae2"
+    },
+    "KpfCommitteeDay": {
+      "artifact": "KpfCommitteeDay.json",
+      "artifact_sha256": "8c56fdc04b107709552504c921e07315915ce6ea2f71c6e432d0bf451ba85032",
+      "prefix_len": 1,
+      "script_len": 17305,
+      "source": "contracts/committee/KpfCommitteeDay.sil",
+      "source_sha256": "095bf4fbdc22d898f4a1896212b7771661dbe2db8f3400d83f3dc5d71f4f1e00",
+      "state_len": 1307,
+      "suffix_len": 15997,
+      "template_hash": "5a1c192c3bdd60343114fa10599074d6b9dbe32fd354938eed5a1bda7ba77da7"
+    },
+    "KpfDayNote": {
+      "artifact": "KpfDayNote.json",
+      "artifact_sha256": "7f06f7d795c4711eea60d3bf50a5164d81a33b0b06e7794a1348d20eba86ca93",
+      "prefix_len": 1,
+      "script_len": 202,
+      "source": "contracts/committee/KpfDayNote.sil",
+      "source_sha256": "8d0459b4ece53a31867e668c2f63c3968bf6dd7e411c36129ae0608ac63b8cf9",
+      "state_len": 33,
+      "suffix_len": 168,
+      "template_hash": "ab35a453f75a706d4891c5258d794dfeb1501806141cb40e500c3e0c9930e4d4"
+    },
+    "KpfDayTable": {
+      "artifact": "KpfDayTable.json",
+      "artifact_sha256": "1edccf849e1be195e598692a8bc12d440954fdc089e2dcb7f91a2d0e7dc65e2a",
+      "prefix_len": 1,
+      "script_len": 4621,
+      "source": "contracts/committee/KpfDayTable.sil",
+      "source_sha256": "cfa3c242e4129fea79512614ff70d2e627ff70ab6f63cbc14ade6bed3653bff1",
+      "state_len": 672,
+      "suffix_len": 3948,
+      "template_hash": "b28eef60ee6dd9e1b9699ebd881eaf3dc82de8ef49594a7bb955911e199fc62d"
+    },
+    "KpfExit": {
+      "artifact": "KpfExit.json",
+      "artifact_sha256": "d37d17b7cf9bac9dc86e3cec17f05cf49514e98d93f1e1fff5a64127ab2defba",
+      "prefix_len": 1,
+      "script_len": 4639,
+      "source": "contracts/committee/KpfExit.sil",
+      "source_sha256": "19089c46aac681f659b542f3da37134f5c72a756433526186dd59ab7e6e9f174",
+      "state_len": 191,
+      "suffix_len": 4447,
+      "template_hash": "0ffff38f92d6e51d93b89bb3546e4ee20c784aff6aab5343acdda65326cd323e"
+    }
+  },
+  "epoch_table": "1f2b52d52692e42c40bff41836cdf0df2205bb3847c0365fab5eb7fe0ac9a9ba",
+  "format": "kpf-artifacts/committee-day-1",
+  "lengths": {
+    "committee": 17305,
+    "exit": 4639
+  },
+  "note": {
+    "pre": "6b20",
+    "suf": "6c76041d693711876375b976cf76d278d09c69785279beb9cf5279c3b9bf87695279d57887695279c25279a2695579827c75519601209c697575757575755167760480cecf04876375b976cf76d0519c6976d2529c69785279beb9cf5279c3b9bf87695279d57887695279c25279a269547951930400e1f505b9cf5279c3b9bf87695279d57887695279c25279a2695879827c75519601209c6975757575757575757551676a6868"
+  },
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+  "tags": {
+    "committee_clear": "51bf7708",
+    "committee_slash": "6142d943",
+    "exit_clear": "51bf7708",
+    "exit_slash": "6142d943"
+  }
+}

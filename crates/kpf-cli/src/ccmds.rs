@@ -76,6 +76,7 @@ loader!(pending_of, Pending, CPending, "committee pending part");
 loader!(charge_of, Charge, Charge, "charge");
 loader!(cross_of, Cross, Cross, "cross account");
 loader!(xpending_of, PendingX, XPending, "cross pending claim");
+loader!(day_table_of, DayTable, DayTable, "day table");
 
 // ---------------------------------------------------------------- the committee
 
@@ -83,7 +84,7 @@ fn params_json(p: &CommitteeParams) -> Value {
     let j = &p.charge.judge;
     json!({
         "epochDaa": p.epoch, "exitDaa": p.exit, "minMemberStake": p.min_member_stake, "quorumBps": p.quorum_bps, "spreadBps": p.spread_bps, "minTotal": p.min_total, "epochTables": p.epoch_tables, "epochTableValue": p.epoch_table_value,
-        "chargeBond": p.charge.bond, "chargeDaa": p.charge.daa,
+        "chargeBond": p.charge.bond, "chargeDaa": p.charge.daa, "days": p.charge.days,
         "judge": { "id": to_hex(&j.id), "muBps": j.p.mu_bps, "ageDaa": j.p.age, "unbondDaa": j.p.unbond, "roundDaa": j.p.round, "burnBps": j.p.burn_bps, "minStake": j.p.min_stake },
     })
 }
@@ -105,7 +106,7 @@ fn params_from(v: &Value) -> R<CommitteeParams> {
         min_total: g("minTotal")?,
         epoch_tables: g("epochTables")?,
         epoch_table_value: g("epochTableValue")?,
-        charge: ChargeParams { judge, bond: g("chargeBond")?, daa: g("chargeDaa")? },
+        charge: ChargeParams { judge, bond: g("chargeBond")?, daa: g("chargeDaa")?, days: v.get("days").and_then(Value::as_bool).unwrap_or(false) },
     })
 }
 
@@ -170,14 +171,18 @@ fn committee_words_plain(p: &CommitteeParams) -> String {
 /// `committee create`: a new, empty committee. Writes the committee's object file and `committee.json` (its id and the genesis
 /// facts a wallet recomputes the id from).
 pub fn committee_create_cmd(a: &Args) -> R<()> {
-    only(a, &["epoch-daa", "unbonding-daa", "min-member-stake", "quorum-bps", "spread-bps", "min-total", "epoch-tables", "epoch-table-value", "from", "out", "charge-bond", "charge-daa", "judge-id", "judge-mu-bps", "judge-age-daa", "judge-unbond-daa", "judge-round-daa", "judge-burn-bps", "judge-min-stake"])?;
+    only(a, &["epoch-daa", "unbonding-daa", "min-member-stake", "quorum-bps", "spread-bps", "min-total", "epoch-tables", "epoch-table-value", "from", "out", "charge-bond", "charge-daa", "judge-id", "judge-mu-bps", "judge-age-daa", "judge-unbond-daa", "judge-round-daa", "judge-burn-bps", "judge-min-stake", "days"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let d = CommitteeParams::testnet();
     let amt = |name: &str, dv: i64| -> R<i64> { if a.has(name) { kas(a.need(name)?) } else { Ok(dv) } };
+    // (`--days`: the committee that writes day tables, docs/DESIGN-OPTIONS.md 2.8; its exit is thirty days and two
+    // epochs by default, the least at which its rolls write them.)
+    let days = a.has("days");
+    let epoch = int_or(a, "epoch-daa", d.epoch)?;
     let p = CommitteeParams {
-        epoch: int_or(a, "epoch-daa", d.epoch)?,
-        exit: int_or(a, "unbonding-daa", d.exit)?,
+        epoch,
+        exit: int_or(a, "unbonding-daa", if days { kpf_protocol::options::exit_daa(epoch) } else { d.exit })?,
         min_member_stake: amt("min-member-stake", d.min_member_stake)?,
         quorum_bps: int_or(a, "quorum-bps", d.quorum_bps)?,
         spread_bps: int_or(a, "spread-bps", d.spread_bps)?,
@@ -198,9 +203,13 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
             },
             bond: amt("charge-bond", d.charge.bond)?,
             daa: int_or(a, "charge-daa", d.charge.daa)?,
+            days,
         },
     };
     p.check().map_err(|x| format!("the parameters fail the contract's bounds: {x}"))?;
+    if days && !p.writes_days() {
+        return Err(format!("REFUSED: --days with --unbonding-daa {}: a committee writes day tables only where a stake stays chargeable as long as a day table lives, thirty days and two epochs after its last epoch ({} DAA at epochs of {}); its rolls would write none (docs/DESIGN-OPTIONS.md 2.8, 5)", p.exit, kpf_protocol::options::exit_daa(p.epoch), p.epoch));
+    }
     // (The founder's bound on the epoch, docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5: a time's last answer, max delay + P +
     // max(P, P_PRICE) after it, 2,500 DAA at the tool's terms, comes within one epoch, so that a roll one epoch back still
     // serves it.)
@@ -413,10 +422,143 @@ pub fn committee_roll_cmd(a: &Args) -> R<()> {
         let t = now(a, &mut node)? as i64;
         r.s.roll_steps(t).ok_or(format!("the epoch has not ended: it runs to DAA {} (now {t}); nothing to roll", r.s.from + r.s.p.epoch))?
     };
-    let (b, r2, tk) = roll(&r, m, &fu, &fk, rate(a)?).map_err(e)?;
+    let (b, r2, tk, days) = roll_days(&r, m, &fu, &fk, rate(a)?).map_err(e)?;
     // (The tables serve the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 10.)
     println!("epoch [{}, {}) with {} epoch tables, which serve signed prices [{}, {}); total stake {} KAS, a price needs {} KAS of it", r2.from, r2.from + r2.p.epoch, r2.p.epoch_tables, tk.from, tk.until, fmt_kas(tk.total as i128), fmt_kas(tk.quorum() as i128));
+    // (The committee that writes day tables: docs/DESIGN-OPTIONS.md 2.8, 2.)
+    for d in &days {
+        println!("a day table of DAA {}: it serves that time alone until DAA {} (its retire pays the roller), and every attest of it writes a day note (`day write`)", d.day, d.retire_from());
+    }
+    if r.s.p.days() && days.is_empty() {
+        println!("no hour of the day falls in this roll's days' window: no day table");
+    }
     finish(a, "committee roll", &b, &keys, net, &mut node)
+}
+
+/// The day tables at the node that could serve `d` for `committee`: one of each table known (`tables`, of any epoch of
+/// the same members), at its roller's key, found by its address under the committee's id. A roll writes its day tables
+/// with its epoch tables' members and payee.
+pub(crate) fn day_table_found<T: crate::node::Transport>(n: &mut Node<T>, tables: &[OLive<EpochTable>], committee: &[u8; 32], d: i64, net: Network) -> R<Option<OLive<DayTable>>> {
+    let mut tried: Vec<DayTable> = vec![];
+    for t in tables.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
+        let x = DayTable { members: t.s.members, total: t.s.total, day: d, pay: t.s.pay, quorum_bps: t.s.quorum_bps, spread_bps: t.s.spread_bps };
+        if tried.contains(&x) {
+            continue;
+        }
+        tried.push(x);
+        let at = p2sh_address(&CObj::DayTable(x).redeem(), net);
+        let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+        let mut list: Vec<_> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*committee)).collect();
+        list.sort_by_key(|u| busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)));
+        if let Some(u) = list.first() {
+            return Ok(Some(OLive { s: x, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }));
+        }
+    }
+    Ok(None)
+}
+
+/// The day note of `market` at `d` (docs/DESIGN-OPTIONS.md 2.8, 3): the attestation of the members' signed prices
+/// `signed` by the day table, and the transaction that writes it. Refused where they make no quorum at the day.
+pub(crate) fn day_note_built(table: &OLive<DayTable>, market: &[u8; 32], signed: &[SignedPrice], funder: &[kpf_protocol::tx::KeyUtxo], change_to: &[u8; 32], rate: u64) -> R<(kpf_protocol::oracle_build::OBuilt, DayNote)> {
+    let committee = table.id.map(|h| h.as_bytes()).ok_or("the day table has no covenant id")?;
+    let att = Attestation::collect(&table.s.as_epoch_table(), &committee, market, table.s.day, signed).map_err(|x| format!("no price of the day from these signatures: {x}"))?;
+    day_write(table, &att, funder, change_to, rate).map_err(e)
+}
+
+/// `day write --market M.json --day DAA (--day-table T.json | --epoch-table T.json) (--signed-price F... | --from-chain
+/// [--dir DIR])`: the day note of a market at its day (docs/DESIGN-OPTIONS.md 2.8, 3), written by spending the day table
+/// of that time, from the members' signed prices given or posted on chain. The note holds 1 KAS for good, under the
+/// committee's id; anyone may write it, and two honest notes of a day may stand.
+pub fn day_write_cmd(a: &Args) -> R<()> {
+    only(a, &["market", "day", "day-table", "epoch-table", "signed-price", "from-chain", "dir"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (m, gen) = cmarket_from(a.need("market")?)?;
+    if gen.as_ref().is_some_and(|g| !g.p.days()) {
+        return Err("REFUSED: the market's committee writes no day tables (its genesis facts say so): no day note of it can be written".into());
+    }
+    let (market, committee) = (m.id(), m.committee_id);
+    let d = int(a, "day")?;
+    if !kpf_protocol::options::is_day(&market, d) {
+        return Err(format!("REFUSED: DAA {d} is not a day of the market's hour {} (D mod 864,000 = {})", kpf_protocol::options::market_hour(&market), kpf_protocol::options::day_offset(&market, kpf_protocol::options::DAY_DAA)));
+    }
+    let given = crate::posts::tables_given(a, "epoch-table", net)?;
+    let (signed, tables) = if a.has("from-chain") {
+        if a.has("signed-price") {
+            return Err("--from-chain takes the signatures from the members' posts: no --signed-price".into());
+        }
+        let dir = PathBuf::from(a.get("dir").unwrap_or("kpf-out"));
+        let n = node.as_mut().ok_or("--from-chain: --node URL (the posts are read at the node)")?;
+        let (t, s) = crate::posts::read_market(n, net, &dir, &given, &committee, &market, d, true)?;
+        let mut v = given.clone();
+        v.push(t);
+        (s, v)
+    } else {
+        let files = a.all("signed-price");
+        if files.is_empty() {
+            return Err("give the members' signed prices of the day: --signed-price FILE..., or --from-chain".into());
+        }
+        (files.iter().map(|f| price_from(f, &committee, &market)).collect::<R<Vec<_>>>()?, given)
+    };
+    let table = if a.has("day-table") {
+        let t = day_table_of(a, "day-table", &mut node, net)?;
+        if t.s.day != d || t.id.map(|h| h.as_bytes()) != Some(committee) {
+            return Err(format!("REFUSED: the day table serves DAA {} of the committee {}, not DAA {d} of the market's committee", t.s.day, t.id.map(|h| h.to_string()).unwrap_or_default()));
+        }
+        t
+    } else {
+        let n = node.as_mut().ok_or("give --day-table T.json, or --epoch-table T.json and --node URL (a day table is found at the node by the members of a table)")?;
+        day_table_found(n, &tables, &committee, d, net)?.ok_or(format!("no day table of DAA {d} at the node for the members of the tables given: no roll wrote it (the committee was not rolled in that time's epoch, or its exit is shorter than a day table's life), or it was retired"))?
+    };
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, note) = day_note_built(&table, &market, &signed, &fu, &fk, rate(a)?)?;
+    println!("day note: the committee's price of the market {} at the day DAA {d} is {} KAS, its band {} to {} KAS (spread {} bp); it holds {} KAS under the committee's id for good", to_hex(&market), fmt_kas(note.price as i128), fmt_kas(note.lo as i128), fmt_kas(note.hi as i128), note.spread, fmt_kas(DAY_NOTE_VALUE as i128));
+    finish(a, "day write", &b, &keys, net, &mut node)
+}
+
+/// `day retire --day-table T.json`: thirty days after its day, the day table's value to the key its roll named.
+pub fn day_retire_cmd(a: &Args) -> R<()> {
+    only(a, &["day-table"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let t = day_table_of(a, "day-table", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    println!("the day table of DAA {}: its {} KAS to {} from DAA {}", t.s.day, fmt_kas(t.value as i128), p2pk_address(&t.s.pay, net), t.s.retire_from());
+    finish(a, "day retire", &day_retire(&t, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
+}
+
+/// The day note of a note's file: its fields (`dayNote`), held to the hash its script carries.
+pub(crate) fn day_note_of(path: &str, node: &mut N, net: Network) -> R<OLive<DayNote>> {
+    let f = crate::cmds::with_node_facts(ObjFile::load(path)?, node, net)?;
+    let h = CObj::day_note_hash(&f.redeem).ok_or(format!("{path}: not a day note's object"))?;
+    let v = read_json(path)?;
+    let d = v.get("dayNote").ok_or(format!("{path}: no `dayNote` (the fields its hash is of)"))?;
+    let s = |k: &str| d.get(k).and_then(Value::as_str).ok_or(format!("{path}: dayNote: no `{k}`"));
+    let n = |k: &str| d.get(k).and_then(Value::as_i64).ok_or(format!("{path}: dayNote: no `{k}`"));
+    let note = DayNote { committee: hex32(s("committee")?)?, market: hex32(s("market")?)?, day: n("day")?, price: n("price")?, spread: n("spread")?, lo: n("lo")?, hi: n("hi")? };
+    if note.state_hash() != h {
+        return Err(format!("{path}: its fields are not those whose hash the note's script carries"));
+    }
+    live_of(&f, note)
+}
+
+/// `day show --day-note FILE`: a day note's fields, held to the hash its script carries (and, with --node, to the node).
+pub fn day_show_cmd(a: &Args) -> R<()> {
+    a.only(&["day-note", "node"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let n = day_note_of(a.need("day-note")?, &mut node, net)?;
+    println!("the committee {}'s price of the market {} at the day DAA {}: {} KAS, its band {} to {} KAS, spread {} bp", to_hex(&n.s.committee), to_hex(&n.s.market), n.s.day, fmt_kas(n.s.price as i128), fmt_kas(n.s.lo as i128), fmt_kas(n.s.hi as i128), n.s.spread);
+    println!("OK: the fields are those whose hash the note's script carries; it stands at {}:{} under the id {}", n.op.transaction_id, n.op.index, n.id.map(|h| h.to_string()).unwrap_or_default());
+    if n.id.map(|h| h.as_bytes()) != Some(n.s.committee) {
+        return Err("REFUSED: the note is not under the id of the committee it names: no answer reads it".into());
+    }
+    Ok(())
+}
+
+/// What a day note's file holds beside its object: its fields.
+pub(crate) fn day_note_json(n: &DayNote) -> Value {
+    json!({ "committee": to_hex(&n.committee), "market": to_hex(&n.market), "day": n.day, "price": n.price, "spread": n.spread, "lo": n.lo, "hi": n.hi })
 }
 
 /// `committee retire-table`: remove an epoch table a whole epoch after its end; its value goes to the funder.
@@ -860,7 +1002,10 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// once every `--sync-secs` (default 10) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
-    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate", "post-days", "day-daa"])?;
+    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate", "post-days", "day-daa", "day-notes"])?;
+    if a.has("day-notes") && (!a.has("post-days") || a.has("day-daa")) {
+        return Err("--day-notes writes the day notes of the days --post-days posts, which are days of 864,000 DAA (a day table stands at an hour of a day: no --day-daa)".into());
+    }
     if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit", "post-days", "day-daa"].iter().any(|f| a.has(f)) {
         return Err("--lib, --post-max, --epoch-table, --committee, --submit, --post-days and --day-daa are of --answer (the member posts its kept signature of a disputed price, and with --post-days of its market's days)".into());
     }
@@ -1079,7 +1224,7 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     } else {
         None
     };
-    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()) })
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes") })
 }
 
 const KAS_ONE: i64 = 100_000_000;
@@ -1953,6 +2098,7 @@ pub(crate) fn party_keys(c: &CObj) -> Vec<[u8; 32]> {
         CObj::Charge(w) => vec![w.stake_key, w.pay_key],
         CObj::Cross(x) => vec![x.a_key, x.b_key],
         CObj::PendingX(w) => vec![w.a_key, w.b_key, w.proposer],
+        CObj::DayTable(_) | CObj::DayNote(_) => vec![],
     }
 }
 
@@ -2046,6 +2192,13 @@ pub fn inspect_committee(a: &Args, c: &CObj, rs: &[u8], file: Option<&ObjFile>, 
         CObj::Pending(w) => pending_state(w, file.and_then(|f| f.daa)),
         CObj::Cross(x) => cross_state(x, None, None, net),
         CObj::PendingX(w) => xpending_state(w, file.and_then(|f| f.daa), file.map(|f| f.amount)),
+        CObj::DayTable(t) => {
+            println!("serves the day DAA {} alone (docs/DESIGN-OPTIONS.md 2.8); total {} KAS, a price needs {} KAS; each attest writes a day note; retired from DAA {} to {}", t.day, fmt_kas(t.total as i128), fmt_kas(t.as_epoch_table().quorum() as i128), t.retire_from(), p2pk_address(&t.pay, net));
+            for (i, s) in t.members.iter().enumerate().filter(|(_, s)| s.taken()) {
+                println!("  member {i:>2}  {} KAS  key {}", fmt_kas(s.weight as i128), to_hex(&s.key));
+            }
+        }
+        CObj::DayNote(n) => println!("the committee {}'s price of the market {} at the day DAA {}: {} KAS (band {} to {}, spread {} bp); kept for good", &to_hex(&n.committee)[..16], &to_hex(&n.market)[..16], n.day, fmt_kas(n.price as i128), fmt_kas(n.lo as i128), fmt_kas(n.hi as i128), n.spread),
     }
     if let Some(f) = file {
         println!("utxo {}:{}  {} KAS  DAA {}  covenant id {}", f.op.transaction_id, f.op.index, fmt_kas(f.amount as i128), crate::cmds::daa_str(f.daa), crate::cmds::short_hash(&f.covenant_id));
@@ -2092,6 +2245,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             CObj::Charge(w) => mine(&[w.stake_key, w.pay_key]),
             CObj::Cross(x) => mine(&[x.a_key, x.b_key]),
             CObj::PendingX(w) => mine(&[w.a_key, w.b_key, w.proposer]),
+            CObj::DayTable(_) | CObj::DayNote(_) => me.is_none(),
         };
         if !relevant {
             continue;
@@ -2204,6 +2358,8 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     act += 1;
                 }
             }
+            CObj::DayTable(d) => println!("a day table of DAA {}{}", d.day, if t.is_some_and(|t| t >= d.retire_from()) { ": it can be retired (`day retire`)" } else { "" }),
+            CObj::DayNote(n) => println!("a day note of DAA {}: {} KAS", n.day, fmt_kas(n.price as i128)),
         }
     }
     if act > 0 {

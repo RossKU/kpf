@@ -226,6 +226,10 @@ fn obj_json(sg: &OSigned, i: usize, obj: &OObj, net: Network) -> Value {
     v["kind"] = json!(obj.kind());
     v["state"] = json!(format!("{obj:?}"));
     v["address"] = json!(p2sh_address(&redeem, net));
+    // (A day note's script holds the hash of its fields alone: its file holds them, `day_note_of` reads them back.)
+    if let OObj::C(kpf_protocol::committee_build::CObj::DayNote(n)) = obj {
+        v["dayNote"] = crate::ccmds::day_note_json(n);
+    }
     v
 }
 

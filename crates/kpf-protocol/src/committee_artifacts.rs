@@ -112,6 +112,66 @@ pub fn entry_tag(a: &SilAbiArtifact, entry: &str) -> [u8; 4] {
     *a.contracts.values().next().expect("one contract").entries[entry].dispatch_tag.as_bytes()
 }
 
+const DAY_MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/manifest.json");
+const DAY_COMMITTEE_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/KpfCommitteeDay.json");
+const DAY_TABLE_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/KpfDayTable.json");
+const DAY_NOTE_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/KpfDayNote.json");
+const DAY_EXIT_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/KpfExit.json");
+const DAY_CHARGE_JSON: &str = include_str!("../../../contracts/artifacts/committee-day/KpfCharge.json");
+
+/// The committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8): `KpfCommitteeDay`, its `KpfDayTable` and
+/// `KpfDayNote`, and `KpfExit` and `KpfCharge` compiled again with its constants (a charge names its committee's script
+/// by length, so the committee's charges and exits are its own). Its epoch tables are `KpfEpochTable`'s, unchanged.
+/// Pinned in `contracts/artifacts/committee-day/`.
+pub const COMMITTEE_DAY: [&str; 3] = ["KpfCommitteeDay", "KpfDayTable", "KpfDayNote"];
+
+/// The day family's artifacts by name, as embedded text (for digest checks).
+pub fn day_artifact_texts() -> [(&'static str, &'static str); 5] {
+    [("KpfCommitteeDay", DAY_COMMITTEE_JSON), ("KpfDayTable", DAY_TABLE_JSON), ("KpfDayNote", DAY_NOTE_JSON), ("KpfExit", DAY_EXIT_JSON), ("KpfCharge", DAY_CHARGE_JSON)]
+}
+
+pub fn day_manifest_text() -> &'static str {
+    DAY_MANIFEST_JSON
+}
+
+base!(day_committee_base, DAY_COMMITTEE_JSON, "committee-day/KpfCommitteeDay.json");
+base!(day_table_base, DAY_TABLE_JSON, "committee-day/KpfDayTable.json");
+base!(day_note_base, DAY_NOTE_JSON, "committee-day/KpfDayNote.json");
+base!(day_exit_base, DAY_EXIT_JSON, "committee-day/KpfExit.json");
+base!(day_charge_base, DAY_CHARGE_JSON, "committee-day/KpfCharge.json");
+
+/// The pinned templates of the committee that writes day tables.
+pub struct DayKit {
+    pub committee: Template,
+    pub day_table: Template,
+    pub day_note: Template,
+    pub exit: Template,
+    pub charge: Template,
+    /// The day note's script before and after its state's hash (what `KpfDayTable` writes a note with, and what an
+    /// option's price answer reads one by).
+    pub note_pre: Vec<u8>,
+    pub note_suf: Vec<u8>,
+}
+
+pub fn day_kit() -> &'static DayKit {
+    static K: OnceLock<DayKit> = OnceLock::new();
+    K.get_or_init(|| {
+        let day_note = Template::of("KpfDayNote", day_note_base());
+        // (The note's state is one push of 32 bytes: its script is what stands before the hash, the hash, and the rest.)
+        let note_pre = [day_note.prefix.clone(), vec![0x20]].concat();
+        let note_suf = day_note.suffix.clone();
+        DayKit {
+            committee: Template::of("KpfCommitteeDay", day_committee_base()),
+            day_table: Template::of("KpfDayTable", day_table_base()),
+            day_note,
+            exit: Template::of("KpfExit", day_exit_base()),
+            charge: Template::of("KpfCharge", day_charge_base()),
+            note_pre,
+            note_suf,
+        }
+    })
+}
+
 /// The pinned templates and the build constants they were compiled with.
 pub fn kit() -> &'static CKit {
     static K: OnceLock<CKit> = OnceLock::new();

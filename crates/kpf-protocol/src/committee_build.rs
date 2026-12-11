@@ -42,11 +42,44 @@ pub enum CWhich {
     Charge,
     Cross,
     PendingX,
+    /// The committee that writes day tables (`KpfCommitteeDay`) and its own exit and charge.
+    CommitteeDay,
+    ExitDay,
+    ChargeDay,
+    DayTable,
+    DayNote,
 }
 
 impl CWhich {
+    /// The committee's template: `KpfCommitteeDay` where it writes day tables.
+    pub fn committee(c: &Committee) -> CWhich {
+        if c.p.days() {
+            CWhich::CommitteeDay
+        } else {
+            CWhich::Committee
+        }
+    }
+    pub fn exit(e: &Exit) -> CWhich {
+        if e.charge.days {
+            CWhich::ExitDay
+        } else {
+            CWhich::Exit
+        }
+    }
+    pub fn charge(c: &Charge) -> CWhich {
+        if c.p.days {
+            CWhich::ChargeDay
+        } else {
+            CWhich::Charge
+        }
+    }
     pub fn base(self) -> &'static SilAbiArtifact {
         match self {
+            CWhich::CommitteeDay => pinned::day_committee_base(),
+            CWhich::ExitDay => pinned::day_exit_base(),
+            CWhich::ChargeDay => pinned::day_charge_base(),
+            CWhich::DayTable => pinned::day_table_base(),
+            CWhich::DayNote => pinned::day_note_base(),
             CWhich::Committee => pinned::committee_base(),
             CWhich::EpochTable => pinned::epoch_table_base(),
             CWhich::Exit => pinned::exit_base(),
@@ -74,12 +107,22 @@ pub enum CObj {
     Cross(Cross),
     /// A pending claim on one (`KpfPendingX`).
     PendingX(XPending),
+    /// A day table of a committee that writes them (`KpfDayTable`).
+    DayTable(DayTable),
+    /// A day note (`KpfDayNote`): its script holds the hash of these fields alone.
+    DayNote(DayNote),
 }
 
 impl CObj {
     pub fn redeem(&self) -> Vec<u8> {
         let k = pinned::kit();
+        let dk = pinned::day_kit();
         match self {
+            CObj::Committee(r) if r.p.days() => dk.committee.redeem(&r.state_bytes()),
+            CObj::Exit(e) if e.charge.days => dk.exit.redeem(&e.state_bytes()),
+            CObj::Charge(c) if c.p.days => dk.charge.redeem(&c.state_bytes()),
+            CObj::DayTable(t) => dk.day_table.redeem(&t.state_bytes()),
+            CObj::DayNote(n) => dk.day_note.redeem(&n.state_bytes()),
             CObj::Committee(r) => k.committee.redeem(&r.state_bytes()),
             CObj::EpochTable(t) => k.epoch_table.redeem(&t.state_bytes()),
             CObj::Exit(e) => k.exit.redeem(&e.state_bytes()),
@@ -105,6 +148,8 @@ impl CObj {
             CObj::Charge(_) => "charge",
             CObj::Cross(_) => "cross account",
             CObj::PendingX(_) => "cross pending claim",
+            CObj::DayTable(_) => "day table",
+            CObj::DayNote(_) => "day note",
         }
     }
     /// Decodes a redeem script of one of the six pinned templates.
@@ -138,7 +183,36 @@ impl CObj {
         if let Ok(st) = x.pending.state_of(redeem) {
             return Ok(CObj::PendingX(XPending::decode_state(st)?));
         }
+        // (The committee that writes day tables: its objects say so by their templates alone.)
+        let dk = pinned::day_kit();
+        if let Ok(st) = dk.committee.state_of(redeem) {
+            let mut c = Committee::decode_state(st)?;
+            c.p.charge.days = true;
+            return Ok(CObj::Committee(c));
+        }
+        if let Ok(st) = dk.exit.state_of(redeem) {
+            let mut e = Exit::decode_state(st)?;
+            e.charge.days = true;
+            return Ok(CObj::Exit(e));
+        }
+        if let Ok(st) = dk.charge.state_of(redeem) {
+            let mut c = Charge::decode_state(st)?;
+            c.p.days = true;
+            return Ok(CObj::Charge(c));
+        }
+        if let Ok(st) = dk.day_table.state_of(redeem) {
+            return Ok(CObj::DayTable(DayTable::decode_state(st)?));
+        }
+        if dk.day_note.state_of(redeem).is_ok() {
+            return invalid("a day note: its script holds the hash of its fields alone, which are read from its file (`dayNote`) or from the attest that wrote it");
+        }
         invalid("not an instance of any pinned committee template")
+    }
+
+    /// Whether a redeem script is a day note's, and the hash its state holds.
+    pub fn day_note_hash(redeem: &[u8]) -> Option<[u8; 32]> {
+        let st = pinned::day_kit().day_note.state_of(redeem).ok()?;
+        (st.len() == 33 && st[0] == 0x20).then(|| st[1..].try_into().expect("32"))
     }
 }
 
@@ -161,6 +235,16 @@ fn start(rate: u64) -> ODraft {
 
 fn tmpl(t: &crate::artifacts::Template) -> [Arg; 2] {
     [bv(&t.prefix), bv(&t.suffix)]
+}
+
+/// The exit's template of a committee's family: its own where it writes day tables.
+fn exit_tmpl(days: bool) -> [Arg; 2] {
+    tmpl(if days { &pinned::day_kit().exit } else { &pinned::kit().exit })
+}
+
+/// The charge's template of a committee's family.
+fn charge_tmpl(days: bool) -> [Arg; 2] {
+    tmpl(if days { &pinned::day_kit().charge } else { &pinned::kit().charge })
 }
 
 // ---------------------------------------------------------------- the committee
@@ -199,13 +283,12 @@ pub fn create_committee(p: CommitteeParams, from: i64, funder: &[KeyUtxo], chang
 
 /// `KpfCommittee.join`: in 0 the committee, then the funding; out 0 the committee, 1 the outbid holder's exit, then change.
 pub fn join(committee: &OLive<Committee>, i: usize, key: [u8; 32], amount: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Committee, Option<Exit>)> {
-    let k = pinned::kit();
     let id = id_of(committee, "committee")?;
     let (r, exit, delta) = committee.s.join(i, key, amount).map_err(refuse)?;
     unbacked(&r, committee.value as i64 + delta)?;
-    let [pre, suf] = tmpl(&k.exit);
+    let [pre, suf] = exit_tmpl(committee.s.p.days());
     let mut d = start(rate);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "join", vec![iv(i as i64), bv(&key), iv(amount), pre, suf], "committee", REST_DAA);
+    d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "join", vec![iv(i as i64), bv(&key), iv(amount), pre, suf], "committee", REST_DAA);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 + delta) as u64, Some((0, id)), "committee");
     if let Some(e) = exit {
         d.obj(OObj::C(CObj::Exit(e)), e.amount as u64, Some((0, id)), "exit of the outbid member");
@@ -220,7 +303,7 @@ pub fn top_up(committee: &OLive<Committee>, i: usize, amount: i64, funder: &[Key
     let r = committee.s.top_up(i, amount).map_err(refuse)?;
     unbacked(&r, committee.value as i64 + amount)?;
     let mut d = start(rate);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "topUp", vec![iv(i as i64), iv(amount)], "committee", REST_DAA);
+    d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "topUp", vec![iv(i as i64), iv(amount)], "committee", REST_DAA);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 + amount) as u64, Some((0, id)), "committee");
     d.fund(funder, change_to);
     Ok((d.finish()?, r))
@@ -228,13 +311,12 @@ pub fn top_up(committee: &OLive<Committee>, i: usize, amount: i64, funder: &[Key
 
 /// `KpfCommittee.leave` (the member's key signs): out 0 the committee, 1 the exit.
 pub fn leave(committee: &OLive<Committee>, i: usize, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Committee, Exit)> {
-    let k = pinned::kit();
     let id = id_of(committee, "committee")?;
     let (r, e) = committee.s.leave(i).map_err(refuse)?;
     unbacked(&r, committee.value as i64 - e.amount)?;
-    let [pre, suf] = tmpl(&k.exit);
+    let [pre, suf] = exit_tmpl(committee.s.p.days());
     let mut d = start(rate);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "leave", vec![iv(i as i64), Arg::Sig(committee.s.members[i].key), pre, suf], "committee", REST_DAA);
+    d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "leave", vec![iv(i as i64), Arg::Sig(committee.s.members[i].key), pre, suf], "committee", REST_DAA);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 - e.amount) as u64, Some((0, id)), "committee");
     d.obj(OObj::C(CObj::Exit(e)), e.amount as u64, Some((0, id)), "exit");
     d.fund(funder, change_to);
@@ -242,23 +324,87 @@ pub fn leave(committee: &OLive<Committee>, i: usize, funder: &[KeyUtxo], change_
 }
 
 /// `KpfCommittee.roll` by `m` epochs: out 0 the committee, then its epoch tables, each naming `change_to` (the roller) as
-/// whom its retire pays (review IR13, IR13-6).
+/// whom its retire pays (review IR13, IR13-6). A committee that writes day tables writes them after its epoch tables
+/// ([`roll_days`]).
 pub fn roll(committee: &OLive<Committee>, m: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Committee, EpochTable)> {
+    roll_days(committee, m, funder, change_to, rate).map(|(b, r, t, _)| (b, r, t))
+}
+
+/// `KpfCommittee.roll` or `KpfCommitteeDay.roll` by `m` epochs: out 0 the committee, then its epoch tables, then the day
+/// tables of the hours in its days' window (docs/DESIGN-OPTIONS.md 2.8, 2), each naming `change_to` as whom its retire
+/// pays and holding the epoch table's value.
+pub fn roll_days(committee: &OLive<Committee>, m: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Committee, EpochTable, Vec<DayTable>)> {
     let k = pinned::kit();
     let id = id_of(committee, "committee")?;
     let nf = committee.s.from + m * committee.s.p.epoch;
     let (r, t) = committee.s.roll(m, nf, committee.value as i64).map_err(refuse)?;
     let t = EpochTable { pay: *change_to, ..t };
+    let days: Vec<DayTable> = committee.s.day_tables(m).into_iter().map(|x| DayTable { pay: *change_to, ..x }).collect();
     let [pre, suf] = tmpl(&k.epoch_table);
+    let mut args = vec![iv(m), pre, suf];
+    if committee.s.p.days() {
+        let [dpre, dsuf] = tmpl(&pinned::day_kit().day_table);
+        args.extend([dpre, dsuf]);
+    }
+    args.push(bv(change_to));
     let mut d = start(rate);
     d.lock(nf as u64);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "roll", vec![iv(m), pre, suf, bv(change_to)], "committee", 0);
+    d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "roll", args, "committee", 0);
     d.obj(OObj::C(CObj::Committee(r)), committee.value, Some((0, id)), "committee");
     for _ in 0..committee.s.p.epoch_tables {
         d.obj(OObj::C(CObj::EpochTable(t)), committee.s.p.epoch_table_value as u64, Some((0, id)), "epoch table");
     }
+    for x in &days {
+        d.obj(OObj::C(CObj::DayTable(*x)), committee.s.p.epoch_table_value as u64, Some((0, id)), "day table");
+    }
     d.fund(funder, change_to);
-    Ok((d.finish()?, r, t))
+    Ok((d.finish()?, r, t, days))
+}
+
+/// `KpfDayTable.attest` (docs/DESIGN-OPTIONS.md 2.8, 3): the members' signed prices of the table's day make the day note
+/// of `a.market`. In 0 the day table, then the funding; out 0 the day table, 1 the day note (1 KAS, kept for good), then
+/// change. The lock time is the day.
+pub fn day_write(table: &OLive<DayTable>, a: &Attestation, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, DayNote)> {
+    let rid = id_of(table, "day table")?;
+    let lock = table.s.day.max(0);
+    let note = table.s.attest(a, &rid.as_bytes(), lock).map_err(refuse)?;
+    let args = a.args().into_iter().map(Arg::V).collect();
+    let mut d = start(rate);
+    d.lock(lock as u64);
+    d.contract(table, OWhich::C(CWhich::DayTable), CObj::DayTable(table.s).redeem(), "attest", args, "day table", 0);
+    d.obj(OObj::C(CObj::DayTable(table.s)), table.value, Some((0, rid)), "day table");
+    d.obj(OObj::C(CObj::DayNote(note)), DAY_NOTE_VALUE as u64, Some((0, rid)), "day note");
+    d.fund(funder, change_to);
+    Ok((d.finish()?, note))
+}
+
+/// `KpfDayTable.retire`: thirty days after its day, out 0 the table's value to the key its roll named.
+pub fn day_retire(table: &OLive<DayTable>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    let mut d = start(rate);
+    d.lock(table.s.retire_from().max(0) as u64);
+    d.contract(table, OWhich::C(CWhich::DayTable), CObj::DayTable(table.s).redeem(), "retire", vec![], "day table", 0);
+    d.payout(table.value as i64, &table.s.pay, "the day table's value, to the key its roll named");
+    d.fund(funder, change_to);
+    d.finish()
+}
+
+/// `KpfDayNote.copy`: in 0 the note, then the funding; out 0 the note, 1 its copy (1 KAS), then change. Two answers of
+/// one block then read one each.
+pub fn day_note_copy(note: &OLive<DayNote>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    let rid = id_of(note, "day note")?;
+    let mut d = start(rate);
+    d.contract(note, OWhich::C(CWhich::DayNote), CObj::DayNote(note.s).redeem(), "copy", vec![], "day note", 0);
+    d.obj(OObj::C(CObj::DayNote(note.s)), note.value, Some((0, rid)), "day note");
+    d.obj(OObj::C(CObj::DayNote(note.s)), DAY_NOTE_VALUE as u64, Some((0, rid)), "day note (a copy)");
+    d.fund(funder, change_to);
+    d.finish()
+}
+
+/// `KpfDayNote.read` as an input of a draft: the note, written again at the same output index (the caller adds that
+/// output where the draft's outputs line up with its inputs).
+#[allow(dead_code)]
+pub(crate) fn day_note_read(d: &mut ODraft, note: &OLive<DayNote>, label: &str) -> usize {
+    d.contract(note, OWhich::C(CWhich::DayNote), CObj::DayNote(note.s).redeem(), "read", vec![], label, 0)
 }
 
 fn burn_spk() -> ScriptPublicKey {
@@ -283,7 +429,7 @@ pub fn forfeit_member(committee: &OLive<Committee>, i: usize, market: &[u8; 32],
     let mut args = vec![iv(i as i64)];
     args.extend(forfeit_args(market, a, b));
     let mut d = start(rate);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "forfeit", args, "committee", 0);
+    d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "forfeit", args, "committee", 0);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 - w) as u64, Some((0, id)), "committee");
     d.fund(funder, change_to);
     if burn >= BURN_DUST {
@@ -301,7 +447,7 @@ pub fn forfeit_exit(exit: &OLive<Exit>, market: &[u8; 32], a: &SignedPrice, b: &
         return invalid("not a proof against this exit's key: it needs two valid signatures of the key for one time of one market with two different prices");
     }
     let mut d = start(rate);
-    d.contract(exit, OWhich::C(CWhich::Exit), CObj::Exit(exit.s).redeem(), "forfeit", forfeit_args(market, a, b), "exit", 0);
+    d.contract(exit, OWhich::C(CWhich::exit(&exit.s)), CObj::Exit(exit.s).redeem(), "forfeit", forfeit_args(market, a, b), "exit", 0);
     // A held exit keeps a tenth under its holds (review C5): it continues as the first output.
     if let Some(x) = exit.s.forfeit_rest().map_err(refuse)? {
         d.obj(OObj::C(CObj::Exit(x)), (exit.value as i64 - burn) as u64, Some((0, id)), "exit");
@@ -364,7 +510,6 @@ fn price_args(market: &[u8; 32], t: &SignedPrice) -> Vec<Arg> {
 /// false. In 0 the committee or the exit, then the funding (whose first input authors the charge's id and which pays the
 /// bond); out 0 the committee or the exit holding the charge, 1 the charge, then change. Returns the charge and its id.
 pub fn charge(stake: &Staked, market: &[u8; 32], signed_price: &SignedPrice, pay_key: [u8; 32], funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Charge, Hash)> {
-    let k = pinned::kit();
     let id = stake.id()?;
     let key = stake.key()?;
     let p = stake.params();
@@ -376,21 +521,21 @@ pub fn charge(stake: &Staked, market: &[u8; 32], signed_price: &SignedPrice, pay
     let c = Charge::new(id.as_bytes(), key, pay_key, *market, signed_price.t0, signed_price.price, stake.stake(), p);
     let cout = TransactionOutput { value: p.bond as u64, script_public_key: CObj::Charge(c).spk(), covenant: None };
     let cid = covenant_id(first.outpoint, std::iter::once((1u32, &cout)));
-    let [pre, suf] = tmpl(&k.charge);
+    let [pre, suf] = charge_tmpl(p.days);
     let mut d = start(rate);
     match stake {
         Staked::Member(r, i) => {
             let r2 = r.s.charged(*i, &cid.as_bytes()).map_err(refuse)?;
             let mut args = price_args(market, signed_price);
             args.extend([iv(*i as i64), bv(&pay_key), iv(1), pre, suf]);
-            d.contract(*r, OWhich::C(CWhich::Committee), CObj::Committee(r.s).redeem(), "charge", args, "committee", 0);
+            d.contract(*r, OWhich::C(CWhich::committee(&r.s)), CObj::Committee(r.s).redeem(), "charge", args, "committee", 0);
             d.obj(OObj::C(CObj::Committee(r2)), r.value, Some((0, id)), "committee");
         }
         Staked::Exit(x) => {
             let x2 = x.s.charged(&cid.as_bytes()).map_err(refuse)?;
             let mut args = price_args(market, signed_price);
             args.extend([bv(&pay_key), iv(1), pre, suf]);
-            d.contract(*x, OWhich::C(CWhich::Exit), CObj::Exit(x.s).redeem(), "charge", args, "exit", 0);
+            d.contract(*x, OWhich::C(CWhich::exit(&x.s)), CObj::Exit(x.s).redeem(), "charge", args, "exit", 0);
             d.obj(OObj::C(CObj::Exit(x2)), x.value, Some((0, id)), "exit");
         }
     }
@@ -441,7 +586,7 @@ pub fn charge_contest(ch: &OLive<Charge>, opener: &OLive<crate::judge::Js>, base
     let dsp = Js::opened(jm, *blake3::hash(&h).as_bytes(), born, opener.value as i64);
     let receipt = Js::receipt(opener.s.owner, jm, NO, opener.value as i64, 0, born);
     let mut d = start(rate);
-    d.contract(ch, OWhich::C(CWhich::Charge), CObj::Charge(ch.s).redeem(), "contest", vec![crate::oracle_build::b8(1), crate::oracle_build::b8(2)], "charge", 0);
+    d.contract(ch, OWhich::C(CWhich::charge(&ch.s)), CObj::Charge(ch.s).redeem(), "contest", vec![crate::oracle_build::b8(1), crate::oracle_build::b8(2)], "charge", 0);
     d.contract(opener, OWhich::Stake, ok.stake.redeem(&opener.s.state_bytes()), "open", vec![crate::oracle_build::b8(0), crate::oracle_build::b8(0), crate::oracle_build::b8(2), Arg::Sig(opener.s.owner)], "opener's stake", 0);
     d.obj(OObj::C(CObj::Charge(c2)), ch.value, Some((0, id)), "contested charge");
     d.obj(OObj::Stake(receipt), opener.value, Some((0, id)), "receipt");
@@ -468,7 +613,7 @@ pub fn charge_decide(dispute: &OLive<crate::judge::Js>, ch: &OLive<Charge>, fund
     let mut d = start(rate);
     d.lock(crate::oracle_build::resolve_from(dispute));
     d.contract(dispute, OWhich::Stake, ok.stake.redeem(&d0.state_bytes()), "resolve", vec![crate::oracle_build::b8(1)], "dispute", 0);
-    d.contract(ch, OWhich::C(CWhich::Charge), CObj::Charge(ch.s).redeem(), "decide", vec![crate::oracle_build::b8(0)], "contested charge", 0);
+    d.contract(ch, OWhich::C(CWhich::charge(&ch.s)), CObj::Charge(ch.s).redeem(), "decide", vec![crate::oracle_build::b8(0)], "contested charge", 0);
     d.obj(OObj::Stake(pool.clone()), dispute.value, Some((0, id)), "pool");
     d.obj(OObj::C(CObj::Charge(c2)), ch.value, Some((1, id)), "decided charge");
     d.fund(funder, change_to);
@@ -510,7 +655,7 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
     if ch.s.status == CHARGE_PENDING {
         d.lock((ch.daa as i64 + ch.s.p.daa) as u64);
     }
-    let settle = |d: &mut ODraft| d.contract(ch, OWhich::C(CWhich::Charge), CObj::Charge(ch.s).redeem(), "settle", vec![crate::oracle_build::b8(0)], "charge", 0);
+    let settle = |d: &mut ODraft| d.contract(ch, OWhich::C(CWhich::charge(&ch.s)), CObj::Charge(ch.s).redeem(), "settle", vec![crate::oracle_build::b8(0)], "charge", 0);
     let w = stake.stake();
     let out = if slash {
         const AUTHOR: &str = "the charge's author: its bond and its share of the slash";
@@ -518,7 +663,7 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
             Staked::Member(r, i) => {
                 let (r2, s, reward) = r.s.slash(*i, &ch.s, &cid, a, later).map_err(refuse)?;
                 unbacked(&r2, r.value as i64 - s)?;
-                d.contract(*r, OWhich::C(CWhich::Committee), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
+                d.contract(*r, OWhich::C(CWhich::committee(&r.s)), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
                 settle(&mut d);
                 d.obj(OObj::C(CObj::Committee(r2)), (r.value as i64 - s) as u64, Some((0, id)), "committee");
                 d.plain(ch.value as i64 + reward, &ch.s.pay_key, AUTHOR);
@@ -527,7 +672,7 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
             }
             Staked::Exit(x) => {
                 let (left, s, reward) = x.s.slash(&ch.s, &cid, a, later).map_err(refuse)?;
-                d.contract(*x, OWhich::C(CWhich::Exit), CObj::Exit(x.s).redeem(), entry, wit, "exit", 0);
+                d.contract(*x, OWhich::C(CWhich::exit(&x.s)), CObj::Exit(x.s).redeem(), entry, wit, "exit", 0);
                 settle(&mut d);
                 match left {
                     Some(x2) => {
@@ -551,13 +696,13 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
         match stake {
             Staked::Member(r, i) => {
                 let r2 = r.s.clear(*i, &cid, a, later).map_err(refuse)?;
-                d.contract(*r, OWhich::C(CWhich::Committee), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
+                d.contract(*r, OWhich::C(CWhich::committee(&r.s)), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
                 settle(&mut d);
                 d.obj(OObj::C(CObj::Committee(r2)), r.value, Some((0, id)), "committee");
             }
             Staked::Exit(x) => {
                 let x2 = x.s.clear(&cid, a, later).map_err(refuse)?;
-                d.contract(*x, OWhich::C(CWhich::Exit), CObj::Exit(x.s).redeem(), entry, wit, "exit", 0);
+                d.contract(*x, OWhich::C(CWhich::exit(&x.s)), CObj::Exit(x.s).redeem(), entry, wit, "exit", 0);
                 settle(&mut d);
                 d.obj(OObj::C(CObj::Exit(x2)), x.value, Some((0, id)), "exit");
             }
@@ -589,7 +734,7 @@ pub fn withdraw(exit: &OLive<Exit>, funder: &[KeyUtxo], change_to: &[u8; 32], ra
     let amount = exit.s.withdraw(exit.s.release).map_err(refuse)?;
     let mut d = start(rate);
     d.lock(exit.s.release as u64);
-    d.contract(exit, OWhich::C(CWhich::Exit), CObj::Exit(exit.s).redeem(), "withdraw", vec![], "exit", 0);
+    d.contract(exit, OWhich::C(CWhich::exit(&exit.s)), CObj::Exit(exit.s).redeem(), "withdraw", vec![], "exit", 0);
     d.payout(amount, &exit.s.key, "the member's stake");
     d.fund(funder, change_to);
     d.finish()

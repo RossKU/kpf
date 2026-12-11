@@ -90,7 +90,7 @@ pub fn source_path(name: &str) -> String {
         format!("legacy/positions/{name}.sil")
     } else if crate::backed_artifacts::is_backed(name) {
         format!("legacy/backed/{name}.sil")
-    } else if crate::committee_artifacts::COMMITTEE.contains(&name) {
+    } else if crate::committee_artifacts::COMMITTEE.contains(&name) || crate::committee_artifacts::COMMITTEE_DAY.contains(&name) {
         format!("committee/{name}.sil")
     } else {
         format!("{name}.sil")

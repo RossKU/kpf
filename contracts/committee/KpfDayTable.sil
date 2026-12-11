@@ -1,0 +1,142 @@
+pragma silverscript ^0.1.0;
+
+// KpfDayTable is a committee's member table for one time, a day D at an hour
+// of the day. KpfCommitteeDay.roll writes one for each hour of its window. It
+// serves D alone and lives thirty days after it. Every spend of its attest
+// writes a KpfDayNote under the committee's id, so whoever spends it to keep a
+// note from being written writes one of the same hour. A signed price is as
+// KpfEpochTable reads it, the committee's id in its digest.
+//
+// Entries:
+//   attest(market, t0, p, bits, prices, sigs)
+//       Anyone. t0 is D and the present is not before it. The members in
+//       bits hold the quorum and each signed a price within the spread of p.
+//       The table goes on at its own index. The next output is the day note
+//       of the market at D with p and the band of the prices included.
+//   retire()
+//       Anyone, thirty days after D. What the table holds goes to `pay` at
+//       its own index, and no output of the id is written.
+//
+// State: members (15 x key 32 and weight 8, one push of 600), total, day,
+// pay, quorumBps, spreadBps. The note: see KpfDayNote.
+// Design: docs/DESIGN-OPTIONS.md, 2.8.
+contract KpfDayTable(
+    byte[2] NOTE_PRE,
+    byte[168] NOTE_SUF,
+    byte[600] init_members,
+    int init_total,
+    int init_day,
+    pubkey init_pay,
+    int init_quorumBps,
+    int init_spreadBps
+) {
+    byte[600] members = init_members;
+    int total = init_total;
+    int day = init_day;
+    pubkey pay = init_pay;
+    int quorumBps = init_quorumBps;
+    int spreadBps = init_spreadBps;
+
+    int constant N = 15;
+    int constant BPS = 10000;
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    int constant TOTAL_MAX = 4000000000000000000;
+    int constant PRICE_LIMIT = 900000000000000;
+    // Thirty days of DAA at ten a second.
+    int constant DAY_LIFE = 25920000;
+    // What a day note holds at the least, and the tag of its state.
+    int constant NOTE_VALUE = 100000000;
+    int constant NOTE_TAG = 39;
+
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    entry attest(byte[32] market, byte[8] t0b, byte[8] pb, byte[8] bitsb, byte[120] prices, byte[960] sigs) {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Alone. The table is the only input of the id. It writes itself and
+        // the note.
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 2);
+
+        // The day. The time attested is the table's day, and it has come.
+        int t0 = int(t0b);
+        int p = int(pb);
+        require(t0 == day);
+        require(t0 >= 0);
+        require(t0 < LOCK_TIME_THRESHOLD);
+        require(tx.daa >= t0);
+        require(p >= 0);
+        require(p <= PRICE_LIMIT);
+        require(spreadBps >= 0);
+        require(spreadBps <= BPS);
+        require(total > 0);
+        require(total <= TOTAL_MAX);
+
+        // The members. Each in bits has weight and signed its price for the
+        // time, within the spread of p. Their least and most price is the
+        // band.
+        byte[] head = byte[](0x6b70662d7469636b2d31) + byte[](rid) + byte[](market) + byte[](t0b);
+        int b = int(bitsb);
+        require(b >= 0);
+        int w = 0;
+        int lo = PRICE_LIMIT;
+        int hi = 0;
+        for (i, 0, N, N) {
+            if (b % 2 == 1) {
+                int wi = int(byte[8](members.slice(40 * i + 32, 40 * i + 40)));
+                require(wi > 0);
+                byte[8] pi = byte[8](prices.slice(8 * i, 8 * i + 8));
+                require(checkMsgSig(datasig(sigs.slice(64 * i, 64 * i + 64)), blake2b(head + byte[](pi)), pubkey(members.slice(40 * i, 40 * i + 32))));
+                int x = int(pi);
+                int dev = x - p;
+                if (dev < 0) { dev = 0 - dev; }
+                require(dev <= PRICE_LIMIT);
+                require(dev * BPS <= p * spreadBps);
+                if (x < lo) { lo = x; }
+                if (x > hi) { hi = x; }
+                w = w + wi;
+                require(w <= total);
+            }
+            b = b / 2;
+        }
+        require(b == 0);
+
+        // The quorum. The weight is at least ceil(total x quorumBps / 10^4).
+        require(w >= (total / BPS) * quorumBps + ((total % BPS) * quorumBps + BPS - 1) / BPS);
+
+        // The table goes on at its own index, unchanged.
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == rid);
+        require(tx.outputs[self].value >= tx.inputs[self].value);
+
+        // The note. The next output is a KpfDayNote under the id, its state
+        // the hash of this price, holding at least 1 KAS.
+        byte[32] h = blake2b(i9(NOTE_TAG) + byte[](0x20) + byte[](rid) + byte[](0x20) + byte[](market) + i9(t0) + i9(p)
+            + i9(spreadBps) + i9(lo) + i9(hi));
+        require(OpOutputCovenantId(self + 1) == rid);
+        require(tx.outputs[self + 1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](h) + byte[](NOTE_SUF))));
+        require(tx.outputs[self + 1].value >= NOTE_VALUE);
+    }
+
+    entry retire() {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Nothing written. The table leaves the id alone.
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 0);
+
+        // Its time. Thirty days after its day.
+        int end = day + DAY_LIFE;
+        require(end >= 0);
+        require(end < LOCK_TIME_THRESHOLD);
+        require(tx.daa >= end);
+
+        // The roller. What the table holds goes to the key its roll named.
+        require(tx.outputs[self].scriptPubKey == byte[](new ScriptPubKeyP2PK(pay)));
+        require(tx.outputs[self].value >= tx.inputs[self].value);
+    }
+}

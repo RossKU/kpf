@@ -55,7 +55,7 @@ struct World {
 fn world() -> World {
     let rid = Hash::from_bytes([0x52; 32]);
     let jm = JudgeMarket { id: [0x6a; 32], p: JudgeParams { mu_bps: 12_500, age: 200, unbond: 200, round: 100, burn_bps: 1_000, min_stake: 20 * KAS1 } };
-    let rp = CommitteeParams { charge: ChargeParams { judge: jm, bond: 5 * KAS1, daa: 300 }, ..CommitteeParams::testnet() };
+    let rp = CommitteeParams { charge: ChargeParams { judge: jm, bond: 5 * KAS1, daa: 300, days: false }, ..CommitteeParams::testnet() };
     let members: Vec<Keypair> = (0..3u8).map(|i| kp(101 + i)).collect();
     let (me, judge1, judge2) = (kp(77), kp(78), kp(79));
     let mut keys = KeySet::new();
