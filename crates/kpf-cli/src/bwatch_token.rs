@@ -18,15 +18,19 @@
 //! 2. A disputed statement on a watched token position: an end, a row or the token row answered exactly (WRONG where
 //!    the statement is another's and the point wrong; RIGHT where the dispute is none of the loop's own and the
 //!    statement is its own or right whole); a price answered with the committee's price note it cites or writes, by the
-//!    same rule (`KpfBiAnswerPriceToken`); a point nobody answered lapsed at a time of the loop's own drawing, a late
-//!    dispute dismissed. A right point (exactly judged) of the other side's statement wrong at another point, disputed
-//!    (a shield, Z7), is answered RIGHT at once and the wrong point disputed after it, chained, while the statement can
-//!    still be disputed; a right price of it is not answered, and lapses.
+//!    same rule (`KpfBiAnswerPriceToken`); a point nobody answered lapsed at a time of the loop's own drawing (at once
+//!    where the watched side's liquidation is due), a late dispute dismissed. A right point (exactly judged) of the other
+//!    side's statement wrong at another point, disputed (a shield, Z7), is answered RIGHT at once and the wrong point
+//!    disputed after it, chained, while the statement can still be disputed; a right price of it is not answered, and
+//!    lapses.
 //! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): its vault
 //!    note is written under the registry's id. One that landed beyond its max delay voided (`KpfStmtVoid` shown the
 //!    token position: `token_build::token_void`): the token position again.
 //! 4. A vault note of a watched key paid (anyone's: `KpfBiPayVaultNote`), its vault and the vault's tokens found in the
 //!    folder: the units owed to the other side's key, the rest back to the token side's.
+//! 6. With job liquidate, the other side of a watched token position of one market liquidated whole, at the newest grid
+//!    reading of its market, its token counted at its log's reading of that grid time held to the cap, both moved
+//!    against the liquidator (`liquidations`, through `position liquidate`).
 //!
 //! What the loop reads of a token object on the chain is `read_chain`'s, as of any object (`made_of`).
 
@@ -144,7 +148,9 @@ pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
 }
 
 /// What wakes a loop that listens, of the token objects (`plan_of`): their addresses, and the times they wait for.
-pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) {
+/// Whether a watched token position is among them (with job liquidate, the price grid's next time wakes the loop).
+pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) -> bool {
+    let mut positions = false;
     for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
         watch.insert(p2sh_address(&en.l.f.redeem, w.net));
         let landed = en.l.f.daa.map(|d| d as i64);
@@ -161,6 +167,7 @@ pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<Stri
                 }
             }
             TokenObj::Position(t) => {
+                positions = true;
                 for s in [SIDE_A, SIDE_B] {
                     if let Some(x) = t.x.time_of(s) {
                         at(x);
@@ -170,6 +177,7 @@ pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<Stri
             _ => {}
         }
     }
+    positions
 }
 
 /// The disputed prices of the folder's token statements whose members' posts the loop reads (`bwatch::posts_pass`, as of
@@ -687,7 +695,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             if landed as i64 + q.lapse_age() <= now {
                 if keep {
                     let at = lapse_at(&salt, q, landed as i64);
-                    let need = lapse_now(w, q, None, funder_short(w, pool, others));
+                    let need = lapse_now(w, q, due_now(w, on, en.l.f.amount as i64 - 2 * st.bond, now), funder_short(w, pool, others));
                     if now < at && need.is_none() {
                         retry.push(at as u64);
                         continue;
@@ -816,6 +824,114 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             unfinished.push(format!("the payment of {}", en.path));
         }
     }
+}
+
+/// What duty 6 states of a token position (`liquidation_due`): the side liquidated, the grid time, the market's price
+/// and the token's, each moved against the liquidator, and the market's log.
+struct Due {
+    other: i64,
+    t0: i64,
+    p: i64,
+    pt: i64,
+    log: String,
+}
+
+/// Duty 6's test on a token position (as `bwatch::liquidation_due`): where the participant's own loop liquidates the
+/// other side of `t` (holding `held`), whole (no step of a token position: T1, decision 2), at the newest grid reading
+/// of its one market moved against the liquidator (E5), the token counted at its log's reading of the same grid time
+/// held to the cap and moved against the liquidator likewise, its own time come. `Ok(None)`: not due, or not this
+/// loop's. `Err((why, at))`: the token's price is not read, said; `at`, when it is looked at again.
+fn liquidation_due(w: &Watch, t: &TokenPosition, held: i64, now: i64) -> Result<Option<Due>, (String, Option<u64>)> {
+    let x = &t.x;
+    let Some(mine) = [SIDE_A, SIDE_B].into_iter().find(|s| x.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k))) else { return Ok(None) };
+    let other = 3 - mine;
+    if x.legs.iter().any(|l| l.market != x.legs[0].market) {
+        return Err(("a token position of several markets is liquidated by hand (`position liquidate`, one --price a market), not by the loop".into(), None));
+    }
+    let Some((t0, p, log)) = newest(w, &x.legs[0].market) else { return Ok(None) };
+    // (A reading older than the max delay states nothing; the liquidator's own time must have come.)
+    if now - t0 > x.t.late_daa || t0 < x.time_of(mine).unwrap_or(0) {
+        return Ok(None);
+    }
+    let key = x.key_of(mine).expect("a side");
+    let p = shade(p, KIND_POSITION_LIQUIDATE, other, &x.legs[0], x.t.g_bps);
+    let prices = vec![p; x.legs.len()];
+    let b = t.bound_by(KIND_POSITION_LIQUIDATE, other, t0, &key);
+    let due_at = |pt: i64| b.ended(KIND_POSITION_LIQUIDATE, other, 0, &t.trace_at(&prices, pt, t0), &key).is_some();
+    // (At a token price of 0 the token counts nothing: a side that stands so stands at any price of it, and no log of the
+    // token is asked.)
+    if held < t.pot() + kpf_protocol::token::VAULT_VALUE || !due_at(0) {
+        return Ok(None);
+    }
+    let Some(tlog) = log_of(w, &t.tl.market) else {
+        return Err((format!("the token's market {} has no log (--feed-log {}=FILE, the token's log of `tools/feed/kob_token.py`): the position is not looked at for a liquidation, its token counting in side {}'s standing", &to_hex(&t.tl.market)[..16], to_hex(&t.tl.market), side_word(t.tl.side)), None));
+    };
+    let read = match crate::token_cmds::token_feed_at(tlog, t0) {
+        Ok(r) => r,
+        Err(_) => {
+            let text = std::fs::read_to_string(tlog).unwrap_or_default();
+            let passed = text.lines().rev().take(200).filter_map(crate::next_grid::reading_any).any(|(k, _)| k > t0);
+            let again = (now + RETRY_DAA <= t0 + x.t.late_daa && !passed).then_some((now + RETRY_DAA) as u64);
+            return Err((format!("the token's log {tlog} has no reading of the grid time {t0}{}: the token position is not liquidated at it", if passed { ", and has passed it" } else { " yet (looked at again soon)" }), again));
+        }
+    };
+    let pt = shade_up(t.tl.p_star(read), up_of(t, &key), &t.tl.as_xleg(), x.t.g_bps);
+    Ok(due_at(pt).then_some(Due { other, t0, p, pt, log }))
+}
+
+/// Duty 6 on the watched token positions (job liquidate): the other side liquidated, whole, where `liquidation_due`
+/// finds it below its maintenance less the tolerance, its token counted (`position liquidate` of the token position, the
+/// side's key, `--token-price` the token's reading). Not waited for: the next round looks at it (review T36-3).
+pub(super) fn liquidations(w: &Watch, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let (all, _) = folder(w);
+    for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+        let TokenObj::Position(t) = &en.l.obj else { continue };
+        match liquidation_due(w, t, en.l.f.amount as i64, now) {
+            Ok(None) => {}
+            Ok(Some(d)) => {
+                if let Err(x) = liquidate(w, en, t, &d, now) {
+                    alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
+                }
+            }
+            Err((why, Some(at))) => {
+                println!("{why} ({})", en.path);
+                retry.push(at);
+            }
+            Err((why, None)) => alarms.push(format!("{why} ({})", en.path)),
+        }
+    }
+}
+
+/// Duty 6: the liquidation `d` of the token position of `en`, sent as `position liquidate` sends it.
+fn liquidate(w: &Watch, en: &TEntry, t: &TokenPosition, d: &Due, now: i64) -> R<()> {
+    let mine = 3 - d.other;
+    if t.bond_of(mine) > w.bond_max.get() {
+        return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(t.bond_of(mine) as i128)));
+    }
+    println!("liquidate: side {} of the token position {} stands below its maintenance less the tolerance at {} KAS, its token counted at {} KAS (grid time {}; now {now}): the whole (no step of a token position)", side_word(d.other), en.path, fmt_kas(d.p as i128), fmt_kas(d.pt as i128), d.t0);
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    b.command = "position liquidate".into();
+    b.set("position", &en.path);
+    b.set("side", if d.other == SIDE_A { "a" } else { "b" });
+    b.set("feed-log", &d.log);
+    b.set("price", &format!("{}s", d.p));
+    b.set("token-price", &format!("{}s", d.pt));
+    b.set("t0", &d.t0.to_string());
+    // (Not waited for: the round goes on, and the next looks at it. Review T36-3.)
+    b.set("no-wait", "");
+    if let Some(dir) = w.a.get("scripts") {
+        if let Ok(Some(p)) = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with("script-KpfBiStateToken.json")).max()) {
+            b.set("script", &p);
+        }
+    }
+    crate::reserve_cmds::picks_anew();
+    crate::token_cmds::state_cmd(&b, KIND_POSITION_LIQUIDATE)
+}
+
+/// Items 6 and 14 on a token position: whether the watched side's liquidation of the other side is due (`lapse_now`'s
+/// reason to lapse a dispute nobody answered at once).
+fn due_now(w: &Watch, t: &TokenPosition, held: i64, now: i64) -> Option<&'static str> {
+    (w.jobs.contains(&"liquidate") && matches!(liquidation_due(w, t, held, now), Ok(Some(_)))).then_some(LIQUIDATION_DUE)
 }
 
 /// The files just written of what a transaction landed at `daa` made: their landing, the chain's.

@@ -331,9 +331,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    reserve would owe a gain at that reading; a partial whose coin a later one's carrier spent not
                    signed); a side's time past what a statement of the present writes said as a LOCK every round;
                    token positions (docs/DESIGN-TOKEN-LIVE.md, step T1): their statements judged, disputed, answered,
-                   lapsed and applied as any, the token's price at the committee's price of the token's market the
-                   loop holds, else at the token's log (--feed-log TOKEN-MARKET=FILE, `tools/feed/kob_token.py`) held
-                   to the cap; their vault notes paid, the vault and its tokens read from DIR;
+                   lapsed, applied and voided as any, a shield answered and the lie disputed, the token's price at the
+                   committee's price of the token's market the loop holds, else at the token's log (--feed-log
+                   TOKEN-MARKET=FILE, `tools/feed/kob_token.py`) held to the cap; with liquidate, the other side
+                   liquidated whole, its token counted at that log's reading of the market's grid time; their vault
+                   notes paid, the vault and its tokens read from DIR;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never

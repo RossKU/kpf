@@ -324,7 +324,8 @@ pub(crate) fn token_price_of(a: &Args, t: &TokenPosition, t0: i64) -> R<i64> {
 
 /// `position close` and `position liquidate` of a token position: the end at `--price` (each of the other legs, of one
 /// market; or `--feed-log FILE`'s reading of its last grid time) of `--t0`, and the token's price (`token_price_of`).
-fn state_cmd(a: &Args, kind: i64) -> R<()> {
+/// The participant's loop liquidates through it (`bwatch_token::liquidations`).
+pub(crate) fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let net = opts(a, &["position", "side", "price", "token-price", "token-feed", "feed-log", "t0", "script", "no-wait"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;

@@ -621,7 +621,7 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
         }
     }
     // (The token objects' addresses and times: `bwatch_token.rs`.)
-    token::plan(w, &mut at, &mut watch);
+    let positions = token::plan(w, &mut at, &mut watch) || positions;
     if positions && w.jobs.contains(&"liquidate") {
         if let Some(d) = daa {
             let g = crate::reserve_cmds::GRID_DAA as u64;
@@ -2383,6 +2383,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
             }
         }
+        // (The watched token positions: whole, the token counted at its log's reading: `bwatch_token.rs`.)
+        token::liquidations(w, now, &mut alarms, &mut retry);
         // (Sent and not waited for: looked at from the next round on, killed there past its time. Review T36-3.)
         for u in crate::ocmds::unwaited_take() {
             retry.push((u.deadline + 1) as u64);

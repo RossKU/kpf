@@ -28,6 +28,10 @@
 //! - `a_late_token_statement_is_voided`: B's close landed 150 DAA after its time (the max delay 100): A's loop voids it,
 //!   and so does `statement void` (KpfStmtVoid shown the token position): the token position again, its token leg kept,
 //!   A's margin raised by a quarter of the rest of B's stake. One that landed in time is not voided.
+//! - `the_loop_liquidates_a_token_position`: B's loop (job liquidate) at the market's reading of 5 KAS: A stands with its
+//!   tokens at 0.5 KAS (their log), is liquidated whole with them at 0.1; with no log of the token's market, or none of
+//!   that grid time, nothing is sent and why is said; at 9 KAS, where A stands with its tokens counting nothing, no log
+//!   of the token's is asked.
 
 #![allow(dead_code)]
 
@@ -416,6 +420,55 @@ fn a_late_token_statement_is_voided() {
     let dir2 = folder(&w.h, "wb", &[&in_time]);
     let (ok, out, _) = looped(&mut w, &dir2, "31200", &["--jobs", "keep"]);
     assert!(ok && !out.contains("void: ") && !out.contains("== statement void"), "{out}");
+}
+
+#[test]
+fn the_loop_liquidates_a_token_position() {
+    let mut w = world("t1-loop-liq");
+    let (tp, _, _, tm) = deposited(&mut w);
+    let b = w.b.clone();
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "5")]);
+    let fm = format!("{}={mlog}", w.market);
+    let t5 = log(&w.h, "token5.jsonl", &[(31_000, "0.5")]);
+    let t1 = log(&w.h, "token1.jsonl", &[(31_000, "0.1")]);
+    let t9 = log(&w.h, "token9.jsonl", &[(30_900, "0.1")]);
+    let (ft5, ft1, ft9) = (format!("{tm}={t5}"), format!("{tm}={t1}"), format!("{tm}={t9}"));
+    let base = |ft: &str| -> Vec<String> { ["--jobs", "liquidate", "--key", &b, "--bond-max", "100", "--feed-log", &fm, "--feed-log", ft].iter().map(|s| s.to_string()).collect() };
+    // At 5 KAS with its tokens at 0.5 (TK 35 KAS) A stands: nothing sent.
+    let d5 = folder(&w.h, "w5", &[&tp]);
+    let args = base(&ft5);
+    let (ok, out, err) = looped_as(&mut w, &b, &d5, "31030", &args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(ok, "{err}\n{out}");
+    assert!(!out.contains("liquidate: side A") && !out.contains("== position liquidate") && out.contains("no alarm"), "{out}");
+    // With its tokens at 0.1 (TK 7 KAS): liquidated whole, at the readings moved against B by 12 basis points.
+    let d1 = folder(&w.h, "w1", &[&tp]);
+    let args = base(&ft1);
+    let (ok, out, err) = looped_as(&mut w, &b, &d1, "31030", &args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("liquidate: side A of the token position") && out.contains("at 5.006 KAS, its token counted at 0.10012 KAS (grid time 31000"), "{out}");
+    assert!(out.contains("== position liquidate") && out.contains("pays side B 100 units") && out.contains("no alarm"), "{out}");
+    let stmt = written(&d1, "token-statement");
+    assert_eq!(stmt.len(), 1, "{stmt:?}");
+    let TokenObj::Statement { st: s, said, u, .. } = token_of(&stmt[0]) else { panic!("a statement") };
+    let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
+    assert_eq!((s.kind, s.t0, s.stater_key, u), (3, 31_000, public(&b), 100));
+    assert_eq!(tk.rows.iter().map(|r| r.a).collect::<Vec<_>>(), vec![500_600_000, 10_012_000]);
+    // No log of the token's market: nothing sent, said.
+    let d0 = folder(&w.h, "w0", &[&tp]);
+    let (ok, out, err) = looped_as(&mut w, &b, &d0, "31030", &["--jobs", "liquidate", "--key", &b, "--bond-max", "100", "--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains(&format!("the token's market {}", &tm[..16])) && out.contains("has no log") && !out.contains("== position liquidate"), "{out}");
+    // At 9 KAS A stands with its tokens counted at nothing: no log of the token's is asked, and nothing is said.
+    let m9 = log(&w.h, "market9.jsonl", &[(31_000, "9")]);
+    let fm9 = format!("{}={m9}", w.market);
+    let (ok, out, err) = looped_as(&mut w, &b, &d0, "31030", &["--jobs", "liquidate", "--key", &b, "--bond-max", "100", "--feed-log", &fm9]);
+    assert!(ok && out.contains("no alarm") && !out.contains("== position liquidate"), "{err}\n{out}");
+    // A token log with no reading of the grid time 31000 yet: nothing sent, said.
+    let d9 = folder(&w.h, "w9", &[&tp]);
+    let args = base(&ft9);
+    let (ok, out, err) = looped_as(&mut w, &b, &d9, "31030", &args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("no reading of the grid time 31000") && !out.contains("== position liquidate"), "{out}");
 }
 
 // ------------------------------------------------------------------------------------------- the harness
