@@ -819,8 +819,10 @@ the 249 form. Not run on testnet-10 (no node was used): its run is the next step
   voided, shielded and liquidated (by the side behind's loop: the side in the position, whole, its token counted at its
   log's reading of the grid time) as on the 183 form. What the chain shows is rebuilt (`made_of`: its deposit, its
   statement with a reserve shown, its addition, its apply with `made_beside` the note), and the either loop follows a
-  reserve a token statement showed, written again as it was. The walked scripts are 52 (the three more), the statement
-  among the first; `--next-grid` reads the copies of `KpfBiStateTokenBehind` ahead. The default `--bond-max` counts a
+  reserve a token statement showed, written again as it was. The three scripts are walked as T1's five, the statement
+  among the first, their copies listed only where the folder holds an object of the 249 form (`WALKED_249_TOKEN`):
+  fifty-two addresses there, two calls of `getUtxosByAddresses` a round instead of one; a folder of the 183 form alone
+  asks what it asked (`listen_cli`'s counts held). `--next-grid` reads the copies of `KpfBiStateTokenBehind` ahead. The default `--bond-max` counts a
   token position of the 249 form as `bonds_of` counts that form (an end asking all its reserve behind holds) and a fifth
   of TK at the cap. The members read a disputed price of such a statement from its own transaction
   (`post::STATE_SCRIPTS` holds `KpfBiStateTokenBehind`).

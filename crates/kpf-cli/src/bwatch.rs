@@ -95,17 +95,21 @@ const CURSOR: &str = "watch-cursor.json";
 /// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
 /// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
 /// (`KpfBackedDeposit`), forty-four (one book a market: one match of a side behind, one take, one cancel,
-/// docs/DESIGN-ONE-BOOK.md); and the eight of token collateral (a token position's statement, its answers, its vault note
-/// paid, and the deposit that makes one: step T1; the statement, the end's answer and the deposit of the 249 form: step
-/// T2). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Fifty-two: two calls of
-/// `getUtxosByAddresses` (`node::ADDRESS_CHUNK`, fifty an answer).
-const WALKED: [&str; 52] = [
+/// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
+/// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
+/// watched. Forty-nine, one `getUtxosByAddresses` of fifty at the most; `WALKED_249_TOKEN` more where the folder holds an
+/// object of the 249 form.
+const WALKED: [&str; 49] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
-    "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind",
 ];
+/// The three of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit), listed with
+/// `WALKED` only where the folder holds a watched object of the 249 form or a token object of it: the list is then
+/// fifty-two, two calls of `getUtxosByAddresses` a round, and one where it holds none (docs/DESIGN-TOKEN-LIVE.md, "As
+/// built, T2"). A copy of them a walked transaction spent is followed whatever the list.
+const WALKED_249_TOKEN: [&str; 3] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind"];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
@@ -4135,7 +4139,10 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     // 2. Where the copies stand, and the watched objects' outputs (the folder read again: an undo moves files).
     let (all, _) = folder(w);
     let watched: Vec<&Entry> = all.iter().filter(|en| is_watched(w, &en.l.obj)).collect();
-    let snap = snapshot(w.net, n, &lib)?;
+    // (The copies of the 249 form's token scripts are listed where an object of that form is in the folder: one that
+    // takes a token leg, or a token position of it.)
+    let of_249 = watched.iter().any(|en| matches!(&en.l.obj, BilateralObj::Either(o) if o.position().is_some())) || token::folder(w).0.iter().any(|en| token::position_of(&en.l.obj).is_some_and(|t| t.on_249()));
+    let snap = snapshot(w.net, n, &lib, of_249)?;
     if begun {
         stood = follow::Place::at_begin(&snap.listed, seen).stood;
     }
@@ -4443,9 +4450,9 @@ pub(crate) struct Snap {
     first: HashSet<TransactionOutpoint>,
 }
 
-/// The copies' outputs (one call).
-fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T>, lib: &[u8; 32]) -> R<Snap> {
-    let addrs: Vec<String> = WALKED.iter().map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
+/// The copies' outputs (one call; two with `of_249`, the 249 form's token scripts listed too).
+fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T>, lib: &[u8; 32], of_249: bool) -> R<Snap> {
+    let addrs: Vec<String> = WALKED.iter().chain(WALKED_249_TOKEN.iter().filter(|_| of_249)).map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
     let list = n.utxos(&addrs)?;
     let lib_id = kaspa_consensus_core::Hash::from_bytes(*lib);
     let listed: Vec<(TransactionOutpoint, u64)> = list.iter().filter(|u| u.covenant_id == Some(lib_id)).map(|u| (u.op, u.daa)).collect();
@@ -4548,7 +4555,7 @@ fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, st: &Store
             unread.remove(&i.previous_outpoint);
             let p = pushes(&i.signature_script);
             let last = p.as_ref().and_then(|p| p.last());
-            let is_copy = last.is_some_and(|last| WALKED.iter().any(|s| tb::code_of(s).ok() == Some(&last[..])));
+            let is_copy = last.is_some_and(|last| WALKED.iter().chain(WALKED_249_TOKEN.iter()).any(|s| tb::code_of(s).ok() == Some(&last[..])));
             let is_first = last.is_some_and(|last| firsts.contains(&&last[..]));
             if is_copy && !stop.contains(&i.previous_outpoint) && !done.contains(&i.previous_outpoint) {
                 push(i.previous_outpoint, is_first, &mut arena, &mut heap);
@@ -4572,7 +4579,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     let path = dir.join(CURSOR);
     let Some(mut st) = Store::open(&path) else {
         let (_, sink) = n.dag()?;
-        let snap = snapshot(net, n, lib)?;
+        let snap = snapshot(net, n, lib, false)?;
         let mut st = Store::begin(&path, &sink, 7_000);
         st.set_ops("stood", &snap.stand);
         st.save()?;
@@ -4584,7 +4591,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     let left_first = st.ops("left-first");
     let budget = if missing.is_empty() { follow::ROUND } else { follow::MISSING };
     let r = follow::read(n, &mut st, dir, &budget, &mut stood, 7_000);
-    let snap = snapshot(net, n, lib)?;
+    let snap = snapshot(net, n, lib, false)?;
     if !r.reached {
         st.set_ops("stood", &stood);
         st.save()?;
