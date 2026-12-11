@@ -68,8 +68,33 @@ What the tries found:
    statement's disputed price, a leg's or the token's own, is read from the posts too.
 3. A reorganization took the statement out and put it back after the loop's dispute had spent it. The loop read it as
    live again, tried a second dispute (refused as late) and after its answer kept saying that the statement's spender
-   is not read. Not fixed yet.
+   is not read. Fixed in `13ef862`: a statement read again is followed to its dispute in the same round. A fourth lie
+   on the restored position, on that build, was disputed, its note written from the posts and answered WRONG, with no
+   alarm after (no reorganization came that time; the tests carry it).
 4. With no log of the token's market (`--feed-log` of it), the loop says each round that the token's leg is not
    judged. Here the token's price was given by hand (0.5 KAS), so the alarm was right.
 
-Not run here: the token's price read from a market rather than given by hand (`--token-price`, T0).
+## T0: the token's price from a book, and a lie on it
+
+The position's token has no book, so testnet-10's KOB book of TUSD stood in: `tools/feed/kob_token.py --depth 1000
+--scale 1000000 --tick 100` (0.01 TUSD a unit of the leg's scale, under the cap of 0.5 KAS). The four members ran
+`member run --token-market` on the token's market, side B's loop took `--feed-log TOKEN-MARKET=` that log, and side A
+closed with `--next-grid` and `--token-feed` of a log at 1.5 times the token's.
+
+| step | what happened |
+|---|---|
+| the log | about 0.41 KAS a unit where the bids reach 1,000 KAS; readings of 0 where they do not (394 KAS of bids at times), which drew the ten-minute average down to about 0.21 |
+| the members | signed the token's market at every grid time, about 0.41 KAS at first |
+| the lie | the token stated at 0.5 KAS (1.5 times 0.3777, held to the cap), accepted 0.51 s after the reading of DAA 646451300 |
+| the loop | WRONG at the token's row (point 4) from its log; disputed; read the four posts; wrote the note (0.37765965 KAS); answered WRONG: the token position again, half the stater's bond to the funder |
+
+| transaction | fee (KAS) | bytes |
+|---|---|---|
+| the dispute | 0.008354 | 4,177 |
+| the price note (KpfPriceWrite) | 0.013433 | 6,563 |
+| the answer | 0.029413 | 8,634 |
+
+An earlier lie on the token's price stood: the loop ran a build without the token's duties (the run's script took the
+binary of the run's old settings) and read past it. Given its file afterwards, the right build judged it WRONG from the
+log but neither disputed it (past its last time) nor applied it (a statement judged wrong is not the loop's to apply);
+side A applied it and its note paid the 10 units back.
