@@ -3,7 +3,8 @@
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
 to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
 "As built, T1" holds over the sections above it where they differ, and so does each "As built" section after it over
-those before it. Step T2 (section 4) is built since: "As built, T2", the last section. It answers the founder's decision of
+those before it. Step T2 (section 4) is built since: "As built, T2". Step T3 is designed in "T3 design" and built in
+part ("As built, T3", the last section). It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -938,3 +939,222 @@ B's reserve 6,773 bytes, storage 3,407; the payment 5,864 bytes, storage 82,852.
   T1's.
 - Not run on testnet-10: the run of section 9's order (a deposit on a position of a side behind, a close paid partly in
   tokens with the note applied to the reserve, a liquidation by the side behind's loop, a vault paid by a stranger).
+
+## T3 design (12 December 2026)
+
+Section 9 names T3: kind 2 with a token leg (marks and withdrawals; the token leg leaving before the end), the fee flag,
+a 249 hand-over, two token legs (a fifth `outs` entry), an order that brings tokens at its match. Sections 3.2, 5 and 12
+say what each owes. This section designs the five on paper, sizes estimated as sections 3 and 4 do (my reading; the
+copied part and four times the new part), and orders the build. Run 40 (`docs/LIVE-40.md`) ran T2 on a node.
+
+### T3.1 Kind 2 on the 183 form: withdrawals, marks, parts, the token leg leaving
+
+On the 183 form kind 2 is the withdrawal of the whole, which is the mark (`DESIGN-MARK-LIVE.md` 0.2): every leg entered
+again at its row's price, the gain moved to A's margin, the side's amount out. On a token position:
+
+1. **Two new scripts, no built script changes.** `KpfBiStateTokenWithdraw` states kind 2 of a token position;
+   `KpfBiAnswerWithdrawToken` answers its point 0. `KpfBiStateToken` stays kinds 3 and 4 (its bytes do not move). The
+   futures rows are `KpfStmtAnswerRow`'s, the prices and the token row `KpfBiAnswerPriceToken`'s (it takes kind 2 as
+   built); the apply is `KpfStmtApply`'s (a flag-0 position, the payments, a flag-2 vault note: four entries at the
+   most).
+2. **The trace** is an end's: a row a leg, the token row last (its price the token's, its sums the row before's, both
+   chains the row before's with the leg as it is). The position after takes the last row's second chain as its root
+   (the token leg kept, as it was) and keeps the mark: `blake2b(push8(35) + terms + push(row n's h))`.
+3. **The token counts for staying, never for leaving** (2.1). The stater's floor counts no token: `due - amount >=
+   max((mmr + g) x the notional that stays, the counter margin asked of it)`, at most its due. TK counts in both lines
+   where the side is the token's: the other side is not left below its line (`pot - due + TK`), and the stater is not
+   below its own (`due + TK`, review IR16-1's test). So a side that faces a token side standing only on its tokens can
+   take its gain out (without TK it could neither withdraw nor liquidate), and a token side standing only on its tokens
+   can cut a leg with nothing out, never take a coin.
+4. **A part** cuts a futures leg alone (`k` below the token row), as `KpfBiState` cuts one (P1). No step (kind 3 with a
+   cut): a token position is liquidated whole (T1's decision 2 stands).
+5. **The token leg leaving.** `said`'s leg left out (16..24), nothing in every built withdrawal, is the token row's place
+   n: the token leg leaves. Only the token side's own key states it, and it cuts nothing. Its floor is held whole in
+   coins, **not capped at its due**: the side stands without its tokens by a withdrawal's test (the 171 family's kind
+   14). The position after is the plain one: `blake2b(terms + push(row n - 1's h))`, its count one leg less, holding the
+   amount and VL less; the vault note (flag 2, the last entry) pays every unit back (`u` 0, `to` the other side's key,
+   `owner` the token side's). The amount may be nothing. Its prices are the rows' as any withdrawal's; the token's price
+   moves nothing in it.
+6. **`outs`** is held exactly by the statement, as `KpfBiState` holds a withdrawal's (review T29-6): the position as it
+   goes on (flag 0), the amount to the stater where it is something, a part's `f` to the other side's key where it is a
+   payment, the vault note where the token leaves. One script writes kind 2 on this form, so the answer judges the rule
+   alone (the stater the side's key, the trace's length and root, the floor, the two lines, the amount least).
+7. **No ticket**: a withdrawal of a token position spends no exit note (T1's exits are of the close alone, and the tool
+   sends none). The bond is `KpfBiStateToken`'s: the built bond and a fifth of TK at the cap (S9).
+
+On P183-T (c): at 9 (A's coins 0, B's 20) B takes out 15 KAS, right where A's tokens count 4.05 KAS or more (its line,
+450 bp of 90 KAS): a token price of 0.058 or more; at 0.057 B's withdrawal is WRONG and B liquidates A instead. At 10.5
+A takes out up to 9.225 (its due 15, its floor 5.775 of 105 KAS; its tokens count nothing for it; B's 5 KAS stand above
+its line of 4.725), and its tokens may leave with the same 9.225; at 11 A's 13.95 is WRONG (B, its coins gone, is below
+its line: A liquidates it instead); at 9.5 (due 5, floor 5.225) A's tokens may not leave: A adds coins first. At 9.4 A's
+coins are 4 KAS, below its line of 4.23 but standing on TK: it cuts 5 of its 10 units with nothing out (its floor on 47
+KAS 2.585, B paid 8 of its 16 KAS); without its tokens counted it could not (IR16-1).
+
+| Script (new) | From (bytes, m) | What it adds | Mine | Four times |
+|---|---|---|---|---|
+| `KpfBiStateTokenWithdraw` | `KpfBiState` 3,858 | less the ticket and the step (about 1,250); the marked form, the token leg leaving, the vault note, the bond's token part | 3,200 | 5,130 |
+| `KpfBiAnswerWithdrawToken` | `KpfBiAnswerWithdraw` 3,858 | less the step and the outputs (about 1,100); the marked position, the token leg opened, TK in both lines, the floor uncapped where the token leaves | 3,200 | 4,550 |
+
+**The 249 form.** Its kind 2 is a mark applied with the reserves (`DESIGN-MARK-LIVE.md` 3.3 to 3.5); a token position
+has two legs at the least, so its mark is the apply of several legs' (`KpfBiApplyWithdrawLegsBehind`, 13,694 bytes), a
+twin that passes the token leg through: about 14,200 / 16,200. The token leg leaving needs no mark: a kind 2 that moves
+no entry (the position after keeps its root of the futures legs, no gain moves, no reserve is touched), the side in the
+position keeping its floor in coins after its loss (`m_p + min(g_p, 0) - amount`), applied by `KpfStmtApply`
+(`KpfBiStateTokenOutBehind` about 2,100 / 3,300 and its answer about 1,900 / 2,900). Both are later steps.
+
+### T3.2 Two token legs
+
+1. **One token leg a side**, so two on the 183 form (A's and B's), one on the 249 form (the side behind holds none).
+   Each counts for its own side's standing; at the end only a side that owes beyond its coins pays in its own tokens;
+   the other's come back whole. One leg a side keeps one R a leg and no order between two legs of one side.
+2. **The fifth entry.** An end pays A's due, B's due, the fee's coins and two vault notes: five entries, above
+   `KpfStmtApply`'s four (`KpfStmtApply.sil` 119-122). Its twin `KpfStmtApplyFive` is the same script taking one to five
+   (no built script changes; a statement of four or fewer is applied by either).
+3. **Scripts**: `KpfBiDepositTokenSecond` (the other side's tokens enter a token position: it opens the marked fixed part
+   with its one token leg, of the other side, and appends the second; VL more; from `KpfBiDepositToken` 1,656: 1,900 /
+   2,600), `KpfBiStateTokenTwo` (kinds 3 and 4, `form` 410 bytes, two vault notes, the bond's part of both legs; from
+   `KpfBiStateToken` 3,103: 3,500 / 4,700), `KpfBiAnswerCloseTokenTwo` (each side's TK, R of the loser from its own leg;
+   from `KpfBiAnswerCloseToken` 5,689: 6,300 / 8,100), `KpfStmtApplyFive` (1,600 / 1,800). The price answer serves both
+   token rows as built (its token row opens any 144-byte leg after the row before). Kind 2 of two token legs is not in
+   this step (the T3.1 twins take one).
+
+### T3.3 A hand-over on the 249 form
+
+On 183 `KpfBiHandOver` takes a token position unchanged (2.5: the side goes with its tokens). On 249
+`KpfBiHandOverBehind` opens the fixed part and refuses it. Its twin `KpfBiHandOverTokenBehind` opens the marked part
+(`form` 266) and hands over **the side in the position** (the token's side) to a newcomer in the position, the tokens
+going with the side (the vault note's `owner` is the key at the side's place at the end); the side behind is not handed
+over by it (a leaver behind is paid into its reserve, and a newcomer in its place would leave a 249 position with no side
+behind and a token, which no script of T2 reads). From `KpfBiHandOverBehind` 2,705 less the leaver behind (about 900):
+1,900 / 2,300.
+
+### T3.4 An order that brings tokens at its match
+
+The goal's "a spot purchase and a futures sale in one transaction": an order of the one book whose owner's tokens enter
+the position as its margin at the match. The order's tokens are owned by the order's covenant id (KCC-20 scheme 4, as a
+vault's), so nobody but the match moves them; the match births the vault from them and writes the position with the
+token leg last, the cap and haircut the order says and the other order accepts (a field of each order: its most cap and
+least haircut). The spot purchase is a KOB ask taken in the same transaction, its bought units owned by the order's
+id. Scripts: a place twin that takes the tokens (`KpfOrderPlaceToken`, 1,400 / 2,600), a match twin that births the
+vault (`KpfOrderMatchToken`, from `KpfOrderMatch` 3,022: 4,300 / 8,200), a cancel twin that gives the tokens back
+(`KpfOrderCancelToken`, 1,900 / 2,900). It reads KOB's ask's outputs, which no script here reads yet: the last step.
+
+### T3.5 The fee flag
+
+T1 and T2 refuse a position with a holding fee because the fee legs' price answers (`KpfBiAnswerPriceHoldingFee`, of 129
+bytes) rebuild the unmarked fixed part. The fee rows are `KpfBiAnswerRowHoldingFee`'s, which takes the position's hash
+and serves a token position as built; the end and the withdrawal read the rows' gain, which counts the fee to `t0`.
+So: `KpfBiDepositTokenFee` (the deposit with the count's flag of a fee, its fixed part's legs of 111 or 129 bytes;
+1,700 / 2,000) and `KpfBiAnswerPriceTokenFee` (`KpfBiAnswerPriceToken` taught the 129-byte legs, its own bytes kept;
+2,100 / 2,500). A token leg pays and earns no fee (5); the fee owed beyond the coins is in R.
+
+### Order, and what one build takes
+
+T3.1 on the 183 form first (marks, withdrawals, parts and the token leaving: the founder's "marks first"), then T3.2,
+T3.3, T3.4, T3.5, each a commit with its scripts, model, builders, tool, the loop's duties, tests and its "As built".
+The library grows by each step's names, read as T2's was: a library without a step's scripts takes none of its objects
+(`lib_has_*`), and one with some of them and not all is refused.
+
+## As built, T3 (12 December 2026)
+
+Built from `main` at `1e9f0a8`, after T2 ran on testnet-10 (`docs/LIVE-40.md`), as "T3 design" orders: T3.1 on the 183
+form. Not run on testnet-10 (no node was used).
+
+### What was built: T3.1, kind 2 of a token position of both margins
+
+- **Two scripts**, pinned beside the eight (`contracts/artifacts/token/`, `token_artifacts::TOKEN_WITHDRAW`), so that no
+  built script's bytes move (`kpf-artifacts check` passes): `KpfBiStateTokenWithdraw` and `KpfBiAnswerWithdrawToken`.
+  Their page is `docs/spec/scripts/KpfBiDepositToken.md`, "A withdrawal"; their layout `docs/spec/forms.md`, "A
+  withdrawal of a position of both margins with a token leg".
+- **The library of the live forms is 66** (`bilateral_lib_names`: the 64 and the two), 76 outputs at its genesis; the
+  least copy stays 7 KAS ((66 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.76), the genesis at it 428,551 storage grams of a
+  block's 500,000. A library of the 64 written before T3 is read (`lib_has_token_withdraw` false: its token positions
+  are not withdrawn from); one with one of the two, or the two without the eight, is refused (`bilateral_lib_check`).
+- **The model** (`kpf_protocol::token`): `TokenPosition::take` (the statement), `take_outs` (its outputs, the script's
+  arithmetic), `take_refusal` (`KpfBiStateTokenWithdraw`'s refusals), `take_end_right` (`KpfBiAnswerWithdrawToken`'s
+  rule; `end_right` of kind 2 is it), `take_after` (`TakeAfter`: the token position as it goes on, or the plain position
+  and the vault note where the token leg leaves), `take_max` (the most a side takes out, no token counted),
+  `trace_cut_at` and `token_place`.
+- **The builders** (`kpf_protocol::token_build`): `token_take_state`, `token_withdraw`, `token_answer_take`,
+  `end_answer_of` and `state_of_kind`; `token_answer_point` takes a price or the token row of a withdrawal (kinds 2 to
+  4). The apply and the dispute are `bilateral_build`'s, unchanged.
+- **The command line**: `position withdraw` of a token position of both margins (`--amount`, `--leave`, `--cut UNITS
+  [--leg K]`, `--token-out`, the prices of a close: `--price` or `--feed-log`, `--token-price` or `--token-feed`);
+  `statement answer` of its point 0 by `KpfBiAnswerWithdrawToken`; `statement apply` writes the token position as it
+  goes on, or the plain position (a file of the 183 form) and the vault note, which `vault pay` pays. `position mark`
+  of a token position is refused, said (on this form a mark is `position withdraw`); `--token-out` is a switch. The help
+  says so.
+- **The loop**: a withdrawal on a watched token position is judged (its end by `take_end_right`, its rows and prices as
+  an end's), disputed, answered (point 0 by `KpfBiAnswerWithdrawToken`), lapsed, voided and applied (what the apply
+  writes, as the command line writes it). What the chain shows is rebuilt (`made_of`: the statement; the apply's token
+  position, or its vault note with the plain position beside, `made_beside`). The two scripts are walked where the
+  folder holds a token object of the 183 form (`WALKED_TOKEN_WITHDRAW`; the statement among the first), two calls of
+  `getUtxosByAddresses` a round there. The loop states no withdrawal of its own of a token position.
+
+### Decisions where the design left a detail open
+
+1. **A paper line corrected.** "T3 design" first said A takes 13.95 KAS out at 11. Its end is WRONG: B, its coins gone, is
+   below its line, and A liquidates it instead (the built rule, which T3.1 keeps). The line now reads 9.225 at 10.5.
+2. **The answer judges the rule alone** (T3.1's item 6). Rebuilding the outputs held its stack at 230 of 244, the
+   budget's edge; without them it is 179. The statement holds them exactly, and it is the one script that writes kind 2
+   on this form.
+3. **The rule's numbers are scoped** in the answer: computed only where the trace is the position's (one row a leg, the
+   root, the count), so that a statement of no trace is answered WRONG with no slice past its bytes.
+4. **The amount of a part or of the token leg leaving may be nothing**; the tool takes out nothing rather than an amount
+   below the least payment (as `position withdraw --cut` does, review IR16-5).
+5. **A withdrawal whose loser's loss passes its margin is not stated** (no margin below zero, the built rule): the
+   other side liquidates instead. The token counts only where the loser's coins still hold something of its line.
+
+### What the tests show
+
+- `crates/kpf-protocol/tests/auditTK3_token.rs` (6 tests, at the engine, the reference KCC-20 running): the paper's lines
+  stated by the tool, answered RIGHT (the other verdict refused) and applied: B's 15 KAS at 9 with A standing on its
+  tokens (the position after: A 0, B 5 KAS, the leg at 9, the token leg kept); A's 9.225 at 10.5 (A 5.775, B 5); A's
+  tokens leaving at 10.5 with 9.225 (the plain position of one leg, A 5.775, B 5, holding the pot alone; the vault note
+  paying all 100 back to A; A's close of the plain position taken by `KpfBiState`); A's part of 5 units at 9.4 with
+  nothing out (A 4, B 8 of 16 paid, 5 units, the counter margins 2.5 KAS). The forged ones answered WRONG and refused by
+  the tool: B's 15 KAS at a token of 0.057 (RIGHT at 0.058), A's 9.2251 at 10.5, A's 13.95 at 11, A's tokens leaving at
+  9.5, A's part at a token of 0. The statement refuses a stranger's key, B stating A's token leaving, a part of the
+  token row, the position a sompi off, nothing out with nothing cut, a futures leg named as left out; the built
+  `KpfBiAnswerWithdraw` refuses a token withdrawal either way. The points: the futures row (a part's cut among it) by
+  `KpfStmtAnswerRow`, the prices and the token row by `KpfBiAnswerPriceToken`, each RIGHT. Over 3,000 random books the
+  most a side takes out is the same at any token price; 660 withdrawals at the most taken, 1,109 refused by a line, 315
+  token legs left, each accounting every coin.
+- `crates/kpf-cli/tests/token_cli.rs`, `a_token_position_withdrawn_from`: B's 35 KAS at 8 (A on its tokens) disputed
+  and answered RIGHT, applied; A's tokens leaving at 10.5 with 19.225 KAS, applied (the plain position's file and the
+  vault note), the vault paying all 100 back to A; refused: B's leave of A's tokens, a mark, B's withdrawal at 8.2
+  with A's tokens at 0.01.
+- `crates/kpf-cli/tests/token_loop_cli.rs`, `the_loop_judges_answers_and_applies_a_token_withdrawal`: B's withdrawal
+  at 8.2 stating A's tokens at 0.5 where their log says 0.01: A's loop disputes point 4; the same stating 0.01
+  (forged): its end disputed and answered WRONG, chained; B's withdrawal at 8 and A's tokens leaving applied by the
+  loop. `bwatch::token::tests::token_withdrawals_are_rebuilt_from_their_spenders` (no node): the statements and the two
+  applies read back from the chain's transactions.
+- The library's pins moved with the two (`either_engine.rs`: all 66, the genesis, the registry, 7 KAS a copy, a library
+  of 64 read, of 65 or of the two without the three refused; the counts of `bilateral_*`, `auditT39_either` and the
+  command line's tests).
+
+### Sizes, against T3.1
+
+| Script | Paper (mine / four times) | Built | Deepest stack (of 244) |
+|---|---|---|---|
+| `KpfBiStateTokenWithdraw` | 3,200 / 5,130 | 2,572 | 185 |
+| `KpfBiAnswerWithdrawToken` | 3,200 / 4,550 | 4,948 | 179 |
+| **T3.1** | **6,400 / 9,680** | **7,520** | |
+
+The answer is above the paper's reading and within its four times: its rule is `KpfBiAnswerWithdraw`'s whole, the
+token's count a function of its own. Masses at the engine (P183-T): a withdrawal 4,695 bytes, storage 4,738 grams (4,736
+bytes where the token leaves); its apply 2,691 bytes, storage 8,842 to 11,848 (2,819 bytes and 49,312 grams where the
+token leaves: the vault note's output among it).
+
+### Not built
+
+- **T3.1 on the 249 form**: its mark of a token position (a twin of `KpfBiApplyWithdrawLegsBehind`, 13,694 bytes, that
+  passes the token leg through) and its token leg leaving (`KpfBiStateTokenOutBehind` and its answer). `position
+  withdraw` of such a token position is refused, said.
+- **A step of a token position** (kind 3 with a cut): a token position is liquidated whole, as T1 built it.
+- **T3.2, two token legs; T3.3, the 249 hand-over; T3.4, an order that brings tokens at its match; T3.5, the fee
+  flag**: designed in "T3 design", not built. The tool refuses each (a second token leg, a hand-over of a token position
+  of the 249 form, a fee leg in a token position), as T1 and T2 did.
+- The loop states no withdrawal of a token position of its own (no `--withdraw-surplus` of one).
+- Not run on testnet-10.
+

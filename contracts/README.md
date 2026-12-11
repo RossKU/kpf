@@ -61,9 +61,9 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     26 of one book a market: 54; 55 with the companion of a mark with both sides behind, and 56 since build LEGS with
     the apply of a mark of several legs, `KpfBiApplyWithdrawLegsBehind`; 61 since step T1 with the five of token
     collateral, `docs/DESIGN-TOKEN-LIVE.md`, "As built, T1"; 64 since step T2 with the three of the 249 form, "As built,
-    T2"), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
+    T2"; 66 since step T3.1 with the two of a withdrawal of a token position, "As built, T3"), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
     behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputePoint` and
-    `KpfBiState` (74 outputs, 7 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    `KpfBiState` (76 outputs, 7 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
@@ -71,7 +71,7 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
   `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
   of both margins in the position have theirs in `artifacts/bilateral/`, the 28 of a switch a side in
-  `artifacts/either/`, the eight of token collateral in `artifacts/token/`, the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
+  `artifacts/either/`, the ten of token collateral in `artifacts/token/`, the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
   `legacy/artifacts/backed/`, each with a manifest and `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
@@ -228,6 +228,17 @@ side behind its reserve, which holds no token; T1's price answer and payment ser
 | `KpfBiDepositTokenBehind.sil` | 1,753 | KpfBiDepositTokenBehind lets tokens enter a position of 249 bytes as the margin of its side in the position: both keys sign (the side behind's its reserve owner's), no reserve is spent, the token leg goes last with the fixed part marked, and a vault is born that owns the tokens. |
 | `KpfBiStateTokenBehind.sil` | 2,519 | KpfBiStateTokenBehind states the end of such a position (a liquidation of the side in the position, a close by a side's key, anyone's close of the side behind a called reserve shown): the note of the side behind first, its root the other legs', a payment to the side in the position, the vault note last; its bond `KpfBiStateLegsBehind`'s and a fifth of what the token counts at its cap. |
 | `KpfBiAnswerCloseTokenBehind.sil` | 5,351 | KpfBiAnswerCloseTokenBehind answers the point 0 of such an end: the token counted in the standing and the fee of the side in the position, its coins into the note of the side behind, the least units that pay what it owes beyond them to the key of the side behind, the rest back. |
+
+### A withdrawal of a token position of both margins (2)
+
+Step T3.1 of `docs/DESIGN-TOKEN-LIVE.md` ("T3 design" and "As built, T3"): kind 2 of a token position of 183 bytes, a
+withdrawal that is the mark of this form, a part of a futures leg, or the token leg leaving; T1's price answer, the row
+answer and `KpfStmtApply` serve it. Pinned beside the eight.
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfBiStateTokenWithdraw.sil` | 2,572 | KpfBiStateTokenWithdraw states a withdrawal of a position of both margins with a token leg, by the side's own key: every leg entered again at its row's price, the gain moved to A's margin, the amount out; or a part of a futures leg; or the token leg leaving (the token side's, its tokens paid back by a vault note, the plain position after). Its outputs are held to what the end computes; its bond counts a fifth of what the token counts at its cap. |
+| `KpfBiAnswerWithdrawToken.sil` | 4,948 | KpfBiAnswerWithdrawToken answers the point 0 of such a withdrawal: the side keeps its floor in coins, no token counted (whole where the token leaves), and neither side is left below its line, a token side's tokens counted in its standing where they stay. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

@@ -1043,9 +1043,10 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 64, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (\"As built, T2\")");
+    assert_eq!(names.len(), 66, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\") and the two of a withdrawal of a token position (\"As built, T3\")");
     assert_eq!(&names[56..61], kpf_protocol::token_artifacts::TOKEN, "the five after the 56");
-    assert_eq!(&names[61..], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three last");
+    assert_eq!(&names[61..64], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
+    assert_eq!(&names[64..], kpf_protocol::token_artifacts::TOKEN_WITHDRAW, "the two last");
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1056,12 +1057,12 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 74, "the change, 64 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 76, "the change, 66 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
-    assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made) && tb::lib_has_legs(&made) && tb::lib_has_token(&made) && tb::lib_has_token_behind(&made));
-    let token = |n: &&str| kpf_protocol::token_artifacts::TOKEN.contains(n) || kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n);
+    assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made) && tb::lib_has_legs(&made) && tb::lib_has_token(&made) && tb::lib_has_token_behind(&made) && tb::lib_has_token_withdraw(&made));
+    let token = |n: &&str| kpf_protocol::token_artifacts::TOKEN.contains(n) || kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n);
     // A library of the 54 written before the companion (one book a market's, without the companion nor the apply of
     // several legs, which came after it) is read; it marks one side behind alone, of one leg.
     let legs = |n: &&str| kpf_protocol::either_artifacts::LEGS_BEHIND.contains(n);
@@ -1087,24 +1088,40 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let made56 = tb::bilateral_lib_scripts(&g56, 0);
     assert!(tb::lib_has_legs(&made56) && !tb::lib_has_token(&made56));
     // A library of the 61 written before T2 is read; no position of the 249 form in it takes a token leg.
-    let behind = |n: &&str| kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n);
+    let withdraw = |n: &&str| kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n);
+    let behind = |n: &&str| kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || withdraw(n);
     let b61: Vec<&str> = names.iter().copied().filter(|n| !behind(n)).collect();
     assert_eq!(b61.len(), 61);
     let (_, g61) = lib_pins(&b61, 28, 11);
     assert!(tb::bilateral_lib_check(&g61).is_ok(), "a library of 61 is read");
     let made61 = tb::bilateral_lib_scripts(&g61, 0);
-    assert!(tb::lib_has_token(&made61) && !tb::lib_has_token_behind(&made61));
+    assert!(tb::lib_has_token(&made61) && !tb::lib_has_token_behind(&made61) && !tb::lib_has_token_withdraw(&made61));
+    // A library of the 64 written before T3 is read; no token position in it is withdrawn from.
+    let b64: Vec<&str> = names.iter().copied().filter(|n| !withdraw(n)).collect();
+    assert_eq!(b64.len(), 64);
+    let (_, g64) = lib_pins(&b64, 28, 11);
+    assert!(tb::bilateral_lib_check(&g64).is_ok(), "a library of 64 is read");
+    let made64 = tb::bilateral_lib_scripts(&g64, 0);
+    assert!(tb::lib_has_token_behind(&made64) && !tb::lib_has_token_withdraw(&made64));
+    // One of the two and not the other, or the two without the three: refused.
+    let b65: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiAnswerWithdrawToken").collect();
+    let (_, g65) = lib_pins(&b65, 28, 11);
+    assert!(tb::bilateral_lib_check(&g65).is_err(), "a library with one of the two is refused");
+    let b63w: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n)).collect();
+    let (_, g63w) = lib_pins(&b63w, 28, 11);
+    assert!(tb::bilateral_lib_check(&g63w).is_err(), "a library with the two and not the three is refused");
     // Some of the five and not all: refused. Some of the three and not all, or the three without the five: refused.
     let b58: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiPayVaultNote").collect();
     let (_, g58) = lib_pins(&b58, 28, 11);
     assert!(tb::bilateral_lib_check(&g58).is_err(), "a library with four of the five is refused");
-    let b63: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiAnswerCloseTokenBehind").collect();
+    let b63: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiAnswerCloseTokenBehind" && !withdraw(n)).collect();
     let (_, g63) = lib_pins(&b63, 28, 11);
     assert!(tb::bilateral_lib_check(&g63).is_err(), "a library with two of the three is refused");
-    let b59: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::token_artifacts::TOKEN.contains(n)).collect();
+    let b59: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::token_artifacts::TOKEN.contains(n) && !withdraw(n)).collect();
     let (_, g59) = lib_pins(&b59, 28, 11);
     assert!(tb::bilateral_lib_check(&g59).is_err(), "a library with the three and none of the five is refused");
-    // The tool's least copy: (64 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 6.58 KAS, 7 KAS a copy (6.31 for the 61 before T2;
+    // The tool's least copy: (66 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 6.76 KAS, 7 KAS a copy (6.58 for the 64 before T3,
+    // 6.31 for the 61 before T2;
     // 5.87 and 6 KAS for the 56 before token collateral; 5.78 for the 55 before build LEGS; 7 for the 60 of three books;
     // 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
@@ -1285,15 +1302,18 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // outputs, 6,356 bytes and 254,523 grams at 11 KAS (399,981 at the least copy), and the registry (7864cd74); the least copy is 7 KAS (6.31); the
 // first 28 do not. Step T2 (docs/DESIGN-TOKEN-LIVE.md, "As built, T2": the three of the 249 form, three names more after
 // the five) moves all 64 (48ccb4b0 of 61), the genesis (3621c320) to 74 outputs, 6,617 bytes and 265,431 grams at 11
-// KAS (417,123 at the least copy), and the registry (2a73f732); the least copy stays 7 KAS (6.58); the first 28 do not.)
+// KAS (417,123 at the least copy), and the registry (2a73f732); the least copy stays 7 KAS (6.58); the first 28 do not.
+// Step T3.1 (docs/DESIGN-TOKEN-LIVE.md, "As built, T3": the two of a withdrawal of a token position, two names more after
+// the three) moves all 66 (02f43d46 of 64), the genesis (f87a4eba) to 76 outputs, 6,791 bytes and 272,703 grams at 11
+// KAS (428,551 at the least copy), and the registry (0abf67b5); the least copy stays 7 KAS (6.76); the first 28 do not.)
 const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "48ccb4b0015162a71fd70f6af426df6fe55f96f642f18373327090725e5035d4";
-const LIB_GENESIS: &str = "3621c3204bcf5bca1ad9148202ba67cae566545431f0dcc411e8a624e8494e1f";
-const LIB_GENESIS_SIZE: u64 = 6_617;
-const LIB_GENESIS_STORAGE: u64 = 265_431;
-const REGISTRY_GENESIS: &str = "2a73f7322ba5bc6e7228d99af9bb12fc622094a1452e15b8eee5777dbb4e5223";
+const LIB_60: &str = "02f43d4691bf939cf0f5d24d9da0033050a750aa046bfbf27d1b79c31a001f84";
+const LIB_GENESIS: &str = "f87a4ebacd6a37dbeac62d3583872941c85143b533ee8c3a9ab59e3282cc93c8";
+const LIB_GENESIS_SIZE: u64 = 6_791;
+const LIB_GENESIS_STORAGE: u64 = 272_703;
+const REGISTRY_GENESIS: &str = "0abf67b5a3e6c44ddb80913a1a8dd9b27a3a822f33aa32ca4884d5289c291f4d";
 /// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_617, 417_123);
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_791, 428_551);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

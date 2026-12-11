@@ -689,6 +689,22 @@ entries: the note of the side behind first (flag 0, kind 33: its reserve's id, t
 where there is one, and the vault note (flag 2, holding 1 KAS) last, `to` the key of the side behind (its reserve's
 owner). The bond is `KpfBiStateLegsBehind`'s and a fifth of what the token counts at its cap.
 
+## A withdrawal of a position of both margins with a token leg (step T3.1)
+
+Design: `docs/DESIGN-TOKEN-LIVE.md` ("T3 design", T3.1, and "As built, T3"); the scripts' page is
+`docs/spec/scripts/KpfBiDepositToken.md`, "A withdrawal". `KpfBiStateTokenWithdraw` states kind 2 of a token position of
+183 bytes and `KpfBiAnswerWithdrawToken` answers its point 0; its other points are an end's.
+
+**What it says** is a withdrawal's `said` (116 bytes, a row a leg, the token row last), shown with the `form` of 266
+bytes. The leg left out (16..24) is nothing, or the token row's place n: the token leg leaves, stated by the token
+side's key, cutting nothing. A part's leg k (100..108) is below n.
+
+**`outs`**, held exactly by the statement: the position as it goes on (flag 0), then the amount to the stater where it
+is something, then `f` to the other side's key where a part pays it, then, where the token leg leaves, the vault note
+(flag 2, `u` 0, holding 1 KAS). The position as it goes on is the marked one, its root the token row's second chain;
+where the token leg leaves, the plain one, `blake2b(terms + push(row n - 1's h))`, its count one leg less, holding the
+amount and the vault note's coins less. The bond is `KpfBiStateToken`'s.
+
 ## What a script of positions does not open
 
 The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is

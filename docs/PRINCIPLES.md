@@ -68,7 +68,9 @@ kept is a party whose role is to clear for others.
   one a position, one side's margin, counted for its standing and never for a coin out, its end paying that side's
   coins first and then its tokens, the units owed to a side behind to its owner's key, not into its reserve (a
   ticket's close among its ends on the 183 form, at the engine; `position exit` refuses it, and the 249 form takes no
-  exit); their withdrawals, marks, parts, steps, merges, nets and hand-overs are not. Parts are built on both forms (a part is
+  exit). On the 183 form a token position is withdrawn from by its side's own key (step T3.1, "As built, T3": the mark of
+  that form, a part of a futures leg, the token leg leaving with every unit paid back), the floor counting no token and
+  both lines counting it; its steps, merges, nets and hand-overs are not, nor any withdrawal on the 249 form. Parts are built on both forms (a part is
   the side's own withdrawal (183) or mark (249) that cuts its one leg by at least the least, from the one exit, `position
   exit --units N`, and pays the other side, where it is in the position, its margin on the cut units: review IR19):
   with both margins in the position, one leg, no holding fee (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form

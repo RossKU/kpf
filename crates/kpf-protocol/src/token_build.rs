@@ -22,7 +22,7 @@ use crate::error::{invalid, Error, Result};
 use crate::kob::TokenState;
 use crate::oracle_build::{OBuilt, ODraft, OLive};
 use crate::state::sm8;
-use crate::thin::{Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
+use crate::thin::{Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE};
 use crate::thin_artifacts as pinned;
 use crate::thin_build::{hash_spk, token_in, Cited, LibScript, Payer};
 use crate::token::{deposited, deposited_behind, token_leg, TokenEnd, TokenPosition, VaultLive, VaultNoteLive, VAULT_VALUE};
@@ -330,10 +330,85 @@ pub fn token_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &TokenPosition, sc
     Ok((b, after))
 }
 
+/// `KpfBiStateTokenWithdraw.state` (step T3.1): the withdrawal `st` (kind 2, saying `said`) on the token position of both
+/// margins (input 0); the side's key signs. Output 0 the statement, holding the position's coins and the bond; output 1
+/// the copy. Locked to `t0`. Nothing is checked here: what the script refuses is refused when it is run.
+pub fn token_take_state(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
+    if blake2b(said) != st.arg {
+        return invalid("what is shown as stated is not what the statement's argument is the hash of");
+    }
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateTokenWithdraw", "state", args)?;
+    d.lock(st.t0 as u64);
+    d.payload = legs_token(a).payload();
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "token withdrawal", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// A withdrawal (kind 2, step T3.1) by `side`'s own key of `amount` out of the token position at the prices `a` of the
+/// other legs and `p_tok` of the token, of `t0`: every leg entered again at its price (a mark), cutting the futures leg
+/// `k` by `u` (0: none; a part), or the token leg leaving (`out`), as `TokenPosition::take` states it.
+#[allow(clippy::too_many_arguments)]
+pub fn token_withdraw(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, amount: i64, a: &[i64], p_tok: i64, t0: i64, k: i64, u: i64, out: bool, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take(side, amount, a, p_tok, t0, position.value as i64, k, u, out)?;
+    Ok((token_take_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// `KpfBiAnswerWithdrawToken.answer`: the point 0 of a disputed withdrawal on `on`, the token position as the statement
+/// binds it. The verdict is the model's (`TokenPosition::take_end_right`); with `force` the one given, for whoever tests
+/// that the script refuses it.
+#[allow(clippy::too_many_arguments)]
+pub fn token_answer_take(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    let q = &obj.s;
+    let c = &q.st;
+    if c.arg != tk.arg() || c.kind != crate::thin::KIND_POSITION_WITHDRAW || on.hash() != c.position {
+        return invalid("the statement is not the withdrawal given, on the token position it binds (its stater's time written)");
+    }
+    let right = force.unwrap_or_else(|| on.take_end_right(tk, &c.stater_key, c.held));
+    if force.is_none() && q.point != 0 && right {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed token withdrawal", 0)?;
+    let mut args = head(0);
+    args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
+    args.extend(point_args(q, tk.said(), 0, rkey, right));
+    args.extend([bv(on.x.legs_root().to_vec()), bv(on.tl.bytes())]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerWithdrawToken", "answer", args)?;
+    point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
+    Ok((d.finish()?, right))
+}
+
+/// The script that answers the point 0 of a statement of `kind` on `on`: a withdrawal's (`KpfBiAnswerWithdrawToken`), or
+/// an end's (`close_answer_of`).
+pub fn end_answer_of(on: &TokenPosition, kind: i64) -> &'static str {
+    if kind == crate::thin::KIND_POSITION_WITHDRAW {
+        "KpfBiAnswerWithdrawToken"
+    } else {
+        close_answer_of(on)
+    }
+}
+
+/// The script that states a statement of `kind` on `on`: a withdrawal's (`KpfBiStateTokenWithdraw`), or an end's
+/// (`state_of`).
+pub fn state_of_kind(on: &TokenPosition, kind: i64) -> &'static str {
+    if kind == crate::thin::KIND_POSITION_WITHDRAW {
+        "KpfBiStateTokenWithdraw"
+    } else {
+        state_of(on)
+    }
+}
+
 fn point_of_token(obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw) -> Result<()> {
     let c = &obj.s.st;
-    if c.arg != tk.arg() || (c.kind != KIND_POSITION_LIQUIDATE && c.kind != KIND_POSITION_CLOSE) {
-        return invalid("the statement is not the one given, or not an end");
+    if c.arg != tk.arg() || !(crate::thin::KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&c.kind) {
+        return invalid("the statement is not the one given, or not of kind 2 to 4");
     }
     if on.hash() != c.position {
         return invalid("the token position is not the one the statement binds (its stater's time written)");
@@ -349,6 +424,9 @@ pub fn token_answer_close(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositi
     point_of_token(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
+    if c.kind == crate::thin::KIND_POSITION_WITHDRAW {
+        return invalid("a withdrawal's end is KpfBiAnswerWithdrawToken's (`token_answer_take`)");
+    }
     let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.stater_key, &c.outs, c.held));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");

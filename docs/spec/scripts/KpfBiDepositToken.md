@@ -1,18 +1,19 @@
-# Token collateral on the live forms (steps T1 and T2)
+# Token collateral on the live forms (steps T1, T2 and T3.1)
 
 The five scripts of `docs/DESIGN-TOKEN-LIVE.md`, step T1, as built (its section "As built, T1"): `KpfBiDepositToken`,
 `KpfBiStateToken`, `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken` and `KpfBiPayVaultNote`. Their layouts are in
 `docs/spec/forms.md`, "A position of both margins with a token leg". The three of the 249 form, step T2
 (`KpfBiDepositTokenBehind`, `KpfBiStateTokenBehind`, `KpfBiAnswerCloseTokenBehind`), are at the end of this page
 ("The 249 form"); their layouts are in `docs/spec/forms.md`, "A position of one side behind its reserve with a token
-leg".
+leg". The two of a withdrawal, step T3.1 (`KpfBiStateTokenWithdraw`, `KpfBiAnswerWithdrawToken`), are last ("A
+withdrawal"); their layout is in `docs/spec/forms.md`, "A withdrawal of a position of both margins with a token leg".
 
 ## The rule
 
 A token leg is margin of one side. It counts as coins worth TK, its worth at `p* = min(the stated price, the cap)`
 less the haircut h, each step rounded down as the scripts round (`worth(x, p*, scale)`, then `w (10,000 - h) / 10,000`
 split at 10,000), in that side's standing alone: whether it is liquidated, whether it stands at its maintenance to
-close, what it has for its fee. No coin leaves against it: T1 takes no withdrawal, mark or part of a token position.
+close, what it has for its fee. No coin leaves against it: a withdrawal's floor counts none (step T3.1).
 At the end its side's coins pay first; what it owes beyond them, R (its loss and the fee its coins do not pay), is paid
 in its tokens: the least units `u` whose count at `p*` is R or more, or every unit where none is, to the other side's
 key; the rest goes back to the token side's key. The end writes a vault note that anyone pays later.
@@ -104,3 +105,29 @@ which holds no token (`docs/DESIGN-TOKEN-LIVE.md` 2.1, 4.3). A position of both 
 - `KpfBiDepositBehind` adds coins to `p`'s margin, its fixed part unopened. `KpfBiStateBehind`, `KpfBiStateLegsBehind`,
   the end's answers of the 249 form, `KpfBiCloseBothBehind`, `KpfBiCloseBothLegsBehind` and `KpfBiHandOverBehind` open
   the fixed part from the terms and a root, which the token's mark keeps from opening: they refuse it.
+
+## A withdrawal (step T3.1)
+
+`KpfBiStateTokenWithdraw` states kind 2 of a token position of 183 bytes, by the side's own key; `KpfBiAnswerWithdrawToken`
+answers its point 0. Its rows and prices are answered as an end's (`KpfStmtAnswerRow`, `KpfBiAnswerPriceToken`, which
+takes kinds 2 to 4), and `KpfStmtApply` applies it (a flag-0 position, the payments, a flag-2 vault note).
+
+- **The mark of this form.** Every leg is entered again at its row's price, the gain moves to A's margin, the amount
+  leaves the side's margin: `KpfBiState`'s withdrawal, of the marked fixed part. The root after is the token row's
+  second chain (the token leg as it was), so the mark is kept: `blake2b(push8(35) + terms + push(row n's h))`.
+- **A part** cuts a futures leg alone (`said`'s leg k below the token row), scaled as `KpfBiState` scales one. No step
+  (kind 3 with a cut): a token position is liquidated whole.
+- **The token leg leaving** is named by `said`'s leg left out (16..24), nothing in every built withdrawal: the token
+  row's place n. Only the token side's key states it, cutting nothing. The position after is the plain one (the row
+  before's second chain, unmarked, a leg less counted), holding the amount and the vault note's coins less; the vault
+  note (`u` 0) pays every unit back to the token side's key. Its floor is not capped at its due: the side stands without
+  its tokens by a withdrawal's whole test.
+- **Why TK counts in both lines and never in the floor.** The floor decides what coin leaves, so it counts no token
+  (2.1). The lines decide who may be liquidated: a side that stands on its tokens is not below its line, so the other
+  side's withdrawal is right (it could not liquidate it either), and the side's own part, which takes nothing out, is
+  not refused.
+- **Why the answer does not rebuild the outputs.** The statement holds them exactly to what its end computes (as
+  `KpfBiState` does since review T29-6), and it is the one script that writes kind 2 on this form: `KpfBiStateToken`
+  takes kinds 3 and 4 alone, and no built statement opens the marked fixed part. So the answer judges the rule, and its
+  stack stays within the budget (179 of 244 at the engine, against 230 when it rebuilt them).
+- **No ticket.** A withdrawal of a token position spends no exit note; the bond is `KpfBiStateToken`'s.

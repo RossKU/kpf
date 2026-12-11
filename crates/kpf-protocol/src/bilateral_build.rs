@@ -59,10 +59,11 @@ pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfS
 /// reserve on either side (60; 59 before the companion of a mark with both sides behind, docs/DESIGN-MARK-LIVE.md, "As
 /// built, step 3: both sides behind"), then the five of token collateral on the form of both margins in the position
 /// (`token_artifacts::TOKEN`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and the three of the 249 form
-/// (`token_artifacts::TOKEN_BEHIND`, "As built, T2"): 64 (61 before T2). Nothing of the 171-byte family
+/// (`token_artifacts::TOKEN_BEHIND`, "As built, T2"), and the two of a withdrawal of a token position of both margins
+/// (`token_artifacts::TOKEN_WITHDRAW`, "As built, T3"): 66 (64 before T3, 61 before T2). Nothing of the 171-byte family
 /// (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).copied().collect()
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).copied().collect()
 }
 
 /// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
@@ -100,6 +101,13 @@ pub fn lib_has_token(scripts: &[LibScript]) -> bool {
 /// a side behind its reserve.
 pub fn lib_has_token_behind(scripts: &[LibScript]) -> bool {
     crate::token_artifacts::TOKEN_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the two of a withdrawal of a token position of both margins
+/// (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"): one written before them (T2's, of 64) withdraws nothing from a token
+/// position.
+pub fn lib_has_token_withdraw(scripts: &[LibScript]) -> bool {
+    crate::token_artifacts::TOKEN_WITHDRAW.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// The scripts a library of the live forms written before 8 December 2026 holds and a new one does not, in that genesis'
@@ -324,19 +332,26 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     if !none_of_token_behind && none_of_token {
         return invalid("the library has the scripts of token collateral on the 249 form and none of the five of T1: such a library holds the five and the three");
     }
+    // (A library written before the two of a withdrawal of a token position (T2's, of 64) has neither:
+    // docs/DESIGN-TOKEN-LIVE.md, "As built, T3". Of the two, both or none, and only beside the eight.)
+    let token_withdraw = |n: &&str| crate::token_artifacts::TOKEN_WITHDRAW.contains(n);
+    let none_of_token_withdraw = !seen.iter().any(token_withdraw);
+    if !none_of_token_withdraw && (none_of_token || none_of_token_behind) {
+        return invalid("the library has the scripts of a withdrawal of a token position and not the eight of T1 and T2: such a library holds the eight and the two");
+    }
     // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
     // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
     // the live library without the 171 family".)
     let left = lib_left_names();
     if left.iter().any(|n| seen.contains(n)) {
-        if !none_of_token || !none_of_token_behind {
-            return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral: such a library holds none of the eight");
+        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw {
+            return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral: such a library holds none of the ten");
         }
         if let Some(m) = left.iter().find(|n| !seen.contains(*n)) {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

@@ -32,6 +32,11 @@
 //!   tokens at 0.5 KAS (their log), is liquidated whole with them at 0.1; with no log of the token's market, or none of
 //!   that grid time, nothing is sent and why is said; at 9 KAS, where A stands with its tokens counting nothing, no log
 //!   of the token's is asked.
+//! - `the_loop_judges_answers_and_applies_a_token_withdrawal` (step T3.1): B's withdrawal at 8.2 stating A's tokens at
+//!   0.5 where their log says 0.01 (A then below its line: B liquidates it instead): A's loop disputes the token's price
+//!   (point 4); the same withdrawal stating 0.01 (forged: the tool refuses it): its end disputed and answered WRONG at once
+//!   by `KpfBiAnswerWithdrawToken`; B's right withdrawal at 8 applied by the loop after its period (the token position as
+//!   it goes on), and A's tokens leaving at 10.5 applied (the plain position and the vault note of every unit back).
 
 #![allow(dead_code)]
 
@@ -471,6 +476,62 @@ fn the_loop_liquidates_a_token_position() {
     assert!(out.contains("no reading of the grid time 31000") && !out.contains("== position liquidate"), "{out}");
 }
 
+/// Step T3.1: the loop's duties on a withdrawal of a token position (judged, disputed, answered, applied).
+#[test]
+fn the_loop_judges_answers_and_applies_a_token_withdrawal() {
+    let mut w = world("t3-loop-withdraw");
+    let (tp, _, _, tm) = deposited(&mut w);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenWithdraw", 30_050);
+    let funder = w.funder.clone();
+    // B's withdrawal at 8.2, A's tokens at 0.5 (A's 2 KAS and TK 35 above its line of 3.69): right at its own prices.
+    let (d, out) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8.2", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
+    assert!(out.contains("side B withdraws 33 KAS"), "{out}");
+    let at_half = w.h.obj(&d, "token-statement", 31_050);
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "8.2")]);
+    let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.01")]);
+    let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
+    // A's loop: the token's log says 0.01, so the price of point 4 is beyond what a citation would prove.
+    let dir = folder(&w.h, "wa", &[&at_half]);
+    let (ok, out, err) = looped(&mut w, &dir, "31060", &["--feed-log", &fm, "--feed-log", &ft]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("of a token position by side B of DAA 31000: the token's price") && out.contains("(point 4)") && out.contains("dispute: the point 4 of the token statement"), "{out}");
+    // The same withdrawal stating the token at 0.01: its end is not the rule's (A below its line on its tokens).
+    let TokenObj::Position(t) = token_of(&tp) else { panic!("a token position") };
+    let held = read(&tp)["amount"].as_u64().unwrap() as i64;
+    let rows = t.trace_cut_at(&[820_000_000], 1_000_000, 31_000, 0, 0);
+    let tk = kpf_protocol::thin::PosWithdraw::of_cut(1 + 1, 33 * KAS as i64, rows, 0, 0, 0);
+    assert!(t.take(2, 33 * KAS as i64, &[820_000_000], 1_000_000, 31_000, held, 0, 0, false).is_err(), "the tool refuses it");
+    let kb = public(&w.b);
+    let on = t.bound_by(2, 2, 31_000, &kb);
+    let s = kpf_protocol::thin::Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind: 2, t0: 31_000, arg: tk.arg(), outs: t.take_outs(&tk, 31_000, held).unwrap(), bond: t.bond_of(2), stater_key: kb, held };
+    let path = w.h.p("lie.json");
+    write_token(&read(&at_half), &TokenObj::Statement { on, st: s, said: tk.said(), u: 0 }, &path);
+    let dir = folder(&w.h, "wa2", &[&path]);
+    let (ok, out, err) = looped(&mut w, &dir, "31060", &["--feed-log", &fm, "--feed-log", &ft]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("its end is not the rule's at its own prices") && out.contains("(point 0)"), "{out}");
+    assert!(out.contains("answer, chained on the dispute: the point 0 of the token statement is WRONG") && out.contains("KpfBiAnswerWithdrawToken"), "{out}");
+    // B's right withdrawal at 8 (A's coins gone, its tokens at 0.5): applied after its period, the token position going on.
+    let (d, _) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
+    let right = w.h.obj(&d, "token-statement", 31_050);
+    let dir = folder(&w.h, "wk", &[&right]);
+    let (ok, out, err) = looped(&mut w, &dir, "31700", &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("stood its dispute period") && out.contains("the token position goes on") && out.contains("== statement apply"), "{out}");
+    let TokenObj::Position(after) = token_of(&w.h.obj(&format!("{dir}/dry-run"), "token-position", 31_720)) else { panic!("a token position") };
+    assert_eq!((after.x.a_margin, after.x.b_margin), (0, 5 * KAS as i64));
+    // A's tokens leaving at 10.5: applied by A's loop, the plain position and the vault note written.
+    let (d, _) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "a", "--token-out", "--price", "10.5", "--token-price", "0.5", "--t0", "31000", "--key", &w.a, "--script", &st]);
+    let left = w.h.obj(&d, "token-statement", 31_050);
+    let dir = folder(&w.h, "wo", &[&left]);
+    let (ok, out, err) = looped(&mut w, &dir, "31700", &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("the token leg left") && out.contains("== statement apply"), "{out}");
+    assert_eq!(w.h.objs(&format!("{dir}/dry-run"), "bilateral-position", 31_720).len(), 1, "the plain position after");
+    let TokenObj::Note(n) = token_of(&w.h.obj(&format!("{dir}/dry-run"), "vault-note", 31_720)) else { panic!("a vault note") };
+    assert_eq!((n.u, n.owner), (0, public(&w.a)), "every unit back to A");
+}
+
 // ------------------------------------------------------------------------------------------- the harness
 
 fn public(key_file: &str) -> [u8; 32] {
@@ -555,7 +616,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("64 scripts"), "{out}");
+        assert!(out.contains("66 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

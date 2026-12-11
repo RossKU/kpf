@@ -421,7 +421,12 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
 fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, coin: &KeyUtxo) -> R<(OBuilt, bool, &'static str)> {
     let at = obj.s.point;
     let n = on.x.legs.len() as i64;
-    if at == 0 {
+    if at == 0 && obj.s.st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
+        // (A withdrawal's end, step T3.1: `KpfBiAnswerWithdrawToken`.)
+        let s = script(w, lib, "KpfBiAnswerWithdrawToken", node)?;
+        let (b, r) = tkb::token_answer_take(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
+        Ok((b, r, "KpfBiAnswerWithdrawToken"))
+    } else if at == 0 {
         let name = tkb::close_answer_of(on);
         let s = script(w, lib, name, node)?;
         let (b, r) = tkb::token_answer_close(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
@@ -533,6 +538,13 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &Tok
     let lib = en.l.lib;
     let s = script(w, &lib, "KpfStmtApply", node)?;
     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..tlive(en, *st) }, &s, payer(w, &coin)).map_err(e)?;
+    if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
+        // (A withdrawal, step T3.1: the token position as it goes on, or the plain one and the vault note where the token
+        // leg left.)
+        println!("apply: {} stood its dispute period ({})", en.path, if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" });
+        let made = crate::token_cmds::take_made(on, st, said, &b.tx, &lib, w.net)?;
+        return send(w, node, "statement apply", b, None, &lib, &made).map(|_| ());
+    }
     let note = on.vault_note(u);
     let spk = hash_spk(&lib, &note.hash());
     let at = b.tx.outputs.iter().position(|o| o.script_public_key == spk).ok_or("the apply writes no vault note: not a token statement's")?;
@@ -1046,6 +1058,19 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                     }
                 }
             }
+            // (A withdrawal, step T3.1: `KpfBiStateTokenWithdraw` is shown no `u`, and its bond is the token statement's.)
+            "KpfBiStateTokenWithdraw" => {
+                let p = args_of("KpfBiStateTokenWithdraw").ok_or("its arguments are not read")?;
+                if p.len() == 12 {
+                    let (kind, t0) = (num(&p[5]).unwrap_or(-1), num(&p[6]).unwrap_or(-1));
+                    let said = p[7].clone();
+                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
+                        let on = t.bound_by(kind, tk.side, t0, &stater_key);
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(tk.side), stater_key, held: en.l.f.amount as i64 };
+                        cands.push(TokenObj::Statement { on, st, said, u: 0 });
+                    }
+                }
+            }
             "KpfBiStateToken" => {
                 let p = args_of("KpfBiStateToken").ok_or("its arguments are not read")?;
                 if p.len() == 14 {
@@ -1075,6 +1100,13 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                 cands.push(TokenObj::Position(on.voided(st, d)));
             }
             cands.push(TokenObj::Note(on.vault_note(*u)));
+            // (A withdrawal applied, step T3.1: the token position as it goes on; where the token leg left, the plain
+            // position beside (`made_beside`) and the vault note of no unit, among the candidates above.)
+            if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
+                if let Some(kpf_protocol::token::TakeAfter::Token(a)) = PosWithdraw::read(said).and_then(|tk| on.take_after(&tk, st.t0)) {
+                    cands.push(TokenObj::Position(a));
+                }
+            }
             if let Some(p) = args_of("KpfStmtDisputePoint") {
                 if p.len() >= 2 {
                     if let (Ok(disputer), Some(point)) = (<[u8; 32]>::try_from(&p[p.len() - 2][..]), num(&p[p.len() - 1])) {
@@ -1106,7 +1138,16 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
 /// futures legs, which the reserve's payer is shown. Written as a file of that form. Nothing else.
 pub(super) fn made_beside(tx: &Transaction, en: &TEntry) -> Vec<(usize, BilateralObj)> {
     let TokenObj::Statement { on, st, said, .. } = &en.l.obj else { return vec![] };
-    if !on.on_249() || spender_of(tx, &en.l.f.op).map(|(n, _)| n) != Some("KpfStmtApply") {
+    if spender_of(tx, &en.l.f.op).map(|(n, _)| n) != Some("KpfStmtApply") {
+        return vec![];
+    }
+    // (A withdrawal applied where the token leg left, step T3.1: the plain position at the statement's place.)
+    if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
+        let Some(kpf_protocol::token::TakeAfter::Plain(x, _)) = PosWithdraw::read(said).and_then(|tk| on.take_after(&tk, st.t0)) else { return vec![] };
+        let o = BilateralObj::Position(x);
+        return under_id(tx, &en.l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&en.l.lib, &o.hash())).map(|i| (i, o.clone())).collect();
+    }
+    if !on.on_249() {
         return vec![];
     }
     let Some(n) = crate::token_cmds::stated_note(on, st, said) else { return vec![] };
@@ -1144,6 +1185,61 @@ mod tests {
     }
     fn entry<T>(o: &OLive<T>, lib: &[u8; 32], obj: TokenObj) -> TEntry {
         TEntry { path: "a file".into(), l: TLoaded { f: file_of(o, lib, &obj.hash()), lib: *lib, obj, v: Value::Null } }
+    }
+
+    /// Step T3.1: what the loop reads of a withdrawal of a token position on the chain: its statement (`KpfBiStateTokenWithdraw`
+    /// shown no units), its apply (the token position as it goes on), and where the token leg leaves the apply's plain
+    /// position beside (`made_beside`) and its vault note of no unit.
+    #[test]
+    fn token_withdrawals_are_rebuilt_from_their_spenders() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), 40 + n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let long = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: 1, left: 10 * 100_000_000, price: 10 * KAS, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = BilateralOrder { owner: xk(&b), direction: 2, ..long };
+        let m = bilateral_match(&tpl, &long, long.value(), &short, short.value(), 10 * 100_000_000, 10 * KAS).expect("a match");
+        let x = m.position.stamped(match_stamp(6_000, 6_000));
+        let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x5e; 32])), op: coin(xk(&f), 60).outpoint, daa: 6_000 };
+        let tokens = OLive { s: TokenState::p2pk(150, xk(&a), kaspa_consensus_core::Hash::from_bytes([0; 32])), value: KAS as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x7c; 32])), op: coin(xk(&a), 61).outpoint, daa: 6_000 };
+        let (bd, d) = tkb::token_deposit(&lib, &pos, &script("KpfBiDepositToken"), &tokens, SIDE_A, 100, 1, 50_000_000, 3_000, None, pay(2)).expect("a deposit");
+        let sd = bd.sign(&keys).expect("signed");
+        let tp = nth(&sd, 0, d.position.clone(), 6_100);
+        for (side, amount, fx, out) in [(SIDE_B, 15 * KAS, 900_000_000, false), (SIDE_A, 922_500_000, 1_050_000_000, true)] {
+            let (bw, st, tk) = tkb::token_withdraw(&lib, &tp, &script("KpfBiStateTokenWithdraw"), side, amount, &[fx], 50_000_000, 6_500, 0, 0, out, pay(3 + side as usize)).expect("a withdrawal");
+            let sw = bw.sign(&keys).expect("signed");
+            assert!(kpf_protocol::verify::verify(&sw.tx, &sw.entries).is_ok(), "the withdrawal runs");
+            let on = d.position.bound_by(st.kind, side, 6_500, &st.stater_key);
+            let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: 0 };
+            assert_eq!(made_of(&sw.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, stated.clone())]));
+            let sl = nth(&sw, 0, st, 6_510);
+            let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(7 + side as usize)).expect("an apply").sign(&keys).expect("signed");
+            assert!(kpf_protocol::verify::verify(&sp.tx, &sp.entries).is_ok(), "the apply runs");
+            let en = entry(&sl, &lib, stated);
+            let made = made_of(&sp.tx, &en).expect("the apply read");
+            match on.take_after(&tk, 6_500).expect("after") {
+                kpf_protocol::token::TakeAfter::Token(t) => {
+                    assert!(!out);
+                    assert_eq!(made, vec![(0, TokenObj::Position(t))]);
+                    assert!(made_beside(&sp.tx, &en).is_empty());
+                }
+                kpf_protocol::token::TakeAfter::Plain(y, note) => {
+                    assert!(out);
+                    assert_eq!(made.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(), vec![TokenObj::Note(note)]);
+                    assert_eq!(made_beside(&sp.tx, &en), vec![(0, BilateralObj::Position(y))]);
+                }
+            }
+        }
     }
 
     /// What the loop reads of token objects on the chain (`made_of`, `deposited_of`), from the transactions the builders

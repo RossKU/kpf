@@ -21,7 +21,7 @@ use crate::either::{Either, EitherNote, BEHIND_LEAST, NONE};
 use crate::reserve::Reserve;
 use crate::error::{Error, Result};
 use crate::state::{int8, sm8, BPS, LOCK_TIME_THRESHOLD, SCALE_MAX};
-use crate::thin::{Out, Outs, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, LATE_AGAIN};
+use crate::thin::{Out, Outs, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, LATE_AGAIN};
 
 /// The mark of the fixed part of a position with a token leg: `blake2b(push8(35) + terms + push(root))`, a prefix, so
 /// that no script of a position without one rebuilds it, `KpfBiState`'s `form` of any length among them (its byte 90
@@ -221,6 +221,25 @@ pub struct TokenEnd {
     /// On the 249 form (T2): the note of the side behind (its first entry, flag 0) and what it holds; its `pay_a` or
     /// `pay_b` is the due of the side in the position, the other nothing.
     pub note: Option<(EitherNote, i64)>,
+}
+
+/// What a withdrawal of a token position (kind 2, step T3.1) writes once applied: the token position again, its legs
+/// entered at the rows' prices; or, where the token leg leaves, the plain position of its other legs and the vault note
+/// that pays every unit back to the token side's key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TakeAfter {
+    Token(TokenPosition),
+    Plain(Bilateral, VaultNoteLive),
+}
+
+impl TakeAfter {
+    /// The state of the position written.
+    pub fn hash(&self) -> [u8; 32] {
+        match self {
+            TakeAfter::Token(t) => t.hash(),
+            TakeAfter::Plain(x, _) => x.hash(),
+        }
+    }
 }
 
 /// A position with a token leg (2.2): `x`, the position of its other legs as `Bilateral` has one (its `count` theirs,
@@ -682,6 +701,10 @@ impl TokenPosition {
     /// `KpfBiAnswerCloseToken`: whether the end of a liquidation or a close is right on this position as the statement
     /// binds it, its outputs `outs`, the position holding `held` when stated.
     pub fn end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        // (A withdrawal, kind 2, is `KpfBiAnswerWithdrawToken`'s: its rule alone, its outputs the statement's to hold.)
+        if kind == KIND_POSITION_WITHDRAW {
+            return self.take_end_right(tk, stater_key, held);
+        }
         if held < self.pot() + VAULT_VALUE || tk.cut() != 0 {
             return false;
         }
@@ -709,7 +732,7 @@ impl TokenPosition {
     pub fn state_refusal(&self, kind: i64, t0: i64, said: &[u8], outs: &Outs, stater_key: &[u8; 32], held: i64, u: i64, exit: bool) -> Option<&'static str> {
         let x = &self.x;
         if kind != KIND_POSITION_LIQUIDATE && kind != KIND_POSITION_CLOSE {
-            return Some("a statement on a token position is a liquidation (3) or a close (4): its withdrawals and marks are not built (T3)");
+            return Some("KpfBiStateToken states a liquidation (3) or a close (4): a withdrawal (2) of a token position is KpfBiStateTokenWithdraw's (`take_refusal`)");
         }
         if !(0..LOCK_TIME_THRESHOLD).contains(&t0) || t0 % crate::thin::GRID != 0 {
             return Some("a time off the members' grid (a multiple of 100 DAA) or out of range");
@@ -984,6 +1007,288 @@ impl TokenPosition {
     pub fn liq(&self, side: i64, a: &[i64], p: i64, t0: i64, held: i64) -> Result<(Statement, PosWithdraw, TokenEnd)> {
         let key = self.x.key_of(3 - side).ok_or_else(|| Error::Invalid("a liquidation is of side a (1) or b (2)".into()))?;
         self.end_by(KIND_POSITION_LIQUIDATE, side, a, p, t0, held, key, None)
+    }
+
+    // ------------------------------------------------------------ a withdrawal (kind 2, step T3.1, "T3 design")
+
+    /// The token row's place in a statement's trace: n, the count of rows (the other legs and the token leg).
+    pub fn token_place(&self) -> i64 {
+        self.x.legs.len() as i64 + 1
+    }
+
+    /// The trace of a withdrawal at the prices `a` of the other legs and `p` of the token, of `t0`, that cuts the futures
+    /// leg `k` by `u` (0: none): the other legs' rows as `Bilateral::trace_cut_at` traces them, then the token row.
+    pub fn trace_cut_at(&self, a: &[i64], p: i64, t0: i64, k: i64, u: i64) -> Vec<Row> {
+        let mut rows = self.x.trace_cut_at(a, t0, k, u);
+        let before = rows.last().copied().unwrap_or(Row::ZERO);
+        rows.push(self.token_row(&before, p));
+        rows
+    }
+
+    /// The units a statement's `said` cuts as written at 108..116, whatever leg it leaves out (`KpfBiStateTokenWithdraw`
+    /// reads them so).
+    fn said_cut(tk: &PosWithdraw) -> i64 {
+        tk.leave.map(|(_, u)| u).unwrap_or(0)
+    }
+
+    /// The piece a withdrawal's cut is worth at its row's price: the cut leg is `said`'s 100..108 and its scale 91..99.
+    fn said_piece(tk: &PosWithdraw) -> Option<i64> {
+        let (h, u) = tk.leave?;
+        let row = tk.rows.get((h.price_max as usize).wrapping_sub(1))?;
+        (h.scale > 0).then(|| worth(u, row.a, h.scale))
+    }
+
+    /// The outputs `KpfBiStateTokenWithdraw` holds a withdrawal `tk` of `t0` on this position (as it is, before the
+    /// statement binds it) holding `held` to, as its end computes them: the position after (flag 0), the stater's time
+    /// written, its legs at the rows' prices (the last row's second chain), A's gain in A's margin, the amount out of the
+    /// side's; of a part the counter margins and the other side's margin scaled, the rest of it, `f`, to its key; where the
+    /// token leg leaves, the plain position (the row before's second chain, a leg less counted) holding the vault note's
+    /// coins less, and that vault note last (every unit back). Then the amount to the stater where it is something, `f`
+    /// where it is something. `None` where a margin falls below zero or the trace is not a row a leg.
+    pub fn take_outs(&self, tk: &PosWithdraw, t0: i64, held: i64) -> Option<Outs> {
+        let x = &self.x;
+        let n = self.token_place() as usize;
+        if tk.rows.len() != n || self.on_249() {
+            return None;
+        }
+        let last = *tk.rows.last()?;
+        let side = tk.side;
+        let key = x.key_of(side)?;
+        let out = tk.skip != 0;
+        let mut nx = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &key).x;
+        nx.a_margin = x.a_margin.checked_add(last.gain)?;
+        nx.b_margin = x.b_margin.checked_sub(last.gain)?;
+        if side == SIDE_A {
+            nx.a_margin = nx.a_margin.checked_sub(tk.amount)?;
+        } else {
+            nx.b_margin = nx.b_margin.checked_sub(tk.amount)?;
+        }
+        if nx.a_margin < 0 || nx.b_margin < 0 {
+            return None;
+        }
+        let other = 3 - side;
+        let mut paid = 0;
+        if tk.cut() != 0 {
+            let w = Self::said_piece(tk)?;
+            (nx.a_counter_margin, nx.b_counter_margin) = x.cut_asks(last.wa, w);
+            paid = crate::bilateral::part_paid_within(nx.margin_of(other), last.wa, w, nx.a_margin + nx.b_margin - crate::reserve::NOTE_MIN);
+            if other == SIDE_A {
+                nx.a_margin -= paid;
+            } else {
+                nx.b_margin -= paid;
+            }
+        }
+        let value = held.checked_sub(tk.amount)?.checked_sub(paid)?.checked_sub(if out { VAULT_VALUE } else { 0 })?;
+        let h = if out {
+            let before = tk.rows[n - 2];
+            blake2b(&[p33(&blake2b(&[x.terms(), p33(&before.h)].concat())), nx.moving()].concat())
+        } else {
+            let t = TokenPosition { x: nx, ..self.clone() };
+            blake2b(&[p33(&blake2b(&[i9(TOKEN_TAG), x.terms(), p33(&last.h)].concat())), t.moving()].concat())
+        };
+        let mut v: Vec<(Out, bool)> = vec![(Out { key: false, to: h, value }, false)];
+        if tk.amount != 0 {
+            v.push((Out { key: true, to: key, value: tk.amount }, false));
+        }
+        if paid != 0 {
+            v.push((Out { key: true, to: x.key_of(other)?, value: paid }, false));
+        }
+        if out {
+            v.push((Out { key: false, to: self.vault_note(0).hash(), value: VAULT_VALUE }, true));
+        }
+        Outs::with_notes(&v)
+    }
+
+    /// Why `KpfBiStateTokenWithdraw` refuses a withdrawal on this position (`None`: it takes it, the signature aside):
+    /// kind 2, the time of the grid and come, `said` of the form with a row a leg (two at the least), the stater the
+    /// side's key, the leg left out nothing or the token row's place (then the token side's, cutting nothing), the amount
+    /// a payment or nothing (of a part or of the token leg leaving), a part of a futures leg below the token row at least
+    /// the least, the position after holding a note's least, and `outs` exactly `take_outs`.
+    pub fn take_refusal(&self, t0: i64, said: &[u8], outs: &Outs, stater_key: &[u8; 32], held: i64) -> Option<&'static str> {
+        let x = &self.x;
+        if self.on_249() {
+            return Some("a withdrawal of a token position is of the form of both margins in the position: on the 249 form it is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.1)");
+        }
+        if !(0..LOCK_TIME_THRESHOLD).contains(&t0) || t0 % crate::thin::GRID != 0 {
+            return Some("a time off the members' grid (a multiple of 100 DAA) or out of range");
+        }
+        if !(0..LATE_AGAIN).contains(&x.t.late_daa) {
+            return Some("the max delay is out of range");
+        }
+        let n = self.token_place() as usize;
+        if said.len() < 116 + 2 * 112 || (said.len() - 116) % 112 != 0 || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+            return Some("what is said is not of the length and form of a withdrawal: a row a leg, the token row last");
+        }
+        let Some(tk) = PosWithdraw::read(said) else { return Some("what is said is no statement's") };
+        let side = tk.side;
+        if side != SIDE_A && side != SIDE_B {
+            return Some("the side said is not 1 or 2");
+        }
+        if t0 < x.time_of(side).unwrap_or(i64::MAX) {
+            return Some("the side's time has not come");
+        }
+        if x.key_of(side) != Some(*stater_key) {
+            return Some("a withdrawal of a token position is stated by the side's own key (no ticket spends it)");
+        }
+        let u = Self::said_cut(&tk);
+        if tk.skip != 0 && (tk.skip != n as i64 || side != self.tl.side || u != 0) {
+            return Some("the leg left out is nothing or the token leg (the token row's place), which leaves by the token side's own withdrawal, cutting nothing");
+        }
+        if tk.amount == 0 {
+            if u == 0 && tk.skip == 0 {
+                return Some("a withdrawal takes out a payment: nothing only in a part or where the token leg leaves");
+            }
+        } else if tk.amount < PAY_MIN {
+            return Some("a withdrawal below the least payment");
+        }
+        if tk.rows.len() != n {
+            return Some("the trace is not a row a leg, the token row last");
+        }
+        if u != 0 {
+            let k = tk.cut_k();
+            if k < 1 || k >= n as i64 {
+                return Some("a part cuts a futures leg: k is 1 to the row before the token row");
+            }
+            let Some(w) = Self::said_piece(&tk) else { return Some("a part says its leg's scale") };
+            if let Some(why) = crate::bilateral::part_least_refusal_w(w, tk.rows.last().map(|r| r.wa).unwrap_or(0), x.t.g_bps) {
+                return Some(why);
+            }
+        }
+        let Some(want) = self.take_outs(&tk, t0, held) else { return Some("a margin falls below zero at the prices stated") };
+        if want.list()[0].value < crate::reserve::NOTE_MIN {
+            return Some("the position as it goes on holds less than a note's least");
+        }
+        if want != *outs {
+            return Some("the outputs are not the position as it goes on, the amount, a part's `f` and the vault note where the token leaves, as its end holds them");
+        }
+        None
+    }
+
+    /// `KpfBiAnswerWithdrawToken`: whether the end of a withdrawal `tk` is right on this position as the statement binds
+    /// it (the stater's time written), holding `held` when stated. The rule: the stater the side's key; a row a leg, the
+    /// last row's chain the root; the position holding its pot and the vault note's coins; the leg left out nothing or the
+    /// token row's (the token side's, cutting nothing); a part of a futures leg; the amount a payment or nothing (of a part,
+    /// or the token leaving); no margin below zero; the side keeping its floor, no token counted, at most its due but where
+    /// the token leaves; neither side left below its line, the token side's tokens counted where they stay. The outputs
+    /// are the statement's to hold (`take_refusal`).
+    pub fn take_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64) -> bool {
+        let x = &self.x;
+        let n = self.count() % MARK;
+        let Some(last) = tk.rows.last().copied() else { return false };
+        if self.on_249() || tk.rows.len() as i64 != n || n < 2 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || held < self.pot() + VAULT_VALUE {
+            return false;
+        }
+        let side = tk.side;
+        if (side != SIDE_A && side != SIDE_B) || x.key_of(side) != Some(*stater_key) {
+            return false;
+        }
+        let u = Self::said_cut(tk);
+        let out = tk.skip != 0;
+        if out && (tk.skip != n || side != self.tl.side || u != 0) {
+            return false;
+        }
+        let w = if u != 0 {
+            let k = tk.leave.map(|(h, _)| h.price_max).unwrap_or(0);
+            if k < 1 || k >= n {
+                return false;
+            }
+            match Self::said_piece(tk) {
+                Some(w) => w,
+                None => return false,
+            }
+        } else {
+            0
+        };
+        let (due, _) = x.line_at(side, &last);
+        let mut floor = x.floor_cut(side, &last, w);
+        if !out {
+            floor = floor.min(due);
+        }
+        let (mut am, mut bm) = (x.a_margin + last.gain, x.b_margin - last.gain);
+        if side == SIDE_A {
+            am -= tk.amount;
+        } else {
+            bm -= tk.amount;
+        }
+        if (tk.amount < PAY_MIN && (tk.amount != 0 || (u == 0 && !out))) || am < 0 || bm < 0 || due - tk.amount < floor {
+            return false;
+        }
+        let tkv = self.tl.tk_at(last.a);
+        let other = 3 - side;
+        let (od, oline) = x.line_at(other, &last);
+        if od + if other == self.tl.side { tkv } else { 0 } < oline {
+            return false;
+        }
+        let (sd, sline) = x.line_at(side, &last);
+        sd + if side == self.tl.side && !out { tkv } else { 0 } >= sline
+    }
+
+    /// What a withdrawal `tk` of `t0` makes once applied, `self` the position as the statement binds it: the token position
+    /// with its legs at the rows' prices (`Bilateral::took_cut_at` of the other legs' rows), or, where the token leg
+    /// leaves, the plain position and the vault note that pays every unit back. `None` where a margin falls below zero.
+    pub fn take_after(&self, tk: &PosWithdraw, t0: i64) -> Option<TakeAfter> {
+        let n = self.token_place() as usize;
+        if tk.rows.len() != n {
+            return None;
+        }
+        let x = self.x.took_cut_at(tk.side, tk.amount, tk.cut_k(), tk.cut(), &tk.rows[..n - 1], t0)?;
+        Some(if tk.skip != 0 { TakeAfter::Plain(x, self.vault_note(0)) } else { TakeAfter::Token(TokenPosition { x, ..self.clone() }) })
+    }
+
+    /// The most `side` takes out of this position at the prices `a` and `p` of `t0`, cutting leg `k` by `u` (0: none), or
+    /// with its token leg leaving (`out`): its due less its floor on what stays, no token counted (uncapped where the
+    /// token leaves); nothing where that is below nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take_max(&self, side: i64, a: &[i64], p: i64, t0: i64, k: i64, u: i64, out: bool) -> i64 {
+        if a.len() != self.x.legs.len() || (u != 0 && self.x.cut_refusal(k, u).is_some()) {
+            return 0;
+        }
+        let rows = self.trace_cut_at(a, p, t0, k, u);
+        let Some(last) = rows.last() else { return 0 };
+        let w = if u != 0 { self.x.cut_piece(k, u, rows[k as usize - 1].a) } else { 0 };
+        let (due, _) = self.x.line_at(side, last);
+        let floor = self.x.floor_cut(side, last, w);
+        (due - if out { floor } else { floor.min(due) }).max(0)
+    }
+
+    /// The withdrawal (kind 2) that `side` takes `amount` out of this position holding `held`, at the prices `a` of the
+    /// other legs and `p` of the token, of `t0`: every leg entered again at its price (a mark), cutting the futures leg
+    /// `k` by `u` (0: none; a part), or with the token leg leaving (`out`: the token side's alone, cutting nothing).
+    /// Refused where `KpfBiStateTokenWithdraw` refuses it or its end would be answered wrong.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take(&self, side: i64, amount: i64, a: &[i64], p: i64, t0: i64, held: i64, k: i64, u: i64, out: bool) -> Result<(Statement, PosWithdraw)> {
+        if self.on_249() {
+            return no("a withdrawal of a token position on the 249 form is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.1: its mark is a twin of the apply of several legs')");
+        }
+        let key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
+        if a.len() != self.x.legs.len() {
+            return no("a price for each of the other legs");
+        }
+        if out && (side != self.tl.side || u != 0) {
+            return no("the token leg leaves by its own side's withdrawal, cutting nothing");
+        }
+        let mut sc = 0;
+        if u != 0 {
+            if let Some(why) = self.x.cut_refusal(k, u) {
+                return no(why);
+            }
+            sc = self.x.legs[k as usize - 1].scale;
+        }
+        let rows = self.trace_cut_at(a, p, t0, k, u);
+        let tk = if out { PosWithdraw { side, amount, rows, skip: self.token_place(), leave: None } } else { PosWithdraw::of_cut(side, amount, rows, k, sc, u) };
+        let outs = self.take_outs(&tk, t0, held).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
+        if let Some(why) = self.take_refusal(t0, &tk.said(), &outs, &key, held) {
+            return no(format!("KpfBiStateTokenWithdraw refuses it: {why}"));
+        }
+        let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &key);
+        if !b.take_end_right(&tk, &key, held) {
+            return no(if out {
+                "its end would be answered wrong at the prices it states: where the token leg leaves the side keeps its whole floor in coins (the maintenance and the tolerance of its notional, or the counter margin asked of it), and the other side is not left below its line"
+            } else {
+                "its end would be answered wrong at the prices it states: the side keeps its floor in coins, no token counted, and neither side is left below its line (a side's tokens counted in its own standing)"
+            });
+        }
+        Ok((Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key: key, held }, tk))
     }
 
     /// `KpfBiAnswerPriceToken`'s verdict of the token row's point 2n - 1 (`before` the row before, `row` the token row):

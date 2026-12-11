@@ -1,0 +1,317 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiStateTokenWithdraw states a withdrawal (kind 2) of a position of both
+// margins that holds a token leg, with a bond. It is KpfBiState's withdrawal
+// of such a position, whose fixed part is marked. Every leg is entered again
+// at its row's price, A's gain moves to A's margin and the side takes out its
+// amount. It may cut a futures leg, a part. Or it names the token leg, the
+// last, which then leaves: the token side's own withdrawal, every unit paid
+// back to its key by a vault note. The outputs are held here to what the end
+// computes from the last rows, so that one nobody disputes writes nothing
+// else.
+//
+// Entries:
+//   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
+//         form, s)
+//       The side's own key signs (s). t0 is a multiple of 100 DAA. `form` is
+//       the terms, the chain of the other legs and the token leg, 266 bytes.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a bilateral position with a token leg, its moving part of 183
+// bytes. Layouts: docs/spec/forms.md.
+// State: the hash of the change, as changeHash builds it.
+// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.1.
+// Rationale: docs/spec/scripts/KpfBiDepositToken.md.
+contract KpfBiStateTokenWithdraw(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    int constant NOTE_TAG = 12;
+    // The mark of the fixed part of a position with a token leg, and the
+    // tag of a vault note.
+    int constant TOKEN_TAG = 35;
+    int constant VNOTE_TAG = 36;
+    byte constant SIGHASH_ALL = 0x01;
+    int constant BPS = 10000;
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    // The mark of a statement that stands again. A max delay is below it.
+    int constant LATE_AGAIN = 499999999999;
+    // The least a payment of a statement pays.
+    int constant PAY_MIN = 10000000;
+    // The least a part's piece is worth, as KpfBiState asks it.
+    int constant SETTLE_LEAST = 20000000;
+    // The least a position holds, and the least bond.
+    int constant NOTE_MIN = 20000000;
+    // What the vault note holds.
+    int constant VAULT_VALUE = 100000000;
+    // A lie of the token's price moves at most what the token counts at its
+    // cap: the bond counts that over this, beside the built bond.
+    int constant BOND_PART = 5;
+    // The price grid.
+    int constant GRID = 100;
+    // Where the moving part has each number. Layouts: docs/spec/forms.md.
+    int constant AMARGIN_AT = 67;
+    int constant BMARGIN_AT = 76;
+    int constant LATE_AT = 94;
+    int constant DISPUTE_AT = 103;
+    int constant BOND_AT = 112;
+    int constant AKEEP_AT = 121;
+    int constant BKEEP_AT = 130;
+    int constant COUNT_AT = 157;
+    int constant ATIME_AT = 166;
+    // Where the terms hold the tolerance g.
+    int constant G_AT = 19;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The state of an object that holds a statement. It binds the position with
+    // the stater's time written, the kind, the time t0, the hash of what the
+    // kind states, the hash of the outputs, the bond and the stater, the
+    // dispute period, the max delay and `held`, what the object held.
+    function changeHash(byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : byte[32] {
+        return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held));
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[183] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places of `who` name the position.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The position. Its state is the one the object carries.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The kind. A withdrawal alone.
+        require(kind == 2);
+
+        // The form. The terms, the chain of the other legs and the token leg
+        // close the marked fixed part: the token leg is the last leg.
+        require(form.length == 266);
+        byte[] tb = form.slice(0, 90);
+        byte[] tl = form.slice(122, 266);
+        require(blake2b(i9(TOKEN_TAG) + tb + byte[](0x20) + byte[](blake2b(form.slice(90, 122) + tl))) == fixed);
+
+        // The time. It is of the price grid, not below zero and below
+        // LOCK_TIME_THRESHOLD, and it has come.
+        require(t0 >= 0);
+        require(t0 < LOCK_TIME_THRESHOLD);
+        require(t0 % GRID == 0);
+        require(tx.daa >= t0);
+
+        // Who signs. The stater signs the whole transaction (s).
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(stater)));
+
+        // Max delay. Not below zero, and below the mark of a statement that
+        // stands again.
+        int maxDelay = iAt(mv, LATE_AT);
+        require(maxDelay >= 0);
+        require(maxDelay < LATE_AGAIN);
+
+        // What is stated. The side, the amount and the leg left out, 8 bytes
+        // each, the market of a leg and B's units (of a cut the leg's scale at
+        // 91, the leg k at 100 and the cut at 108), then a row of 112 bytes a
+        // leg, the token row last. Two rows at the least.
+        require(said.length >= 340);
+        require((said.length - 116) % 112 == 0);
+        require(said.slice(24, 25) == byte[](0x20));
+        require(said.slice(57, 58) == byte[](0x20));
+        require(said.slice(90, 91) == byte[](0x08));
+        require(said.slice(99, 100) == byte[](0x08));
+        int side = iAt(said, 0);
+        require(side == 1 || side == 2);
+
+        // The stater. The side's own key, whose time has come.
+        int timeAt = ATIME_AT + 9 * (side - 1);
+        require(t0 >= iAt(mv, timeAt));
+        require(mv.slice(33 * side - 32, 33 * side) == byte[](stater));
+        int held = tx.inputs[j].value;
+
+        // The token leg leaving. The leg left out is nothing, or the token
+        // row's place n: then the side is the token's and nothing is cut.
+        int n = (said.length - 116) / 112;
+        int u = iAt(said, 108);
+        int ts = iAt(tl, 94) - 70;
+        int out = 0;
+        if (iAt(said, 16) != 0) {
+            require(iAt(said, 16) == n);
+            require(side == ts);
+            require(u == 0);
+            out = 1;
+        }
+
+        // The bond. KpfBiState's, twice the lesser of the two margins at the
+        // bond rate, the counter margin asked of the stater the least it is
+        // of, a note's least at the least. A part of what the token counts at
+        // its cap is added: its worth less the haircut, over BOND_PART.
+        int lesser = iAt(mv, AMARGIN_AT);
+        if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
+        int keep = iAt(mv, BKEEP_AT - 9 * (side - 1));
+        if (keep > lesser) { lesser = keep; }
+        lesser = lesser + lesser;
+        int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
+        if (bond < NOTE_MIN) { bond = NOTE_MIN; }
+        int scale = iAt(tl, 67);
+        int cap = iAt(tl, 76);
+        int hc = BPS - iAt(tl, 103);
+        int amt = iAt(tl, 85);
+        int m = amt % scale;
+        int wc = (amt / scale) * cap + m * (cap / scale) + (m * (cap % scale)) / scale;
+        bond = bond + ((wc / BPS) * hc + ((wc % BPS) * hc) / BPS) / BOND_PART;
+
+        // The stater's time. The position the statement binds has it written:
+        // t0 and twice the longest a statement lives, and one more.
+        int disputePeriod = iAt(mv, DISPUTE_AT);
+        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (maxDelay + 2 * disputePeriod) + 1) as byte[8]) + mv.slice(timeAt + 8, 183);
+
+        // The margins. A's gain at the last row moves to A's margin and the
+        // amount leaves the side's. No margin falls below zero. The amount is
+        // a payment, or nothing in a part or where the token leg leaves.
+        byte[] row = said.slice(said.length - 112, said.length);
+        int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
+        int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);
+        int amount = iAt(said, 8);
+        if (side == 1) {
+            am = am - amount;
+        } else {
+            bm = bm - amount;
+        }
+        require(am >= 0);
+        require(bm >= 0);
+        int pl = 41;
+        if (amount == 0) {
+            require(u != 0 || out == 1);
+            pl = 0;
+        } else {
+            require(amount >= PAY_MIN);
+        }
+
+        // A part. B's units of `said` are the cut u of the futures leg k,
+        // below the token row. The piece w is u at row k's price, at least
+        // the tolerance's share of the notional N and a settle's least. The
+        // counter margins and the other side's margin are scaled to
+        // (N - w) / N rounded up, as KpfBiState scales them. The rest of that
+        // margin, `f`, is paid to its key where it is a payment.
+        int ca = iAt(mv, AKEEP_AT);
+        int cb = iAt(mv, BKEEP_AT);
+        int f = 0;
+        if (u != 0) {
+            int kc = iAt(said, 100);
+            require(kc >= 1);
+            require(kc < n);
+            int sc = iAt(said, 91);
+            int x = iAt(said, 4 + 112 * kc);
+            int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+            int nw = iAt(row, 16);
+            require(w * BPS >= nw * iAt(form, G_AT));
+            require(w >= SETTLE_LEAST);
+            int k = nw / 2147483648 + 1;
+            int nk = nw / k;
+            int mk = (nw - w + k - 1) / k;
+            if (mk > nk) { mk = nk; }
+            ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
+            cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+            int mo = bm * (2 - side) + am * (side - 1);
+            f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
+            if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
+            if (f < PAY_MIN) { f = 0; }
+        }
+
+        // The position after. Its root is the last row's second chain, the
+        // mark kept. Where the token leg leaves, it is the row before's, the
+        // fixed part unmarked, a leg less counted, and the position holds the
+        // vault note's coins less. It holds a note's least at the least.
+        byte[] fx = i9(TOKEN_TAG) + tb + byte[](0x20) + row.slice(80, 112);
+        if (out == 1) {
+            fx = tb + byte[](0x20) + said.slice(said.length - 144, said.length - 112);
+        }
+        int v = held - amount - f - out * VAULT_VALUE;
+        require(v >= NOTE_MIN);
+
+        // The vault note where the token leg leaves. Of flag 2, the token leg,
+        // the other side's key, no unit to it and the token side's key, holding
+        // VAULT_VALUE: every unit goes back.
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        byte[] vn = byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + p33(blake2b(z32 + tl)) + mv.slice(66 - 33 * ts, 99 - 33 * ts) + i9(0) + mv.slice(33 * ts - 33, 33 * ts))) + byte[](VAULT_VALUE as byte[8]);
+
+        // The outputs. The position as it goes on (flag 0), the amount to the
+        // stater where it is something, `f` to the other side where it is
+        // something, and the vault note where the token leg leaves.
+        require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(fx)) + bound.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + bound.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + bound.slice(138, COUNT_AT) + byte[]((iAt(mv, COUNT_AT) - out) as byte[8]) + bound.slice(COUNT_AT + 8, 183))) + byte[](v as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))) + vn.slice(0, 41 * out));
+
+        // The change. One object of the id goes on under the hash of the
+        // change, holding the bond more. The copy goes on.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(blake2b(p33(fixed) + bound), kind, t0, blake2b(said), blake2b(outs), bond, stater, disputePeriod, maxDelay, held)) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= held + bond);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

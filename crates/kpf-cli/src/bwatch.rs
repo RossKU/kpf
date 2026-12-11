@@ -110,10 +110,15 @@ const WALKED: [&str; 49] = [
 /// fifty-two, two calls of `getUtxosByAddresses` a round, and one where it holds none (docs/DESIGN-TOKEN-LIVE.md, "As
 /// built, T2"). A copy of them a walked transaction spent is followed whatever the list.
 const WALKED_249_TOKEN: [&str; 3] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind"];
+/// The two of a withdrawal of a token position of both margins (step T3.1: its statement and its end's answer), listed
+/// with `WALKED` only where the folder holds a token object of that form: the list is then fifty-one or more, two calls of
+/// `getUtxosByAddresses` a round (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"). A copy of them a walked transaction spent is
+/// followed whatever the list.
+const WALKED_TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswerWithdrawToken"];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
-const WALKED_FIRST: [&str; 6] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfStmtDisputePoint"];
+const WALKED_FIRST: [&str; 7] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfStmtDisputePoint"];
 /// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
 /// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
 /// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.
@@ -4142,7 +4147,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     // (The copies of the 249 form's token scripts are listed where an object of that form is in the folder: one that
     // takes a token leg, or a token position of it.)
     let of_249 = watched.iter().any(|en| matches!(&en.l.obj, BilateralObj::Either(o) if o.position().is_some())) || token::folder(w).0.iter().any(|en| token::position_of(&en.l.obj).is_some_and(|t| t.on_249()));
-    let snap = snapshot(w.net, n, &lib, of_249)?;
+    let of_183_token = token::folder(w).0.iter().any(|en| token::position_of(&en.l.obj).is_some_and(|t| !t.on_249()));
+    let snap = snapshot(w.net, n, &lib, of_249, of_183_token)?;
     if begun {
         stood = follow::Place::at_begin(&snap.listed, seen).stood;
     }
@@ -4450,9 +4456,10 @@ pub(crate) struct Snap {
     first: HashSet<TransactionOutpoint>,
 }
 
-/// The copies' outputs (one call; two with `of_249`, the 249 form's token scripts listed too).
-fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T>, lib: &[u8; 32], of_249: bool) -> R<Snap> {
-    let addrs: Vec<String> = WALKED.iter().chain(WALKED_249_TOKEN.iter().filter(|_| of_249)).map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
+/// The copies' outputs (one call; two with `of_249`, the 249 form's token scripts listed too, or with `of_183_token`, the
+/// withdrawal's of a token position of both margins).
+fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T>, lib: &[u8; 32], of_249: bool, of_183_token: bool) -> R<Snap> {
+    let addrs: Vec<String> = WALKED.iter().chain(WALKED_249_TOKEN.iter().filter(|_| of_249)).chain(WALKED_TOKEN_WITHDRAW.iter().filter(|_| of_183_token)).map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
     let list = n.utxos(&addrs)?;
     let lib_id = kaspa_consensus_core::Hash::from_bytes(*lib);
     let listed: Vec<(TransactionOutpoint, u64)> = list.iter().filter(|u| u.covenant_id == Some(lib_id)).map(|u| (u.op, u.daa)).collect();
@@ -4555,7 +4562,7 @@ fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, st: &Store
             unread.remove(&i.previous_outpoint);
             let p = pushes(&i.signature_script);
             let last = p.as_ref().and_then(|p| p.last());
-            let is_copy = last.is_some_and(|last| WALKED.iter().chain(WALKED_249_TOKEN.iter()).any(|s| tb::code_of(s).ok() == Some(&last[..])));
+            let is_copy = last.is_some_and(|last| WALKED.iter().chain(WALKED_249_TOKEN.iter()).chain(WALKED_TOKEN_WITHDRAW.iter()).any(|s| tb::code_of(s).ok() == Some(&last[..])));
             let is_first = last.is_some_and(|last| firsts.contains(&&last[..]));
             if is_copy && !stop.contains(&i.previous_outpoint) && !done.contains(&i.previous_outpoint) {
                 push(i.previous_outpoint, is_first, &mut arena, &mut heap);
@@ -4579,7 +4586,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     let path = dir.join(CURSOR);
     let Some(mut st) = Store::open(&path) else {
         let (_, sink) = n.dag()?;
-        let snap = snapshot(net, n, lib, false)?;
+        let snap = snapshot(net, n, lib, false, false)?;
         let mut st = Store::begin(&path, &sink, 7_000);
         st.set_ops("stood", &snap.stand);
         st.save()?;
@@ -4591,7 +4598,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     let left_first = st.ops("left-first");
     let budget = if missing.is_empty() { follow::ROUND } else { follow::MISSING };
     let r = follow::read(n, &mut st, dir, &budget, &mut stood, 7_000);
-    let snap = snapshot(net, n, lib, false)?;
+    let snap = snapshot(net, n, lib, false, false)?;
     if !r.reached {
         st.set_ops("stood", &stood);
         st.save()?;
