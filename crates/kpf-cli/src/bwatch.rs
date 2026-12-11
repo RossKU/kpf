@@ -422,6 +422,11 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         return Err("REFUSED: the job watch judges prices by the loop's own reading of the feed: --feed-log MARKET=FILE, one log a market (3.3)".into());
     }
     let f = crate::cmds::funder_and_keys(a, true)?.expect("a funder");
+    // (Live run 39: --keys names whose positions are watched, --key what the loop signs with. A liquidation is signed by
+    // the watched side's own key, so with none of --keys given by --key, job liquidate would pass every position by.)
+    if jobs.contains(&"liquidate") && !delegate && !me.iter().any(|k| f.keys.has(k)) {
+        return Err("REFUSED: the job liquidate signs with the watched side's own key, and no key of --keys is given by --key: give --key KEY (the file of a key of --keys); nothing would be liquidated".into());
+    }
     std::fs::create_dir_all(dir.join("spent")).map_err(e)?;
     if let Some(from) = a.get("begin-from") {
         begin_from(&dir, Path::new(from))?;

@@ -42,6 +42,9 @@ use crate::node::{Node, Transport, WsTransport};
 
 /// DAA a second on testnet-10.
 const DAA_PER_SECOND: f64 = 10.0;
+/// The least a statement is priced before its time and max delay: about three seconds, for its signing, its sending and
+/// the block that lands it (live run 39 on testnet-10: priced 15 DAA before, landed 7 DAA after).
+pub const STATEMENT_MARGIN_DAA: i64 = 30;
 
 /// What one transaction pays at the most where `--fee-max` is not said (KOB's `--fee-max-tx-kas`), sompi.
 pub const FEE_MAX_DEFAULT: u64 = 100_000_000;
@@ -161,6 +164,9 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
         if d <= now && (!force || statement) {
             let how = if statement { "a statement past its max delay is not sent, --force or not" } else { "--force sends it all the same" };
             return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void: 0.1 KAS and a quarter of the rest of its bond lost on a bilateral position, its bond on any other; a dispute after the last time to dispute is dismissed, its bond lost). Nothing is sent; {how}"));
+        }
+        if statement && d - now < STATEMENT_MARGIN_DAA {
+            return Err(format!("REFUSED: this statement must land by DAA {d} and the chain is at {now}: {} DAA is left, under the {STATEMENT_MARGIN_DAA} DAA a statement is given to be signed, sent and landed (live run 39: one priced 15 DAA before its time landed 7 DAA after it, void). Nothing is sent; state it at the next time of the grid", d - now));
         }
     }
     if let Some(r) = a.get("fee-rate") {
