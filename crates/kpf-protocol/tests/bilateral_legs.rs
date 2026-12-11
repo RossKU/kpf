@@ -1848,7 +1848,7 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 123);
+    assert_eq!(bilateral_lib_names().len(), 122);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
@@ -1861,7 +1861,7 @@ fn two3_library() {
     println!("at 10 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 10 KAS a copy the genesis of 123 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes of the fourteen, as they were");
+    assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_686, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5)");
     let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

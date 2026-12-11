@@ -15,7 +15,8 @@ const KAS: u64 = 100_000_000;
 
 /// T41-1 (high), the tool's part, TURNED: a short reserve has no call whose row or price waits for an answer by hand.
 /// R (A's reserve, 12 KAS) is short 10 at 10 against B in the position. B closes at 13 by its own key; applied, its note
-/// asks 30 KAS of what R holds free and calls R: nothing paid, the whole ask a claim. `reserve call` is refused in one
+/// asks 30 KAS of what R holds free and calls R. Rebuild D: the leg's floor is paid at once and the rest is a claim
+/// (before: nothing paid, a claim of 30 KAS; now: 5 KAS paid, a claim of 25 KAS). `reserve call` is refused in one
 /// line; `reserve back` is refused while R holds less than its claims ask.
 #[test]
 fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
@@ -42,7 +43,7 @@ fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
     let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
     let note = h.obj(&d, "either-note", 31_100);
     let (d, out) = h.build(&c, &["reserve", "apply-note", "--note", &note, "--reserve", &ra2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
-    assert!(out.contains("CALLED") && out.contains("the reserve pays 0 KAS") && out.contains("the rest, 30 KAS, is a claim"), "{out}");
+    assert!(out.contains("CALLED") && out.contains("the reserve pays 5 KAS") && out.contains("the rest, 25 KAS, is a claim"), "{out}");
     let rc = h.obj(&d, "either-reserve", 31_200);
     let err = h.refused(&a, &["reserve", "back", "--reserve", &rc, "--script", &s(&h, "KpfResWithdrawBilateral")]);
     assert!(err.contains("REFUSED") && err.contains("holds less than its claims ask"), "{err}");

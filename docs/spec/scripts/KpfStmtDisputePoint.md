@@ -204,6 +204,39 @@ other side's margin in the position written again, the rest to the stater, no sm
 bytes; `docs/DESIGN-STEP3-OFFERED.md`, "A statement that lands late on a bilateral position gives most of
 its bond back").
 
+**A position of 249 bytes** (branch par/script, 7 December 2026: `docs/ECONOMICS-AS-BUILT.md`, "What is still
+open", item 13; `docs/DESIGN-IR-CORRECTIONS.md`, "As built, the script's open items"). Shown in 282 bytes
+(`EI_SHOWN`: the fixed part's push and a moving part of 249, which `KpfBiStateBehind` binds), a late statement
+before its stater may state again has the same refund, with three differences:
+
+- **The stake that prices lateness**, of a side's own statement, is the bond the position asks of the stating
+  side, not the bond the statement posted: twice the greater of the lesser margin and the counter margin asked of
+  that side (A's ask at 154 where B states, B's at 163 where A states), at the bond rate (145), rounded down, a
+  note's least at the least, and no more than the stake. What the bond holds above it, staked on what its note
+  asks of another's reserve (rebuild B, E2), comes back to the stater: a late statement is applied and answered by
+  nobody, so nothing it says was at stake. Of a stater of neither side (anyone's close of a side behind a called
+  reserve) the whole stake counts: its void writes the side's time, so it holds that side for everybody, the
+  claimants' closes too, until 2,601 DAA after its time. Whoever ends it has `ENDER_PAY` of the stake (the stake
+  where less), and the cut is a quarter of the rest, rounded down.
+- **Where the cut goes.** To the other side's margin where that side is in the position (its reserve at 217
+  for A, 250 for B, 32 zero bytes), as on 183 bytes. Where it is behind a reserve (no margin of it is in the
+  position), or the stater is neither side's key, the cut is burned, `ENDER_PAY` at the least and no more than
+  what is left of the stake: the stater two before the last, the burn before the last, the ender last, as in
+  the other cases. Nothing is paid to a key a side behind a reserve keeps its gains out of (RE-5).
+- **The stater may be neither side** (anyone's close): of 183 bytes such a void is refused as before.
+
+On 183 bytes the bond a statement posts is the position's (`KpfBiState` counts no ask), so nothing there
+changes. What a liar's late statement on 249 bytes costs: ended by its own key, the cut, a quarter of a base
+of twice the maintenance at the bond rate at the least (0.225 KAS of a base of 1 KAS on 100 KAS of notional),
+1.41 to 1.74 times what 10 to 20 seconds of a held liquidation are worth (T35-10's numbers); ended by another,
+0.1 KAS more. An honest close that lands late loses the same, not its bond (in P249-1, 0.325 KAS of a bond of 6,
+where it lost all 6); anyone's close, 0.1 KAS and a quarter of the rest of its bond (1.575 KAS of 6), where it lost
+all of it. Left, and told: on 183 bytes the cut is a quarter of the bond, which deters only where
+`2 x maintenance x bond rate / 4` is at least about a third of the liquidation fee (the testnet's 5 %, 10 % and
+0.5 % give 1.4 to 1.9 times); at a market of 1 % maintenance (100x) it is 0.975 KAS against 2.58 to 3.19 KAS
+of worth, and the void is shown no notional and no liquidation fee to do better. 1,145 to 1,643 bytes; the
+deepest stack of a late void with 282 bytes shown 92 of 244.
+
 ## KpfStmtAnswerRow
 
 The header said: the answer of a point 2i - 1. Row i is right when, for the leg the trace has there,

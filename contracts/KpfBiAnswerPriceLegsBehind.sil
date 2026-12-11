@@ -4,8 +4,9 @@ pragma silverscript ^0.1.0;
 // of 249 bytes of several legs, a side or both behind a reserve. It is
 // KpfBiAnswerPriceBehind of such a position, whose fixed part closes its
 // terms, the root of its legs and a mark. The price of row i is right when
-// it is within the position's tolerance g of the committee's price for the
-// leg's market at the statement's time, read in a citation. At place 1 of
+// it lies within the position's tolerance g of the committee's price for the
+// leg's market at the statement's time on the side against the stater, and
+// within the citation's spread on the stater's own side, read in a citation. At place 1 of
 // `who` stands a copy of KpfPriceCite spent by `cite`, held to its script and
 // to that entry by the head of its signature script.
 //
@@ -246,21 +247,34 @@ contract KpfBiAnswerPriceLegsBehind(byte[37] CITE_SPK, int init_version) {
         require(spread * SPREAD_MARGIN <= g);
         require(OpTxInputScriptSigSubstr(u, 126, 127) == byte[](0x20));
 
-        // The limits. The price c is held to the market's price limit pm. hi is
-        // c plus the tolerance g, rounded up, and held to pm.
+        // The limits. The price c is held to the market's price limit pm.
+        // Whose favour: the stater's own. A key of side A states for A, and
+        // one of side B for B, whatever side it names. A higher price favours
+        // a side long in the leg: side A where the leg's direction is 1, side
+        // B where it is not. On the side against the stater the price may lie
+        // as far as the tolerance g from c, hi rounded up; on its own side no
+        // further than the citation's spread, rounded inward. A stater that is
+        // neither side's key is held to the spread on both sides. hi is held
+        // to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
+        int up = 2;
+        if (byte[](stater) == mv.slice(1, 33)) { up = 1; }
+        if (byte[](stater) == mv.slice(34, 66)) { up = 0; }
+        if (up < 2 && int(byte[8](lg.slice(94, 102))) != 1) { up = 1 - up; }
+        int lo = c * (BPS - g) / BPS;
         int hi = (c * (BPS + g) + BPS - 1) / BPS;
+        if (up != 0) { hi = c * (BPS + spread) / BPS; }
+        if (up != 1) { lo = (c * (BPS - spread) + BPS - 1) / BPS; }
         if (hi > pm) { hi = pm; }
 
         // The answer. The price stated is right when the chain before is the
-        // row before's, the price is above zero, and it is within the tolerance
-        // g of c: not below c less g, and not above hi. The verdict stated is
-        // the one found here.
+        // row before's, the price is above zero, and it is not below lo and
+        // not above hi. The verdict stated is the one found here.
         int ok = 1;
         if (byte[](prev) != before.slice(48, 80)) { ok = 0; }
         if (a <= 0) { ok = 0; }
-        if (a < c * (BPS - g) / BPS) { ok = 0; }
+        if (a < lo) { ok = 0; }
         if (a > hi) { ok = 0; }
         require(ok == verdict);
         ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);

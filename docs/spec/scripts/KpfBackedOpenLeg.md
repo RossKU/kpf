@@ -116,6 +116,13 @@ with the leg, at the leg's own entry. Or the row is asked no more with the leg t
 It bounds a leg by what its reserve holds: an owner's leg of any size, entered to bring a call
 about, is paid for first. Review T3, L4; review T4, T27 and T35.
 
+## The reserve is of this family
+
+The reserve's dispute period is not nothing (review IR8-3). A reserve of a bilateral registry has none
+(`KpfResOpenBilateral`): its ledger keeps each leg's floor at 19..27 and what other reserves owe it at 85..93, where
+this family keeps its claims and its time, and a statement on a position of a dispute period of nothing stands at once,
+undisputed. `KpfBackedOpen` refuses such a position too; a position's id holds its periods, so none names such a reserve.
+
 ## The reserve's time
 
 Docs 14.5. The reserve's time is the time before which no withdrawal is stated. It is no sooner than when

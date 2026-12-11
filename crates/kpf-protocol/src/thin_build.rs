@@ -1872,7 +1872,10 @@ pub fn stated_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, e
 /// state again, `ender` has `VOID_ENDER_PAY` (0.1 KAS), the side that did not state a quarter of the rest credited to its
 /// margin in the position written again (no output of its own: [`Statement::void_shown_after`]), and the stater the rest
 /// of the bond ([`Statement::void_split_shown`]; docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a
-/// bilateral position gives most of its bond back"). Every other one loses its stake, half to `ender` and half burned.
+/// bilateral position gives most of its bond back"). Shown in `EITHER_SHOWN` bytes it is a position of 249 bytes: the
+/// same, a side's own stake no more than the bond the position asks of it, and the quarter burned where the other side
+/// is behind a reserve or the stater is neither side (branch par/script). Every other one loses its stake, half to
+/// `ender` and half burned.
 ///
 /// Late on a bilateral position, where `ender` funds the void (`p.change_to`), its pay is its change: the last output is
 /// the funder's change, at least `VOID_ENDER_PAY`, and no output of 0.1 KAS of its own is written, which would weigh
@@ -1906,10 +1909,11 @@ fn stated_void_built(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], scrip
     if shown_counts && crate::committee::blake2b(shown) != c.position {
         return invalid("a statement of kind 2 to 4 is ended with the position it binds shown, which hashes to it (on a bilateral position: `bilateral_void` with the position as the statement binds it)");
     }
-    let (Some((_, _, credit)), Some(after)) = (c.void_split_shown(obj.daa, shown), c.void_position(obj.daa, shown)) else {
-        return invalid("the stater is neither side of the bilateral position shown: no side's margin is credited, and the script refuses the void");
+    let (Some((_, _, rest)), Some(after)) = (c.void_split_shown(obj.daa, shown), c.void_position(obj.daa, shown)) else {
+        return invalid("the stater is neither side of the bilateral position of 183 bytes shown (or its numbers are beyond the script's arithmetic): the script refuses the void");
     };
-    let late = c.void_rule(obj.daa, c.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral;
+    let late = c.void_rule(obj.daa, c.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral && !c.void_burns(obj.daa, shown);
+    let credit = if late { rest } else { 0 };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
     args.push(bv(ender.to_vec()));
@@ -1949,6 +1953,22 @@ fn void_outputs(d: &mut ODraft, c: &Statement, landed: u64, shown: &[u8], ender:
     let rule = c.void_rule(landed, c.shown_bilateral(shown));
     let Some((back, to_ender, rest)) = c.void_split_shown(landed, shown) else { return };
     let to = |v: i64| (v.max(0) as u64).max(crate::oracle::VIABLE_OUTPUT_MIN);
+    if c.void_burns(landed, shown) {
+        // Late on a position of 249 bytes where no side in the position takes the cut: the stater's rest two before the
+        // last, the cut burned before the last, the ender's pay last (the funder's change where it is the ender's).
+        if back > 0 {
+            d.last(back, &c.stater_key, "the bond back to the stater, less the ender's pay and the cut burned", filler_to);
+            d.out(to(rest), crate::lock::burn_spk(), None, "the cut of the stake, burned", None);
+        } else {
+            d.last_script(to(rest), crate::lock::burn_spk(), "the cut of the stake, burned", filler_to);
+        }
+        if fold {
+            d.change_out(&ender, "change, with the ender's pay (who ended the statement)");
+        } else {
+            d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, "the ender's pay, to who ended the statement", None);
+        }
+        return;
+    }
     if rule == crate::thin::VoidRule::LateBilateral {
         if back > 0 {
             d.last(back, &c.stater_key, "the bond back to the stater, less the ender's pay and the other side's quarter", filler_to);
@@ -2554,6 +2574,14 @@ pub fn position_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Po
     if a.reserve != Some(crate::reserve::reserve_sid(&seed, &committee, &a.terms(), &a.periods())) {
         return invalid("a reserve-backed position has its reserve's terms, max delay, dispute period and bond rate: the reserve's id is of them, of its committee and of its opening (the seed)");
     }
+    if a.dispute_period == 0 {
+        return invalid("a reserve-backed position of 171 bytes has a dispute period: a reserve of none is of a bilateral registry, and backs no such position (review IR8-3)");
+    }
+    position_open_as(lib, anchor, script, a, seed, committee, p)
+}
+
+/// As `position_open`, the position as it is given (for whoever tests what the script refuses).
+pub fn position_open_as(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, seed: [u8; 32], committee: [u8; 32], p: Payer) -> Result<OBuilt> {
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.terms()), bv(a.moving()), bv(seed.to_vec()), bv(committee.to_vec()), Arg::Sig(a.a_key), Arg::Sig(a.b_key)]);
@@ -2986,6 +3014,9 @@ pub fn open_leg_state_fee(lib: &[u8; 32], position: &OLive<Position>, reserve: &
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn open_leg_state_until(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, end: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
     let s = &reserve.s;
+    if s.dispute_period == 0 {
+        return invalid("a reserve of a bilateral registry (a dispute period of nothing) takes no leg of a position of 171 bytes (review IR8-3)");
+    }
     if !s.of_committee(&seed, &leg) {
         return invalid("the leg is not of the reserve's committee (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }
@@ -3044,6 +3075,9 @@ pub fn open_leg_state_as(lib: &[u8; 32], position: &OLive<Position>, reserve: &O
 #[allow(clippy::too_many_arguments)]
 pub fn open_leg_option_state(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, seed: [u8; 32], committee: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve, crate::ledger::Ledger)> {
     let s = &reserve.s;
+    if s.dispute_period == 0 {
+        return invalid("a reserve of a bilateral registry (a dispute period of nothing) takes no leg of a position of 171 bytes (review IR8-3)");
+    }
     if s.sid != crate::reserve::reserve_sid(&seed, &committee, &s.terms(), &s.moving()[93..120]) {
         return invalid("the committee given is not the reserve's (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }

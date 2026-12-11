@@ -1057,10 +1057,10 @@ fn offer_forms_apart() {
 #[test]
 fn offer_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 123);
+    assert_eq!(bilateral_lib_names().len(), 122);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 12 * KAS as u64, "(123 + 4) x 4 x 10^12 / 450,000 is 11.29 KAS: 12 KAS a copy");
+    assert_eq!(bilateral_lib_copy_least(1), 12 * KAS as u64, "(122 + 4) x 4 x 10^12 / 450,000 is 11.2 KAS: 12 KAS a copy");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
     for (value, within) in [(11, true), (10, false), (9, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));

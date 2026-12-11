@@ -116,6 +116,10 @@ fn part_b_at_the_command_line() {
     let BilateralObj::Statement { on, st, said } = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement") };
     let again = BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() };
     std::fs::remove_file(format!("{w}/close.json")).unwrap();
+    // (Its file says what wrote it: an answer's transaction, which spends the copy of KpfBiAnswerPrice. Review IR3-3: a
+    // dismissal writes the same object, and is no stop.)
+    let mut v = v;
+    v["by"] = json!(["KpfBiAnswerPrice", "KpfPriceCite"]);
     write_obj(&v, &again, &format!("{w}/again.json"));
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a]);
     assert!(ok && out.contains("ALARM: the position") && out.contains("is disputed no more: its dispute of point 2 was answered right: a bond lost") && out.contains("ALARM: not disputed: the position is stopped"), "{out}");
@@ -130,7 +134,7 @@ fn part_b_at_the_command_line() {
     let mut args = vec!["--watch-for", a.as_str()];
     args.extend(["--bond-max", "0.1"]);
     let (ok, out, _) = looped(&h, &w2, &args);
-    assert!(ok && out.contains("ALARM: not disputed: its bond is") && out.contains("above --bond-max 0.1 KAS"), "{out}");
+    assert!(ok && out.contains("ALARM: not disputed: a price point's bond of") && out.contains("above --bond-max 0.1 KAS"), "{out}");
     // (f) An end that is not the rule's at its own price: disputed at point 0 and answered at once, chained.
     let (dd, _) = h.build_at(&b, 31_000, &["position", "close", "--position", &x, "--side", "b", "--t0", "31000", "--price", "10", "--force", "--script", &state]);
     let right = h.obj(&dd, "bilateral-statement", 31_010);
@@ -171,7 +175,9 @@ fn part_b_at_the_command_line() {
     bad["bilateral"] = json!("1b00");
     std::fs::write(format!("{w4}/broken.json"), bad.to_string()).unwrap();
     let mut args = vec!["--keys", a.as_str(), "--jobs", "keep", "--rounds", "2", "--loop", "1"];
-    args.extend(["--daa", "31700"]);
+    // (Review IR3-7: the counterparty's statement is applied at a time the loop draws within a dispute period after its
+    // period's end, 31,610: by 32,210.)
+    args.extend(["--daa", "32210"]);
     let (ok, out, err) = looped(&h, &w4, &args);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("apply:") && out.contains("the counterparty's: a statement left unapplied freezes the position") && out.contains("== statement apply"), "{out}");

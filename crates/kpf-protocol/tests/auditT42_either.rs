@@ -143,10 +143,44 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
 }
 fn writes(w: &W, sg: &OSigned, h: &[u8; 32]) -> bool {
     let spk = hash_spk(&w.lib, h);
@@ -268,7 +302,7 @@ fn stated(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], n: u32) -
     let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&key);
     let f = coin(who, n);
-    let (b, st, tk, e) = eb::end_behind_at(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, tk, e) = end_built(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, T0, w.payer(who, &f)).expect("a statement");
     (nth(&ok("a statement", &b, &w.keys), 0, st, LANDED), tk, e)
 }
 
@@ -297,7 +331,7 @@ fn t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price() {
     let e = enter(&w, &long, &short, None, Some(&oa), n, P10, 4_603);
     let rb = e.rb.clone().unwrap();
     assert!(e.pos.s.closed_by_anyone(SIDE_B, &[10 * P10], T0, e.pos.value as i64, xk(&w.c), &rb.s).is_err(), "no stranger closes a position of a reserve not called");
-    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
+    let (st, tk, en) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
     // The forgery: a second row, of no leg of the position, at 100.
     let mut lie = tk.clone();
     let mut extra = lie.rows.last().unwrap().clone();
@@ -325,6 +359,8 @@ fn t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price() {
 /// KAS) is short 10 at 10 in X against B in the position, and long one sub-unit in Y against C (a resting order of A's of
 /// min fill nothing). At 13 KAS in X B closes; its note asks 30 KAS of R's 12.8 and calls it. A stranger closes C's dust
 /// position at its own price in Y; its note leaves R's row of Y; R's rows are empty and B's claim is paid its share.
+/// Rebuild D: B's note pays the leg's floor (5 KAS) at once and the rest, 25 KAS, is B's claim (was nothing paid and
+/// 30 KAS); the dust leg's floor is nothing.
 #[test]
 fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let w = world();
@@ -346,7 +382,7 @@ fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let (live, _, en) = stated(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], 4_707);
     let note = applied(&w, &live, &en, 4_708);
     let (s1, a1, rl) = apply_e(&w, &rs, &note, &e1.pos.s.x.legs, 4_709);
-    assert_eq!((a1.paid, rl.s.called), (0, CALLED), "B's note calls R, its dust row read by nobody");
+    assert_eq!((a1.paid, rl.s.called, rl.s.owed), (5 * KAS, CALLED, 25 * KAS), "B's note calls R, its dust row read by nobody: the leg's floor paid at once, the rest a claim");
     let (claim, _) = a1.claim.unwrap();
     let claim = find(&w, &s1, &claim.hash(), claim, 6_900);
     let fs = coin(&w.f, 4_710);
@@ -368,7 +404,8 @@ fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
 /// against B in the position; at 13 B closes. R's owner disputes the close's price: B, the stater, answers it with the
 /// committee's price of 13, RIGHT; the close stands, is applied, and its note calls R. What stays (the paper's "Unsafe
 /// as built"): a price unanswered within the dispute period lapses, as for every end, and the loop answers rows, not
-/// prices.
+/// prices. Rebuild D: the note pays the leg's floor (5 KAS) at once and R owes the rest, 25 KAS (was nothing paid and
+/// 30 KAS owed).
 #[test]
 fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let w = world();
@@ -385,7 +422,7 @@ fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), LANDED);
     let note = applied(&w, &again, &en, 4_804);
     let (_, a, rl) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 4_805);
-    assert_eq!((a.paid, rl.s.called, rl.s.owed), (0, CALLED, 30 * KAS), "R called by the note, nothing paid first");
+    assert_eq!((a.paid, rl.s.called, rl.s.owed), (5 * KAS, CALLED, 25 * KAS), "R called by the note, the leg's floor paid first");
 }
 
 // ---------------------------------------------------------------- B: the payers' row map
@@ -425,7 +462,7 @@ fn t42_b_the_payers_row_map_forged() {
     let f = vec![fund_at(xk(&w.f), 4_912, 20_000)];
     assert!(eb::net_behind(&w.lib, &fpos, &w.script("KpfBiNetBehind"), 0, 1, By::Both, w.payer(&w.f, &f)).is_err(), "CORRECTED: the model refuses a net of two markets");
     let fb = coin(&w.b, 4_908);
-    let (b, st, _, en) = eb::end_behind_at(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &[P10, P10], T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
+    let (b, st, _, en) = end_built(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &[P10, P10], T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
     let sg = ok("B's close", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, 4_909);
@@ -443,7 +480,11 @@ fn t42_b_the_payers_row_map_forged() {
             let q = map[i];
             let row = s.rows[q];
             let (rn, rg) = (row.net - units_as(note.s.side, l), row.gross - l.size);
-            s.rows[q] = if rn == 0 && rg == 0 && row.entered == 0 { ReserveRow::EMPTY } else { ReserveRow { net: rn, gross: rg, ..row } };
+            // (What the row's legs were entered at loses the leg's, not below nothing, nothing where its gross is:
+            // rebuild C, E4 (4a).)
+            let ent = row.entered - worth(l.size, l.entry, l.scale);
+            let ent = if ent < 0 || rg == 0 { 0 } else { ent };
+            s.rows[q] = if rn == 0 && rg == 0 { ReserveRow::EMPTY } else { ReserveRow { net: rn, gross: rg, entered: ent, ..row } };
         }
         s
     };
@@ -662,7 +703,7 @@ impl M {
         let prices: Vec<i64> = e.x.legs.iter().map(|l| mp[MARKETS.iter().position(|m| *m == l.market).unwrap()]).collect();
         let side = if g.coin() { SIDE_A } else { SIDE_B };
         let kind = if g.range(0, 3) == 0 { KIND_POSITION_LIQUIDATE } else { KIND_POSITION_CLOSE };
-        let Ok((_, _, end_)) = e.ends_by(kind, side, &prices, T0, v) else { return false };
+        let Ok((_, _, end_)) = ends_seen(&e, kind, side, &prices, T0, v) else { return false };
         let due = end_.due.map(|d| d.1).unwrap_or(0);
         assert_eq!(end_.note_value + due, v);
         self.left += due;
@@ -755,25 +796,28 @@ fn t42_e_rows_by_market_over_three_markets_in_the_model() {
     assert!(done.get("merge across markets").copied().unwrap_or(0) > 20, "merges across markets were made");
 }
 
-/// B (model), the gate reads one row, with numbers: a reserve of 100 KAS takes one-sided legs in three markets, each
-/// passing its row's gate (the row's upper requirement, 8.63 % of the leg's notional, within 100 KAS); after the third
-/// its lower level is about 2.2 times what it holds, and a call of it is due at the very entry prices. Every side in the
-/// position that entered against it was told its counter margin was met by the gate. Listed in the paper (SC-2); with
-/// marks the three may stand in one position.
+/// B (model), the gate reads one row, with numbers, TURNED by rebuild C (docs/DESIGN-IR-CORRECTIONS.md E4 (4a)). As
+/// found, a reserve of 100 KAS took one-sided legs of 1,150 KAS in three markets, each passing its row's gate (the row's
+/// upper requirement, 8.63 % of the leg's notional, within 100 KAS); after the third its lower level was about 2.2 times
+/// what it held, and a call of it was due at the very entry prices. Now the take's gate reads every row, each other row
+/// at what its legs were entered at: the first market's leg is taken (99.245 KAS of 100); the second market's of the
+/// same size is refused (the two rows ask twice what the reserve holds); a leg within what is left (half a unit, 0.4315
+/// KAS) is taken; no call is due at the entry prices. `either_engine`'s and `auditIR4_rebuildB`'s gate over every row
+/// is the same rule at the engine.
 #[test]
-fn t42_4_the_gate_reads_one_row_across_markets() {
+fn t42_4_the_gate_reads_every_row_refused() {
     let mut rs = mreserve(1, 100 * KAS);
-    let mut takes = vec![];
-    for (k, m) in MARKETS.iter().enumerate() {
-        // The largest leg whose row's upper requirement is within what the reserve holds: notional 1,150 KAS.
-        let leg = XLeg { dir: SHORT, ..mtpl(k).leg(115 * SC, P10) };
-        let _ = LONG;
-        let r = row_for(&rs, m).unwrap();
-        rs = take(&rs, SIDE_A, &leg, r).expect("each row's gate passes");
-        takes.push(rs.requirement([P10, P10, P10, 0]));
-    }
-    let need = rs.requirement([P10, P10, P10, 0]);
-    println!("T42-4: held {} sompi; the upper requirement after each take {:?}; a call due at the entry prices: {}", rs.held, takes, rs.call_due([P10, P10, P10, 0]));
-    assert!(rs.call_due([P10, P10, P10, 0]), "short at the very prices it entered at");
-    assert!(need.unwrap_or(0) > 2 * rs.held);
+    let leg = |k: usize, units: i64| XLeg { dir: SHORT, ..mtpl(k).leg(units, P10) };
+    let _ = LONG;
+    rs = take(&rs, SIDE_A, &leg(0, 115 * SC), row_for(&rs, &MARKETS[0]).unwrap()).expect("the first market's leg");
+    assert_eq!(rows_need(&rs), Some(9_924_500_000), "its row at its entries: 99.245 KAS");
+    let r1 = row_for(&rs, &MARKETS[1]).unwrap();
+    let why = take(&rs, SIDE_A, &leg(1, 115 * SC), r1).expect_err("the second market's leg of the same size");
+    assert!(why.to_string().contains("every row"), "{why}");
+    assert!(take(&rs, SIDE_A, &leg(1, SC), r1).is_err(), "a unit there (0.863 KAS) is beyond the 0.755 KAS left");
+    rs = take(&rs, SIDE_A, &leg(1, SC / 2), r1).expect("half a unit (0.4315 KAS) fits");
+    assert!(take(&rs, SIDE_A, &leg(2, SC / 2), row_for(&rs, &MARKETS[2]).unwrap()).is_err(), "and nothing more in a third market");
+    assert!(rows_need(&rs).unwrap() <= rs.held);
+    println!("T42-4 turned: held {} sompi; the rows at their entries {:?}; a call due at the entry prices: {}", rs.held, rows_need(&rs), rs.call_due([P10, P10, P10, 0]));
+    assert!(!rs.call_due([P10, P10, P10, 0]), "no call due at the very prices it entered at");
 }

@@ -16,8 +16,9 @@ reserve's claim, anyone's close of a called reserve's position (which writes it 
 owner's addition (`KpfBackedDeposit`).
 
 **What is written.** The anchor again; the reserve under the anchor's id: the owner's key, a second key of nothing,
-what it holds, four empty rows, a ledger of nothing, its id (the hash of the opening's seed, the committee, the ten
+what it holds, four empty rows, a ledger of nothing (its 36..69 a push of 32 zero bytes since rebuild D: no floor of a
+claim, no ask counted whole, no call brought back; before it, the root of option rows this form never had), its id (the hash of the opening's seed, the committee, the ten
 terms, the max delay, a dispute period of nothing and the bond rate), holding what it holds and 1 KAS. Two reserves
 face each other only where they share a committee, terms and periods (the id holds them; a take rebuilds it).
 
-**Sizes and stack.** 802 bytes; the most stack a run asked: 45 of 244.
+**Sizes and stack.** 771 bytes (802 before rebuild D); the most stack a run asked: 45 of 244.

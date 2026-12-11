@@ -6,9 +6,10 @@ pragma silverscript ^0.1.0;
 // its owner's leave: the owner signs the whole transaction. The position is
 // spent at input jp, of one leg, and its side is not behind this reserve. It
 // is written again as the first output of the id, the side behind this
-// reserve under the owner's key, with no margin. The row's gate is that of an
-// entry, at the leg's entry: what the reserve holds covers the row with the
-// leg, or the leg asks no more of it. Where the side pays the leg's holding
+// reserve under the owner's key, with no margin. The gate is that of an
+// entry, over every row: what the reserve holds covers the leg's row with the
+// leg at its entry and each other row at what its legs were entered at, or
+// the leg asks no more of its row. Where the side pays the leg's holding
 // fee, thirty days of it are held in the reserve's basis.
 //
 // Entries:
@@ -216,11 +217,14 @@ contract KpfResTakeHandOver(int init_version) {
         }
         basis = basis + bound;
 
-        // The row's gate. What the reserve holds, less what it owes, is at
-        // least the upper requirement of this row with the leg at the leg's
-        // entry, and the fee's bound. Or the row is asked no more with the leg
-        // and its bound than without them. See docs/ARCHITECTURE.md, 17.8c
-        // and 17.8f.
+        // The gate, over every row. What the reserve holds, less what it
+        // owes, is at least the upper requirement of all its rows and the
+        // fee's bound: this row with the leg, at the leg's entry, and each
+        // other row at what its legs were entered at, its net's part of that
+        // rounded up (above 3,000,000,000 units both counted in a larger
+        // unit). Or the row is asked no more with the leg and its bound than
+        // without them. See docs/ARCHITECTURE.md, 17.8c and 17.8f, and
+        // docs/DESIGN-IR-CORRECTIONS.md, E4.
         {
             int gt = iAt(tb, 19);
             int gn = iAt(tb, 10) + gt;
@@ -233,12 +237,29 @@ contract KpfResTakeHandOver(int init_version) {
             if (an0 < 0) { an0 = 0 - an0; }
             int gneed = up(wof(an, e, sc), gn) + up(wof(rg, e, sc), gg);
             int gneed0 = up(wof(an0, e, sc), gn) + up(wof(iAt(row, 88), e, sc), gg);
-            require(iAt(sm, 67) - iAt(sm, 76) >= gneed + bound || gneed + bound <= gneed0);
+            int wsum = 0;
+            int esum = 0;
+            for (q, 0, 4, 4) {
+                int g2 = iAt(rw, 105 * q + 88);
+                if (q != r && g2 > 0) {
+                    int a2 = iAt(rw, 105 * q + 79);
+                    if (a2 < 0) { a2 = 0 - a2; }
+                    int e2 = iAt(rw, 105 * q + 97);
+                    int k2 = g2 / 3000000000 + 1;
+                    g2 = g2 / k2;
+                    a2 = (a2 + k2 - 1) / k2;
+                    wsum = wsum + (e2 / g2) * a2 + ((e2 % g2) * a2 + g2 - 1) / g2;
+                    esum = esum + e2;
+                }
+            }
+            require(iAt(sm, 67) - iAt(sm, 76) >= gneed + bound + up(wsum, gn) + up(esum, gg) || gneed + bound <= gneed0);
         }
 
-        // The ledger. The row is written with the leg. The sum of the rows'
-        // gross units grows by its size. See docs/ARCHITECTURE.md, 17.8a.
-        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
+        // The ledger. The row is written with the leg, and what its legs were
+        // entered at, its last number, takes the leg's notional at its entry.
+        // The sum of the rows' gross units grows by its size. See
+        // docs/ARCHITECTURE.md, 17.8a.
+        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + i9(iAt(row, 97) + we) + rw.slice(105 * r + 105, 420);
         gb = i9(iAt(gb, 1) + size) + gb.slice(9, 69);
 
         // The reserve goes on. It is the last output of the id, after the

@@ -195,3 +195,15 @@ path = "tests/either_cli.rs"
 [[test]]
 name = "either_watch_cli"
 path = "tests/either_watch_cli.rs"
+
+[[test]]
+name = "auditIR3_watch_cli"
+path = "tests/auditIR3_watch_cli.rs"
+
+[[test]]
+name = "auditIR5_tool_cli"
+path = "tests/auditIR5_tool_cli.rs"
+
+[[test]]
+name = "par_tool_cli"
+path = "tests/par_tool_cli.rs"

@@ -120,6 +120,37 @@ pub(crate) fn told(cell: Cell) -> Vec<String> {
     }
 }
 
+/// Where a lie of a statement's bond at the bond rate `bond_bps` breaks even: it loses on average only where it is caught
+/// and answered more than 1/(1 + 2r) of the time (r the rate; the bond is twice its base at the rate).
+pub(crate) fn break_even(bond_bps: i64) -> String {
+    let p = 10_000.0 / (10_000.0 + 2.0 * bond_bps.max(0) as f64);
+    if p >= 0.995 {
+        format!("{p:.4}")
+    } else {
+        format!("{p:.3}")
+    }
+}
+
+/// What a participant is told before an entry of a bilateral position of either form is signed, beside its cell
+/// (docs/ECONOMICS-AS-BUILT.md, "After the corrections", D, items 5, 6, 17 and the funder of C1; docs/DESIGN-IR-
+/// CORRECTIONS.md, "As built, the tool's open items"): the price line (`price_line`: the form of both margins, whose
+/// commands said none; the 249 form's limits say it), the bond rate's break-even, the loop's band where it holds no
+/// committee's price, the lapse, and the funder a watch needs. `late` and `period`: the terms' max delay and dispute
+/// period.
+pub(crate) fn watch_told(bond_bps: i64, g_bps: i64, late: i64, period: i64, price_line: bool) -> Vec<String> {
+    let spread = g_bps.max(0) / 4;
+    let margin = crate::bwatch::MARGIN_BPS_LEAST;
+    let mut v = vec!["WHAT A WATCH DOES AND CANNOT DO, before you sign (docs/DESIGN-IR-CORRECTIONS.md, \"As built, the tool's open items\"; testnet only, nothing of worth):".to_string()];
+    if price_line {
+        v.push(format!("  prices are checked only where the committee signs: a price the other side states loses its bond only where it is disputed and answered with the committee's price note; disputed and not answered it lapses, both bonds back, and the other side may state again {} DAA after its time", 2 * (late + 2 * period) + 1));
+    }
+    v.push(format!("  the bond rate is {bond_bps} basis points: a statement's bond is twice its base at that rate (the lesser margin or the counter margin asked; on a position with a side behind, also what its note asks of a reserve not the stater's). A lie that can take no more than that base loses on average only where it is caught and answered more than 1/(1 + 2r) of the time: {} at this rate (0.833 at 1,000 basis points, 0.909 at 500, 0.980 at 100, 0.9998 at 1). A lower rate makes every lie cheaper to try; where the committee does not sign, a price lie costs fees alone at any rate", break_even(bond_bps)));
+    v.push(format!("  a loop judges a price at the committee's price of its time where it holds it (a price note in its folder, or the members' signed prices it is given: --signed-prices DIR --epoch-table FILE), exactly as the citation answers. Where it holds none it judges at its feed: it disputes a price in the stater's favour only beyond {} basis points (the most spread a citation carries, {spread}, and its margin, {margin}) and one against the stater only beyond {} (the tolerance, {g_bps}, and {margin}). A wrong price inside that band stands unless somebody disputes it by hand; the loop says each one it sees", spread + margin, g_bps + margin));
+    v.push(format!("  a disputed point nobody answers lapses: the position again, both bonds back, and the position frozen until then. A loop lapses it at a time of its own drawing within one dispute period ({period} DAA) after its period ends, or at once where the watched side needs the position (its liquidation due, its funder short of bonds); anyone may lapse it sooner. A right point of the other side's that its own key disputes, to hold the position off, is answered RIGHT by the loop where it can (a price only with the committee's price note)"));
+    v.push("  a loop disputes every lie of a round as far as its funder holds each bond and about 0.03 KAS of fees: to meet a lie on every position it watches at once, the funder holds all their bonds at once (on a position with a side behind a lie stakes up to twice the bond rate of all the reserve it asks: a reserve of 100 KAS facing ten positions asks 200 KAS at 1,000 basis points). It alarms each round where the funder holds less".into());
+    v
+}
+
 /// One line of the one book (A.3): an ask where whoever takes it holds a long (or is out of a short).
 pub(crate) struct BookRow {
     pub(crate) ask: bool,

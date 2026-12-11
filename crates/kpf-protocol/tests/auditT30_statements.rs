@@ -295,10 +295,15 @@ fn i_a_position_of_a_dispute_period_below_600_takes_no_statement() {
     let f = [fund(xk(&w.z), 40)];
     let a0 = position_of(0);
     assert_ne!(a0.reserve, Some(s2.s.sid));
-    let ob = position_open(&w.lib, &w.anchor, &w.script("KpfBackedOpen"), &a0, own_seed, w.committee(), w.payer(&w.z, &f)).unwrap();
-    let opened = signed("(i) the attacker's position opened: period 0 (KpfBackedOpen unchanged), its own sid, it signs as both keys", &ob, &w.keys);
-    let (k, _) = out_of(&opened, &hash_spk(&w.lib, &a0.hash()));
-    let live0 = nth(&opened, k, a0.clone(), 6_200);
+    // (Review IR8-3: `KpfBackedOpen` refuses a dispute period of nothing, by the builder and at the engine. One of a
+    // block is opened, and the statements below are on positions shown as if they stood.)
+    assert!(position_open(&w.lib, &w.anchor, &w.script("KpfBackedOpen"), &a0, own_seed, w.committee(), w.payer(&w.z, &f)).is_err(), "(i) the builder refuses a period of nothing");
+    assert!(!accepted(&position_open_as(&w.lib, &w.anchor, &w.script("KpfBackedOpen"), &a0, own_seed, w.committee(), w.payer(&w.z, &f)).unwrap(), &w.keys), "(i) KpfBackedOpen refuses a period of nothing");
+    let a1 = position_of(1);
+    let ob = position_open(&w.lib, &w.anchor, &w.script("KpfBackedOpen"), &a1, own_seed, w.committee(), w.payer(&w.z, &f)).unwrap();
+    let opened = signed("(i) the attacker's position opened: period 1, its own sid, it signs as both keys", &ob, &w.keys);
+    let (k, _) = out_of(&opened, &hash_spk(&w.lib, &a1.hash()));
+    let live0 = nth(&opened, k, a1.clone(), 6_200);
     assert_eq!(live0.id, s2.id, "the position is under the registry's id, as S2 is");
 
     // The lie: the position as it is, and a note to S2 of a leg of S2's market asking 150 KAS (S2 holds 100).
