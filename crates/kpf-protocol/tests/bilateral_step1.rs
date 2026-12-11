@@ -1474,7 +1474,7 @@ fn bilateral_library() {
     // legs grow it to 87: docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; `two3_library` holds the two. The offered
     // side grows it to 89: docs/DESIGN-STEP3-OFFERED.md 2.6; `offer_library` holds its two; the three twins of a
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
-    assert_eq!(bilateral_lib_names().len(), 123);
+    assert_eq!(bilateral_lib_names().len(), 122);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     let funds = vec![fund(xk(&w.f), 50)];

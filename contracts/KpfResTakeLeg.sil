@@ -7,9 +7,17 @@ pragma silverscript ^0.1.0;
 // naming this reserve. The leg is within that order's units and limit. An
 // order of tag 32 is spent by KpfOrderMatchBehind or KpfOrderCancelBehind
 // alone, and the cancel spends no other object of the id. So the match spends
-// it here, and the match holds this script's address. The row's gate is that
-// of an entry into a reserve: what the reserve holds covers the row with the
-// leg, or the leg asks no more of it.
+// it here, and the match holds this script's address. The gate is that of an
+// entry into a reserve, over every row: what the reserve holds covers the
+// leg's row with the leg and each other row at what its legs were entered at,
+// or the leg asks no more of its row. Beside it, whatever the rows say, the
+// reserve holds the floors of its legs with this one's: what each was entered
+// at, at the terms' maintenance and 5 % at the least. Coins its owner adds in
+// the same transaction are counted (docs/DESIGN-RESERVE-SOUND.md, 4.1). The
+// side enters only through its own order that stood 600 DAA unspent since it
+// landed, open to anyone to take first; the order asks the other side at most
+// twice the floor's rate; and the reserve's output stood 20 DAA unspent
+// (docs/RESEARCH-RESERVE-EXPOSURE.md, the exposure rule).
 //
 // Entries:
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
@@ -17,7 +25,8 @@ pragma silverscript ^0.1.0;
 //       Anyone, and nobody signs. `who` names the reserve. `s` is the side it
 //       backs and `r` its row. `moving` is the position written. `jo` is the
 //       input of the side's order and `of` its nine numbers after its
-//       reserve. Units n are taken at the price x.
+//       reserve. Units n are taken at the price x. The lock time is at least
+//       the order's landing and 600, and the reserve's landing and 20.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -35,6 +44,13 @@ contract KpfResTakeLeg(int init_version) {
     int constant ORDER_TAG = 32;
     int constant BPS = 10000;
     int constant MARGIN_MAX = 1152921504606846975;
+    // The exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md): the side's order
+    // stood REST unspent since it landed before it is taken, stays takeable
+    // OPEN after that where it has an expiry, and the reserve's own output
+    // stood QUIET unspent. Numbers of the library, the same for every market.
+    int constant REST = 600;
+    int constant OPEN = 600;
+    int constant QUIET = 20;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -129,6 +145,10 @@ contract KpfResTakeLeg(int init_version) {
         // terms. The order of its owner chose the position's dispute period.
         require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + t.slice(124, 156) + t.slice(0, 90) + mv.slice(93, 102) + byte[](0x08) + z8 + mv.slice(111, 120))));
 
+        // The floor's rate: the terms' maintenance, 5 % at the least.
+        int fb = iAt(t, 10);
+        if (fb < 500) { fb = 500; }
+
         // The owner's leave. Input jo is an object of the reserve's id, and it
         // holds the side's order of these terms, placed by the reserve's
         // owner and naming this reserve. Its direction is the side's, with the
@@ -156,7 +176,25 @@ contract KpfResTakeLeg(int init_version) {
                 require(x >= iAt(f, 19));
             }
             require(x <= iAt(t, 166));
+
+            // The exposure. The order stood REST unspent since it landed, in
+            // the clear (KpfOrderPlaceBehind shows its terms), where anyone
+            // could take it first: an order spent and written again, a part
+            // filled or a new price, is a new output and waits again. Its
+            // expiry, where it has one, leaves it takeable OPEN after that. It
+            // asks the other side at most twice the floor's rate, so that a
+            // stranger needs little money to take it.
+            int landed = OpTxInputDaaScore(jo);
+            require(tx.daa >= landed + REST);
+            int e = iAt(f, 73);
+            require(e == 0 || e >= landed + REST + OPEN);
+            require(iAt(f, 46) <= fb + fb);
         }
+
+        // The jam. The reserve's own output stood QUIET unspent: its owner
+        // cannot spend it just before the rest ends so that only a take built
+        // on the new output lands.
+        require(tx.daa >= OpTxInputDaaScore(k) + QUIET);
 
         // Stray guard. The objects of the id spent are the two orders and a
         // reserve a side behind.
@@ -190,19 +228,34 @@ contract KpfResTakeLeg(int init_version) {
         // long, and below zero behind B. What the legs were entered at takes
         // the leg's notional at its entry, signed the same way.
         int sc = iAt(lg, 67);
+        int wl = wof(n, x, sc);
         int un = n;
         if (s == 2) { un = 0 - n; }
         int rn = iAt(row, 79) + un;
         int rg = iAt(row, 88) + n;
-        int basis = iAt(sm, 121) + wof(n, x, sc) * (3 - 2 * s);
+        int basis = iAt(sm, 121) + wl * (3 - 2 * s);
         require(rg <= MARGIN_MAX);
         require(rn <= MARGIN_MAX);
         require(rn >= 0 - MARGIN_MAX);
 
-        // The row's gate. What the reserve holds, less what it owes, is at
-        // least the upper requirement of this row with the leg, at the leg's
-        // entry. Or the row is asked no more with the leg than without it.
-        // See docs/ARCHITECTURE.md, 17.8c and 17.8f.
+        // The reserve's output. It is the first output of the id, or the
+        // second where it backs B and A is behind too. What it holds beyond
+        // the reserve's input is counted in what the reserve holds: coins its
+        // owner brings for a hedge's floor (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        int c = 0;
+        if (s == 2 && nb == 2) { c = 1; }
+        c = OpCovOutputIdx(id, c);
+        int held = iAt(sm, 67) + tx.outputs[c].value - tx.inputs[k].value;
+        require(held >= iAt(sm, 67));
+
+        // The gate, over every row. What the reserve holds, less what it
+        // owes, is at least the upper requirement of all its rows: this row
+        // with the leg, at the leg's entry, and each other row at what its
+        // legs were entered at, its net's part of that rounded up (above
+        // 3,000,000,000 units both counted in a larger unit). Or the row is
+        // asked no more with the leg than without it. See
+        // docs/ARCHITECTURE.md, 17.8c and 17.8f, and
+        // docs/DESIGN-IR-CORRECTIONS.md, E4.
         {
             int gt = iAt(t, 19);
             int gn = iAt(t, 10) + gt;
@@ -215,23 +268,43 @@ contract KpfResTakeLeg(int init_version) {
             if (an0 < 0) { an0 = 0 - an0; }
             int gneed = up(wof(an, x, sc), gn) + up(wof(rg, x, sc), gg);
             int gneed0 = up(wof(an0, x, sc), gn) + up(wof(iAt(row, 88), x, sc), gg);
-            require(iAt(sm, 67) - iAt(sm, 76) >= gneed || gneed <= gneed0);
+            int wsum = 0;
+            int esum = 0;
+            for (q, 0, 4, 4) {
+                int g2 = iAt(rw, 105 * q + 88);
+                if (q != r && g2 > 0) {
+                    int a2 = iAt(rw, 105 * q + 79);
+                    if (a2 < 0) { a2 = 0 - a2; }
+                    int e2 = iAt(rw, 105 * q + 97);
+                    int k2 = g2 / 3000000000 + 1;
+                    g2 = g2 / k2;
+                    a2 = (a2 + k2 - 1) / k2;
+                    wsum = wsum + (e2 / g2) * a2 + ((e2 % g2) * a2 + g2 - 1) / g2;
+                    esum = esum + e2;
+                }
+            }
+            require(held - iAt(sm, 76) >= gneed + up(wsum, gn) + up(esum, gg) || gneed <= gneed0);
         }
 
-        // The ledger. The row is written with the leg. The sum of the rows'
-        // gross units grows by n. See docs/ARCHITECTURE.md, 17.8a.
-        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
-        gb = i9(iAt(gb, 1) + n) + gb.slice(9, 69);
+        // The floor. Until it leaves, the leg keeps for its other side what it
+        // was entered at, at the terms' maintenance and 5 % at the least,
+        // rounded up. What the reserve holds, less what it owes, covers the
+        // floors of all its legs with this one, whatever the rows' gate says:
+        // a hedge too brings coins for its own floor. The floors are at the
+        // ledger's 19 (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        int fl = iAt(gb, 19) + up(wl, fb);
+        require(held - iAt(sm, 76) >= fl);
 
-        // The reserve goes on. It is the first output of the id, or the second
-        // where it backs B and A is behind too. Its rows, its ledger and what
-        // its legs were entered at are written, its time is as it was, and it
-        // holds at least what it held.
-        int c = 0;
-        if (s == 2 && nb == 2) { c = 1; }
-        c = OpCovOutputIdx(id, c);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm.slice(0, 121) + byte[](basis as byte[8]) + sm.slice(129, 171))) + ss.slice(STATE_AT + 32, slotLen))));
-        require(tx.outputs[c].value >= tx.inputs[k].value);
+        // The ledger. The row is written with the leg, and what its legs were
+        // entered at, its last number, takes the leg's notional at its entry.
+        // The sum of the rows' gross units grows by n. See
+        // docs/ARCHITECTURE.md, 17.8a.
+        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + i9(iAt(row, 97) + wl) + rw.slice(105 * r + 105, 420);
+        gb = i9(iAt(gb, 1) + n) + gb.slice(9, 18) + i9(fl) + gb.slice(27, 69);
+
+        // The reserve goes on, at its output. Its rows, its ledger, what it
+        // holds and its basis are written, and its time is as it was.
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm.slice(0, 67) + byte[](held as byte[8]) + sm.slice(75, 121) + byte[](basis as byte[8]) + sm.slice(129, 171))) + ss.slice(STATE_AT + 32, slotLen))));
 
         // The copy. It goes on and gains the fee.
         goesOn();

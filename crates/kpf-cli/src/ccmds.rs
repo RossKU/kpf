@@ -430,7 +430,7 @@ fn price_json(t: &SignedPrice, committee: &[u8; 32], market: &[u8; 32]) -> Value
     json!({ "format": "kpf-signed-price/1", "committeeId": to_hex(committee), "market": to_hex(market), "t0": t.t0, "price": t.price, "key": to_hex(&t.key), "sig": to_hex(&t.sig) })
 }
 
-fn price_from(path: &str, committee: &[u8; 32], market: &[u8; 32]) -> R<SignedPrice> {
+pub(crate) fn price_from(path: &str, committee: &[u8; 32], market: &[u8; 32]) -> R<SignedPrice> {
     let v = read_json(path)?;
     let h = |k: &str| v.get(k).and_then(Value::as_str).ok_or(format!("{path}: no `{k}`"));
     if hex32(h("committeeId")?)? != *committee {
@@ -1152,7 +1152,7 @@ fn market_warnings(m: &CMarket, r: &CommitteeParams) -> Vec<String> {
 
 /// `market create`: a market block from a committee file and a feed definition (testnet defaults, each overridable).
 pub fn market_cmd(a: &Args) -> R<()> {
-    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa"])?;
+    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa"])?;
     let gen = Genesis::from_json(&read_json(a.need("committee")?)?)?;
     let feed = std::fs::read(a.need("feed")?).map_err(|x| format!("--feed: {x}"))?;
     let d = CMarket::testnet(gen.id().as_bytes(), feed_hash_of(&feed));
@@ -1163,7 +1163,7 @@ pub fn market_cmd(a: &Args) -> R<()> {
         p: CParams {
             term: int_or(a, "term-daa", d.p.term)?,
             scale: int_or(a, "scale", d.p.scale)?,
-            price_max: price_or(a, "price-max", d.p.price_max)?,
+            price_max: price_max_of(a, d.p.price_max)?,
             mmr_bps: int_or(a, "mmr-bps", d.p.mmr_bps)?,
             g_bps: int_or(a, "tolerance-bps", d.p.g_bps)?,
             liq_fee_bps: int_or(a, "liquidation-fee-bps", d.p.liq_fee_bps)?,
@@ -1179,7 +1179,11 @@ pub fn market_cmd(a: &Args) -> R<()> {
     m.check().map_err(|x| format!("the parameters fail the contracts' bounds: {x}"))?;
     spread_or_refuse(&m, &gen.p)?;
     let out = PathBuf::from(a.get("out").unwrap_or("kpf-out/committee-market.json"));
-    write_json(&out, &cmarket_json(&m, Some(&gen)))?;
+    let mut v = cmarket_json(&m, Some(&gen));
+    if a.has("index") {
+        v["index"] = Value::from(price(a, "index")?);
+    }
+    write_json(&out, &v)?;
     println!("market id   {}", to_hex(&m.id()));
     println!("feed hash   {}", to_hex(&m.feed_hash));
     println!("written     {}", out.display());
@@ -1187,7 +1191,45 @@ pub fn market_cmd(a: &Args) -> R<()> {
     for w in market_warnings(&m, &gen.p) {
         println!("WARNING: {w}");
     }
+    if let Some(w) = limit_warning(out.to_str().unwrap_or("")) {
+        println!("WARNING: {w}");
+    }
     Ok(())
+}
+
+/// How many times its index a market's price limit is when it is listed (the founder's decision 8, 7 December 2026,
+/// docs/DESIGN-IR-CORRECTIONS.md: a short leg's keep and a dust leg's ask are counted at the limit, and the testnet's
+/// 10^6 KAS a unit made the one the whole reserve and the other 1,000 KAS).
+pub(crate) const LIMIT_TIMES_INDEX: i64 = 10;
+
+/// `market create`'s price limit: `--index KAS` (the market's index when it is listed) sets it at ten times the index,
+/// and a `--price-max` above that is refused; without `--index`, `--price-max` or the default as before.
+fn price_max_of(a: &Args, default: i64) -> R<i64> {
+    if !a.has("index") {
+        return price_or(a, "price-max", default);
+    }
+    let index = price(a, "index")?;
+    if index <= 0 {
+        return Err("--index is the market's index when it is listed: above nothing".into());
+    }
+    let most = index.checked_mul(LIMIT_TIMES_INDEX).ok_or("--index is beyond what is counted")?;
+    let said = price_or(a, "price-max", most)?;
+    if said > most {
+        return Err(format!("REFUSED: --price-max {} KAS is above ten times the index ({} KAS): a market's price limit is at ten times its index when it is listed (docs/DESIGN-IR-CORRECTIONS.md, decision 8)", fmt_kas(said as i128), fmt_kas(most as i128)));
+    }
+    Ok(said)
+}
+
+/// The founder's decision 8 held to a market file: a warning where its price limit is above ten times the index it
+/// says, or where it says no index (a file written before the decision: it may stay, and is said).
+pub(crate) fn limit_warning(path: &str) -> Option<String> {
+    let v = read_json(path).ok()?;
+    let pm = v.get("pair").and_then(|p| p.get("priceMax")).and_then(Value::as_i64)?;
+    match v.get("index").and_then(Value::as_i64) {
+        Some(i) if i > 0 && pm / LIMIT_TIMES_INDEX > i => Some(format!("the market's price limit, {} KAS a unit, is above ten times its index when listed ({} KAS): a short leg's keep and what a lie on a small leg asks are counted at the limit (decision 8: ten times the index)", fmt_kas(pm as i128), fmt_kas(i as i128))),
+        Some(_) => None,
+        None => Some(format!("the market file says no index: its price limit, {} KAS a unit, is held to none (decision 8: a market's limit is ten times its index when it is listed; `market create --index KAS`). A short leg behind a reserve keeps its worth at that limit, and a lie on a small leg may ask that much", fmt_kas(pm as i128))),
+    }
 }
 
 /// `market check`: the wallet's check of a market file: the id is the block's, the feed text is the one hashed, the
@@ -1209,6 +1251,9 @@ pub fn check_cmd(a: &Args) -> R<()> {
             spread_or_refuse(&m, &g.p)?;
             println!("OK: the committee id is that of one empty committee ({})", committee_words(&g.p));
             for w in market_warnings(&m, &g.p) {
+                println!("WARNING: {w}");
+            }
+            if let Some(w) = limit_warning(a.need("market")?) {
                 println!("WARNING: {w}");
             }
         }

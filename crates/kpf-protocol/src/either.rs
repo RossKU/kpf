@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -228,6 +228,31 @@ impl Either {
 
     pub fn hash(&self) -> [u8; 32] {
         blake2b(&[p33(&self.fixed()), self.moving()].concat())
+    }
+
+    /// What `KpfStmtVoid` is shown of it: the push of its fixed part's hash and its 249 bytes, 282 in all
+    /// (`thin::EITHER_SHOWN`), whose hash is its state.
+    pub fn shown(&self) -> Vec<u8> {
+        [p33(&self.fixed()), self.moving()].concat()
+    }
+
+    /// The position `KpfStmtVoid` writes again of `st`, a statement that binds this position (its stater's time written),
+    /// landed at `landed`: late, before its stater may state again, with the margin of the side that did not state raised
+    /// by its quarter where that side is in the position (`Statement::void_split_shown`, held to `MARGIN_MAX`); of a time
+    /// ahead or later than that, or where the cut is burned, this one. Everything else of it as it is.
+    pub fn voided(&self, st: &Statement, landed: u64) -> Either {
+        let shown = self.shown();
+        let mut e = self.clone();
+        if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral && !st.void_burns(landed, &shown) {
+            if let (Some((_, _, credit)), Some(at)) = (st.void_split_shown(landed, &shown), crate::thin::void_credit_at(&shown, &st.stater_key)) {
+                if at == crate::thin::SHOWN_A_MARGIN_AT {
+                    e.x.a_margin += credit;
+                } else {
+                    e.x.b_margin += credit;
+                }
+            }
+        }
+        e
     }
 
     /// What its output holds: the margins and a least for each side behind.
@@ -532,6 +557,40 @@ fn need_up(net: i64, gross: i64, l: &XLeg, t: &crate::cross::XTerms) -> i64 {
     rate_up(wn, t.mmr_bps + t.g_bps) + rate_up(wg, gross_rate_up(t))
 }
 
+/// What a row's net was entered at (the takes' gate over every row, docs/DESIGN-IR-CORRECTIONS.md E4 (4a)): its part
+/// of what the row's legs were entered at, `e` (the row's last number), as its net units are of its gross, rounded up;
+/// above 3,000,000,000 units both counted in a larger unit, the gross rounded down and the net up (so never low).
+/// Nothing where the gross is nothing; `None` beyond 64 bits (the script fails).
+pub fn net_part(e: i64, net: i64, gross: i64) -> Option<i64> {
+    if gross <= 0 {
+        return Some(0);
+    }
+    let k = gross / 3_000_000_000 + 1;
+    let g = gross / k;
+    let a = net.checked_abs()?.checked_add(k - 1)? / k;
+    (e / g).checked_mul(a)?.checked_add((e % g).checked_mul(a)?.checked_add(g - 1)? / g)
+}
+
+/// What the takes' gate asks of a reserve's rows but row `r` (E4 (4a)): each at what its legs were entered at, its
+/// net's part (`net_part`) at the rate on the net and the whole at the rate on the gross, each sum rounded up once.
+/// `None` beyond 64 bits.
+pub fn others_need(rs: &Reserve, r: usize) -> Option<i64> {
+    let (mut wsum, mut esum) = (0i64, 0i64);
+    for (q, row) in rs.rows.iter().enumerate().take(RESERVE_ROWS) {
+        if q != r && row.gross > 0 {
+            wsum = wsum.checked_add(net_part(row.entered, row.net, row.gross)?)?;
+            esum = esum.checked_add(row.entered)?;
+        }
+    }
+    crate::backed::rate_up(wsum, rs.t.mmr_bps + rs.t.g_bps)?.checked_add(crate::backed::rate_up(esum, gross_rate_up(&rs.t))?)
+}
+
+/// What a reserve's rows require at what their legs were entered at, all four (`others_need` of no row): what the
+/// gate of a take asks beside the leg's own row, shown to whoever faces the reserve.
+pub fn rows_need(rs: &Reserve) -> Option<i64> {
+    others_need(rs, RESERVE_ROWS)
+}
+
 /// The days of a fee held in the basis of the reserve that pays it (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"):
 /// thirty, as the form with one side behind holds a fee leg to its end of thirty days. The fee counts on after them.
 pub const FEE_HELD_DAYS: i64 = 30;
@@ -546,21 +605,180 @@ pub fn bound_of(side: i64, l: &XLeg, f: Option<&HoldingFee>) -> Option<i64> {
     f.day(l).checked_mul(FEE_HELD_DAYS)
 }
 
+// ---------------------------------------------------------------- the floors (rebuild D)
+
+/// The least rate of a leg's floor: 5 % (docs/DESIGN-RESERVE-SOUND.md, 4.1, rebuild D).
+pub const FLOOR_LEAST_BPS: i64 = 500;
+
+/// The rate of a leg's floor: the terms' maintenance, `FLOOR_LEAST_BPS` at the least.
+pub fn floor_bps(t: &crate::cross::XTerms) -> i64 {
+    t.mmr_bps.max(FLOOR_LEAST_BPS)
+}
+
+/// A leg's floor as a take adds it to the reserve's floors (`F`): what the leg was entered at, at the floor's rate,
+/// rounded up, and the bound of a fee the side the reserve backs as `side` pays on it (thirty days, `bound_of`).
+/// `None` beyond 64 bits.
+pub fn floor_in(t: &crate::cross::XTerms, side: i64, l: &XLeg, f: Option<&HoldingFee>) -> Option<i64> {
+    crate::backed::rate_up(worth(l.size, l.entry, l.scale), floor_bps(t))?.checked_add(bound_of(side, l, f)?)
+}
+
+/// A leg's floor as a payer takes it off `F` and pays it at once: the same, rounded down, so that a leg that leaves
+/// in pieces (a net) leaves `F` high by a sompi a piece at the most, never low.
+pub fn floor_out(t: &crate::cross::XTerms, side: i64, l: &XLeg, f: Option<&HoldingFee>) -> Option<i64> {
+    crate::backed::rate_down(worth(l.size, l.entry, l.scale), floor_bps(t))?.checked_add(bound_of(side, l, f)?)
+}
+
+/// The floors of legs as a payer and a close by both count them (`floor_out` of each). `None` beyond 64 bits.
+pub fn floors_out(t: &crate::cross::XTerms, side: i64, legs: &[XLeg], fees: &[Option<HoldingFee>]) -> Option<i64> {
+    legs.iter().enumerate().try_fold(0i64, |a, (i, l)| a.checked_add(floor_out(t, side, l, fees.get(i).copied().flatten().as_ref())?))
+}
+
+// ---------------------------------------------------------------- the exposure rule
+
+/// How long a reserve's order stands unspent since it landed before a match may take it: 600 DAA, a minute
+/// (docs/RESEARCH-RESERVE-EXPOSURE.md, `REST`; `KpfResTakeLeg`, `KpfResTakeLegFee`). An order spent and written
+/// again (a part filled, a new price) is a new output: its rest starts again.
+pub const REST_DAA: i64 = 600;
+/// How long such an order stays takeable after its rest, where it has an expiry (`OPEN`).
+pub const OPEN_DAA: i64 = 600;
+/// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam.
+pub const QUIET_DAA: i64 = 20;
+
+/// The most counter margin a reserve's order may ask of the other side: twice the floor's rate (10 % at the
+/// reference terms), so that a stranger needs little money to take it.
+pub fn counter_margin_cap(t: &crate::cross::XTerms) -> i64 {
+    2 * floor_bps(t)
+}
+
+/// The first DAA a take of a reserve's order that landed at `order_landed`, from a reserve whose output landed at
+/// `reserve_landed`, may land at: its lock time, as `KpfResTakeLeg` reads it.
+pub fn takeable_from(order_landed: i64, reserve_landed: i64) -> i64 {
+    (order_landed + REST_DAA).max(reserve_landed + QUIET_DAA)
+}
+
+impl EitherOrder {
+    /// The exposure rule's checks of a reserve's order (`KpfResTakeLeg`): its counter margin at most
+    /// `counter_margin_cap`, and its expiry, where it has one, at least `REST_DAA + OPEN_DAA` after `landed`. An order of
+    /// a side in the position is not held to them.
+    pub fn exposed(&self, t: &crate::cross::XTerms, landed: i64) -> Result<()> {
+        if !self.behind() {
+            return Ok(());
+        }
+        let cap = counter_margin_cap(t);
+        if self.counter_margin > cap {
+            return no(format!("an order behind a reserve asks the other side at most {cap} basis points of counter margin, twice the floor's rate (docs/RESEARCH-RESERVE-EXPOSURE.md): this one asks {}", self.counter_margin));
+        }
+        if self.expiry != 0 && self.expiry < landed + REST_DAA + OPEN_DAA {
+            return no(format!("an order behind a reserve stays takeable {OPEN_DAA} DAA after its rest of {REST_DAA}: its expiry is DAA {} at the least where it landed at {landed}, not {}", landed + REST_DAA + OPEN_DAA, self.expiry));
+        }
+        Ok(())
+    }
+}
+
+/// The root of a level kept in a reserve's ledger at 36..69: `Eu`, `Cr`, eight bytes of nothing and `N`.
+pub fn level_root(eu: i64, cr: i64, calls: i64) -> [u8; 32] {
+    let mut r = [0u8; 32];
+    r[0..8].copy_from_slice(&sm8(eu));
+    r[8..16].copy_from_slice(&sm8(cr));
+    r[24..32].copy_from_slice(&sm8(calls));
+    r
+}
+
+/// The root of a claim of rebuild D (a note with no leg): its floor `e` (the floors of the legs whose note wrote it),
+/// whether it is counted whole (`capped`), the reserve's call count at its writing, and eight bytes of nothing. A chain of
+/// legs ends in eight bytes of nothing only by chance (one in 2^64): so `EitherNote::is_claim` reads them.
+pub fn claim_root(e: i64, capped: bool, calls: i64) -> [u8; 32] {
+    let mut r = [0u8; 32];
+    r[0..8].copy_from_slice(&sm8(e));
+    r[8..16].copy_from_slice(&sm8(capped as i64));
+    r[16..24].copy_from_slice(&sm8(calls));
+    r
+}
+
+/// A claim's root read: its floor, whether it is counted whole, the call count at its writing.
+pub fn claim_parts(root: &[u8; 32]) -> (i64, bool, i64) {
+    (crate::state::int8(&root[0..8]), crate::state::int8(&root[8..16]) != 0, crate::state::int8(&root[16..24]))
+}
+
+/// `floor(q x h / o)` as the payers and the call's pay compute it with no product past 64 bits: `o` rounded up and `h`
+/// down to a unit of a thousand, a million and so on, so that both are below 3,000,000,000, then
+/// `(q / o) x h + ((q % o) x h) / o`. Rounding only pays less. Nothing where `o` is nothing or `q` below nothing.
+pub fn level_share(q: i64, h: i64, o: i64) -> i64 {
+    if o <= 0 || q <= 0 || h <= 0 {
+        return 0;
+    }
+    let u = [(3_000_000_000_000_000_000i64, 1_000_000_000_000i64), (3_000_000_000_000_000, 1_000_000_000), (3_000_000_000_000, 1_000_000), (3_000_000_000, 1_000)].iter().find(|(at, _)| o >= *at).map(|(_, u)| *u).unwrap_or(1);
+    let (h, o) = (h / u, (o - 1) / u + 1);
+    // (A floor above the floors it is shared by is no script's: they share a claim's floor only among floors that hold
+    // it. Counted in 128 bits here, and held to 64.)
+    if h > o {
+        return (q as i128 * h as i128 / o as i128).min(i64::MAX as i128) as i64;
+    }
+    (q / o) * h + (q % o) * h / o
+}
+
+/// A reserve of a bilateral registry keeps in its ledger (docs/DESIGN-RESERVE-SOUND.md, 4.5): at 18..27 `F`, the
+/// floors of its open legs (where the 171 family keeps its second class, `Claims::owed2`); at 36..69, where the 171
+/// family keeps the root of its option rows, `0x20` and `Eu` (37..45), the floors of the claims of its call not counted
+/// whole, `Cr` (45..53), the asks of the claims counted whole, eight bytes of nothing and `N` (61..69), the count of its
+/// calls brought back (`level_root`).
+impl Reserve {
+    pub fn floors(&self) -> i64 {
+        self.claims.owed2
+    }
+    pub fn eu(&self) -> i64 {
+        crate::state::int8(&self.root[0..8])
+    }
+    pub fn cr(&self) -> i64 {
+        crate::state::int8(&self.root[8..16])
+    }
+    pub fn calls(&self) -> i64 {
+        crate::state::int8(&self.root[24..32])
+    }
+    pub fn with_floors(self, f: i64) -> Reserve {
+        Reserve { claims: crate::reserve::Claims { owed2: f, ..self.claims }, ..self }
+    }
+    pub fn with_level(self, eu: i64, cr: i64, calls: i64) -> Reserve {
+        Reserve { root: level_root(eu, cr, calls), ..self }
+    }
+    /// What it holds free: beyond its floors and what it owes on claims (below nothing under a call).
+    pub fn free(&self) -> i64 {
+        self.held - self.floors() - self.owed
+    }
+    /// What its call pays a claim of floor `e` not counted whole, at the level (4.4): `(W' - Cr) x e / (Eu + F)`, `W'`
+    /// what it holds beyond its floors and what its call has paid claims (`level_share`).
+    pub fn level_of(&self, e: i64) -> i64 {
+        level_share(self.held - self.floors() + self.claims.paid1 - self.cr(), e, self.eu() + self.floors())
+    }
+}
+
 /// `KpfResTakeLeg`'s ledger: the reserve with the leg it backs as `side` in its row `r`, refused as the script refuses
-/// it (not called; the row the leg's market's, or one of no market where the market has none; within bounds; the gate:
-/// what it holds less what it owes covers the row's upper requirement with the leg at the leg's entry, or the leg
-/// asks no more of the row). Its time is not written.
+/// it (not called; the row the leg's market's, or one of no market where the market has none; within bounds; the gate
+/// over every row: what it holds less what it owes covers the row's upper requirement with the leg at the leg's entry
+/// and every other row's at what its legs were entered at, `others_need`, or the leg asks no more of its row; and,
+/// whatever the rows ask, what it holds less what it owes covers its floors with the leg's: rebuild D). The row's last
+/// number takes what the leg was entered at, `F` the leg's floor (`floor_in`). Its time is not written.
 pub fn take(rs: &Reserve, side: i64, l: &XLeg, r: usize) -> Result<Reserve> {
     take_fee(rs, side, l, None, r)
 }
 
 /// `KpfResTakeLegFee`'s ledger (`take` of a leg with the fee `f`): where the side the reserve backs pays it, the fee's
-/// bound (`bound_of`) goes into the basis and the gate asks it beside the row's requirement.
+/// bound (`bound_of`) goes into the basis and into the leg's floor, and the gate asks it beside the row's requirement.
 pub fn take_fee(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r: usize) -> Result<Reserve> {
+    take_adding(rs, side, l, f, r, 0)
+}
+
+/// `take_fee` where the transaction brings `added` coins into the reserve's output: counted in what it holds, the
+/// gate's and the floors' (rebuild D: a hedge brings coins for its own floor).
+pub fn take_adding(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r: usize, added: i64) -> Result<Reserve> {
     let no = |why: &str| Err(Error::Invalid(format!("the reserve does not take the leg: {why}")));
     if rs.called != 0 {
         return no("it is called");
     }
+    if added < 0 {
+        return no("its output holds what its input held, or more");
+    }
+    let Some(held) = rs.held.checked_add(added) else { return no("its books are beyond what is counted") };
     if r >= RESERVE_ROWS {
         return no("it has four rows");
     }
@@ -582,13 +800,22 @@ pub fn take_fee(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r: us
     let basis = basis_as(side, l).and_then(|b| rs.basis.checked_add(b)).and_then(|b| b.checked_add(bound?));
     let (Some(net), Some(gross), Some(basis), Some(bound)) = (net, gross, basis, bound) else { return no("its books are beyond what is counted") };
     let (need, before) = (need_up(net, gross, l, &rs.t) + bound, need_up(row.net, row.gross, l, &rs.t));
-    if rs.held - rs.owed < need && need > before {
-        return no("the row's gate: what the reserve holds, less what it owes, is below the upper requirement of the leg's row with the leg and the bound of a fee it pays, and the leg raises it");
+    let Some(entered) = row.entered.checked_add(worth(l.size, l.entry, l.scale)) else { return no("its books are beyond what is counted") };
+    if need > before {
+        let Some(all) = others_need(rs, r).and_then(|o| o.checked_add(need)) else { return no("its books are beyond what is counted") };
+        if held - rs.owed < all {
+            return no("the gate over every row: what the reserve holds, less what it owes, is below the upper requirement of the leg's row with the leg, the bound of a fee it pays and every other row at what its legs were entered at, and the leg raises it (docs/DESIGN-IR-CORRECTIONS.md E4)");
+        }
+    }
+    let Some(floors) = floor_in(&rs.t, side, l, f).and_then(|e| rs.floors().checked_add(e)) else { return no("its books are beyond what is counted") };
+    if held - rs.owed < floors {
+        return no("the floors: what the reserve holds, less what it owes, is below the floors of its legs with this leg's (5 % of what it was entered at, or the maintenance where higher, and thirty days of a fee it pays): a hedge too brings coins for its own floor (docs/DESIGN-RESERVE-SOUND.md, 4.1)");
     }
     let mut s = *rs;
-    s.rows[r] = ReserveRow { entered: row.entered, ..ReserveRow::of(head, net, gross) };
+    s.rows[r] = ReserveRow { entered, ..ReserveRow::of(head, net, gross) };
     s.basis = basis;
-    Ok(s)
+    s.held = held;
+    Ok(s.with_floors(floors))
 }
 
 /// `KpfResApplyLeftBilateral`'s ledger: the reserve with the leg it backs as `side` out of its row.
@@ -608,7 +835,11 @@ pub fn leave_fee(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>) -> R
     }
     row.net -= units_as(side, l);
     row.gross -= l.size;
-    if row.net == 0 && row.gross == 0 && row.entered == 0 {
+    // (What the row's legs were entered at loses the leg's, rounded down, not below nothing, and is nothing where the
+    // row's gross is: E4 (4a).)
+    let entered = row.entered - worth(l.size, l.entry, l.scale);
+    row.entered = if entered < 0 || row.gross == 0 { 0 } else { entered };
+    if row.net == 0 && row.gross == 0 {
         *row = ReserveRow::EMPTY;
     }
     s.basis -= basis_out(side, l).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
@@ -644,25 +875,51 @@ pub fn kept(rs: &Reserve) -> Option<i64> {
 
 /// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once and by no
 /// statement, while it owes nothing; while it backs legs it keeps what `kept` says. A reserve of this form takes no
-/// statement (its dispute period is nothing).
+/// statement (its dispute period is nothing). What claims owe it (`owed_to`) is not read: no gain of it is counted
+/// (review IR1-1). It keeps its floors too (rebuild D): `held - amount >= max(keep, F)`.
 pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
         return no("a reserve of a bilateral registry is withdrawn from while it owes nothing and is not called (apply its claims first)");
-    }
-    if rs.cooldown > 0 {
-        return no("claims owe the reserve: its owner withdraws once they are paid, or writes them off first (`reserve forgo`)");
     }
     let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
     if amount <= 0 || amount > rs.held || rs.held - amount < keep {
         return no(format!("the amount is above nothing, and the reserve keeps after it the most each leg's other side can gain (a leg it is short at its market's limit) and thirty days of every fee it pays ({keep} sompi): no gain of its own is counted (review T39)"));
     }
+    if rs.held - amount < rs.floors() {
+        return no(format!("the reserve keeps after it the floors of its legs ({} sompi; docs/DESIGN-RESERVE-SOUND.md, 4.1)", rs.floors()));
+    }
     Ok(Reserve { held: rs.held - amount, ..*rs })
 }
 
+/// A leaver behind its reserve `rs` (the side's, `sid`) hands its side over, or has it taken (`KpfBiHandOverBehind`,
+/// `KpfOfferTakeBehind`), only where that reserve could let the side's worth go as its owner's withdrawal would: it is
+/// the side's own reserve, it owes nothing and is not called, and it holds what [`kept`] says, the side's legs still in
+/// its rows. What the newcomer pays the leaver beside the transaction no script sees: so it is then the reserve's free
+/// coins, and no other side the reserve backs is short for it (ECONOMICS-AS-BUILT, N8 (b); branch par/script).
+/// Otherwise the plain form serves: the leaver closes, its note paid into its reserve, and the newcomer enters.
+pub fn leaver_lets_go(rs: &Reserve, sid: [u8; 32]) -> Result<()> {
+    if rs.sid != sid {
+        return no("the reserve shown is not the leaver's: a leaver behind shows the side's own reserve");
+    }
+    if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
+        return no("a leaver behind hands its side over while its reserve owes nothing and is not called");
+    }
+    let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
+    if rs.held < keep {
+        return no(format!(
+            "a leaver behind hands its side over only where its reserve holds what its owner's withdrawal keeps ({keep} sompi, every leg it backs at the most its other side can gain, the side's own among them; it holds {}): what the newcomer pays beside the transaction would else be taken from the reserve's other sides. Close the side and let the newcomer enter (the plain form), or add to the reserve",
+            rs.held
+        ));
+    }
+    Ok(())
+}
+
 /// A reserve of this form as `KpfResOpenBilateral` writes it: a dispute period of nothing, so that no statement is
-/// stated on it; its id of the terms' max delay and bond rate (`reserve_id` of the anchor it is opened through).
+/// stated on it; its id of the terms' max delay and bond rate (`reserve_id` of the anchor it is opened through). Its
+/// ledger's 36..69 is a push of 32 bytes of nothing (rebuild D: no floor of a claim, no claim counted whole, no call
+/// brought back), not the root of option rows, of which this form has none.
 pub fn reserve_opened(t: crate::cross::XTerms, owner: [u8; 32], held: i64, bond_bps: i64) -> Reserve {
-    Reserve::opened(t, owner, held, 0, 0, bond_bps, [0; 32])
+    Reserve { root: [0; 32], ..Reserve::opened(t, owner, held, 0, 0, bond_bps, [0; 32]) }
 }
 
 // ---------------------------------------------------------------- the note
@@ -684,8 +941,10 @@ impl EitherNote {
         blake2b(&[i9(NOTE_TAG), p33(&self.sid), i9(NOTE_BEHIND), p33(&self.root), i9(self.side), p33(&self.payee), p33(&self.key), i9(self.asked)].concat())
     }
 
+    /// A note with no leg: a claim (its root `claim_root`: a floor, a mark, a call count and eight bytes of nothing), or
+    /// coins brought to a reserve (its root nothing). A chain of legs ends in eight bytes of nothing only by chance.
     pub fn is_claim(&self) -> bool {
-        self.root == NONE
+        self.root[24..32] == [0u8; 8]
     }
 }
 
@@ -766,6 +1025,12 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
     };
     let to_reserve = n.payee != NONE;
     let with_leg = !legs.is_empty();
+    // (The legs' floors leave `F`, which is nothing where no row keeps a unit: rebuild D, 4.1.)
+    let el = floors_out(&rs.t, n.side, legs, fees).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+    if with_leg {
+        let f = if s.gross_sum() == 0 { 0 } else { (s.floors() - el).max(0) };
+        s = s.with_floors(f);
+    }
     let came = value - NOTE_MIN - if to_reserve && with_leg { BEHIND_LEAST } else { 0 };
     if came < 0 {
         return no("the note holds less than its least");
@@ -786,25 +1051,33 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         }
         return Ok(nothing(s));
     }
+    // (A claim keeps its root when it is written again; one of a leg's note holds the floors of its legs, whether it is
+    // counted whole, and the call count.)
+    let mut claim_r = n.root;
     let paid = if !with_leg {
         if rs.called != 0 {
-            return no("a claim on a called reserve is paid its share by KpfResCallPayBilateral, once no row of it has a unit");
+            return no("a claim on a called reserve is paid its share by KpfResCallPayBilateral");
         }
         if n.asked > s.owed {
             // (A claim never counted: spent, and nothing paid.)
             return Ok(nothing(s));
         }
-        let paid = n.asked.min(s.held);
+        // (Outside a call every claim is counted whole, so `Cr` is what the reserve owes: each falls by what is paid,
+        // and nothing is paid from the floors.)
+        let paid = n.asked.min(s.held - s.floors());
         if paid <= 0 {
-            return no("a claim is applied where the reserve pays something of it");
+            return no("a claim is applied where the reserve pays something of it beyond its floors");
         }
         s.owed -= paid;
         s.basis -= paid;
+        s = s.with_level(s.eu(), (s.cr() - paid).max(0), s.calls());
         paid
-    } else if rs.called != 0 || n.asked > s.held - s.owed {
-        // (The fact that calls a reserve: a note asks more than it holds free of its claims. It pays nothing, and the
-        // whole ask is a claim.)
-        0
+    } else if rs.called != 0 || n.asked > s.held - s.owed - s.floors() || own_move_calls_legs(&s, n.side, legs, n.asked) {
+        // (The fact that calls a reserve: a note asks more than it holds free of its floors and its claims, or its own
+        // move asks more of what the reserve's rows keep on its legs' sides, of every market, beyond their floors, than
+        // the reserve then holds free: E4 (4b), review IR5-2, rebuild D 4.2. Its legs' floors are paid at once, called
+        // or not, and the rest is a claim.)
+        n.asked.min(el)
     } else {
         n.asked
     };
@@ -814,9 +1087,16 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         s.called = CALLED;
     }
     if with_leg {
-        // (The rest a claim, counted in what the reserve owes and in its basis, so that a call counts it.)
+        // (The rest a claim, counted in what the reserve owes and in its basis, so that a call counts it; its floor
+        // in `Eu`, or, where its ask is no more than the level pays its floor, its ask in `Cr`: counted whole.)
         s.owed = s.owed.checked_add(rest).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
         s.basis = s.basis.checked_add(rest).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+        if rest > 0 {
+            let o = s.eu().checked_add(el).and_then(|o| o.checked_add(s.floors())).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+            let capped = rest <= level_share(s.held - s.floors() + s.claims.paid1 - s.cr(), el, o);
+            s = if capped { s.with_level(s.eu(), s.cr() + rest, s.calls()) } else { s.with_level(s.eu() + el, s.cr(), s.calls()) };
+            claim_r = claim_root(el, capped, s.calls());
+        }
     }
     let payee_note = to_reserve.then(|| {
         if with_leg {
@@ -825,24 +1105,78 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
             (EitherNote { sid: n.payee, root: NONE, side: 0, payee: NONE, key: NONE, asked: paid }, paid + NOTE_MIN)
         }
     });
-    let claim = (rest > 0).then(|| (EitherNote { sid: rs.sid, root: NONE, side: 0, payee: n.payee, key: n.key, asked: rest }, NOTE_MIN));
+    let claim = (rest > 0).then(|| (EitherNote { sid: rs.sid, root: claim_r, side: 0, payee: n.payee, key: n.key, asked: rest }, NOTE_MIN));
     Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: NOTE_MIN - if to_reserve && !with_leg { NOTE_MIN } else { 0 } - if rest > 0 { NOTE_MIN } else { 0 }, came })
 }
 
+/// `own_move_calls_legs` of a note of the one leg `l`.
+pub fn own_move_calls(s: &Reserve, side: i64, l: &XLeg, asked: i64) -> bool {
+    own_move_calls_legs(s, side, std::slice::from_ref(l), asked)
+}
+
+/// A leg's notional at its entry as the payers' own move counts it: `floor(size x entry / scale)` and a sompi more, so
+/// that a leg of dust is never counted as nothing.
+pub fn worth_up(l: &XLeg) -> i64 {
+    worth(l.size, l.entry, l.scale).saturating_add(1)
+}
+
+/// What the rows of `s` keep on the sides `long` and `short` (a reserve's net units above nothing are long), each row
+/// its net's part of what its legs were entered at (`net_part`, rounded up), every market: the `x` of the payers' own
+/// move. `None` beyond 64 bits (the script fails).
+pub fn rows_on_sides(s: &Reserve, long: bool, short: bool) -> Option<i64> {
+    let mut x = 0i64;
+    for row in s.rows.iter().take(RESERVE_ROWS) {
+        if row.gross > 0 && ((row.net > 0 && long) || (row.net < 0 && short)) {
+            x = x.checked_add(net_part(row.entered, row.net, row.gross)?)?;
+        }
+    }
+    Some(x)
+}
+
+/// The note's own move (`KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral`;
+/// docs/DESIGN-IR-CORRECTIONS.md E4 (4b), decision 5 (iii), review IR5-2): `s` the reserve after the note's legs, backed
+/// as `side`, left their rows and the note's coins came in. Every row the reserve keeps on the side of any of the legs
+/// (long or short as the reserve is in it), of every market, would ask as much of its net's part of what its legs were
+/// entered at, `x`, as the note asks of its legs' notional at their entries, a sompi more each, `n`: `x x asked / n`,
+/// rounded down (above 3,000,000,000 both counted in a larger unit, `x` rounded down and `n` up). A relative move, not a
+/// price. Whether what the reserve then holds free after paying the note is below that: the note pays nothing and calls
+/// it, so that payment stops being first come and every claim takes one share, whatever its market and its legs.
+pub fn own_move_calls_legs(s: &Reserve, side: i64, legs: &[XLeg], asked: i64) -> bool {
+    // (Rebuild D, 4.2: what the reserve holds free is beyond its floors, `F` after the legs left, and each row is
+    // counted beyond its floors: the rows' part `x` at the floor's rate, rounded down, is taken off what the move asks.)
+    let free = s.held - s.owed - asked - s.floors();
+    if asked <= 0 || free < 0 || legs.is_empty() || legs.iter().any(|l| l.size <= 0 || l.scale <= 0 || l.entry <= 0) {
+        return false;
+    }
+    let long = legs.iter().any(|l| units_as(side, l) > 0);
+    let short = legs.iter().any(|l| units_as(side, l) < 0);
+    let n = legs.iter().fold(0i64, |a, l| a.saturating_add(worth_up(l)));
+    let Some(x) = rows_on_sides(s, long, short) else { return false };
+    let k = x.max(n) / 3_000_000_000 + 1;
+    let (a2, s2) = (x / k, (n - 1) / k + 1);
+    if a2 <= 0 {
+        return false;
+    }
+    let fb = floor_bps(&s.t);
+    let credit = (x / BPS) * fb + ((x % BPS) * fb) / BPS;
+    let free = free.saturating_add(credit);
+    if asked / s2 > free / a2 {
+        return true;
+    }
+    (asked / s2) * a2 + ((asked % s2) * a2) / s2 > free
+}
+
 /// What claims owe a reserve of this form (`KpfResApplyLeftBilateral` and its twins count it where such a reserve keeps
-/// its time, 84..93, which nothing of this form reads otherwise). Its owner withdraws nothing while it is not nothing,
-/// unless it writes it off (`forgone`).
+/// its time, 84..93: up by a note of legs with no key, down by a note of coins). The sweep of a called reserve's claims
+/// alone reads it (`KpfResCallPayBilateral`); no signature moves it (review IR1-1: the owner's write-off is gone).
 pub fn owed_to(rs: &Reserve) -> i64 {
     rs.cooldown
 }
 
-/// `KpfResWithdrawBilateral.forgo`: the owner writes off what claims owe its reserve. A share paid later still comes in.
-pub fn forgone(rs: &Reserve) -> Result<Reserve> {
-    if rs.dispute_period != 0 {
-        return no("a reserve of a bilateral registry only");
-    }
-    Ok(Reserve { cooldown: 0, ..*rs })
-}
+/// Thirty days of DAA (ten a second): a claim to a reserve whose part is below a note's least is swept once its
+/// called reserve and it are this old, whatever is owed to that reserve (`KpfResCallPayBilateral`'s `STALE`, review
+/// IR1-5).
+pub const STALE_DAA: i64 = 25_920_000;
 
 // ---------------------------------------------------------------- a reserve that cannot pay in full
 
@@ -885,85 +1219,159 @@ pub struct SharePaid {
     pub again: Option<EitherNote>,
     /// Ended by the claim's key, which signs (review T41-6); otherwise nobody signs.
     pub by_key: bool,
+    /// The age the transaction asks of the reserve and the claim (`ageb`): `STALE_DAA` where a claim to a reserve is
+    /// swept while that reserve is still owed (review IR1-5), else nothing.
+    pub age: i64,
+    /// The payee's claim to this reserve, shown at place 2 and written again as it is, where a claim to a reserve is
+    /// swept by age (review IR4-1): that payee alone owes the reserve. Held to the same age.
+    pub counter: Option<EitherNote>,
 }
 
 /// A claim of this form as `KpfResCallPayBilateral` reads it: a note with no leg, its side's place what a call has paid
-/// of it.
+/// of it, its root nothing (a floor of nothing, not counted whole, of the first call: `claim_root(0, false, 0)`).
 pub fn claim_of(sid: [u8; 32], paid: i64, payee: [u8; 32], key: [u8; 32], amount: i64) -> EitherNote {
     EitherNote { sid, root: NONE, side: paid, payee, key, asked: amount }
 }
 
-/// `KpfResCallPayBilateral.pay`: the claim `c` (holding `value`) of the called reserve `rs`, once no row of it has a
-/// unit, is paid its share of all the reserve has held for its claims (what it holds and has paid them), over what it
-/// owes, rounded down (above 3,000,000,000 sompi owed both counted in a larger unit, what is owed rounded up and what
-/// is held down), less what it has been paid; no more than the reserve holds or its claims are still owed. A part below
-/// a note's least waits, unless it makes the claim whole. Never first come: every claim's share is of the same sum.
+/// `claim_of` with the root a payer wrote (`claim_root`: its floor, whether it is counted whole, its call count).
+pub fn claim_with(sid: [u8; 32], paid: i64, payee: [u8; 32], key: [u8; 32], amount: i64, root: [u8; 32]) -> EitherNote {
+    EitherNote { sid, root, side: paid, payee, key, asked: amount }
+}
+
+/// `KpfResCallPayBilateral.pay`: the claim `c` (holding `value`) of the called reserve `rs` is paid as due, while
+/// rows are open too (docs/DESIGN-RESERVE-SOUND.md, 4.4, rebuild D): what it asks where it is counted whole (marked so,
+/// or written before the reserve was last brought back), else the level's part of its floor
+/// (`Reserve::level_of`) and no more than it asks, less what it has been paid; never below the reserve's floors, nor
+/// beyond what its claims are still owed. A claim whose ask the level covers is counted whole from then: its floor
+/// leaves `Eu`, its ask joins `Cr`, and the level rises for the others. A part below a note's least waits, unless it
+/// makes the claim whole, or no row has a unit (then the sweep). Never first come, and no part is taken back.
 pub fn share_paid(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
-    share_of_claim(rs, c, value, false)
+    share_of_claim(rs, c, value, false, 0, None)
+}
+
+/// `share_paid` where the called reserve and the claim are `age` DAA old (the younger of the two): a claim to a reserve
+/// whose part is below a note's least is swept at `STALE_DAA` or more even where the reserve is still owed (review
+/// IR1-5), and only where that payee alone owes it (review IR4-1): `counter`, the payee's own claim to this reserve, as
+/// old, whose rest (what it asks less what it was paid) is at least what claims owe this reserve. A third reserve's
+/// debt keeps the claim. A claim to a key is not swept by age.
+pub fn share_paid_at(rs: &Reserve, c: &EitherNote, value: i64, age: i64, counter: Option<&EitherNote>) -> Result<SharePaid> {
+    share_of_claim(rs, c, value, false, age, counter)
 }
 
 /// `KpfResCallPayBilateral.pay` signed by the claim's key (review T41-6): its part now, however small, with the claim's
 /// own coins, the claim spent and the rest written off (what the reserve owes, and its basis, that much less). A claim
 /// to a key alone.
 pub fn share_ended(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
-    share_of_claim(rs, c, value, true)
+    share_of_claim(rs, c, value, true, 0, None)
 }
 
-/// `KpfResCallPayBilateral.pay`: a claim's share, its end by its key (`ends`), the sweep of a part below a note's least
-/// where nothing is owed to the reserve, and the end of the call with its last claim. What a claim writes off is counted
-/// apart (`claims.paid2`, this form's count of what was written off), so no share depends on the order claims are paid.
-fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool) -> Result<SharePaid> {
+/// `KpfResCallPayBilateral.pay`: a claim's part as due, its end by its key (`ends`), the sweep of a part below a note's
+/// least where no row has a unit and nothing is owed to the reserve (or, of a claim to a reserve, at `age` of
+/// `STALE_DAA` or more), and the end of the call with its last claim (rows open or not: every claim then paid or
+/// ended). What a claim writes off is counted apart (`claims.paid2`), and an ended claim's floor leaves `Eu` while what
+/// it was paid joins `Cr`, so no part depends on the order claims are paid.
+fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool, age: i64, counter: Option<&EitherNote>) -> Result<SharePaid> {
     let no = |why: &str| Err(Error::Invalid(format!("the claim is not paid: {why}")));
     if ends && c.payee != NONE {
         return no("a claim to a reserve is not ended by a key");
     }
-    if rs.dispute_period != 0 || rs.called == 0 || rs.gross_sum() != 0 || c.sid != rs.sid || !c.is_claim() || c.key == NONE {
-        return no("a claim is paid its share by its reserve of this form, called, once no row of it has a unit");
+    if rs.dispute_period != 0 || rs.called == 0 || c.sid != rs.sid || !c.is_claim() || c.key == NONE {
+        return no("a claim is paid its part by its reserve of this form, called");
     }
     let (paid, amount, owed, d1, d2, held) = (c.side, c.asked, rs.owed, rs.claims.paid1, rs.claims.paid2, rs.held);
     if paid < 0 || paid >= amount || amount > owed || held < 0 {
         return no("it asks more than it was paid and no more than the reserve owes");
     }
-    let w = held.checked_add(d1).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
-    let e = if w >= owed {
+    let (e_i, capped, n_i) = claim_parts(&c.root);
+    let counted = capped || n_i < rs.calls();
+    let (mut eu, mut cr) = (rs.eu(), rs.cr());
+    let mut capped_now = false;
+    let due = if counted {
         amount
     } else {
-        let u = [(3_000_000_000_000_000_000i64, 1_000_000_000_000i64), (3_000_000_000_000_000, 1_000_000_000), (3_000_000_000_000, 1_000_000), (3_000_000_000, 1_000)].iter().find(|(at, _)| owed >= *at).map(|(_, u)| *u).unwrap_or(1);
-        let (h, o) = (w / u, (owed - 1) / u + 1);
-        (amount / o) * h + (amount % o) * h / o
+        let lv = rs.level_of(e_i);
+        if lv >= amount {
+            capped_now = true;
+            eu -= e_i;
+            cr += amount;
+            amount
+        } else {
+            lv
+        }
     };
-    let p = (e - paid).min(held).min(owed - d1 - d2).max(0);
+    let p = (due - paid).min(held - rs.floors()).min(owed - d1 - d2).max(0);
     let whole = paid + p == amount;
     // (Signed by its key, a claim ends with any part. Unsigned, a part below a note's least that does not make the claim
-    // whole ends it too, the sweep, where nothing is owed to the reserve: then nothing comes into it by any rule.)
+    // whole ends it too, the sweep, where no row has a unit and nothing is owed to the reserve: then nothing comes into
+    // it by any rule. While a row has a unit it waits: losers' coins and floors released raise the level. Where the
+    // reserve is still owed, a claim to a reserve is swept once both are thirty days old: review IR1-5.)
     let swept = !ends && !whole && p < NOTE_MIN;
+    if swept && rs.gross_sum() != 0 {
+        return no("its part is below a note's least and a row of the reserve has a unit: it waits (what comes in raises the level)");
+    }
+    // (A claim not counted whole is swept only where it is the last such: else another may yet be counted whole and
+    // raise its level, and an early sweep would leave that rise to whoever the coins fall to at the call's end. Or once
+    // the reserve and it are thirty days old: anyone could have tested every claim, and two claims to reserves, which no
+    // key ends, wait for each other no longer.)
+    let mut aged = 0;
+    if swept && !(counted || capped_now) && rs.eu() != e_i {
+        if age < STALE_DAA {
+            return no("its part is below a note's least and another claim not counted whole may still raise its level: it waits (its key ends it, coins added raise the level, or it is swept once the reserve and it are thirty days old)");
+        }
+        aged = STALE_DAA;
+    }
+    let mut shown = None;
     if swept && rs.cooldown > 0 {
-        return no("its part is below a note's least and the reserve is still owed: it waits");
+        if c.payee == NONE || age < STALE_DAA {
+            return no("its part is below a note's least and the reserve is still owed: it waits (a claim to a reserve is swept once the reserve and it are thirty days old)");
+        }
+        // (Review IR4-1: only where the payee alone owes the reserve. Its own claim to this reserve is shown, its rest
+        // at least what claims owe this reserve; a third reserve's debt keeps the claim, so that no later share of it is
+        // written off.)
+        let Some(d) = counter.filter(|d| d.is_claim() && d.sid == c.payee && d.payee == rs.sid && d.asked.checked_sub(d.side).is_some_and(|rest| rest >= rs.cooldown)) else {
+            return no("its part is below a note's least and the reserve is owed by another than its payee, or the payee's claim to it is not shown: it waits (a claim to a reserve is swept by age only where that payee alone owes the reserve, review IR4-1)");
+        };
+        aged = STALE_DAA;
+        shown = Some(*d);
     }
     let by_key = ends;
     let ends = ends || swept;
     let off = if ends { amount - paid - p } else { 0 };
+    if ends {
+        // (An ended claim: counted whole, what it wrote off leaves `Cr`; not counted, its floor leaves `Eu` and what it
+        // was paid joins `Cr`.)
+        if counted || capped_now {
+            cr -= off;
+        } else {
+            eu -= e_i;
+            cr += paid + p;
+        }
+    }
     let mut s = *rs;
     s.held -= p;
     s.claims.paid1 += p;
     s.claims.paid2 += off;
     s.basis -= p + off;
+    s = s.with_level(eu.max(0), cr.max(0), rs.calls());
     if s.claims.paid1 + s.claims.paid2 == s.owed {
         // (The last claim: the call ends, the reserve owing nothing.)
         s.called = 0;
         s.owed = 0;
         s.claims.paid1 = 0;
         s.claims.paid2 = 0;
+        s = s.with_level(0, 0, rs.calls());
     }
     let to_reserve = c.payee != NONE;
     let coins = to_reserve.then(|| (EitherNote { sid: c.payee, root: NONE, side: 0, payee: NONE, key: NONE, asked: p + off }, p + NOTE_MIN));
     let gone = whole || ends;
     let to_key = if to_reserve { 0 } else if gone { p + value } else { p };
-    Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!gone).then(|| EitherNote { side: paid + p, ..*c }), by_key })
+    let root = if capped_now { claim_root(e_i, true, n_i) } else { c.root };
+    Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!gone).then(|| EitherNote { side: paid + p, root, ..*c }), by_key, age: aged, counter: shown })
 }
 
 /// `KpfResWithdrawBilateral.back`: a called reserve of which nothing was paid by share nor written off, holding at least
-/// what it owes, is uncalled by anyone; its claims stay, each paid whole by the payer ("The call, written again", 4).
+/// what it owes and its floors, is uncalled by anyone; its claims stay, each counted whole (`Cr` what it owes, `Eu`
+/// nothing, the call count one more) and paid whole by the payer (rebuild D, 4.4).
 pub fn brought_back(rs: &Reserve) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.called == 0 {
         return no("a called reserve of a bilateral registry is brought back");
@@ -971,10 +1379,10 @@ pub fn brought_back(rs: &Reserve) -> Result<Reserve> {
     if rs.claims.paid1 != 0 || rs.claims.paid2 != 0 {
         return no("a share was paid or a claim written off: the call ends with its last claim");
     }
-    if rs.held < rs.owed {
-        return no("it holds less than its claims ask");
+    if rs.held < rs.owed.saturating_add(rs.floors()) {
+        return no("it holds less than its claims ask and its floors");
     }
-    Ok(Reserve { called: 0, ..*rs })
+    Ok(Reserve { called: 0, ..*rs }.with_level(0, rs.owed, rs.calls() + 1))
 }
 
 // ---------------------------------------------------------------- the end
@@ -1076,22 +1484,27 @@ impl Either {
     }
 
     /// `wrong_point` of a statement of the time `t0`: a row of a leg with a holding fee by `KpfBiAnswerRowHoldingFee`'s
-    /// rule, its price by `KpfBiAnswerPriceHoldingFeeBehind`'s (the same rule of a price).
+    /// rule, its price by `KpfBiAnswerPriceHoldingFeeBehind`'s (the same rule of a price). A price is judged one-sided
+    /// (docs/DESIGN-IR-CORRECTIONS.md E5): within g against the stater, in its favour within the most spread a citation
+    /// may carry (`thin::spread_most`), for whoever states it: a key of side A for A, of B for B, a stater that is
+    /// neither side's key within that spread on both sides (review IR4-2, `thin::stater_favours_up`).
     #[allow(clippy::too_many_arguments)]
     pub fn wrong_point_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
-        if self.x.has_fee() {
-            return self.x.rows_wrong_point_fee(kind, tk, c, t0);
-        }
         let x = &self.x;
+        if x.has_fee() {
+            return x.rows_wrong_point_fee_by(kind, tk, c, t0, crate::thin::spread_most(x.t.g_bps), &|l| crate::thin::stater_favours_up(stater_key, &x.a_key, &x.b_key, l));
+        }
         let shell = crate::thin::Position { t: x.t, legs: x.legs.clone(), a_key: x.a_key, b_key: x.b_key, a_margin: x.a_margin, b_margin: x.b_margin, cooldown: x.cooldown, dispute_period: x.dispute_period, bond_bps: x.bond_bps, a_counter_margin: x.a_counter_margin, b_counter_margin: x.b_counter_margin, reserve: None };
-        shell.rows_wrong_point(kind, tk, c)
+        shell.rows_wrong_point_stated(kind, tk, c, crate::thin::spread_most(x.t.g_bps), stater_key)
     }
 
     /// `KpfBiStateBehind`'s refusals of a statement on this position (`None`: taken). `shown` is the reserve a
-    /// stranger's close shows: the reserve behind the side said, called ("The call, written again", 2).
+    /// stranger's close shows: the reserve behind the side said, called ("The call, written again", 2); or the reserve a
+    /// side's own statement may show, the one its note asks, called or not (review IR4-5: its bond then counts no more
+    /// of the ask than that reserve holds).
     #[allow(clippy::too_many_arguments)]
     pub fn state_refusal(&self, kind: i64, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>) -> Option<&'static str> {
         if kind != KIND_POSITION_LIQUIDATE && kind != KIND_POSITION_CLOSE {
@@ -1105,11 +1518,17 @@ impl Either {
             return Some("the side is a (1) or b (2)");
         }
         let st = stater_of(kind, side);
-        match shown {
-            None if self.x.key_of(st) != Some(*stater_key) => return Some("a close is the side's own key, a liquidation the other side's; a stranger's close shows the side's called reserve"),
-            Some(_) if kind != KIND_POSITION_CLOSE || !self.behind(side) || self.x.key_of(side) == Some(*stater_key) => return Some("a stranger states only a close of a side behind, and the side's own close shows no reserve"),
-            Some(r) if r.sid != self.sid_of(side) || r.called == 0 || r.dispute_period != 0 => return Some("the reserve a stranger's close shows is the side's, of a bilateral registry, and called"),
-            _ => {}
+        if self.x.key_of(st) != Some(*stater_key) {
+            match shown {
+                None => return Some("a close is the side's own key, a liquidation the other side's; a stranger's close shows the side's called reserve"),
+                Some(_) if kind != KIND_POSITION_CLOSE || !self.behind(side) => return Some("a stranger states only a close of a side behind"),
+                Some(r) if r.sid != self.sid_of(side) || r.called == 0 || r.dispute_period != 0 => return Some("the reserve a stranger's close shows is the side's, of a bilateral registry, and called"),
+                _ => {}
+            }
+        } else if let Some(r) = shown {
+            if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || r.sid != self.sid_of(ns) || r.dispute_period != 0 {
+                return Some("a side's own statement shows no reserve but the one its note asks, of a bilateral registry");
+            }
         }
         if kind == KIND_POSITION_LIQUIDATE && self.behind(side) {
             return Some("a side behind is never liquidated in the position");
@@ -1119,6 +1538,14 @@ impl Either {
         }
         if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
             return Some("the note is of a side behind, asking nothing or more");
+        }
+        // (Review IR5-3: where the note asks another's reserve more than the position holds and the ask would raise the
+        // bond, a side's own statement shows that reserve, so that its bond counts no more than it holds: no stater
+        // chooses a bond beyond twice the rate of the greater of what the position and that reserve hold. A stranger's
+        // close shows the called reserve, and stakes the whole ask where its note is the other side's.)
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(st));
+        if self.x.key_of(st) == Some(*stater_key) && self.x.key_of(ns) != Some(*stater_key) && asked > base && asked > held && shown.is_none() {
+            return Some("a side's own statement whose note asks the other side's reserve more than the position holds shows that reserve (review IR5-3): give it");
         }
         let other = 3 - ns;
         let other_key = self.x.key_of(other).unwrap_or(NONE);
@@ -1147,6 +1574,36 @@ impl Either {
         self.ended_by(kind, side, a, t0, held, stater_key, None)
     }
 
+    /// `ends_by`, the statement showing `r`, the reserve its note asks (review IR4-5): its bond counts no more of the ask
+    /// than `r` holds. Refused where the script or its end refuses it.
+    pub fn ends_by_shown(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64, r: &Reserve) -> Result<(Statement, PosWithdraw, EitherEnd)> {
+        let stater_key = self.x.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
+        self.ended_by(kind, side, a, t0, held, stater_key, Some(r))
+    }
+
+    /// The note an end of `side` at the prices `a` of `t0` writes, stated by its own key (kind 4) or by the other side's
+    /// (kind 3), before `KpfBiStateBehind`'s refusals: the reserve it asks (its side) and what.
+    pub fn end_note(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Result<EitherNote> {
+        let stater_key = self.x.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
+        if a.len() != self.x.legs.len() {
+            return no("an end states one price a leg");
+        }
+        let named = (self.x.legs.len() == 1) as i64;
+        let rows = self.x.trace_without_at(a, named, t0);
+        let e = self.bound(kind, side, t0).ended(kind, side, named, &rows, &stater_key, held).ok_or_else(|| Error::Invalid("no end at these prices".into()))?;
+        Ok(e.note)
+    }
+
+    /// Review IR5-3: the side whose reserve a side's own end at the prices `a` of `t0` (the position holding `held`)
+    /// shows, where its note asks the other side's reserve more than the position holds and more than the position's own
+    /// bound counts (the lesser margin, or the counter margin asked of the stater); `None` where it shows none.
+    pub fn end_shows(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Option<i64> {
+        let n = self.end_note(kind, side, a, t0, held).ok()?;
+        let st = stater_of(kind, side);
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(st));
+        (n.side != st && self.behind(n.side) && n.asked > base && n.asked > held).then_some(n.side)
+    }
+
     /// The close of `side`, behind the called reserve `r`, at the prices `a` of `t0`, stated by `stater_key`, who is not
     /// that side's key: anyone ("The call, written again", 2). Refused where the script or its end refuses it.
     pub fn closed_by_anyone(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], r: &Reserve) -> Result<(Statement, PosWithdraw, EitherEnd)> {
@@ -1172,8 +1629,39 @@ impl Either {
         if let Some(why) = self.state_refusal(kind, t0, &tk, &outs, e.note.side, e.note.asked, &stater_key, held, shown) {
             return no(format!("KpfBiStateBehind refuses it: {why}"));
         }
-        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: self.x.bond_of(stater_of(kind, side)), stater_key, held };
+        let rh = shown.filter(|r| r.sid == self.sid_of(e.note.side)).map(|r| r.held);
+        let bond = self.bond_of_end_shown(kind, side, e.note.side, e.note.asked, &stater_key, rh);
+        if bond == i64::MAX {
+            return no("its bond is beyond what is counted: what the note asks is too large");
+        }
+        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond, stater_key, held };
         Ok((st, tk, e))
+    }
+
+    /// The bond of an end (`kind` 3 or 4) on `side` stated by `stater_key`, whose note is of the side `ns` and asks
+    /// `asked` (`KpfBiStateBehind`, review IR2-2 corrected, docs/DESIGN-IR-CORRECTIONS.md E2): twice the greatest of the
+    /// lesser margin, the counter margin the other side asked of the stating side, and what the note asks where its
+    /// reserve is not the stater's own (that side's key is not the stater), at the position's bond rate, rounded down, a
+    /// note's least at the least. A note of the stater's own reserve is not counted; anyone's close is. `i64::MAX` where
+    /// it is beyond what is counted (the script refuses it).
+    pub fn bond_of_end(&self, kind: i64, side: i64, ns: i64, asked: i64, stater_key: &[u8; 32]) -> i64 {
+        self.bond_of_end_shown(kind, side, ns, asked, stater_key, None)
+    }
+
+    /// `bond_of_end` where the statement shows the note's reserve, holding `rh` (review IR4-5): the ask counts no more
+    /// than that reserve holds when the statement lands (coins that come into it before the note is applied may pay the
+    /// note more: review IR5-3). `None`: no reserve of the note shown, which a side's own statement may do only where
+    /// its note asks no more than the position holds, or the ask does not raise the bond; a stranger's close of a called
+    /// reserve whose note is the other side's stakes the whole ask.
+    pub fn bond_of_end_shown(&self, kind: i64, side: i64, ns: i64, asked: i64, stater_key: &[u8; 32], rh: Option<i64>) -> i64 {
+        let x = &self.x;
+        let base = x.a_margin.min(x.b_margin).max(x.counter_margin_of(stater_of(kind, side)));
+        let ak = match rh {
+            Some(h) if h >= 0 => asked.min(h),
+            _ => asked,
+        };
+        let l = if x.key_of(ns) != Some(*stater_key) { base.max(ak) } else { base };
+        two_bond(l, l, 0, x.bond_bps)
     }
 }
 
@@ -1196,11 +1684,11 @@ pub fn reserve_of_parts(terms: &[u8], rows: &[u8], books: &[u8], moving: &[u8]) 
     (r.books_head() == books && r.rows_bytes() == rows && r.terms() == terms && r.moving() == moving).then_some(r)
 }
 
-/// The reserve `KpfResOpenBilateral` writes of the terms and the moving part it shows: no rows, no claims, the opened
-/// root of option rows.
+/// The reserve `KpfResOpenBilateral` writes of the terms and the moving part it shows: no rows, no claims, no floors,
+/// and at 36..69 a push of 32 bytes of nothing (rebuild D, 4.5).
 pub fn reserve_opened_of(terms: &[u8], moving: &[u8]) -> Option<Reserve> {
     let rows: Vec<u8> = (0..RESERVE_ROWS).flat_map(|_| ReserveRow::EMPTY.bytes()).collect();
-    let books = [i9(0), crate::reserve::Claims::default().bytes(), p33(&Reserve::root_opened())].concat();
+    let books = [i9(0), crate::reserve::Claims::default().bytes(), p33(&[0u8; 32])].concat();
     reserve_of_parts(terms, &rows, &books, moving)
 }
 
@@ -1392,10 +1880,15 @@ impl Either {
     }
 
     /// `KpfBiCloseBothBehind`'s note: of the side `ns`, behind, asking `asked`; its reserve, root, payee and key the
-    /// position's, as an end's are.
+    /// position's, as an end's are. It asks the reserve nothing (rebuild D, docs/RESEARCH-RESERVE-EXPOSURE.md F1): a close
+    /// by both moves only what the position holds, and a gain a reserve owes goes by a statement, whose price anyone may
+    /// dispute.
     pub fn closed_both(&self, ns: i64, asked: i64) -> Result<EitherNote> {
         if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
             return no("a close by both writes the note of a side behind, asking nothing or more");
+        }
+        if asked != 0 {
+            return no("a close by both asks a reserve nothing (rebuild D): it moves only what the position holds; a gain a reserve owes closes by a statement");
         }
         let o = 3 - ns;
         let key = self.x.key_of(o).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
@@ -1703,10 +2196,9 @@ impl Either {
     }
 
     /// The rules `KpfBiHandOverBehind` and `KpfOfferTakeBehind` share of a newcomer `to` at `side`, behind `to_sid`
-    /// (`NONE`: in the position): neither key of the position; behind, a reserve that is not the other side's, only where
-    /// the side that stays took a side behind (RE-3: a side that took coins only never faces a reserve unasked), and of a
-    /// position of one leg (the reserve's take holds one); in the position, facing a side behind (the position keeps
-    /// one: a 249-byte position never becomes 183).
+    /// (`NONE`: in the position): neither key of the position; never behind a reserve (rebuild D, 4.6: that cell took a
+    /// leg into a new reserve at the leg's old entry; the plain form serves, a close and a match); in the position,
+    /// facing a side behind (the position keeps one: a 249-byte position never becomes 183).
     fn newcomer_ok(&self, side: i64, to: [u8; 32], to_sid: [u8; 32]) -> Result<()> {
         let bad = |why: &str| no(format!("the side is not handed so: {why}"));
         if side != SIDE_A && side != SIDE_B {
@@ -1717,15 +2209,7 @@ impl Either {
         }
         let o = 3 - side;
         if to_sid != NONE {
-            if to_sid == self.sid_of(o) {
-                return bad("the newcomer's reserve is the other side's");
-            }
-            if !self.stayer_takes_behind(side) {
-                return bad("the side that stays took no side behind (its order faced coins only): a newcomer behind a reserve is refused");
-            }
-            if self.x.legs.len() != 1 {
-                return bad("a newcomer behind a reserve takes a position of one leg (KpfResTakeHandOver takes one); a position of several is handed to a newcomer in the position, or closed");
-            }
+            return bad("a newcomer behind a reserve does not take a side by hand-over or offer (rebuild D, docs/DESIGN-RESERVE-SOUND.md 4.6, review IR6-3): the leaver closes and the newcomer enters by a match");
         } else if !self.behind(o) {
             return bad("a newcomer in the position faces a side behind: the position keeps one");
         }

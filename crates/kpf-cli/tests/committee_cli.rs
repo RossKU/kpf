@@ -145,7 +145,8 @@ fn setup(h: &mut H) -> (String, Vec<String>, String, String, String) {
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    // (Its index when listed, 100,000 KAS: its limit ten times it, the default limit, decision 8.)
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market, "--index", "100000"]);
     assert!(out.contains("market id") && out.contains("its members sign a price where a statement is disputed"), "{out}");
     let out = h.ok(&["market", "check", "--market", &market, "--feed", &feed]);
     assert!(out.contains("OK: the feed definition is the market's") && out.contains("OK: the committee id is that of one empty committee"), "{out}");

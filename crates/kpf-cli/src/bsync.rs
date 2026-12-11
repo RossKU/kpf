@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 123 scripts (or 122, 119, 113, 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 122 scripts (or 121, 119, 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -386,6 +386,15 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         }
         match name {
             "KpfOrderPlace" => cands.extend(order_placed(&p).map(BilateralObj::Order)),
+            // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at
+            // its placement; they are learnt and kept, so that its file carries them.)
+            "KpfOrderPlaceBehind" => {
+                if let Some(t) = p.get(3).filter(|b| b.len() != 32).and_then(|b| Book::read(b).ok()) {
+                    let _ = f.keep_terms(t);
+                }
+                let items: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
+                cands.extend(crate::bwatch::either_from_args(name, &p, &i.previous_outpoint, &items));
+            }
             "KpfOfferPlaceBilateral" => cands.extend(note_placed(&p).map(BilateralObj::Offer)),
             "KpfOrderMatch" => {
                 // (Both orders' inputs are named by the one copy: read once.)
