@@ -290,7 +290,12 @@ several, but that a part's (a withdrawal's) or a step's (a liquidation's that na
 of the leg it cuts, 100..108 that leg's place k (1 to 6) and 108..116 the cut u; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the notional each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
-`KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation).
+`KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation). Every end (point 0, both forms) reads the
+last row only where its chain is the position's root, and 112 zero bytes otherwise, and a piece, the legs' deepest step,
+a mark's amount and a whole's units only of a trace found right so far (review IR25-1, IR25-3): a trace whose last row
+carries another chain (one made of a leg of the stater's own, which the stater alone opens) is WRONG at point 0
+whatever it says; one whose last row is the position's and whose numbers fail an end is answered at a row the
+position's chain opens.
 
 `outs` is one to four entries of 41 bytes: a flag (0 the position as it goes on, 1 a payment), 32 bytes (a state's
 hash, or a key) and the value. An end pays, in this order, A's due, B's due and the liquidator's fee, each where it is
@@ -354,7 +359,8 @@ answer no step either way.
 of any leg restores the side. `KpfBiAnswerClose` of a liquidation is shown `lk` and `mk`, its last two arguments: the
 position's legs one after the other, leg i of 129 bytes where bit i of `mk` is set, else 111, folded from 32 zero bytes
 to the root (`require`d); a close shows nothing there and 0. `wd` is the most a leg's deepest step is worth, n - 1 of
-its n units at its row's price, rounded down, over the legs that have a row. The whole is WRONG where
+its n units at its row's price, rounded down, over the legs that have a row, of a trace found right so far (its last
+row's chain the root among what that holds). The whole is WRONG where
 `floor(liq N / 10,000)` is above FEE_MIN, `wd` is above nothing, and the side's due less `fee(wd)` is at least the
 maintenance and the tolerance of its notional less `wd`, rounded up, with what it keeps whole. The test of `wd` alone is
 enough: a step of the leg that has it then restores, and a step of any leg that restores by two sompi or more makes it
@@ -540,8 +546,9 @@ stater's reserve, the side's loss into it, the fee and the bond to the stater; g
 pass the test or is called, the stater's time t0 + 701. `KpfBiAnswerWithdrawBehind` answers it, told `kind` 3: as on
 the 183 form, the side's due its margin and its whole gain, what it keeps whole as the row says, FEE_MIN 3,680,000
 sompi (0.0368 KAS). `KpfBiAnswerCloseBehind` of a whole liquidation reads the leg's scale at 91..99 and B's units at
-108..116 (the row's answer holds both to the leg) and is WRONG where a step of n - 1 of its n units restores, as
-`KpfBiAnswerClose`'s refusal, with FEE_MIN 3,680,000.
+108..116 (the row's answer holds both to the leg), of a trace found right so far (16..24 naming the one leg among what
+that holds: review IR25-3), and is WRONG where a step of n - 1 of its n units restores, as `KpfBiAnswerClose`'s
+refusal, with FEE_MIN 3,680,000.
 
 **A step of several legs behind a reserve** (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.1): a liquidation (kind 3) of the
 side in the position, one side behind (cells a and b), stated by the key of the side behind, of a position of two to

@@ -26,14 +26,21 @@ and the rest is paid to its key where it is a payment.
 **A leg out** (`docs/DESIGN-LEG-OUT.md`) is a mark that names leg k at 16..24 (`ko`, 1 to the rows, of two rows or more) and
 takes it out whole: answered as a part whose piece is all of the leg's units (the size of B's units said), the count of
 the position after one less, and its fixed part's mark of several legs (`i9(34)`) only where two legs or more are left.
-4,512 bytes compiled (4,322 before); the deepest stack by the compiler's count 121 (120 before) of 244.
+4,535 bytes compiled (4,322 before the leg out, 4,512 before review IR25-1); the deepest stack by the compiler's count
+121 (120 before the leg out) of 244.
 
 **Where no verdict answers the end** (review IR24-1), as `KpfBiAnswerWithdraw`'s: the piece at `u - 1` of a scale or a
 cut said past 64 bits failed the end for both verdicts; `KpfBiStateBehind` and `KpfBiStateLegsBehind` now refuse such a
-scale and cut, and a statement whose forged row passes 64 bits is answered WRONG at that row (`Either::end_judged`,
-`wrong_point_band`). This script is unchanged; unlike the 183 end it still reads a piece of a trace found wrong (its
-`ko` set to nothing and `n` to 1 there, review IR24-2), which no statement its state scripts take reaches: to align
-with the 183 end (`u` times `ok`) at its next change.
+scale and cut, and a statement whose forged row of the position's own chain passes 64 bits is answered WRONG at that
+row (`Either::end_judged`, `wrong_point_band`).
+
+**A trace not the position's** (review IR25-1, and IR24-2's note). The last row is read only where its chain is the
+position's root, in a block of its own, and is zeros otherwise; the piece (`u` times `ok`, as the 183 end) and the
+amount the side in the position pays (`pa`, the amount times `ok`) are read only of a trace found right so far. The
+state scripts hold a step's amount only beside the row's gain (`mo = margin + gain - amount`, not below nothing), so
+that the row read as zeros asks the amount read so too: a step whose made-up row says a gain of -(2^63 - 2) and the
+amount the same is taken, and its end would fail at the margin less the amount. So no number of a trace whose last row
+carries another chain is read, and its end is answered WRONG whatever it says.
 
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2) is a liquidation (kind 3) that names no leg and cuts it, of the side in the
 position by the key of the side behind, one side behind (cells a and b). It is right where that side is below its line

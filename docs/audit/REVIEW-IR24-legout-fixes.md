@@ -154,8 +154,9 @@ answering whether an answer path can now fail.
   chains no answer of point 0.
 - **The paper.** `docs/DESIGN-LEG-OUT.md` (the corrections of review IR23, and "As built", review IR24) and
   `docs/DESIGN-LAYOUT-W3.md` (the step's "As built"): the end is answered wherever its trace is found wrong before the
-  piece; a scale or a cut said past 64 bits is refused at the statement; a forged row past 64 bits is answered at that
-  row.
+  piece; a scale or a cut said past 64 bits is refused at the statement (of a part, a step and a leg out: review
+  IR25-3); a forged row past 64 bits is answered at that row (where the trace is the position's: review IR25-1, of a
+  trace whose last row is not point 0 is WRONG).
 - **Tests.** `crates/kpf-protocol/tests/auditIR24_scale.rs`, 4 tests: the review's step and leg out refused by
   `KpfBiState` and the model, judged without a panic at row k, point 0's answer refused both ways and row k WRONG taken
   on the dispute of point 0; the edges on the 183 form and behind a reserve (`SCALE_MAX` taken, `SCALE_MAX` + 1, nothing,

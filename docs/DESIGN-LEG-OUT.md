@@ -782,7 +782,8 @@ recorded here, and each has a "Fixed" line there.
   the review's skip set to nothing: `kc` would then be read from 100..108, any number in a forged statement, and the
   answer could fail on a row not said; not every end, review IR24-1 found: a scale or a cut said past 64 bits failed the
   piece at `u - 1`, now refused at the statement, and a forged row past 64 bits fails the end, which is then answered at
-  that row, "The corrections of review IR24" below). The
+  that row where the trace is the position's, and WRONG at point 0 where its last row is not, review IR25-1: "The
+  corrections of review IR24" and "of review IR25" below). The
   model: `change_refusal_with` refuses a leg beyond the count's, `take_outs_of` writes no outputs of it,
   `take_end_right` answers a leg beyond the rows WRONG before its piece.
 - **IR23-2 (high): a reserve row left with 1 to 77 base units got a shifted head.** Correction 3's
@@ -904,8 +905,10 @@ build STEP, with two notes; each is fixed or recorded here, and each has a "Fixe
     point other than the one disputed where they answer it WRONG), left to lapse where no row is wrong; the loop's own
     dispute of such an end chains no answer of point 0.
   - **The paper.** The end is answered wherever its trace is found wrong before the piece (IR23-1 above, narrowed); a
-    scale or a cut said past 64 bits is refused at the statement; a forged row whose numbers pass 64 bits in an end is
-    answered at that row.
+    scale or a cut said past 64 bits in a part, a step or a leg out is refused at the statement (review IR25-3: of a
+    whole liquidation they are read only by its end, of a trace found right so far); a forged row whose numbers pass 64
+    bits in an end is answered at that row where the trace is the position's (review IR25-1: of a trace whose last row
+    is not, the end reads no number, and point 0 is WRONG).
 - **IR24-2 (note): the 249 end reads a piece of a trace found wrong.** Not changed, as recommended: no statement its
   state scripts take reaches it. At `KpfBiAnswerWithdrawBehind`'s next change, `u` times `ok`, as the 183 end.
 - **IR24-3 (note): the spec page of `KpfBiState`** named two checks; it names the one.
@@ -971,3 +974,136 @@ Totals, on this branch's last code: `kpf-protocol` 927 tests in 102 targets (its
 the run was stopped once for the machine's memory and resumed target by target), all passing, `legout_w3` the longest
 at about 35 minutes; `kpf-cli` 327 in 57, all passing; `kpf-artifacts check`: "pinned artifacts match a fresh
 compile".
+
+### The corrections of review IR25 (11 December 2026)
+
+`docs/audit/REVIEW-IR25-scale-fixes.md` found the scale and the cut held right and the twins exact, and two High (one
+introduced by the fix of IR24-1), a Medium and two notes; each is fixed here at every level, the scripts now, and has a
+"Fixed" line there.
+
+- **IR25-1 (high, introduced by IR24-1's fix): a dead end named at a row only its stater opens.** Where an end had no
+  verdict, `wrong_row` named the last row of a trace whose chain was not the position's: a row made of a leg of the
+  stater's own (B's liquidation of A, row 2 of a leg at a price of 2^62: the deepest step of leg 2, 4 x 2^62, failed
+  `KpfBiAnswerClose`). The loop disputed it, could not answer it, and the stater answered it RIGHT: the loop's bond
+  lost, the position stopped, the pot to B. Fixed:
+  - **The scripts.** The five ends read the last row only where its chain is the position's root, and zeros otherwise;
+    the close ends read the legs' deepest step, and the 249 mark end the piece (`u` times `ok`, IR24-2's note) and the
+    amount the side in the position pays (`pa`), only of a trace found right so far. So a trace whose last row is not
+    the position's is WRONG at point 0, whatever it says; one whose last row is, and whose numbers fail an end, is
+    answered at a row of the position's own chain, which anyone opens (the row after the last row of another chain, or
+    the first row wrong). Beyond the review's recommendation (the deepest step alone, `x` times `ok`): every number of a
+    made-up last row failed the ends before any deepest step, as B's close whose made-up row says a gain of 2^63 - 2
+    (A's margin and the gain) and A's withdrawal whose made-up last row keeps 2^63 - 1 whole (the floor's sum), each
+    taken by `KpfBiState`; with the deepest step alone guarded they were left dead at point 0 (the dispute lapsing, the
+    position held at no cost, once a window). The amount: the 249 state scripts hold a step's amount only beside the
+    row's gain (`mo = margin + gain - amount`), so that the row read as zeros asks the amount read so too.
+  - **The model.** The twins as the scripts (`withdraw_end_fails`, `close_end_fails`, `mark_end_fails`, the 249 twins
+    told the stater's key, which the script's `ok` holds where it reads the piece, the amount or the units); `end_right`
+    WRONG of a trace whose last row does not carry the root before any number of it is read; `wrong_row` names no row
+    where the last row carries neither the root nor the seed, so that `wrong_point_band` names point 0.
+  - **The loop.** The answer of an end or a row is built before its dispute is sent (`answer_first`: the dispute built,
+    the answer built on its output), and the point is disputed only where that answer is WRONG. Where it is not built,
+    or is RIGHT: of an end no verdict answers point 0 is disputed instead (nobody answers it either way: it lapses, both
+    bonds back), else nothing is sent and an alarm said. The loop sends no dispute it cannot answer WRONG but that
+    lapse.
+- **IR25-2 (high): a spent statement's position after past 64 bits ended the walk.** The loop's walk, the Indexer and
+  `statement apply` computed it in plain 64-bit arithmetic outside `unpanicked`: a close whose last row's gain is
+  2^63 - 2, or a leg out of one unit at a scale of 10^9 and a price of 2^62, each taken by `KpfBiState`, ended every
+  loop and Indexer that read its spend, at every start. Fixed: the position after by the engine's arithmetic
+  (`took_at`, `took_out_at`, `took_cut_at`, `step_after`; `None` past 64 bits), the 249 walk's piece by `worth_checked`;
+  the walk's `made_of`, the Indexer's `candidates` and `statement apply`'s position after under `unpanicked`, a spent
+  object whose reading panics moved aside to `spent/` with an alarm, and a spent statement of the 183 form whose spender
+  made an output not rebuilt the same (never read again). On the 183 form no script takes a statement that fails at its
+  apply: `KpfBiState` computes the position after itself, of the units and the scale said, and `KpfStmtApply` pays its
+  outputs as stated; the model's overflowed on numbers no script computes (a close's position after, which a close has
+  not, and a leg out's piece of the leg's own size and scale). On the 249 form the apply computes the move of the leg's
+  own size and scale at the row's price, which a price far past the leg's limit fails (2^62 does): such a statement is
+  wrong at its row, given back at its grid step where it stood unapplied (`KpfBiApplyWithdrawBehind.back`), and the
+  model has no position after of it.
+- **IR25-3 (medium): the 249 whole refusal read units and a scale no row holds.** `KpfBiAnswerCloseBehind` multiplied
+  the units and the scale said by the row's price whatever `ok` was: a liquidation naming leg 2 of one, 10^18 units at a
+  scale of 1, failed both verdicts (the dispute lapsing, the position held). Fixed: `v` times `ok`; the model's
+  `Either::close_end_made` the same, with the three conditions the script's `ok` holds there. The paper's "a scale or a
+  cut said past 64 bits is refused at the statement" (the corrections of review IR24 above) is narrowed to a part, a
+  step and a leg out: of a whole liquidation they are read only by its end, of a trace found right so far.
+- **IR25-4 (note): the tests.** `auditIR25_dead` reaches `after_of_kind` with the review's statements and review IR24's
+  sweep, judges at the statements' own prices as `judged` does, and pins the scale check by a case it alone refuses;
+  `kpf-cli` runs the review's statement through the loop's dispute flow and a spent statement through the walk.
+- **IR25-5 (note): `unpanicked`'s doc** names what it wraps and what each caller does with a panic.
+
+**Bytes and stacks** (m: `kpf-artifacts`'s compile; the deepest by the padding of section 4.4):
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfBiAnswerWithdraw` | 3,964 | 3,972 | 125 | 125 |
+| `KpfBiAnswerClose` | 4,077 | 4,088 | 122 | 122 |
+| `KpfBiAnswerWithdrawBehind` | 4,512 | 4,535 | 121 | 121 |
+| `KpfBiAnswerCloseBehind` | 3,819 | 3,823 | 122 | 122 |
+| `KpfBiAnswerCloseLegsBehind` | 5,204 | 5,200 | 129 | 129 |
+| **Total** | | **+42** | | |
+
+The last row is read into a variable of a block and taken where its chain is the root (comparing the chain in the
+trace's own slice measured 10 bytes more in `KpfBiAnswerClose`); the check of a trace of no row, or of a trace of the
+wrong length, goes, the zero row's chain making it. The deepest step guarded once at its block (`kind * ok == 3`, 3
+bytes) where `x` times `ok` costs 3 in each of the six unrolled legs (18). The 249 mark end's row stands in a block of
+its own: at the entry's scope it measured 87 bytes more and one item deeper. No state script, row answer or apply
+changes; the deepest of all is still the fee merge's 202. The answers' transactions carry the bytes (m,
+`steplegs_w3`'s `sizes_stacks_and_masses`): the answer of a whole of four legs behind a reserve 7,776 bytes (7,780
+before), compute mass 11,096, transient 31,104, storage 12,206; of a whole of six legs on the 183 form 7,049 (7,038
+before), compute 10,369, transient 28,196, storage 11,156: every mass under 100,000.
+
+**Pins, old to new** (each from a fresh compile: `kpf-artifacts write`, then `kpf-artifacts check`, "pinned artifacts
+match a fresh compile"):
+
+| What | Before | Now | Where |
+|---|---|---|---|
+| The 183 manifest | `ec81744e` | `b4d3f623` | `either_engine` |
+| The 249 manifest | `f9658491` | `eb9cab1e` | `either_engine` |
+| The default manifest | `aaa9af8a` | unchanged | `either_engine` |
+| The live library, first 28 (`KpfBiAnswerWithdraw` and `KpfBiAnswerClose` among them) | `e0cff1c6` | `dd254fdb` | `either_engine` |
+| The live library, all 62 | `110629ae` | `a513da05` | `either_engine` |
+| Its genesis at 11 KAS a copy (72 outputs, 6,443 bytes, 258,159 grams: no name more) | `5a709b04` | `ca0d2e17` | `either_engine` |
+| Its registry of four anchors | `d1ee2ea5` | `eec09776` | `either_engine` |
+| The least copy, and the genesis at it | 7 KAS (6.40), 405,695 grams | unchanged | `either_engine` |
+| A library written before: first 93 and all 119 | `7c9839c1`, `60f37a3f` | `ba594caf`, `d6257957` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `0e849233`, `94eb508c` | `e928da3f`, `efecc8f3` | `either_engine` |
+
+The scripts' sizes are pinned where they were (`auditIR16_part`, `auditIR19_part_behind`, `auditL_layout`,
+`auditM1_mark`, `auditM2_fee_mark`, `auditM3_both_behind`, `auditP2_part_behind`, `auditSTEP_step`, `bilateral_fee`,
+`bilateral_legs`, `bilateral_step2`, `either_engine`, `legout_w3`, `steplegs_w3`); no stack pin moved, and no
+statement's bytes, so `bilateral_step2`'s rounds stand.
+
+**Tests.** `crates/kpf-protocol/tests/auditIR25_dead.rs`, 5 tests:
+
+- `ir25_1_a_trace_not_the_positions_183`: the review's liquidation taken by `KpfBiState`, its end WRONG at point 0 in
+  the model (no row named) and at the engine (RIGHT refused), row 2 not opened by the position's leg; B's close of a
+  gain of 2^63 - 2 on the position's chain (the end failing, row 2 named and answered WRONG on the dispute of point 0)
+  and on a made-up one (point 0 WRONG); A's withdrawal whose made-up last row keeps 2^63 - 1 whole (point 0 WRONG).
+- `ir25_1_a_trace_not_the_positions_249`: B's whole liquidation of one leg and of two behind a reserve, its last row
+  made up, at its own gain and at 2^63 - 2: taken, point 0 WRONG in the model and at the engine; a step whose made-up
+  row says a gain of -(2^63 - 2) and the amount the same: taken, point 0 WRONG.
+- `ir25_3_the_whole_refusal_reads_no_unit_of_a_trace_found_wrong`: the review's liquidation naming leg 2, 10^18 units at
+  a scale of 1: taken, point 0 WRONG in the model and at the engine.
+- `ir25_2_the_position_after_of_any_number`: the review's close and leg out taken by `KpfBiState`, their position after
+  none, no panic; review IR24's 1,152 statements judged at their own prices, every row named one the position's chains
+  or the seed open, and their position after computed on both forms, no panic.
+- `ir25_4_the_scale_check_alone_refuses`: a step of each state script cutting one unit at `SCALE_MAX` (taken) and at
+  `SCALE_MAX` + 1 (refused), its piece nothing and its outputs the same at both.
+
+Before the fix, point 0 of the review's two statements of the first and the third was refused both ways at the engine
+(the review's runs); the others but the step of the amount failed the ends as they were at the sums named, a number of
+a made-up last row an end read whatever its chain (the tests hold the twins to fail on the same numbers in a row that
+carries the root); the step of the amount fails no end as it was (its gain and amount cancel) and pins the amount read
+only of a trace found right so far (A's margin less it passes 64 bits). `kpf-cli`'s
+`bwatch::tests::ir25_1_a_trace_not_the_positions_is_disputed_where_it_is_answered` and
+`bwatch::either::tests::ir25_1_a_trace_not_the_positions_is_disputed_where_it_is_answered` (the review's liquidation on
+the 183 form, a close of a made-up row behind a reserve: judged at point 0; the answer built first, and the dispute of
+point 0 and that answer taken by the engine; the made-up row not disputed, and of an end no verdict answers point 0
+instead); `bwatch::tests::ir25_2_a_statement_past_64_bits_is_read_without_a_panic` (B's close of a gain of 2^63 - 2 and
+B's own dispute of it read by `made_of`).
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR25_dead`.
+
+Totals, on this branch's last code: `kpf-protocol` 932 tests in 103 targets (its unit tests and doc tests among them),
+all passing, `legout_w3` the longest at about 28 minutes; `kpf-cli` 330 in 57, all passing; `kpf-artifacts check`:
+"pinned artifacts match a fresh compile"; the comments of every script of `contracts/` as `contracts/COMMENTS.md` asks.

@@ -116,17 +116,26 @@ below its line on the whole, or the stater below its own), the floor on what sta
 scaled and `f` paid as a part's; the count of the position after is the bound one's less one. A leg named of a trace of
 one row, beyond the rows or below nothing, or with no units said, is WRONG; a trace found wrong before the piece reads
 no piece (`u` is then nothing), so that such an end is answered WRONG whatever its 100..116 say (review IR23-1: a leg
-beyond the rows made `k` the stater's pick, and an end that read it could not be answered). 3,964 bytes compiled (3,858
-before the leg out, 3,948 before review IR23-1); the deepest stack by the compiler's count 125 of 244, as before.
+beyond the rows made `k` the stater's pick, and an end that read it could not be answered). 3,972 bytes compiled (3,858
+before the leg out, 3,948 before review IR23-1, 3,964 before review IR25-1); the deepest stack by the compiler's count
+125 of 244, as before.
 
 **Where no verdict answers the end** (review IR24-1). The end computes the piece at `u - 1` beside the one at `u`, from
 the scale and the cut said; a scale or a cut a stater lies past 64 bits there (a scale of 10^18 and a cut of 10^18 at
 any price above 9 base units) failed the end for both verdicts, so that its dispute lapsed. `KpfBiState` now holds the
 scale said to 1 to `SCALE_MAX` and the cut to above nothing, and the piece at `u - 1` then stays within 64 bits. Numbers
-of a forged row past 64 bits (a notional, what a side keeps whole, a price) can still fail the end; such a statement is
-wrong at that row, and is answered WRONG there, on a dispute of point 0 too (`KpfStmtAnswerRow` answers a point other
-than the one disputed where it is WRONG): the model names that row (`Bilateral::end_judged` has no verdict,
-`wrong_point_band` names the first wrong row), and the loop disputes and answers it. The script is unchanged.
+of a forged row past 64 bits (a notional, what a side keeps whole, a price) in a trace of the position's own chain can
+still fail the end; such a statement is wrong at a row the position's chain opens, and is answered WRONG there, on a
+dispute of point 0 too (`KpfStmtAnswerRow` answers a point other than the one disputed where it is WRONG): the model
+names that row (`Bilateral::end_judged` has no verdict, `wrong_point_band` names the first wrong row), and the loop
+disputes and answers it.
+
+**A trace not the position's** (review IR25-1). The last row is read only where its chain is the position's root, and
+is zeros otherwise; the piece is read only of a trace found right so far (`u` times `ok`). So no number of a trace whose
+last row carries another chain (a row made of a leg of the stater's own, which the stater alone opens) is read, and its
+end is answered WRONG whatever it says: a withdrawal whose made-up last row keeps 2^63 - 1 whole failed the floor's sum
+for both verdicts before. The amount stays read: `KpfBiState` holds it beside the margins (a withdrawal's a payment, a
+step's within `am + bm` less a note's least, its gain apart), so that the margins less it stay within 64 bits.
 
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2; its rule in `docs/spec/forms.md`) is a liquidation that names no leg and cuts
 one, stated by the other side's key. It is right where the side is below its line, u is the least that leaves it at its

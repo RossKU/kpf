@@ -45,3 +45,12 @@ the legs (`lk` and `mk`, as `KpfBiAnswerClose`), folded to the root; the whole i
 most (`wd`) restores, as there, and no two legs share a market (the markets' pushes compared, every pair, the last
 three kept): `KpfBiApplyWithdrawLegsBehind` holds one leg a row, so a position whose legs share a market (two of
 opposite directions waiting for their net) or of five or six legs is never stepped, and its whole stands.
+
+**A trace not the position's** (reviews IR25-1 and IR25-3). Both scripts read the (last) row only where its chain is
+the position's root, and zeros otherwise, so that no number of a trace whose last row carries another chain is read and
+its end is answered WRONG whatever it says; `KpfBiAnswerCloseLegsBehind` checks the root before its legs and reads their
+deepest step only of a trace found right so far (`kind * ok` is 3 only there). `KpfBiAnswerCloseBehind` reads the units
+and the scale said only so too (`v` times `ok`): a liquidation naming leg 2 of one, 10^18 units at a scale of 1, is
+taken by `KpfBiStateBehind` (which holds them only in a mark or a step) and no row holds them, so that its whole refusal
+failed both verdicts before; it is WRONG at point 0 now. `KpfBiAnswerCloseBehind` 3,823 bytes (3,819 before),
+`KpfBiAnswerCloseLegsBehind` 5,200 (5,204 before); the deepest stacks 122 and 129 as before.

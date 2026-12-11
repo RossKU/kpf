@@ -136,6 +136,44 @@ refused at the engine, and the dispute lapsed: both bonds back, the position aga
 - **Tests.** The sequence above, on both forms: the model names point 0, and the loop sends no dispute it cannot
   answer. Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR24_scale`.
 
+**Fixed** (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built", the corrections of review IR25; at every level, the
+scripts now and beyond the deepest step).
+
+- **The scripts.** The five ends read the last row only where its chain is the position's root, and zeros otherwise
+  (`KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerWithdrawBehind`, `KpfBiAnswerCloseBehind`,
+  `KpfBiAnswerCloseLegsBehind`). The close ends read the legs' deepest step only of a trace found right so far (`kind`
+  times `ok` is 3 only there; `KpfBiAnswerCloseLegsBehind` checks the root before its legs now), and the 249 mark end
+  reads the piece (`u` times `ok`, review IR24-2's note) and the amount the side in the position pays (`pa`, the amount
+  times `ok`) only so. Beyond the recommendation, because every number of a made-up last row failed the ends, not its
+  price alone: B's close whose made-up row 2 says a gain of 2^63 - 2 (A's margin and the gain, in `KpfBiAnswerClose`)
+  and A's withdrawal whose made-up last row keeps 2^63 - 1 whole for A (the floor's sum, in `KpfBiAnswerWithdraw`), each
+  taken by `KpfBiState`, failed before any deepest step; with `x` times `ok` alone they were left dead at point 0, their
+  dispute lapsing and the position held at no cost. The amount: the 249 state scripts hold a step's amount only beside
+  the row's gain (`mo = margin + gain - amount`), so that a row read as zeros asks the amount read so too (a step whose
+  made-up row says a gain of -(2^63 - 2) and the amount the same is taken). So a trace whose last row is not the
+  position's is WRONG at point 0 whatever it says; one whose last row is, and whose numbers fail an end, is answered at
+  a row of the position's own chain, which anyone opens. Bytes: 3,964 to 3,972, 4,077 to 4,088, 4,512 to 4,535, 3,819 to
+  3,823 and 5,204 to 5,200; the deepest stacks 125, 122, 121, 122 and 129, as before.
+- **The model.** The twins as the scripts: `Bilateral::withdraw_end_fails` and `close_end_fails`,
+  `Either::mark_end_fails` and `close_end_fails` read the last row only where it carries the root, the deepest step, the
+  piece, the amount and the units said only of a trace found right so far (the 249 twins take the stater's key now: the
+  script's `ok` holds it there). `end_right`, both forms, is WRONG of a trace whose last row does not carry the root
+  before it reads any number of it. `wrong_row`, both forms, names no row where the last row carries neither the root
+  nor the seed: none of its rows is one the position's chains open, and `wrong_point_band` names point 0, which the ends
+  now answer WRONG.
+- **The loop.** `dispute_and_answer` (`bwatch.rs`) and `dispute` (`bwatch_either.rs`) build the answer of an end or a
+  row first (`answer_first`: the dispute built and not sent, the answer built on its output) and dispute the point only
+  where that answer is built WRONG. Where it is not built (a row no chain of the position opens) or is RIGHT: of an end
+  no verdict answers, point 0 is disputed instead, which nobody answers either way (it lapses, both bonds back);
+  otherwise nothing is sent, an alarm, and the statement is judged again a round later. The loop sends no dispute it
+  cannot answer WRONG but that lapse.
+- **Tests.** `crates/kpf-protocol/tests/auditIR25_dead.rs`: `ir25_1_a_trace_not_the_positions_183` (the sequence above,
+  the close of a gain of 2^63 - 2 on the position's chain and on a made-up one, the withdrawal keeping 2^63 - 1 whole)
+  and `ir25_1_a_trace_not_the_positions_249` (one leg and two, and the step of the amount); `kpf-cli`'s
+  `bwatch::tests::ir25_1_a_trace_not_the_positions_is_disputed_where_it_is_answered` and its twin of the 249 form in
+  `bwatch::either::tests`. Run as
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR25_dead`.
+
 ## IR25-2 (high, outside the fixes): a peer's statement ends the walk, the loop and the Indexer
 
 **Path (r).** Each round the loop reads every object of its folder that was spent (`made_of`, `bwatch.rs` 5087). Of
@@ -175,6 +213,35 @@ same. The 249 walk's `mark_next_cut` (`either.rs` 2222, `worth(u, last.a, legs[0
 the same shape where the scale said is not the leg's; it needs a small market scale to pass 64 bits. Tests: the two
 statements above, through `candidates` and `made_of`, read without a panic.
 
+**Fixed** (11 December 2026, the corrections of review IR25).
+
+- **The model.** `took_at`, `took_out_at`, `took_cut_at` and `step_after`, and so `after_of` and `after_of_kind`, by the
+  engine's arithmetic: `None` where a number passes 64 bits (`cut_piece_checked` beside `cut_piece`); `part_pays` and
+  `out_pays` without a panic. The 249 walk's piece (`Either::mark_next_at`, which `mark_next_cut` calls, and
+  `legs_mark_next_scripted`) by `worth_checked`.
+- **The loop, the Indexer and `statement apply`.** The walk reads each spent object under `unpanicked`
+  (`read_chain`): a panic is an alarm and the object is moved aside to `spent/`, read no more; a spent statement of the
+  183 form whose spender made an output not rebuilt (its position after past 64 bits among them) is moved aside the
+  same, with its alarm, since what it made hangs on the statement and the transaction alone. The Indexer reads each
+  spent object's `candidates` under it (`bsync`): what it made is left unread and said in the line, and the object goes
+  to `spent/` as every spent one. `statement apply` reads the position after under it: a warning, and the statement
+  applied as stated.
+- **Is such a statement one a script takes?** Taken, yes; failing at its apply, no. On the 183 form `KpfBiState`
+  computes the position after of every statement that has one (a withdrawal, a part, a leg out, a step) itself, by the
+  engine's arithmetic, of the units and the scale said, and takes none past 64 bits; `KpfStmtApply` pays the outputs as
+  stated. The model's position after passed 64 bits on numbers no script computes: a close's (a close has none: the
+  model computed a withdrawal's of it, for the walk's candidates) and a leg out's piece of the leg's own size and scale
+  (the script's is of the units and the scale said: the review's 46 KAS). On the 249 form the apply computes the move
+  from the leg's own size and scale at the row's price: a price far past the leg's limit fails it (2^62 does), as the
+  model's mark now has no position after there; such a statement is wrong at its row, and one that stood unapplied is
+  given back at its grid step (`KpfBiApplyWithdrawBehind.back`, the stater paying). No state or apply script is changed
+  for it.
+- **Tests.** `auditIR25_dead`'s `ir25_2_the_position_after_of_any_number` (the review's two statements taken by
+  `KpfBiState`, their position after none, no panic; every statement of review IR24's sweep on both forms judged at its
+  own prices and its position after computed); `kpf-cli`'s
+  `bwatch::tests::ir25_2_a_statement_past_64_bits_is_read_without_a_panic` (B's close of a gain of 2^63 - 2 and B's own
+  dispute of it read by `made_of`: the point disputed made, no panic).
+
 ## IR25-3 (medium, outside the fixes): the 249 whole refusal reads units and a scale no row holds
 
 **Path (r).** `KpfBiAnswerCloseBehind` (one leg) answers a liquidation's whole refusal from the leg's units and scale as
@@ -205,6 +272,16 @@ side cannot close, part or mark. The loop loses nothing.
 1 is row 1's to answer. The paper's "a scale or a cut said past 64 bits is refused at the statement" should be
 narrowed to a part, a step and a leg out.
 
+**Fixed** (11 December 2026, the corrections of review IR25). `KpfBiAnswerCloseBehind` reads the units and the scale
+said only of a trace found right so far (`v` times `ok`, after 237-241 and the rule of the kind); its row too only where
+its chain is the position's (IR25-1). The model's `Either::close_end_made` the same, with the three conditions the
+script's `ok` holds there that the twin did not count (the stater the other side's key, the side in the position, the
+side below its maintenance less the tolerance). 3,819 to 3,823 bytes, 122 deep as before. The paper's "a scale or a cut
+said past 64 bits is refused at the statement" is narrowed to a part, a step and a leg out (`docs/DESIGN-LEG-OUT.md`,
+the corrections of review IR24 and IR25). Test: `auditIR25_dead`'s
+`ir25_3_the_whole_refusal_reads_no_unit_of_a_trace_found_wrong` (the sequence above: taken, its end WRONG at point 0 in
+the model and at the engine).
+
 ## IR25-4 (note): what the new tests reach
 
 - `ir24_1_the_model_judges_every_number_without_a_panic` makes `end_judged`, `end_right`, the state refusals and
@@ -216,12 +293,29 @@ narrowed to a part, a step and a leg out.
 - No test has a dead end whose trace is not the position's (IR25-1). `kpf-cli`'s test runs `judged` and `unpanicked`
   alone, not the dispute and answer of a dead end, nor the walk.
 
+**Fixed** (11 December 2026). `auditIR25_dead` calls `after_of_kind` (and the 249 walk's `mark_next_cut`,
+`step_next_at`, `legs_step_next`, `legs_mark_next_tk`) on the review's two statements and on every statement of review
+IR24's sweep, and judges each at its own prices as `judged` does, holding every row `wrong_row` names to one the
+position's chains or the seed open (`ir25_2_the_position_after_of_any_number`); `ir25_4_the_scale_check_alone_refuses`
+pins the scale check by a case it alone refuses: a step of each state script cutting one unit (its piece nothing at both
+scales, its outputs the same) said at `SCALE_MAX` (taken) and at `SCALE_MAX` + 1 (refused, the model naming the scale).
+`kpf-cli`'s `ir25_1_a_trace_not_the_positions_is_disputed_where_it_is_answered` (`bwatch`, and its twin of the 249 form
+in `bwatch::either`, a close of a made-up row behind a reserve) runs the review's statement through the loop's dispute
+flow: judged at point 0, its answer built first and the dispute of point 0 and that answer taken by the engine; the
+row the model named before not disputed (its answer not built), and of an end no verdict answers point 0 instead.
+`ir25_2_a_statement_past_64_bits_is_read_without_a_panic` reads a spent statement through `made_of`.
+
 ## IR25-5 (note): `unpanicked`'s reach
 
 `bwatch.rs` 1219-1221 says a panic in judging is caught "never a round stopped on a peer's statement", and the commit
 says "so that no peer's statement stops a round". Only `judged` (both forms) and the end checks of the disputed-point
 duties are wrapped; the walk is not (IR25-2). A panic it catches leaves the statement undisputed every round until its
 last time, with an alarm each round: a backstop, not a verdict.
+
+**Fixed** (11 December 2026). `unpanicked` says the panic alone, and its doc names what it wraps and what each caller
+does with a panic: the judging of a statement (`judged`, both forms, said by `judging_failed`) and the end checks of a
+disputed point's duties, the walk (`made_of` in `read_chain`, the object moved aside), the Indexer's `candidates`
+(`bsync`) and `statement apply`'s position after: a backstop, not a verdict.
 
 ## The questions, checked
 

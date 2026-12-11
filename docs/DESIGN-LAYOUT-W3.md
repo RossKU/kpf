@@ -2066,7 +2066,9 @@ Found in the build, each closed in the paper first and then in the scripts:
   `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` hold the scale said to 1 to `SCALE_MAX` and the cut to
   above nothing wherever a piece is read (`KpfBiState` 4,068 bytes, `KpfBiStateBehind` 4,546, `KpfBiStateLegsBehind`
   4,789; the deepest stacks as before); a statement whose forged row passes 64 bits in an end is answered WRONG at that
-  row, which the model names and the loop answers (`docs/DESIGN-LEG-OUT.md`, "The corrections of review IR24").
+  row, which the model names and the loop answers (`docs/DESIGN-LEG-OUT.md`, "The corrections of review IR24"), where
+  the trace is the position's; of a trace whose last row is not, the ends read no number and point 0 is WRONG ("The
+  corrections of review IR25" there).
 
 Open, low:
 
