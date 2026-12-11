@@ -232,7 +232,7 @@ fn holds_a_false_claim_disputed_in_time_costs_its_underwriter_the_bond() {
     let Settlement::Restore { part, value, defender, disputer, .. } = s else { panic!() };
     assert_eq!((part.bl, part.bs, part.long_key, part.short_key), (lp.s.bl, lp.s.bs, lp.s.long_key, lp.s.short_key));
     assert_eq!(value, lp.value as i64);
-    assert_eq!((defender, disputer), (480 * KAS, 120 * KAS));
+    assert_eq!((defender, disputer), (lw.s.bond - lw.s.bond / 5, lw.s.bond / 5), "80 % of the bond to the long, 20 % to the disputer");
 }
 
 /// A claim wrong by less than the tolerance g neither liquidates a healthy pair nor pays a closer more than fair, when g
@@ -341,7 +341,7 @@ fn holds_a_freeze_by_void_claims_is_once_per_part_per_term() {
     let (t, s) = finalize_tx(&lw, 950, 200);
     must("void", &t);
     let Settlement::Restore { part, defender, proposer, .. } = s else { panic!("void") };
-    assert_eq!((defender, proposer), (0, 600 * KAS), "the bond back to the underwriter");
+    assert_eq!((defender, proposer), (lw.s.m.void_fee(lw.s.bond), lw.s.bond - lw.s.m.void_fee(lw.s.bond)), "the void fee to the defender, the rest of the bond back to the underwriter (review 12)");
     let back = live(&t, 1, 1_150, &part);
     refused("a second freeze of the restored part", &propose_tx(&back, &liq(L, FALSE_P, 1_150), &uw_kp(), None).0, 0);
 }

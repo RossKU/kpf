@@ -292,7 +292,7 @@ fn r10_bounded_a_cure_after_the_expiry_needs_the_finalize_withheld_for_a_whole_s
     let (ft, s) = finalize_tx(&lw, 1_000, 200);
     must("the finalize from 1,200", &ft);
     let Settlement::Restore { defender, proposer, .. } = s else { panic!("{s:?}") };
-    assert_eq!((defender, proposer), (0, lw.s.bond), "void: the part is restored and the bond goes back to the underwriter (review 11)");
+    assert_eq!((defender, proposer), (lw.s.m.void_fee(lw.s.bond), lw.s.bond - lw.s.m.void_fee(lw.s.bond)), "void: the part is restored, the void fee to the defender and the rest of the bond back to the underwriter (reviews 11, 12)");
     // The latest valid claim: P = 900, finalizable from 1,100 = X - step.
     let lw = proposed(&lp, &ClaimSpec { kind: LIQ, side: L, n: lp.s.size, p, t0: 900, lock: 900 }, 900);
     assert!(lw.s.valid_at(900) && !lw.s.valid_at(901));
@@ -602,6 +602,9 @@ mod live {
         m.p.challenge_daa = 1_200;
         m.p.idle_daa = 3_000;
         m.p.quiet_daa = 100;
+        // The live runs' market had a bond of 10 % (sigmaBps 1,000); since review 12 that is 10 % of the take, which on
+        // these 1-KAS parts is below the 1 KAS floor, so every bond of the replay is the floor, as in the runs.
+        m.p.sigma_bps = 1_000;
         assert!(m.check().is_ok());
         m
     }
@@ -1652,7 +1655,7 @@ impl Walk {
                     self.count(if mode == 1 { "upheld by YES, pool with a loser closed" } else { "late contest ignored, pool closed" });
                 }
                 (_, Settlement::Restore { defender, disputer, .. }) => {
-                    assert_eq!((*defender, *disputer), (0, 0), "an upheld but void claim's bond goes back to its proposer (review 11)");
+                    assert_eq!((*defender, *disputer), (pw.m.void_fee(pw.bond), 0), "an upheld but void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                     self.count("upheld but void, restored");
                 }
                 (_, Settlement::Close { .. }) => panic!("a liquidation settled as a close"),
@@ -1705,7 +1708,7 @@ impl Walk {
                 self.pairs.push(WP { lp: live(&ft, 1, self.now, &part), ..w });
             }
             Settlement::Restore { part, defender, .. } => {
-                assert_eq!(defender, 0, "a void claim's bond goes back to its proposer (review 11)");
+                assert_eq!(defender, pw.m.void_fee(pw.bond), "a void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                 self.count("void claim restored");
                 self.pairs.push(WP { lp: live(&ft, 1, self.now, &part), ..w });
             }

@@ -1805,3 +1805,367 @@ and one below its maintenance (372); the short-window walk, 8 seeds x 400 steps,
 3. **The 2-minute window.** Contest landing times under load (a contest accepted at `P + W` is ignored): what share of
    false claims an honest watcher can no longer stop when blocks are full for 2 minutes, which costs far less than the
    hour a delay attack on a claim needs.
+
+## 30. Changes after review 12
+
+Review 12 (`docs/audit/REVIEW-12.md`) found no critical flaw and confirmed that the covenant rules of section 29 hold.
+What did not hold were the economics of an optimistic claim: a false claim was a winning bet unless it was contested
+with probability above 80 to 90 % (R12-F1, High), a loser could buy a judge round with a false close (F4) or keep its
+part unliquidatable across the expiry (F5), a lone contester took an undefended true claim's bond (F2), the counterparty
+held a party's close with an amend a minute (F3), a contest used up an aged stake for a week while the attacker re-posted
+every round (F6), a late contest delayed a true claim for its fees (F7), and a void liquidation froze a pair for free
+(F8). The shipped tools could not see a claim against their own user at all.
+
+The method is review 11's: the invariants first (30.1), a walk that checks them with hostile steps on (`claimwalk`, in
+`econ_walk_tests.rs`), run on the old templates to reproduce the findings (30.2), then the rules (30.3), each accepted
+only when the walk holds. The new dimension the review named is part of the walk: watchers that are absent with a
+seeded probability, stakes that a contest really uses up, disputes that are or are not defended, extreme quotes, true
+claims contested falsely, claims and disputes pending across other steps and across the expiry, and the exit probe at
+the pair's real age, raced by the counterparty.
+
+### 30.1 The economic invariants
+
+Notation as in 29.1. A claim's **take** is the most it can move, over every feed price, from the parties who did not
+sign it, if it stands; its **stake at risk** is what its claimant loses if it is refuted. A market's `kappa` is
+`10^4 / sigmaBps` (the bond is `sigma` of the take, 30.3).
+
+- **E-liar.** For every claim type (a party's close of either side, whole or partial; the underwriter's liquidation of
+  either side) and every pair state it can be made from, `take <= kappa x stake at risk`. Then a liar whose claim is
+  contested with probability `pi` expects `(1 - pi) take - pi stake <= stake ((1 - pi) kappa - pi)`, negative whenever
+  `pi > kappa / (1 + kappa)`. The testnet default is `kappa` = 1: a lie loses on average whenever it is contested more
+  often than not. The walk checks the take over the feed's whole range (both ends of the pair's range) and at the walk's
+  feed, and the liars' realized net per claim type over the whole run (with watchers absent at a seeded rate).
+- **E-false-contest.** A false contest of a true claim is a bet too: its gain if nobody defends the claim (the bond, to
+  a contester that is also the bound party) is at most `kappa` times its loss if the claim is defended (its opening stake,
+  forfeited to the pool). It is a losing bet whenever the claim is defended with probability above `kappa / (1 + kappa)`
+  of that ratio; with the opening at least `mu` times the bond, above `1 / (1 + mu)` = 44.4 %. *What no rule gives*: an
+  undefended true claim and an undefended false one are the same transaction graph, so a lone contester that puts up the
+  stake can always refute an undefended true claim; the rule makes it risk more than it can win, and the claimant's
+  defence (its own aged stake or a staking service's) is the protection. The literal wish of the review ("an undefended
+  true claim must not lose its proposer's bond to the contester alone") is met in this sense only: the contester alone
+  must put up `mu` times the bond, and a defence takes it.
+- **E-delay.** What a party about to lose can buy in time has a stated bound and a stated price: a pending false close
+  racing a due liquidation buys at most one judge round per bond, and its bond is at least the loser's value at its
+  trigger, more than the value the liquidation takes; a false close pending across the expiry keeps the loser's
+  residual (the restored part cannot be renewed or liquidated, 30.5) at the same price; no entry of the counterparty
+  delays a party's close by any time; a late contest delays nothing; a void liquidation costs its proposer the void fee,
+  paid to the party it froze. Nobody keeps a liquidatable side alive, or a close blocked, without paying the bond (a
+  claim) or the opening stake (a defended contest) again for every round.
+- **E-stake.** Honest contesting capacity is not exhausted faster than the attacker pays: what a victim loses because
+  its aged stakes are used up is at most what the attackers paid it for the contests that used them up. A stake that
+  contested and won comes back as a fresh UTXO (its age restarts: 30.3 shows why carrying the age forges it), so the
+  invariant holds through the bond, not through the stake's age: each refuted claim pays the victim its whole bond, at
+  least the take of the next one.
+- **E-exit** (29.1) at the real age: a party's own close at the feed is valid on the pair UTXO as it is, whatever its
+  age and whatever the counterparty did a block before. E-party, E-claim (29.1) and I-order, I-winner, I-uw, I-staker
+  (28.1) stay, with one change to E-claim: a void liquidation costs its honest proposer the void fee (0.1 KAS on testnet).
+
+The claim walk (`crates/kpf-tests/tests/claimwalk/mod.rs`, run by `econ_walk_tests`): the testnet market
+(`OMarket::testnet`: W 1,200 DAA, quiet 600, rounds of 432,000, stake age 6,048,000, mu 1.25), gold-like pairs written by
+a genesis (0.05 to 0.25 oz at the feed, 5x to 20x a side, the cover 1 to 1.5 times the range; an eighth of them opened
+with the long already below maintenance), a feed at 80 % a year with jumps, steps of one to six hours (400 steps are
+about two months, so a 7-day stake age matters). Each party watches its own pairs, present with a seeded probability of
+50 to 95 %, with three stakes of 5,000 to 15,000 KAS and one of the market's least stake (100 KAS); a watching service
+(six stakes of 30,000 KAS) steps in now and then; the underwriter holds six stakes of 30,000 KAS for its own defence.
+Steps: a party's true close at the feed, its false close at the extreme (the price that pays it the whole range) or just
+outside g of the feed, the underwriter's true liquidation or a false one, a counterparty's amend, the exit probe raced by
+an amend at the same DAA. A false claim is contested by the bound party's watcher if it is present and holds a stake that
+counts (aged before the claim, at least the contest bar), else by the service, else it stands. A true claim is contested
+falsely by the party it binds now and then (in time, or late at P + W), and defended by its claimant with the walk's
+probability if its aged stakes reach the bar. Disputes stay open across steps until their round closes; then the claim is
+finalized and the pool settles, the winners' stakes coming back as fresh UTXOs. Four self-contained scenarios per walk at
+random times: a loser's false close racing its due liquidation (R12-F4), a false close in the last round before an
+unrenewed expiry (R12-F5), up to six false closes at the extreme against one victim with one to three aged stakes,
+re-proposed on every restored part (R12-F6), a liquidation delayed one DAA past its last valid landing (R12-F8). The walk
+detects the contest bar of 30.3 by probing it once, so the same file runs on the old templates.
+
+### 30.2 What the walk found on the old templates
+
+Run on the templates of `8218f4d` (20 seeds x 400 steps, the same file), 5,722 violations:
+
+| Invariant | Violations | What |
+|---|---|---|
+| E-liar | 3,550 | every claim type could take up to 10 times its bond over the feed's range (the bond was 10 % of the cover); at the walk's feed a false close at the extreme took up to 9.99 times its bond, a false liquidation 6.99 times. **R12-F1**, and the same ratio for the underwriter's liquidation |
+| E-liar (realized) | 1 | false closes at the extreme paid over the run: 181 of 782 stood (absent watchers and used-up stakes), +46,878.97 KAS net for the liars. **R12-F1** |
+| E-false-contest | 89 | a false contest of a true close (53) or a true liquidation (36) with the market's least stake (100 KAS) won the bond if nobody defended (up to 802 KAS). **R12-F2** |
+| E-delay | 390 | a loser's false close racing its due liquidation: the bond (at most 1,202.80 KAS) below the loser's value at the feed (up to 1,103.67 KAS; 201,022.76 KAS in all against 143,473.13 KAS of bonds). **R12-F4** |
+| E-delay | 367 | a false close across the expiry: the restored part unliquidatable, the loser's value kept (up to 1,359.29 KAS) above the bond. **R12-F5** |
+| E-delay | 534 | the counterparty's amend at the same DAA made the party's close wait another 60 s, which it can repeat every 60 s. **R12-F3** |
+| E-exit | 28 | a party's own close at the feed refused on a pair UTXO younger than the quiet time (after the counterparty's entry or a restore). **R12-F3** |
+| E-delay | 68 | a late contest at P + W delayed a true close (38) or a true liquidation (30) by a judge round. **R12-F7** |
+| E-delay | 239 | a void liquidation froze and unlisted the part for W and returned its whole bond. **R12-F8** |
+| E-stake | 456 | repeated false closes: once the victim's one to three aged stakes were used up, the next close took more than the attackers had paid it (the attacker's net up to +2,681.69 KAS). **R12-F6** |
+
+Every finding of the review, F1 to F8, is reproduced; nothing else fails. The liars' realized net was positive only for
+false closes at the extreme: near-feed false closes take little (-72,017.79 KAS net) and the walk's false liquidations
+were contested often enough (-7,929.36 KAS), which is the point of E-liar: whether a lie pays depends on the contest
+probability, and the old bond made it pay below 80 to 90 %.
+
+### 30.3 The rules
+
+Each rule was designed against the invariants, then attacked in this note before it was coded; where the review offered
+options they were weighed by E-liar, E-delay and E-stake, preferring value already locked over new capital and removing
+a freedom over adding a bound.
+
+**R12-F1, F4, F5: the bond is sized to the take** (`KpfPairO.propose`). `B = max(bondMin, 0.02 KAS, ceil(take x
+sigmaBps / 10^4))` (split product, no overflow), the take being what the claim can move from the parties who did not sign
+it: a liquidation's loser loses at most its whole side, so the part, `q(n, bs - bl) + carrier`; a close pays the closer
+at its close price `c` (the quote moved by g against it, clamped to the range), so the other party loses at most that
+payout and the payout floor, `q(n, c - bl) + 0.02 KAS` for the long, `q(n, bs - c) + 0.02 KAS` for the short. `sigmaBps`
+keeps its bounds (0 to 10^4) and changes meaning, from a share of the cover to a share of the take: `kappa = 10^4 /
+sigmaBps`, the testnet default `sigmaBps` = 10,000 (kappa 1). The options weighed:
+
+- *A refuted claim forfeits the claimant's own side as well as the bond.* Its stake at risk is the bond plus the
+  claimant's value at the feed, and the worst case of E-liar is a claimant worth nothing at the feed (a loser racing its
+  liquidation, R12-F4): there the forfeiture adds nothing, so the bond must still cover the whole take. And it makes a
+  false contest of a true claim win the claimant's whole side (R12-F2 much worse). Rejected.
+- *The bond sized to the take, as a function of what the pair can prove.* The pair proves nothing about the feed; the
+  only bound on the take a covenant can compute is the claim's own payout (a close) or the part (a liquidation). Taken.
+  A close at its own bound posts the minimum (it takes nothing); a close at the extreme posts the range; an honest close
+  at the feed posts its own payout.
+- *A longer contest window for closes, or one stepped by the amount.* A window prices nothing: a lie that stands after
+  hours is as profitable as one that stands after minutes, and a window keyed to the amount is shrunk by splitting.
+  Rejected (the founder's stepped windows remain possible later, keyed to the take, which no split shrinks).
+- *A due liquidation taking precedence over a pending close* (a liquidation that replaces a pending close). It needs the
+  whole liquidation logic (fee, cure and forfeit bounds) in `KpfPendingO`, and a close true at its P and a liquidation
+  true at a later P can both be true; the precedence would let an underwriter cancel a true close (review 11's veto,
+  back). With the bond at the take the race is a loss for the loser (below), so it is not needed. Rejected.
+- *A refuted or pending claim never changing whether the part can be renewed or liquidated.* A pending part is not a
+  pair (no renewal reads it) and the restored part's UTXO is younger than the expiry (renewal refused, review 9), so the
+  restored part would have to carry the claim's P in its state, which the precomputed restore hash cannot (P is not
+  known at propose). Rejected; the bond prices it (E-delay) and `kpf renew` warns in the last round.
+
+Attacked before coding:
+- *Splitting a claim to shrink its bond*: each piece posts its own take; ten pieces post at least the whole's bond (the
+  payout floor is counted per piece). Asserted (`r12_holds_a_partial_close_keeps_the_part_floor`).
+- *A quote beyond the range* (a long at twice bs, a short at 1 sompi): the close price is clamped to the range, so the
+  take and the bond are the range; one sompi more pays nothing more.
+- *The pair's excess over its floor*: a close leaves it with the long (as the short's payout is fixed) or the short; a
+  liquidation's take is the part's floor, so the excess (rounding of renewals and takes, sompi in practice) is the
+  residual of E-liar for liquidations, stated in 30.5.
+- *R12-F4, the race*: the loser's lowest acceptable close price `c` satisfies `c (1 - m) >= bl`, so its take, and its
+  bond at kappa 1, is at least `q(n, bl m / (1 - m))`, the loser's value at its trigger, more than its value at any feed
+  below the trigger (what the liquidation takes). A refuted race costs the loser more than the round can keep for it
+  (`r12_holds_a_false_close_racing_a_due_liquidation_costs_more_than_the_delay_is_worth`: -102.25 KAS from the trigger
+  at 80 % a year, the worst case of the review), and an uncontested one is an ordinary false close (break-even at most
+  50 %).
+- *R12-F5, across the expiry*: the same bound; the loser keeps at most its residual and the other party's close spread,
+  337.70 KAS on the gold pair, for a bond of 378.97 KAS.
+- *The honest closer's capital*: its own payout at the close price, for W. It is the value it is about to receive; the
+  tools say so before it signs (`oracle-close`), and a funder other than the closer is refused unless it says it pays
+  the bond (R12-N3).
+
+**R12-F2: the bond is the claim's first YES weight** (`KpfPendingO.contest`). The opening stake must outweigh the bond by
+mu: `value >= ceil(mu x B)` (split product, the judge block's `muBps`). The options weighed:
+
+- *The bond counts on YES inside the judge* (KpfStake's tally starting at `yes = B`): the same bar at the opening, but a
+  change of the judge's template, its payouts (the bond has no receipt, so the pool's arithmetic would have to exclude
+  it) and every stand-in; it buys nothing over the bar at the opening, since later rounds escalate from the opening
+  either way. Rejected.
+- *An undefended refutation does not pay the contester* (the bond burned, or returned): a liar's undefended false claim
+  and an honest undefended one are the same graph, so returning the bond breaks E-liar and burning it lets anyone
+  destroy an honest closer's bond for the fees. Rejected.
+- *A contest bond posted beside the stake* (fresh KAS equal to B, paid to the claimant when the claim is upheld): it
+  also prices R12-F7, but a contest delayed past the window by full blocks (which a liar can buy) would then cost an
+  honest watcher the bond, and every outcome of the pending part needs a third payout (claimant, other party,
+  contester). Rejected for this round; noted in 30.6.
+- *The opening must outweigh the bond by mu*: taken. One line in the claim's contest entry; the judge is unchanged.
+
+Attacked: the lead and round logic of `KpfStake` is unchanged (the bar only sets the least first NO weight), so the
+capture condition of DESIGN-ORACLE-2 (honest participating aged stake `p_h (1 - f) >= mu f`, `f*` = 44 %) and its
+numbers hold; under a captured judge, blocking a true claim (O2 attack 13) now needs `mu x B` of aged stake at risk per
+claim instead of the least stake. A defence needs `mu` times the opening, at least `mu^2 x B` (1.5625 B), aged before
+the claim: the claimant's own or a staking service's, which earns the false contester's stake less the burn
+(`(1 - phi) mu B`, 1.125 B). A contester that splits its stake cannot open (one opening input), and deposits after the
+opening are the judge's as before.
+
+**R12-F3: a party's close needs no quiet time** (`KpfPairO.propose` kind 1: `quiet()` removed; the tools commit no
+sequence). One side's entries no longer delay the other side's exit: when the counterparty's amend lands first, the
+closer re-signs on the amended pair at once, and the counterparty's next amend must wait the quiet time. A per-side
+quiet clock was weighed (two clocks in the pair state, every entry writing its own): it keeps a freedom the close does
+not need. Attacked: the quiet time protected the underwriter's signed claim (it commits to the pair's outpoint) from a
+party that respends the pair every block; a close is a claim with a bond, so a party that respends the pair by closing
+pays a bond each time, and a loser racing a liquidation right after a restore pays it again (R12-F4's price). The quiet
+time stays on every other party entry.
+
+**R12-F6: no rule; the bond carries E-stake.** Carrying a stake's age through a won dispute (a field in the free stake
+`KpfStake.settle` writes, trusted by `open` and `deposit`) was designed and attacked: a free stake is a P2SH output that
+anyone can write with any state (no family script runs when one is created), and so is a receipt or a pool under a
+genesis id, so a carried age is forged by writing a free stake whose field says it is old; no exact datum (a UTXO's own
+DAA score) can bound the field from below. A stake lineage under one judge covenant id would authenticate it but needs a
+registry of markets the family does not have. Rejected; E-stake holds through R12-F1 instead: each refuted false claim
+pays the victim the whole bond (as the defender and, if it opened, as the disputer), at least the take of the next false
+claim, so an attacker that uses up k aged stakes has paid at least `k x B >= k x take` for one claim that stands
+(`r12_holds_an_attacker_pays_more_than_it_takes_while_stakes_regain_their_age`). Contest capacity is still a count of
+aged UTXOs of at least the bar, each used for `ageDaa + roundDaa` (7.5 days); 30.7 says what a watcher must hold.
+
+**R12-F7: a late contest delays nothing** (`KpfPendingO.finalize`). A contested part whose own UTXO (the contest's
+acceptance, exact) is at least `P + W` is finalized at once, as if uncontested (settled, or restored if void), and leaves
+a husk: an output of the claim's id with the contested state's own script and at least 0.02 KAS (the tools fund 0.025
+KAS), which the dispute's resolution needs (it delivers the verdict to an input whose script hash its opening recorded).
+`finalize` refuses any part worth less than its bond plus 0.02 KAS, so the husk, decided or not, pays nothing; its
+dispute resolves a round later and the late contester's stake comes back from its pool. A price on the late contester
+was weighed (its stake or a contest bond to the claimant): a contest that lands late because blocks were full is an
+honest watcher's bad luck the liar can buy, so it is not punished (as review 11 stopped punishing a late honest claim).
+Attacked: a timely contest cannot be finalized this way (its acceptance is below `P + W`, asserted); two husks cannot be
+written (the id's outputs are counted exactly); a husk cannot be cured, contested again or finalized (status and value).
+
+**R12-F8: a void liquidation pays the party it froze** (`KpfPendingO.restorePaying`). The void fee `max(keeperFeeMin,
+0.02 KAS)`, at most the bond, goes to the defender at output `M - 1 - i` and the rest of the bond back to the
+underwriter at `i`. On testnet 0.1 KAS, which covers the defender's two relistings (0.033 KAS each). Removing the void
+was weighed: it exists because a liquidation landing late must not settle across the expiry (R10-F2), so it can only be
+priced. E-claim changes accordingly: an honest liquidation delayed across its last valid landing costs its proposer the
+void fee.
+
+**Notes.** R12-N1: `oracle-watch` judges a claim with the feed at P (`--feed-at-p`) and at t0 (`--feed-at-t0`), the feed
+now (`--feed-price`) standing in only when they are not given (and it says so); the CONTEST NOW hint names `--claim-tx`
+or the discovered transaction, and the stake the bar needs. R12-N2: the rule's text everywhere (the feed template, the
+tools' `two_moment_rule`) maps t0 to the timestamp of the last block at or before its DAA score and P to the timestamp of
+the block that accepted the claim, and makes a claim false at a moment with no feed value (before the series, or in a gap
+longer than its interval). R12-N3: `kpf oracle-revoke --tx CLAIM` spends a signed claim's funding inputs back to the
+funder at ten times the least fee rate (a claim that has not landed can be revoked; a stale one released late is judged
+at its P), and `oracle-close` refuses a funder other than the closer unless `--funder-pays-bond` says it gives the bond
+away.
+
+**The discovery** (R12-F1, F2, the part that needs no chain follower). `claim_of_spend` (`oracle_build`) reads a claim
+from the transaction that spent a watched pair: the pair input ran `KpfPairO.propose` (its dispatch tag and the pair's
+own redeem script), its arguments (n, kind, side, price, t0, the output) are read from the signature script, the pair
+state writes exactly one pending part for them (`pending_of`, its maker this input), which must be the output named, and
+its birth must trace (`trace_claim`). `dispute_of_contest` reads a dispute from the transaction that contested a watched
+claim: the claim input ran `KpfPendingO.contest(u, d)`, the opener input `u` ran `KpfStake.open` with a free stake whose
+state its redeem script carries, and the contested part, the receipt and the dispute rebuilt from them (P being the
+claim UTXO's DAA) must be the transaction's outputs. `kpf oracle-watch --spent-by TX|BLOCK` uses both: a claim against
+the user found in the transaction that spent its pair is CONTEST NOW (exit code 3) with its deadline when it is not
+within g of the feed at both moments, and a contest of the user's own claim is DEFEND NOW (exit code 3) with the YES
+deposit it needs and the round's end; a block's `daaScore` gives P (a lower bound: the accepting chain block's score is
+at least it), else the node gives it by the derived output's address. `contest --pair P --claim-tx TX` and `deposit
+--pending W --opening TX` build from the same input. What finds the transaction in the first place is a chain follower
+(30.7).
+
+### 30.4 The numbers on the gold pair, before and after
+
+The gold pair (0.1 oz at 80,000 KAS, 10x a side, cover rate 20,000, testnet defaults; `audit12_tests`):
+
+| | Before (review 12) | After |
+|---|---|---|
+| bond of an honest close at the feed (posted for W, 2 minutes; back with the payout) | 200 KAS | 760.02 KAS |
+| bond of a false close at the extreme | 200 KAS | 1,600.02 KAS |
+| bond of a liquidation (honest or not; posted by the underwriter for W) | 200 KAS | 1,600.20 KAS |
+| take of a false close at the extreme, at the feed / over the range | 800 / 1,600 KAS | 800 / 1,600 KAS |
+| break-even contest probability, false close at the extreme | 80.0 % | 33.3 % at the feed, 50 % at most (kappa 1) |
+| break-even contest probability, false liquidation (feed 80,000, claimed 75,000) | 80.0 % | 33.3 % at the feed, 50 % at most |
+| the liar's expected gain at a 50 % contest probability, false close at the extreme | +300 KAS | -400.01 KAS |
+| least aged stake to contest a false close at the extreme / a liquidation / an honest close | 100 / 100 / 100 KAS | 2,000.03 / 2,000.25 / 950.03 KAS |
+| a false contest of an honest close: gain if undefended / loss if defended | 200 / 100 KAS | 760.02 / 950.03 KAS |
+| break-even defence probability of that false contest | 66.7 % | 44.4 % |
+| the defence of an honest close against the least false contest (aged YES stake, for a round) | 125 KAS | 1,187.54 KAS |
+| R12-F4: the loser's race, net of its bond contested for sure (80 % a year, from the trigger) | +76.72 KAS | -102.25 KAS |
+| R12-F5: across the expiry, the loser's net contested for sure | +137.70 KAS | -41.27 KAS |
+| R12-F3: what the counterparty's amends delay a close | for ever (47.52 KAS a day) | nothing |
+| R12-F6: the attacker's net after k refuted false closes at the extreme and one that stands | 800 - 200 k KAS | 800 - 1,600.02 k KAS |
+| R12-F7: what a late contest delays a true close | 12 h | nothing |
+| R12-F8: what a void liquidation pays the frozen party | 0 | 0.1 KAS |
+
+What an honest party now locks up, on the gold pair: to close, its own payout at the close price (760.02 KAS) for 2
+minutes, returned with the payout; if its close is contested falsely, the same bond for a judge round (12 hours) and a
+defence of at least 1.25 times the contester's stake (1,187.54 KAS against the least contest), aged 7 days before the
+close, for the round (or a staking service's). To protect its side, a watcher with an aged stake UTXO of at least 2,000.03
+KAS per claim it may have to contest at once (a false close at the extreme against it), used for 7.5 days per contest,
+and the fee. The underwriter: 1,600.20 KAS per liquidation for 2 minutes, and its own defence against a false contest
+(at least 2,500.32 KAS aged against the least contest).
+
+The claim walk after the fix (20 seeds x 400 steps, the same file): 6,708 invariant checks (E-liar 3,689, E-delay 1,707,
+E-exit 559, E-stake 530, E-false-contest 218, five realized-net checks), no violation. The largest take / stake at risk
+per claim type, over the feed's range and at the walk's feed, against kappa 1:
+
+| Claim type | Claims | Over the range | At the feed |
+|---|---|---|---|
+| a party's true close | 866 | 1.000 | 0.000 |
+| a party's false close at the extreme | 766 | 1.000 | 1.000 |
+| a party's false close near the feed | 343 | 1.000 | 0.120 |
+| the underwriter's true liquidation | 619 | 1.000 | 0.420 |
+| the underwriter's false liquidation | 186 | 1.000 | 0.796 |
+| a loser's false close racing its due liquidation | 473 | 1.000 | 0.432 |
+| a loser's false close across the expiry | 436 | 1.000 | 0.432 |
+
+The liars' realized net, with watchers absent at 5 to 50 % and stakes used up: false closes at the extreme 214 of 766
+stood, -967,900.68 KAS net; near the feed -358,566.05 KAS; false liquidations 43 of 186 stood, -242,604.05 KAS. False
+contests of true claims: 218, gaining at most 5,221.30 KAS if undefended against losses of at least 1.25 times that if
+defended (77 went undefended and took 124,831.27 KAS of bonds in all: the residual of 30.1). Races: the bond at least
+the loser's value at the feed every time (at most 1,120.99 KAS kept against bonds up to 1,398.65 KAS). Exhaustion: in
+479 runs the victim's stakes ran out after at most three refuted closes, and the attacker's net was never positive.
+Every exit at the real age landed, and every one raced by the counterparty's amend landed at once on the amended pair;
+every void liquidation paid the defender 0.1 KAS. Run time 118 s for the three walks of the file.
+
+### 30.5 What it gives up
+
+- **Capital.** Bonds are the take: an honest close posts its own payout (3.8 times the old bond on the gold pair), a
+  liquidation the part (8 times), each for W (2 minutes) or a judge round when contested. A contest needs an aged stake of
+  1.25 times the bond in one UTXO (20 times the old least stake against a false close at the extreme), used for 7.5
+  days. A party that cannot hold that much aged stake needs a watching service that does; a market can choose a larger
+  kappa (smaller bonds and bars, a higher break-even), and the wallet warns above 1.
+- **The undefended true claim.** A false contest that nobody answers still refutes a true claim and takes its bond; the
+  contester risks 1.25 times what it wins, and the claimant must defend (30.1).
+- **A carried stake age.** Not given (30.3): a contest still uses up its stake for 7.5 days.
+- **Renewal or liquidation of a part restored after its expiry.** Still none (review 9's rule); the false close that
+  caused it costs more than it keeps.
+- **The quiet time of a close.** A party may close at once after any change of the pair, including right after a
+  restore, racing the underwriter's liquidation; each race costs a bond of at least the loser's value at its trigger.
+- **E-claim, slightly.** A void liquidation costs its honest proposer 0.1 KAS.
+- **The liquidation's take** is the part's floor: a pair holding more than its floor (rounding) can lose that excess to
+  an uncontested false liquidation beyond `kappa x B` (sompi in practice).
+- **The engine fixtures' market** (`oraclekit::omarket`) has `sigmaBps` 100 (kappa 100) so that its 100 KAS test stakes
+  still outweigh a claim's bond by mu; the economics are the claim walk's, on the testnet defaults. The economic walk of
+  29 runs on that fixture and its E-exit probe now runs at the pair's real age.
+- Script bytes: `KpfPairO` 16,296 (was 16,149: the take and its bond, the clamp of the close price; `quiet()` removed from
+  the close), `KpfPendingO` 4,913 (was 4,427: the contest bar, the late finalize and its husk, the void fee),
+  `KpfOpenO` 6,536, `KpfBond` 4,493, `KpfStake` 9,665 (unchanged; the open's template hash changes with the pinned pair).
+  Largest stack: the take 209 (unchanged), the pair 182 (a liquidation's propose, was 181), a party's own close 162 (was
+  167), the pending part 114 (the contest). Fees (`oracle_metrics_tests`): a claim 0.042 KAS (was 0.041), finalize 0.0107
+  to 0.0109 (was 0.0097), contest 0.0307 (was 0.0297), resolve 0.0303 (was 0.0293). The pinned artifacts and the golden
+  vectors were regenerated (the sample market's id changes with the feed template's `time:` line); the book market's
+  artifacts are byte for byte as before. With `sigmaBps` at 100 % a pending part holds about twice its part; the size
+  bound of `checkPair` admits pairs whose doubled value would not fit 63 bits, which no real pair can hold (the KAS supply
+  is about 2.9 x 10^18 sompi).
+
+### 30.6 What a reviewer should attack next
+
+1. **The contest bar and the capital it needs.** A claim's bond is now its take, and a contest must put up 1.25 times it
+   in one aged UTXO: measure, for realistic books of pairs, how much aged stake a market's watchers must hold to keep the
+   contest probability above 50 % against an attacker that opens false claims on many pairs at once (each costs it the
+   take, each needs a watcher's UTXO for 7.5 days), and whether a larger kappa with a contest bond paid to the claimant
+   (30.3, rejected for now) is the better trade.
+2. **The husk.** A late-contested part finalized at once leaves a 0.025 KAS output of the claim's id that the dispute
+   resolves against: attack the id's output counting in every entry that spends a husk (decide, finalize), a husk beside
+   a real part of the same id (none can exist: the part is consumed), and the pool's settlement when the claim's own
+   outcome happened a round earlier.
+3. **The discovery.** `claim_of_spend` reads a propose's arguments from a signature script; attack it with a spend that
+   is not a propose but looks like one (another entry with 13 pushes), a propose whose named output is not the pending
+   part, and the DAA a block gives (the containing block versus the accepting chain block), and build the chain follower
+   of 30.7 against a node to measure how often it sees a claim within W.
+
+### 30.7 What a watcher service must do (requirements for the next task)
+
+A chain follower that makes the contest probability of E-liar real. What it subscribes to, what it must detect within
+W, and what it must hold ready:
+
+- **Subscriptions.** wRPC `notifyUtxosChanged` for the P2SH address of every pair, pending part and dispute it watches
+  (the removal of a watched UTXO is the event), `notifyVirtualDaaScoreChanged` (deadlines), and
+  `notifyVirtualChainChanged` with accepted transaction ids (to read the accepting block's DAA score, which is P, and to
+  see a reorganisation that un-accepts a claim). On a removal it fetches the spending transaction (from the mempool by
+  address, or from the accepting block by `getBlock` with transactions) and runs `claim_of_spend` (a pair) or
+  `dispute_of_contest` (a claim of its user). It keeps its own index of the pairs of its users (a party's pair changes
+  address at every entry: it follows every continuation the family writes, from the transaction of each entry).
+- **Detection within W.** A false claim against a user must be contested within W (2 minutes) of its acceptance: the
+  follower must see the spend, rebuild and trace the claim, judge it by the two-moment rule with the feed at t0 and at
+  P (its own copy of the feed series, with the session calendar), and land a contest, all within W minus a margin for a
+  congested mempool (it must bid a fee rate that wins against full blocks for the rest of the window). A contest of a
+  user's own claim must be answered within the judge's round (12 hours).
+- **What it must hold ready.** For every claim it may have to contest at the same time, one aged stake UTXO of at least
+  `ceil(mu x B)` (the bar of the largest take among its users' pairs: up to 1.25 times the largest pair's range at kappa
+  1), aged `ageDaa` before any claim it contests, and the fee; contest capacity is a count of such UTXOs, each used for
+  `ageDaa + roundDaa` (7.5 days) per contest (30.3, R12-F6). For a user's claims: aged YES stake of `mu` times the
+  largest opening it may meet (at least `mu^2 x B`), and the user's bond if it also proposes. Its exit codes and texts
+  are `oracle-watch`'s (CONTEST NOW, DEFEND NOW, exit code 3), so the same checks run by hand from files.
+- **What it reports.** Per user and pair: the claims seen, contested, upheld, refuted, and every claim it saw too late
+  or could not contest for lack of a stake that counts (the realized contest probability that E-liar's statement needs).

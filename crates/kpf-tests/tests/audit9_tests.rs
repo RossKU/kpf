@@ -342,7 +342,7 @@ fn r9_bounded_a_partial_liquidations_carrier_returns_to_the_underwriter_only_on_
     let (vt, s) = finalize_tx(&lv, 1_100, 200);
     must("the void claim restores", &vt);
     let Settlement::Restore { part, value, defender, proposer, .. } = s else { panic!("{s:?}") };
-    assert_eq!((defender, proposer), (0, lv.s.bond), "void: the bond back to the underwriter (review 11)");
+    assert_eq!((defender, proposer), (lv.s.m.void_fee(lv.s.bond), lv.s.bond - lv.s.m.void_fee(lv.s.bond)), "void: the void fee to the defender, the rest of the bond back to the underwriter (reviews 11, 12)");
     assert_eq!(value - part.range_of(n), c, "void: the carrier stays in the restored part");
     // A refuted claim.
     let st = stake(70, 10 * UNIT as u64, 0, 0xc0);
@@ -796,8 +796,8 @@ fn r9_holds_the_pools_burn_and_a_pairs_mirrored_payout_never_share_an_output() {
 
 /// Lead 4, the 64-bit edge: a pair at the largest size checkPair admits (`size / scale = (2^63 - 1 - carrier) /
 /// priceMax - 1`, 92,232 units) with the short's bound at `priceMax`, the long's at half of it and a cover rate of the
-/// range. A liquidation of the short at `priceMax` proposes (bond `q(n, coverRate * sigma)`, 4.6 * 10^17 sompi; the
-/// pending part above 5 * 10^18), finalizes and forfeits; the pair lapse-settles at its entry. No product leaves 63 bits.
+/// range. A liquidation of the short at `priceMax` proposes (bond sigma of the take since review 12, 4.6 * 10^16 sompi; the
+/// pending part above 4.6 * 10^18), finalizes and forfeits; the pair lapse-settles at its entry. No product leaves 63 bits.
 #[test]
 fn r9_holds_the_arithmetic_at_the_largest_size_and_price() {
     let (lp, _, _) = opened();
@@ -809,7 +809,8 @@ fn r9_holds_the_arithmetic_at_the_largest_size_and_price() {
     let gp = genesis_pair(p.clone(), p.floor() as u64, 0x83, 400);
     assert!(gp.value > 4_600_000_000_000_000_000);
     let lw = proposed(&gp, &ClaimSpec { kind: LIQ, side: S, n: size, p: pmax, t0: 450, lock: 450 }, 500);
-    assert!(lw.value > 5_000_000_000_000_000_000);
+    // Review 12: the bond is sigma of the take (the part and a carrier), 1 % on the fixture: 4.6 * 10^16 sompi.
+    assert!(lw.value > 4_600_000_000_000_000_000 && lw.s.bond > 46_000_000_000_000_000);
     let (ft, s) = finalize_tx(&lw, 500, 200);
     must("the liquidation at priceMax finalizes", &ft);
     assert!(matches!(s, Settlement::Forfeit { .. }), "{s:?}");
@@ -1457,7 +1458,7 @@ impl Walk {
                     self.count(if mode == 1 { "upheld by YES, pool with a loser closed" } else { "late contest ignored, pool closed" });
                 }
                 (_, Settlement::Restore { defender, disputer, .. }) => {
-                    assert_eq!((*defender, *disputer), (0, 0), "an upheld but void claim's bond goes back to its proposer (review 11)");
+                    assert_eq!((*defender, *disputer), (pw.m.void_fee(pw.bond), 0), "an upheld but void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                     self.count("upheld but void, restored");
                 }
                 (_, Settlement::Close { .. }) => panic!("a liquidation settled as a close"),
@@ -1510,7 +1511,7 @@ impl Walk {
                 self.pairs.push(WP { lp: live(&ft, 1, self.now, &part), ..w });
             }
             Settlement::Restore { part, defender, .. } => {
-                assert_eq!(defender, 0, "a void claim's bond goes back to its proposer (review 11)");
+                assert_eq!(defender, pw.m.void_fee(pw.bond), "a void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                 self.count("void claim restored");
                 self.pairs.push(WP { lp: live(&ft, 1, self.now, &part), ..w });
             }

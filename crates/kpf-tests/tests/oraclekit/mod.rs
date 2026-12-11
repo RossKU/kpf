@@ -37,7 +37,9 @@ fn tag(art: &SilAbiArtifact, entry: &str) -> [u8; 4] {
 /// The engine fixtures' oracle market: the slot of `bondkit` (step 100, term 800, tail 200, `a` 10, `U` 50, rho 1),
 /// the judge of `judgekit` (rounds of 100, stake aged 500, unbonding 300, mu 1.25, burn 10 %, 10 KAS stakes), a token-
 /// less underlying of 6 decimals priced in sompi (the DESIGN 5 example's numbers), W 200, a claim void 100 after its t0,
-/// 20 DAA of quiet, a lapsed pair settles after 1,000 idle, the bond 10 % of the cover (at least 1 KAS), the disputer 20 %.
+/// 20 DAA of quiet, a lapsed pair settles after 1,000 idle, the bond 1 % of the claim's take (at least 1 KAS; review 12:
+/// kappa 100, so that the fixtures' 100 KAS stakes still outweigh a claim's bond by mu: the economics of the bond are the
+/// claim walk's, on the testnet defaults), the disputer 20 %.
 pub fn omarket() -> OMarket {
     MARKET_OVERRIDE.with(|c| c.get()).unwrap_or_else(|| omarket_with(kpf_protocol::bond::BondParams { rho_bps: 10_000, step: 100, term: 800, tail: 200, rate: 10, unbond: 50 }))
 }
@@ -70,7 +72,7 @@ pub fn omarket_with(b: kpf_protocol::bond::BondParams) -> OMarket {
             challenge_daa: 200,
             late_daa: 100,
             quiet_daa: 20,
-            sigma_bps: 1_000,
+            sigma_bps: 100,
             beta_bps: 2_000,
             bond_min: 100_000_000,
         },
@@ -818,7 +820,8 @@ pub fn finalize_tx(lw: &LPend, p: i64, seq: u64) -> (T, Settlement) {
             outs.push(change(90_000_000_000));
         }
         Settlement::Restore { part, value, defender, disputer, proposer } => {
-            // Refuted: the defender at 0; void (review 11): the bond back to the proposer (the underwriter) at 0.
+            // Refuted: the defender at 0; void (review 11): the bond back to the proposer (the underwriter) at 0, and
+            // (review 12) the void fee to the defender last.
             if *proposer > 0 {
                 outs.push(out(*proposer as u64, key_spk(&lw.s.b.uw_key), None));
             } else {
@@ -828,11 +831,53 @@ pub fn finalize_tx(lw: &LPend, p: i64, seq: u64) -> (T, Settlement) {
             outs.push(change(90_000_000_000));
             if *disputer > 0 {
                 outs.push(out(*disputer as u64, key_spk(&lw.s.disputer), None));
+            } else if *proposer > 0 && *defender > 0 {
+                outs.push(out((*defender as u64).max(kpf_protocol::oracle::VIABLE_OUTPUT_MIN), key_spk(&lw.s.defender()), None));
             }
         }
     }
     let _ = k;
     (build_ext(&ins, outs, 0, &[seq, 0]), s)
+}
+
+/// Review 12 (R12-F7): the finalize of a contested part whose contest was accepted after the window, at once, as if
+/// uncontested, leaving the husk of its state (0.025 KAS, under its id) for its dispute: in 0 the part, 1 the executor;
+/// out 0 the long (a close) or the underwriter, then (a forfeit or a restore) the part, then the husk, change, and last
+/// the short (a close) or the defender's void fee. Returns the transaction, the settlement and the husk's output index.
+pub fn late_finalize_tx(cw: &LPend) -> (T, Settlement, usize) {
+    let id = cw.id.unwrap();
+    let s = cw.s.decided(true, cw.daa as i64).settlement(cw.value, cw.s.clock);
+    let husk = out(kpf_protocol::oracle::VIABLE_OUTPUT_MIN, pend_spk(&cw.s), bind(0, id));
+    let ins = vec![pend_in(cw, "finalize", vec![]), exec_in(230)];
+    let mut outs = vec![];
+    let at;
+    match &s {
+        Settlement::Close { long, short } => {
+            outs.push(out((*long).max(2_000_000) as u64, key_spk(&cw.s.long_key), None));
+            outs.push(husk);
+            at = 1;
+            outs.push(change(90_000_000_000));
+            outs.push(out((*short).max(2_000_000) as u64, key_spk(&cw.s.short_key), None));
+        }
+        Settlement::Forfeit { part, value, uw } => {
+            outs.push(out(*uw as u64, key_spk(&cw.s.b.uw_key), None));
+            outs.push(out(*value as u64, pair_spk(part), bind(0, id)));
+            outs.push(husk);
+            at = 2;
+            outs.push(change(90_000_000_000));
+        }
+        Settlement::Restore { part, value, defender, proposer, .. } => {
+            outs.push(out((*proposer).max(2_000_000) as u64, key_spk(&cw.s.b.uw_key), None));
+            outs.push(out(*value as u64, pair_spk(part), bind(0, id)));
+            outs.push(husk);
+            at = 2;
+            outs.push(change(90_000_000_000));
+            if *defender > 0 {
+                outs.push(out((*defender as u64).max(kpf_protocol::oracle::VIABLE_OUTPUT_MIN), key_spk(&cw.s.defender()), None));
+            }
+        }
+    }
+    (build_ext(&ins, outs, 0, &[0, 0]), s, at)
 }
 
 /// Review 11: lateness no longer voids a claim, so a test that needs a restored part beside its remainder refutes the

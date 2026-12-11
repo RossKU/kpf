@@ -126,7 +126,7 @@ fn lifecycle_open_binds_the_pair_to_the_slot() {
 fn lifecycle_uncontested_claim_finalizes() {
     let (lp, _, _) = opened();
     let lw = proposed(&lp, &liq_long(FALSE_P, 450), 500);
-    assert_eq!(lw.s.bond, 60_000_000_000, "the bond, 10 % of the cover q(1,000, 6) = 600 KAS");
+    assert_eq!(lw.s.bond, 3_000_200_000, "the bond, 1 % of the take (the part q(1,000, 3) and the carrier: the fixture's kappa of 100, review 12) = 30.002 KAS");
     // Too early: CSV W - 1.
     refused("finalize at W - 1", &finalize_tx(&lw, 500, 199).0, 0);
     let (t, s) = finalize_tx(&lw, 500, 200);
@@ -163,7 +163,7 @@ fn lifecycle_contested_refuted_restores_and_pays_the_wronged_party() {
     let Settlement::Restore { part, value, defender, disputer, .. } = s else { panic!("a restore") };
     assert_eq!(part, lp.s.restore_state(lp.s.size));
     assert_eq!(value, lw.value as i64 - lw.s.bond);
-    assert_eq!((disputer, defender), (12_000_000_000, 48_000_000_000), "20 % of 600 KAS to the disputer, the rest to the long");
+    assert_eq!((disputer, defender), (600_040_000, 2_400_160_000), "20 % of 30.002 KAS to the disputer, the rest to the long");
     assert_eq!(t.0.outputs[0].script_public_key, key_spk(&x(&long_kp())));
     // The pool pays the opener back (it won, nobody lost) and closes.
     let (st, p2, pays) = settle_tx(&pool, &[receipt.clone()], 621);
@@ -241,9 +241,11 @@ fn lifecycle_close_claim() {
     let (t, s) = finalize_tx(&lw, 500, 200);
     must("finalize close", &t);
     let Settlement::Close { long, short } = s else { panic!("a close") };
-    // 10.5 x 0.98 = 10.29: the long gets 1,000 x 1.29 + its refund 600; the short the rest of 3,000.2 + 600.
-    assert_eq!(long, 129_000_000_000 + 60_000_000_000);
-    assert_eq!(short, 300_020_000_000 + 60_000_000_000 - long);
+    // 10.5 x 0.98 = 10.29: the long gets 1,000 x 1.29 + its refund (its bond, 1 % of that payout and the payout floor:
+    // 12.9002 KAS, review 12); the short the rest of 3,000.2 + the bond.
+    assert_eq!(lw.s.bond, 1_290_020_000);
+    assert_eq!(long, 129_000_000_000 + lw.s.bond);
+    assert_eq!(short, 300_020_000_000 + lw.s.bond - long);
 }
 
 // ---------------------------------------------------------------- the vouch
@@ -331,7 +333,7 @@ fn cover_expired_or_expiring_inside_the_window_voids_the_claim() {
         if !valid {
             let Settlement::Restore { defender, disputer, .. } = s else { panic!() };
             let Settlement::Restore { proposer, .. } = lw.s.settlement(lw.value, pp as i64) else { panic!() };
-            assert_eq!((defender, disputer, proposer), (0, 0, lw.s.bond), "a void claim's bond goes back to its proposer (review 11)");
+            assert_eq!((defender, disputer, proposer), (lw.s.m.void_fee(lw.s.bond), 0, lw.s.bond - lw.s.m.void_fee(lw.s.bond)), "a void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
         }
     }
     // Lateness voids nothing (review 11): P - t0 = 100 and 101 are both valid.

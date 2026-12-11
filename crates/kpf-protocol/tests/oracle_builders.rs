@@ -83,55 +83,55 @@ fn the_codecs_invert_each_other_and_decode_by_template() {
     }
 }
 
-const GOLDEN_MARKET: &str = "0d66a92749804ac495bfbf2ac60a337c498fb41012a7c3c4f41e2646830dc8d9";
+const GOLDEN_MARKET: &str = "c013abefdf957173738632bba915c0d16b4b034560f2d7e90b1dd7fecc35ad5d";
 
 const GOLDEN: &[(&str, &str, &str)] = &[
-    ("create slot", "89457e21d301a44ece37bc43f804b89842c4528f45990ade0015ee2256860235", "de3cee3dfbeaf568c22a4722210108566867f29e34dd895c0842ba0f3b027966"),
-    ("create stake", "d29445a7de64816238baa7a0228096719633b4548afbd2ed738ae6a4c4794e9f", "d28134d95e65a9d08832b2c491b2290dba55f5bfcda624f35c2f121f74321fba"),
-    ("create the underwriter's stake", "4183a1d7f3064c1d29b3b3b0de58ce6a6a3d60b59c25d6b20928b5986a4aad0d", "f28d0e338717b2ed268bb6832c7d2236cdd85dc080fb0d8ebfa06cc331fb06ec"),
-    ("create long order", "47c1fa51b0e5ef9788216b38c7c412ec350726a36d1bcf8bae0d1d4c480631d8", "b52328fc5cdb17eb4220d24d513cadd02ff4776d1fbf512fb4455098a50180b0"),
-    ("create short order", "8718c5d0823c921838894ac28ff9f5f43091d35dc526e5457d357c7f0d7b4ca1", "9fa334bfbf702742751b45953de691fc281a0f9e18bafe0a39f1f3371c20097f"),
-    ("open pair A", "88245b41c6805199a75a8fb8030fffe3d8a84c61958cfd6dbd8d33a8cfe4361e", "077a05f4925aa2046a1a3cd2961838e9b7b205903e1faf5e1ddac135b9832182"),
-    ("open pair B", "24c636ebb79ed520dd15602b70adf1bae1fdcb0f12af33abb4cab0dfd7ef2716", "8fcd8d741406f83292f6037fdad8ae5a0060bd6db0e01cb65e66a957ca0d8e77"),
-    ("propose a liquidation", "ae4badc382a522a3c5e3de1af555bf3b1c66e58f6b837f07984e28ec885dddd4", "e52684fcbdb552947ffb21284fcadea18d4c4867dc40731bb1b343e46c3d90a5"),
-    ("contest", "e772e760702001c1ac11b8ae7ad1e154e429c906e15a99c5cf88a1ded77cf9f6", "db8ba2867425a707623ca5073f54e4b33627b5cb0bd9eada9c7b14e7639b2cb2"),
-    ("resolve and decide (refuted)", "6e215118c80138b51d8a65c83f1a706787480c366c147aa35a44bafbd0f36ca1", "f12cc861151f829f71bf7973892edaa2cd41e95bcd00983b7bd4b6ddd751abe1"),
-    ("finalize refuted (restore)", "341e7cbe6ca1db5649413023748573c0ac03678a90770014382bd1787c52cee8", "b56646ddff80ff5821f35e7966baee4f1aeb24f8a0f5a24022b335a2f4965d81"),
-    ("settle the opener's receipt", "6010ac29dbceba5123226f8ae691d843c65d92cbbdadc9fda4f89de5727748a2", "ea47b5ab4857b563e2dc8e947bf0ea24aa1f8e99ef75715ee9a660b94efa369b"),
-    ("close the pool", "bff00ea5052b6a01f3f2c54632ad8c27e6836a38ac329a69b39900b70e6e5176", "5768f0b1363ec11454984621df9616d151cf6c9eaa62a07854bcb18359e79ba3"),
-    ("propose again", "5cd8d2685144113be939c5caaa37b665c5569973c06cdbc02e48442d4f4deb0e", "9986b0b263d45fce87b6b0151706f50d3349afe0a36f775490e8cbe3808f3de4"),
-    ("create a second stake", "a717eac749d3a0130058d87064032cb7bb5e24b3bb6a1c251c71f0c31d18a430", "05d7bbbb60980074080bf2378b248e66a5278b533afc7e0a9864e06e0844cdf2"),
-    ("contest a true claim", "e13aeeca257f6de4e2d7b957e0f959846a703ffa9f253d1a8284611507da7739", "6b7e64c97004efb76da676b6b32bea383cf3b95141abcdcdb8501c8028bde272"),
-    ("deposit the defence", "b9ab49d6fe81e57e9d14ca4a3171a70842465a5f66f082297ea4cf23dd9c42d5", "c4974005b72881d5a8c6c8ff382e66cfbee343690c644cea501ff8715a23755b"),
-    ("resolve and decide (upheld)", "160444bd4a6ff95d05b16c8daf9d6f0e7e55d36e326f2e570bd745ff1dd12e98", "bddae5ed28b0164a9974100678e13dab29681d4612f51b8fcf676b29502280a7"),
-    ("finalize upheld (forfeit)", "a9e83a2290ba1978d18e3c3f7f30a2c3915ebe96bf91f18d3575f35918ade0d9", "db19584bcdabc490391218ecfcd144eaeaca32259166d1fb6bf9dbd82bcfc457"),
-    ("settle a winning and a losing receipt", "498bf2ed1f4b850927092acb6e9d74b4ae6c8c0bfe735eed5a94f70493dbd820", "fbce1a5553790f7231ccada16dce55a6c319321b74edd3c1515b5ed692022db9"),
-    ("close the pool with a burn", "79cbbe05b2b73a98f147311f2b21485ccddda5fbccdf0153230154188a33c433", "9301194edce0829f81cc7dda20df8242763c1efdff808acd1a19e09cbbf4e28b"),
-    ("propose on B", "5381458c4031b4f73dfed1c911d58cba2da644b566ada1f674edcd61ad4f0ae5", "ef5c527e0bf5a727287e563438909cffcc7527aa4a6e966c5026f1fd90b79993"),
-    ("cure", "1abd06b455de850fd461fd3ba9ed5dab426c06723473480db44b09a228aed769", "7343d7166f805f6e52980819fcb37cac0cb110e46dfe6cf442f3d7cd6e7f546f"),
-    ("renew B", "beba5a74406df79298b5323782c6843b13728ae2338f5ee3cfe84ff3857bf7e5", "906500d0c26775997adfc121d175221c1289076175215ed6226ddf720b8ab103"),
-    ("amend: list the long", "ae147fbbed8375e675cdb423755547d2588aa84788836acb4b53548540a0f510", "6bc8f0f0d1147c4c602f387f2b9841b78f1cb2baa69dea00ac56215986b26e37"),
-    ("transfer the long to a signing taker", "d85ba8afac9123a0f74161c7bb9fe99d3d21ec0d5a693f08ff358c8c451dcafe", "ced3e36257bbd3086986b219ec051ad947cfb1a61900725bd36c5f3e8aac1d82"),
-    ("amend: the taker lists", "b0b6d7ccc1765fac37344d93b2248a3f39d7824e8a161598a5bffeb234d52327", "149c50ba280371f83c967de82107954fa2e5b85d5676ceb90af5e4d9784d7544"),
-    ("amend: the short lists", "6a0bfb3348da8a4c68100d2dd71d4879fe2a9603ead9e54c827108646f47f6be", "1bca101a75e49e4f726e29da4c59e4a80b07c9baf2be066ba5833259fde41ce2"),
-    ("mutual close", "5c46ff3614ebb2f46397db5b361dc26cbcc15b7baad69fe74620e2e10885e5fb", "d43f8e452ade5863c80450ebf797a91777eed05fb54d480b8219f4ea97cf36f3"),
-    ("lapse settle", "b50cc5ecada85d6c6a2f01ca9f91bc8f81dc9ef5c45f35ca3396cc6d697c9d15", "f3c48aa66059a989a61d7cc658cac2f233744ee85de90dc8aeb6bb190c24d660"),
-    ("create long order 3", "dbe7acfeb8e23646eca9a20044d95d8c52fd8170ed00179ab33865e58f85a6c1", "054cc933812a2b32a5b581d28e689955946a9352ce8d64f37b616263bbf47a6b"),
-    ("create short order 3", "b971ba229223c359ef667019fbf99181610bbb8b4fb56b2aa85146f5841a1f87", "c3644dc9858d08cdecea5747106586d76020aa90c1fbc359722aaefba32ac774"),
-    ("open pair C", "17f3f15a8f8c1db56e17f7295e68b6baa5db186c59e59ef4441ba359e7bc9207", "01c2c7886fb7b99d3ef65a6bdaf29463d4d3dfa859179e220e07323dfd4d4f48"),
-    ("cooperative close", "f45012f338a768921dd84e2a0feed01d997e268480dbcd81cf79ac8971ada771", "5046c7d56439236a1356724e458b2e46978d20a975cf02ef05cc6dffb38506f1"),
-    ("advance the slot", "3ab3b67c83de397af7b0ea7be77d7352ce459b12525806533df84a303fcdca70", "ff81b28fe475ff1b8ae684ec892a2f264a9ffe5b63e0e59c823f59b82e8c1a65"),
-    ("split the slot", "3c2541e42f7c7b31eead30090c6a998c6ca68b7a2f487049b0c29463ebaa98b8", "1a24d44a9da4ef606b15079b10e86eedc4b4fdd326990fb7957c95ad8ea42c24"),
-    ("unbond child A", "f861ee926a4ae60b62b9215490ff4c29d11127b2822cc323065d39f2ac120e02", "13d58c1bee23072908e607767db928452fbbbaefe8413b335d58a3ca5a0829b6"),
-    ("withdraw child A", "354ff0d7d84471c517c0e111b52f1cede3cd189fef0a0e9c88fed105995e3aed", "ed63c386e97da0fe143b8f1b9899307ed2e11f8efbffafa84af37a76b55bdef1"),
-    ("unbond a stake", "52b3faf78a2c962e4c7c6a6f6d0b6bb5a939675b86a0779370d7648d74d8dfe8", "ca1cd8f51f8261c1ca130a22eebe9e11016e91abc8e6fe37725a840e92964451"),
-    ("withdraw a stake", "e0cbf90c081293fe98658de38c3709f8432fbbc7eb8ce23f0e0ea77a335d61db", "1c9ca70bc4efd5be192735ba1e4eef1c945de413d46ebc879c43cb1efcd8f28e"),
-    ("create long order 4", "f8bd87341209b833b053c122d3d3a64c36828fe0062cb8b78e9da6502948c7be", "9658b08f572dff623267721b3f8d0a225a6df498bed2c5ea77765126437986a2"),
-    ("create short order 4", "e7d170636945c1fc472368b62304f6db22de272417cd9883255ef7ce89e752e8", "a2e262a1bd0e42fb199d8573e18a6341130a7b659c1c40ff99f0bbbb039eab87"),
-    ("create a second slot", "7d11ace5b3c57e69e80af903ffb7f03d28a0f008bf504f7b385618e774f03e17", "d5e3ad656bff4d541f02672d5b30fb257358d7c035753a478959f97247612cd3"),
-    ("open pair D", "d25ca676702590c8d3b7a8f31cd2fb327c355ccd4c9adab63b1052113975a356", "606cc57059225d6284fb6874643409e8ea21561e2aeb33ab0cf7e5c3eafa1c9e"),
-    ("propose a close", "f4a60b43045e6ff8bb27d23a7b718924be7b9a50ebccc7a83cbfd7c7bd2aa2a5", "4530d5a43bac25d0f4e822de9dcea6e083776434a7e2ad2b35368ad151fd9812"),
-    ("finalize the close", "38d737d17c0ad5a99ac4a2f0bc8403134d2967db873dc11c0fd845fe665f439a", "7f231cc63c3b18dc52762049c34129b2b1beae8da85657e1ba7e92af32d20e7c"),
+    ("create slot", "0247f315127f05f1cf50155909aaf038f45f4d3cc920c1a5f5638737d89ec0d2", "29b7328c3f7f8c2c46420bc6347559cc6458ff3dde27d9da3c0a26be5fcc7ae5"),
+    ("create stake", "b628730c7b5fe34034997d66de5d59f7ef1c6ffe47fe34c7959e4ac925d2819e", "c31600b83e03ad862f1d9c8cba7c2244583948a5aea5f4b0770cd2774d3b717f"),
+    ("create the underwriter's stake", "fbc1656b757de893543d179ce20f51b87c96ff42fb67555c40049aacad4adb43", "ba1a4236cef3aad8acfef1b77825c45342181887d1599f990902c6eddd5cf547"),
+    ("create long order", "5ce74d9048b7a72e0eb34c56c81445659370b4e1e8c254e624ae232d5eca3e0b", "9c7cf9839b5fbda6237240b57aaa1c337cb10fce12bb860cbb4ca928563a73de"),
+    ("create short order", "5eb0671f94520d36a1980a8c08da82f86cd5a5b4bd71bff55e4c746851ec16c5", "979704ac976d2aff234592bc43710298bd4e10ffdc8fe5d63e5d5f49df0806ad"),
+    ("open pair A", "6e792e2a0cfc6a8e8fbd2fc85eb273565f5179ef11282e4a8da9da9695fdcf6d", "63016e988bdeb51ccd3dec3e43db59faaf1f992ac21a4b65b4e50f61cd9b6bd2"),
+    ("open pair B", "353c0e9992701046369668ad6200497909173ea5965eda4776416e89257de39a", "f68ff80c928aede7a8dfb43ab011cd47723d0782b24076d404693228366a1784"),
+    ("propose a liquidation", "260438a1ce7db703e2d9f85e96c92d9621c2911337cec38b6f11508a8e260397", "de2a9ad7f44a44cf1c5a8a8cb8dc05d22956ede70f06c5bbc193da27f4cdc6e3"),
+    ("contest", "726f8661a70b847fe367728e939a0a6845a0bb1a4481912eb260bc27608cdb78", "85a942db8ab0e52cca59a5bf84cd2bc28ac217daa1d40276759256bffac6169e"),
+    ("resolve and decide (refuted)", "967dfa9932fb680278fa3d365a98a0dc59901952f645a3df3864e312df8d7dff", "0bf21eb0ed7c236376c1d78900df43414d93ff7db4fb15657133ee20c9e4ba4f"),
+    ("finalize refuted (restore)", "8850611b0d53f1c19c1f1976be763ccffd71521dee6b16fabfd794528ed4b857", "898e0a8ca004e0df927f9acf5d3db7bf0e0ba75348c6c8574e9e21f5e40d9447"),
+    ("settle the opener's receipt", "ab0eae397894f7309dbd678c9d0cc66360c0a413599478dfb20e250b42da02d4", "219191d7bbc7a8f00a82bf56cd88fef023ae50d01cf6e5ecddb3ac11a6ffa120"),
+    ("close the pool", "d88bf4ec997d5a0414e406b75ccdee1c512f9cbe6782db5ee02ef0e38028b015", "7a82730c1b1363b3af8f3683b224a3f2e21a2dca827cdb961343bf03df924268"),
+    ("propose again", "8a342e64442db6ebd58afce770322116eff951d04c19ea1559494d5a6e38e7a6", "9a63511a370004c28dffe78f96b086d9ccd075d547165c549261bc58a1f7ccf9"),
+    ("create a second stake", "c624a2f5c089e26bbda02ff73dfc828eb1ccce1b324a0b8dc69ebb5489be276d", "32c9adb5fa5e995b98975ac56560e7d4a81cba5d2befdf924388c1174e37763d"),
+    ("contest a true claim", "f99feebadb576165f54193fca2d875d8ea4246aabd82bfc8324e0c1f81709763", "1b833ee19797d59b7c14d3253a8a72a5a3130219aec179bc9517a69fc65d8e17"),
+    ("deposit the defence", "7537852ec977137ebae96df3df21a9c856fd9cb4190d548f3447ad519bc5c388", "ea1983d3870b54f0437833839b73eb50cb53e8bd032c3dda262f96b04f279597"),
+    ("resolve and decide (upheld)", "60c99b751675d5adb815b1759cc9c8cd7c06bed5ed222683e5de4011d81e28dd", "52e9400e040139fbc86816a65e9dc93976e869a8adc6d1e0fba879631e569512"),
+    ("finalize upheld (forfeit)", "5edf2eea5397038346eaadd0b23151ac2a641b184c992de48b11bc409c1f0620", "93695ca516478de5c14691c48cef5a70d874aa5b6b9b72cede9634b23e1b6cca"),
+    ("settle a winning and a losing receipt", "a22686681dc0f44d07ffbc40faf490422a1a8240ba36e6b1bffda13bbdb9f423", "fd6cde0ded82ad275a4b024bdfad9f030168d2d0f88005c61adfe2a9c7496edd"),
+    ("close the pool with a burn", "59f1aeb1b4566b14c18622f85efabfa6c30bf204d31a4c5a256936a9b19eae42", "f6123c19fb45b4957c49ec6e5d447465e327c494e5ea684c3cdbd55709fe8942"),
+    ("propose on B", "0d3350e79011bf630cf28c76a1a949fd615b98085724b4e820ccce15320e2c2c", "90ac6baadb1d0d845d859ac9cf557d79f8e0606b0227e9fac368c192b48adebd"),
+    ("cure", "414a53505efbae502a1c3b22a6d53ecafbdb38d552ff196ea1984064b5e3170d", "9a51edd0ca3d9b499654f6d72fa6637603d1415d15256a022c70e84491056826"),
+    ("renew B", "f75b38e5dec29bdcd8c213b9f839e46e4828a8a8cd7b2b20c27c8552567ae704", "be7d4e81f7163770ef6057df8f5e18590ebcd6e15816ed715bbadee8c262463d"),
+    ("amend: list the long", "69225311003185ee59e739f8d9889d3dfdb6604613f39751874678617feead75", "8708543864a11d330825a9070a5ab60c1195b21ecbecdf235039360330d82c5b"),
+    ("transfer the long to a signing taker", "0d788e060764150270dbc79ccfb1a347c66b1b3f464bc0f29d732560be0fbc9c", "bc0daff7fee6c779099ccc0d28449ee3338dff97ae86a40839650d7a1642377a"),
+    ("amend: the taker lists", "882226708dc2ee87a86a31a8cf3a79b26da000f929839c4f8e7845e881419d2d", "c46f90b2f981a0638bd4076287f932897d2c30771c1ce858ccc84b5292185e7a"),
+    ("amend: the short lists", "764c15c5f9e63b7d6411ae0999f628bbb19e5515ddea393284638c6bee7106b9", "caa17c585d6302f3030a7f48dca57de386c40bc75a486eca5ddffd0bff13c401"),
+    ("mutual close", "7f8fd4b6e622d059e1c6a58f8d7e626df43a1bf991023183a0d5c0456a70619e", "fc4245f614ec22bde7cd91e6ca5d414fb8f04a77d9f8c23ae8d3d9961b9fef36"),
+    ("lapse settle", "42d61388eca24f3e44943e3d20550652706b6944a5aa70abb6e00241c1aa8666", "3c3af9ab276bca9185b98d82c47ff1390f9bb2dcd34636478f685a2761d42c03"),
+    ("create long order 3", "d600a5a58155c2b0631b88d8ff5ba6ae1f7e84a27bf6b0eca5607223c48af3c5", "bf4dd26855ae658f80cd1de9c285319febb04f03b55023a787e761de8f4fc621"),
+    ("create short order 3", "3abd672395797a14f40fdf52071dc7dffd57c871d7341018be1ee24cd8d9bc55", "ee047e5796747f13c4ec0073dcfa337c374b86a1787c1a26b745ab62a7534353"),
+    ("open pair C", "9286b6e46a1ee31897bd50d4d0b82c0899536209420f724b07b3d7fde285f7bf", "eae41bd80c7939c9e42bd6dca2a8bc2c0caa2e9ebf147f35dd094feea9e6169c"),
+    ("cooperative close", "0503a5d9f7da16f4e1162d085a1a2bdec3f82c424b3923ae405de1122f454aa8", "d7287d7b640d5f99d41c4da3dff9932e7109ff444da539219113ba8ecf76e768"),
+    ("advance the slot", "f93ef2a883de14166dbffebca5352817a4b8a18ed6e85537b24f7daf70b7f7c9", "df0fa21cdddd5dfafb08334978c41ca9678a7856ed8755673a750df6698b9a49"),
+    ("split the slot", "59d1fedade7dca76d03dadea8388c3ffaad55eb3eb0d0ade5547f127f5ce0444", "6227fed44a7448ee55f8665710e147083b65d07cd0a0b1d4fbb522534c39090a"),
+    ("unbond child A", "21c38aa995fc017877333b5055bcceeb7b1d90d7f5d3d30357eccadcbb735962", "f09acb38654b9f23570b09e465071ad7620e545634dcd0dbafb78dbfa50fddca"),
+    ("withdraw child A", "efae78802be5889f257ed6ef29ed541f18d6d8512e751b54b23ba9892ae62d75", "366f4a4a86ea278b07ed9288f3cccd101788ff0f1d0d658c85e17831ca3feabf"),
+    ("unbond a stake", "397a5210de0b1ec8def7d9ef977a4d7827867fd5795984e02252c7f9723b4e68", "c96d9fbd7e1edaafb8d328a8e5fe4bd4faca056f5bf06c608de5e50dd3f061c8"),
+    ("withdraw a stake", "facc6bd5df9973fc927909d4c28d2a9cf6e1223d11c0a04c5cfba9a45ad0acda", "40c0ca336322495bdbb8b895c0f6fb20c733a9cd00d5c3feec3409b1de964450"),
+    ("create long order 4", "377d78e3dd2fb94a31692203219851e82bd762c4a3d38f47fa0267dd1bb9466a", "93c7d11f1124ebe793f9992580ce0dca54e7bc3b2d39f97b1e0027a75759e8cb"),
+    ("create short order 4", "8bb787540869ff05e825045304df32522952cc7223abd47134b30a3d88323ab0", "1a3ccf7574b9c6987cacde5a14edb22a13919ed9e94d82bc5ab7a747d5ece3e5"),
+    ("create a second slot", "f00cd5cc46e41c529e86d86be83272a78de3be81ccd8b04439bfbe61bcd3920f", "8d55b47bcd4b6af6b4a68c06cda0570f2f6d92d6618ca4f77e5a391bda32ecaa"),
+    ("open pair D", "4c3caa635d7213b359c2c38e75ddcd4120ec9820c7102a1f04c34eb9f27ba496", "05c8a43b8e7941fac62634fa1f7be1e4a8f6c0edb197d02cf8df804623e7d4d4"),
+    ("propose a close", "a6497d44a67a52460800083df60ee5f2bb1c3f1513dda9727805feb44ea46342", "6ea5291827a844300cc2dc444c9628bf1a52372f526e6369b0f6e3f1630303f0"),
+    ("finalize the close", "3a05ce95050880c6f6f8e3dbc203d6c973b285dfb5b8f267d936cfc224a74d74", "f1f06f50c48f9cea6b22229777ff15a251f81cd4e2e60a14f597b650f0075f16"),
 ];
 
 struct Chain {
@@ -225,11 +225,11 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     let f = c.mint(uk, 30_100, 0);
     let sg = c.sign("create slot", &create_slot(&m, uk, 30_000 * KAS, 0, &[f], &uk, r).unwrap());
     let mut slot = nth(&sg, 1, Bond::new(uk, m.bond_market(), 0), 0);
-    let f = c.mint(stk, 1_010, 0);
-    let sg = c.sign("create stake", &create_stake(&m, stk, 100 * KAS, &[f], &stk, r).unwrap());
+    let f = c.mint(stk, 4_010, 0);
+    let sg = c.sign("create stake", &create_stake(&m, stk, 4_000 * KAS, &[f], &stk, r).unwrap());
     let opener = nth(&sg, 1, Js::free(stk, m.judge_market()), 0);
-    let f = c.mint(uk, 1_010, 0);
-    let sg = c.sign("create the underwriter's stake", &create_stake(&m, uk, 130 * KAS, &[f], &uk, r).unwrap());
+    let f = c.mint(uk, 5_010, 0);
+    let sg = c.sign("create the underwriter's stake", &create_stake(&m, uk, 5_000 * KAS, &[f], &uk, r).unwrap());
     let defence = nth(&sg, 1, Js::free(uk, m.judge_market()), 0);
     let lo = samples::order(&m, LONG, lk);
     let so = samples::order(&m, SHORT, sk);
@@ -265,7 +265,7 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     }, 7_100_000);
 
     // A false liquidation of A's long, contested, refuted: the part restored, the bond paid.
-    let vouch = c.mint(uk, 700, 0);
+    let vouch = c.mint(uk, 3_100, 0);
     let f = c.mint(ek, 10, 0);
     let (b, w) = propose(&pair_a, &ClaimTerms { kind: KIND_LIQ, side: LONG, n: terms.n, price: 920_000_000, t0: 7_999_000 }, &vouch, &[f], &ek, r).unwrap();
     let sg = c.sign("propose a liquidation", &b);
@@ -324,7 +324,7 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     c.sign("close the pool", &pool_close(&nth(&sg, 0, p2, 8_600_000), &ek, r).unwrap());
 
     // A true liquidation of the restored part, contested, defended, upheld: forfeit and keep.
-    let vouch = c.mint(uk, 700, 0);
+    let vouch = c.mint(uk, 3_100, 0);
     let f = c.mint(ek, 10, 0);
     let (b, w) = propose(&restored, &ClaimTerms { kind: KIND_LIQ, side: LONG, n: terms.n, price: 920_000_000, t0: 8_999_000 }, &vouch, &[f], &ek, r).unwrap();
     let sg = c.sign("propose again", &b);
@@ -332,8 +332,8 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     let birth = sg.tx.clone();
     let pend = nth(&sg, 0, w, 9_000_000);
     let opener2 = won; // the winner's stake came back fresh: too young to open a dispute on this claim
-    let f = c.mint(stk, 1_010, 0);
-    let sg2 = c.sign("create a second stake", &create_stake(&m, stk, 100 * KAS, &[f], &stk, r).unwrap());
+    let f = c.mint(stk, 4_010, 0);
+    let sg2 = c.sign("create a second stake", &create_stake(&m, stk, 4_000 * KAS, &[f], &stk, r).unwrap());
     let opener3 = nth(&sg2, 1, Js::free(stk, m.judge_market()), 0);
     assert!(contest(&pend, &opener2, 50_000_000, &[], &ek, r, &Trust::Untraced).is_err(), "stake younger than M_age before the claim");
     let f = c.mint(ek, 10, 0);
@@ -344,14 +344,14 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     let sg = c.sign("contest a true claim", &b);
     let opening = sg.tx.clone();
     let (cpart, dispute) = (nth(&sg, 0, cw, 9_000_100), nth(&sg, 2, d, 9_000_100));
-    let r_no = nth(&sg, 1, Js::receipt(stk, m.judge_market(), kpf_protocol::judge::NO, 100 * KAS as i64, 0, 9_000_000), 9_000_100);
+    let r_no = nth(&sg, 1, Js::receipt(stk, m.judge_market(), kpf_protocol::judge::NO, 4_000 * KAS as i64, 0, 9_000_000), 9_000_100);
     let f = c.mint(ek, 10, 0);
     let dt = trace_dispute(&dispute, &opening, &birth).expect("the dispute traces to its opening and its claim to a propose");
     assert_eq!(dt, ct);
     let (b, d2) = deposit(&dispute, YES, &[defence.clone()], &[f], &ek, r, &Trust::Traced(&dt)).unwrap();
     let sg = c.sign("deposit the defence", &b);
     let dispute = nth(&sg, 0, d2, 9_000_200);
-    let r_yes = nth(&sg, 1, Js::receipt(uk, m.judge_market(), YES, 130 * KAS as i64, 0, 9_000_000), 9_000_200);
+    let r_yes = nth(&sg, 1, Js::receipt(uk, m.judge_market(), YES, 5_000 * KAS as i64, 0, 9_000_000), 9_000_200);
     let f = c.mint(ek, 10, 0);
     let (b, dw, pool) = decide(&dispute, &cpart, &[f], &ek, r).unwrap();
     assert_eq!(dw.status, UPHELD);
@@ -369,7 +369,7 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     c.sign("close the pool with a burn", &pool_close(&nth(&sg, 0, p2, 9_600_000), &ek, r).unwrap());
 
     // B: a liquidation the long cures; a renewal; listings; a transfer; a mutual close.
-    let vouch = c.mint(uk, 700, 0);
+    let vouch = c.mint(uk, 3_100, 0);
     let f = c.mint(ek, 10, 0);
     let (b, w) = propose(&pair_b, &ClaimTerms { kind: KIND_LIQ, side: LONG, n: terms.n, price: 920_000_000, t0: 7_999_000 }, &vouch, &[f], &ek, r).unwrap();
     let sg = c.sign("propose on B", &b);
@@ -469,8 +469,8 @@ fn every_oracle_shape_builds_signs_and_verifies() {
     let sg = c.sign("open pair D", &b);
     let pair_d = nth(&sg, 2, pd, 7_000_000);
     // Review 11: a close is the party's own (no vouch input): the long prices it and posts the bond.
-    let f = c.mint(lk, 700, 0);
-    let vouch = c.mint(uk, 700, 0);
+    let f = c.mint(lk, 1_600, 0);
+    let vouch = c.mint(uk, 3_100, 0);
     assert!(propose(&pair_d, &ClaimTerms { kind: KIND_CLOSE, side: LONG, n: terms.n, price: 1_050_000_000, t0: 7_999_000 }, &vouch, &[f.clone()], &lk, r).is_err(), "propose builds liquidations only");
     let (b, w) = propose_close(&pair_d, LONG, terms.n, 1_050_000_000, 7_999_000, &[f], &lk, r).unwrap();
     let sg = c.sign("propose a close", &b);
@@ -515,7 +515,7 @@ fn a_one_unit_pair_with_the_testnet_defaults_fits_the_mass_limits_on_every_path(
     let m = samples::market();
     let step = m.bond.step;
     let unit = m.p.scale;
-    let f = c.mint(uk, 1_010, 0);
+    let f = c.mint(uk, 5_010, 0);
     let sg = c.sign("create slot", &create_slot(&m, uk, 1_000 * KAS, 0, &[f], &uk, r).unwrap());
     let slot = nth(&sg, 1, Bond::new(uk, m.bond_market(), 0), 0);
     let lo = OOpen { size_left: unit, ..samples::order(&m, LONG, lk) };
@@ -547,7 +547,7 @@ fn a_one_unit_pair_with_the_testnet_defaults_fits_the_mass_limits_on_every_path(
         _ => unreachable!(),
     }, 7_000_000);
     // A true liquidation of the long at 9.20, cured.
-    let vouch = c.mint(uk, 2, 0);
+    let vouch = c.mint(uk, 4, 0);
     let (b, w) = propose(&pair, &ClaimTerms { kind: KIND_LIQ, side: LONG, n: unit, price: 920_000_000, t0: 7_999_000 }, &vouch, &[c.mint(ek, 10, 0)], &ek, r).unwrap();
     let sg = c.sign("propose a liquidation of the 1-unit pair", &b);
     let pend = nth(&sg, 0, w, 8_000_000);
@@ -567,7 +567,7 @@ fn a_one_unit_pair_with_the_testnet_defaults_fits_the_mass_limits_on_every_path(
     let pair = nth(&sg, 0, rs[0].clone(), lock);
     // A second liquidation, uncontested: the forfeit, then the lapse settle of the forfeited part.
     let t0 = (lock + 1_000_000) as i64;
-    let vouch = c.mint(uk, 2, 0);
+    let vouch = c.mint(uk, 4, 0);
     let (b, w) = propose(&pair, &ClaimTerms { kind: KIND_LIQ, side: LONG, n: unit, price: 900_000_000, t0 }, &vouch, &[c.mint(ek, 10, 0)], &ek, r).unwrap();
     let sg = c.sign("propose again", &b);
     let pend = nth(&sg, 0, w, t0 as u64);

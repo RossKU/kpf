@@ -8,11 +8,13 @@
 //!   probability `take / (take + bond)`;
 //! - the E-exit probe as 29.1 states it ("landing as soon as the pair UTXO is quietDaa old"), with the counterparty's
 //!   amend landing at that same DAA first (the walk's probe forges the pair's DAA score to be quiet-old and nothing ever
-//!   races it): the close one DAA early is refused, and the amend restarts the clock;
+//!   races it): the close one DAA early was refused, and the amend restarted the clock;
 //! - a true close contested by the counterparty with its own stake and not defended: the closer's bond to the
 //!   counterparty (the walk's watcher contests only false claims and always wins).
 //!
-//! Seeds: `R12_SEEDS=a..b` (default 1..4), 60 pairs a seed.
+//! After the fix of review 12 (docs/DESIGN-ORACLE-IMPL.md 30) the same random pairs hold: every false close's break-even
+//! is at most kappa / (1 + kappa) (50 %), the close lands on the amended pair at once, and an undefended contest's opening
+//! stake outweighs the bond it moves. Seeds: `R12_SEEDS=a..b` (default 1..4), 60 pairs a seed.
 
 mod common;
 mod oraclekit;
@@ -59,11 +61,11 @@ fn close_seq(lp: &LPair, side: i64, p: i64, t0: i64, lock: u64, closer: &Keypair
 }
 
 #[test]
-fn r12_bounded_random_pairs_false_closes_exit_races_and_undefended_contests() {
+fn r12_holds_random_pairs_false_closes_exit_races_and_undefended_contests() {
     let (a, b) = std::env::var("R12_SEEDS").ok().and_then(|s| s.split_once("..").map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap()))).unwrap_or((1u64, 4u64));
     let m = OMarket::testnet(feed_hash_of(b"review 12: random pairs"));
     let (sc, g, mm, quiet, w_) = (m.p.scale, m.p.g_bps, m.p.mmr_bps, m.p.quiet_daa as u64, m.p.challenge_daa);
-    let (mut be_min, mut be_max, mut pairs, mut races, mut undefended) = (1.0f64, 0.0f64, 0u32, 0u32, 0i64);
+    let (mut be_min, mut be_max, mut pairs, mut races, mut undefended, mut at_risk) = (1.0f64, 0.0f64, 0u32, 0u32, 0i64, 0i64);
     let mut taken_total = 0i64;
     let mut tag = 0u32;
     for seed in a..=b {
@@ -138,26 +140,33 @@ fn r12_bounded_random_pairs_false_closes_exit_races_and_undefended_contests() {
             let amended = live(&at, 0, now, &a2);
             if p.close_ok(L, f) {
                 must("the long's close at the boundary (conflicts with the amend)", &close_seq(&lp, L, f, now as i64, now, &long_kp(), quiet));
-                refused("the long's close before the amended pair is quiet", &close_seq(&amended, L, f, now as i64, now, &long_kp(), quiet - 1), 0);
+                // Review 12 fix (R12-F3): the close needs no quiet time, so it lands on the amended pair at once.
+                must("the long's close on the amended pair at once", &close_seq(&amended, L, f, now as i64, now, &long_kp(), 0));
                 races += 1;
             }
-            // A true close contested by the counterparty, undefended: the closer's bond goes to it.
+            // A true close contested by the counterparty, undefended: the contester must have put at least mu x the bond
+            // at risk (review 12 fix, R12-F2), more than the bond it takes.
             let w = p.pending_of(kit(), size, CLOSE, L, f, now as i64).unwrap().0;
             let refuted = w.contested(now as i64, x(&short_kp())).decided(false, now as i64 + 1);
             let Settlement::Restore { defender, disputer, .. } = refuted.settlement(p.floor() as u64 + w.bond as u64, now as i64) else { panic!() };
             assert_eq!(defender + disputer, w.bond);
+            assert!(w.contest_bar() > w.bond, "the opening stake outweighs the bond");
             undefended += w.bond;
+            at_risk += w.contest_bar();
             let _ = sc;
         }
     }
     println!(
-        "{pairs} random pairs (seeds {a}..{b}): false closes took {} KAS; break-even contest probability from {:.1} % to {:.1} %; {races} exits raced and lost to an amend at the quiet boundary; undefended contests of true closes moved {} KAS of bonds to the counterparty",
+        "{pairs} random pairs (seeds {a}..{b}): false closes took {} KAS; break-even contest probability from {:.1} % to {:.1} % (kappa {}); {races} exits raced by an amend at the quiet boundary, each close landing on the amended pair at once; undefended contests of true closes moved {} KAS of bonds for {} KAS of contest stakes at risk",
         taken_total / KAS,
         be_min * 100.0,
         be_max * 100.0,
-        undefended / KAS
+        m.kappa(),
+        undefended / KAS,
+        at_risk / KAS
     );
-    // The bound: a false close takes at most the counterparty's value at the feed, at most the range <= the cover, and
-    // the bond is sigma of the cover, so the break-even never exceeds 1 / (1 + sigma).
-    assert!(be_min > 0.0 && be_max <= 1.0 / (1.0 + m.p.sigma_bps as f64 / 10_000.0) + 1e-9);
+    // The bound (review 12 fix): a false close takes at most the counterparty's value at the feed, at most the closer's
+    // payout at its close price, and the bond is sigma of that, so the break-even never exceeds kappa / (1 + kappa).
+    let k = m.kappa();
+    assert!(be_min > 0.0 && be_max <= k / (1.0 + k) + 1e-9);
 }

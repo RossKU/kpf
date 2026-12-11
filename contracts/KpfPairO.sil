@@ -45,9 +45,10 @@ pragma silverscript ^0.1.0;
 //                     vouched by uwKey's own P2PK input j (signed SIGHASH_ALL: every outpoint, so this pair's state; every
 //                     output, so the claim; the lock time), only from a pair UTXO that can still carry a valid claim, and
 //                     valid at finalize only if P + challengeDaa + stepDaa <= expiry (KpfPendingO, review 10). Kind 1
-//                     close (review 11): a party's own, signed by the closer alone, after quietDaa, at a price whose close
-//                     price (moved by g against the closer) leaves the closer not below its maintenance; no underwriter
-//                     input, valid whatever the expiry
+//                     close (review 11): a party's own, signed by the closer alone, at a price whose close price (moved by
+//                     g against the closer) leaves the closer not below its maintenance; no underwriter input, valid
+//                     whatever the expiry, and (review 12) on a pair UTXO of any age. Every claim's bond is sized to its
+//                     take (review 12: B >= take * sigma / 10^4)
 // DESIGN: the note removes idle settle at E in oracle markets (1.4, 5.13: a blocker could run the clock out to it). It is
 // kept only for a pair whose cover has lapsed, idleDaa after the lapse by the calendar (tx.daa >= X + tailDaa +
 // idleDaa): while an underwriter renews, X moves on and the settle is never due; once the underwriter is silent it is
@@ -58,7 +59,8 @@ pragma silverscript ^0.1.0;
 // DESIGN: the book market's hand-over limit (tx.daa >= S + 4R, an evidence clock) has no evidence to protect here. What
 // needs protecting is the underwriter's signed claim, which commits to this pair's outpoint: a party that respent its
 // side every block (amend, transfer) would void every claim before it landed. So every party entry needs the pair
-// UTXO to be quietDaa old, and the underwriter has quietDaa after every change to land a claim.
+// UTXO to be quietDaa old, and the underwriter has quietDaa after every change to land a claim. A party's own close
+// is a claim, not a party entry (review 12): it needs no quiet time, so the other side's entries never delay it.
 contract KpfPairO(
     byte[32] PENDING_TPL,
     byte[32] BOND_TPL,
@@ -1001,9 +1003,10 @@ contract KpfPairO(
 
     // Propose (DESIGN 4.5d with the underwriter as the price source, docs/DESIGN-ORACLE-2.md 1.5). The part n moves into
     // a KpfPendingO with the claim (kind, side, the vouched price p, the DAA t0 it refers to, tx.daa >= t0 by CLTV) and
-    // a bond B = max(bondMin, 0.02 KAS, q(n, floor(coverRate * sigmaBps / 10^4))), the remainder continues this pair as
-    // on every split. Nothing settles here.
-    //   kind 1 close: the owner of `side` signs, prices p and posts the bond; the pair UTXO is quietDaa old; the closer
+    // a bond B = max(bondMin, 0.02 KAS, ceil(take * sigmaBps / 10^4)), the take being what the claim can move from the
+    // parties who did not sign it (a liquidation: q(n, bs - bl) + carrier; a close: the closer's payout at its close
+    // price + 0.02 KAS; review 12), the remainder continues this pair as on every split. Nothing settles here.
+    //   kind 1 close: the owner of `side` signs, prices p and posts the bond; the closer
     //          is not below its maintenance at the close price c, p moved by g against it (a long: c = floor(p (10^4 -
     //          g) / 10^4), c (10^4 - m) >= bl 10^4; a short: c = ceil(p (10^4 + g) / 10^4), bs 10^4 >= c (10^4 + m)); at
     //          settlement the closer is paid at c. A false close is refuted by the judge
@@ -1052,21 +1055,34 @@ contract KpfPairO(
         byte[32] fh = ch;
         int cb = 0;
         int fee = 0;
+        // Review 12 (R12-F1, 30.3): the take, the most the claim can move from the parties who did not sign it if it
+        // stands: a liquidation's loser loses at most its whole side, so the part (its range and a carrier); a close pays
+        // the closer at its close price, so the other party loses at most that payout (and the payout floor).
+        int take = part + carrier;
         if (kind == KIND_CLOSE) {
             // Review 11 (R11-F1): a party's own close. The closer prices it and posts its bond; no underwriter input: the
-            // underwriter can no longer hold a party by refusing to vouch. A party entry (quietDaa), and the closer may not
-            // be below its maintenance at its own price, so a true close never escapes a due liquidation.
-            // The closer is not below its maintenance at the price it is paid (p moved by g against it): a close true at P
-            // (the feed within g of p) then leaves the closer healthy at the feed, where no liquidation is valid.
-            quiet();
+            // underwriter can no longer hold a party by refusing to vouch. The closer may not be below its maintenance at
+            // the price it is paid (p moved by g against it): a close true at P (the feed within g of p) then leaves the
+            // closer healthy at the feed, where no liquidation is valid, so a true close never escapes a due liquidation.
+            // DESIGN: review 12 (R12-F3): a close needed the pair UTXO quietDaa old, and the counterparty restarted that
+            // clock with any entry of its own (an amend each minute), so one side's entries delayed the other side's exit.
+            // A close needs no quiet time: it is valid on every pair UTXO, and a loser that races a due liquidation with a
+            // false close pays a bond of at least its own value at its trigger (the take below).
             if (side == SIDE_LONG) {
                 signedBy(sig(byte[65](s)), longKey);
-                require((p * (BPS - gBps) / BPS) * (BPS - mmrBps) >= bl * BPS);
+                cb = p * (BPS - gBps) / BPS;
+                require(cb * (BPS - mmrBps) >= bl * BPS);
+                if (cb > bs) { cb = bs; }
+                take = quoteOf(n, cb - bl, 0) + PLAIN_DUST;
             } else {
                 require(side == SIDE_SHORT);
                 signedBy(sig(byte[65](s)), shortKey);
-                require(bs * BPS >= ((p * (BPS + gBps) + BPS - 1) / BPS) * (BPS + mmrBps));
+                cb = (p * (BPS + gBps) + BPS - 1) / BPS;
+                require(bs * BPS >= cb * (BPS + mmrBps));
+                if (cb < bl) { cb = bl; }
+                take = quoteOf(n, bs - cb, 0) + PLAIN_DUST;
             }
+            cb = 0;
         } else {
             require(kind == KIND_LIQ);
             vouched(j);
@@ -1131,7 +1147,14 @@ contract KpfPairO(
             }
         }
         byte[32] rh = pairHash(rs, n, bl, bs, lk, sk, unlisted);
-        int bond = quoteOf(n, coverRate * sigmaBps / BPS, 0);
+        // Review 12 (R12-F1, R12-F4, R12-F5, 30.3): the bond is sized to the take, B >= take * sigma / 10^4 (rounded up),
+        // so a claim moves at most kappa = 10^4 / sigma times what its claimant loses when it is refuted, and a lie loses
+        // on average whenever it is contested with probability above kappa / (1 + kappa). A split claims each piece's
+        // own take, so no claimant shrinks its bond by splitting.
+        // DESIGN: the bond was sigma of the cover (10 % on testnet), a fixed share of what a claim can move: a false close
+        // took the counterparty's whole side for a fifth to a tenth of it, a winning bet below an 80 to 90 % contest
+        // probability (review 12).
+        int bond = (take / BPS) * sigmaBps + ((take % BPS) * sigmaBps + BPS - 1) / BPS;
         if (bond < bondMin) { bond = bondMin; }
         if (bond < PLAIN_DUST) { bond = PLAIN_DUST; }
         int refund = bond;

@@ -187,7 +187,7 @@ fn restored_half_beside_its_remainder() -> (LPair, LPair) {
     let rest = live(&t, 1, 500, &lp.s.rest_of(lp.s.size - half));
     let (ft, s, at) = refute(&lw, 501);
     let Settlement::Restore { part: back, defender, disputer, .. } = s else { panic!("{s:?}") };
-    assert_eq!(defender + disputer, 300 * KAS, "the refuted claim's bond, to the long and the disputer");
+    assert_eq!(defender + disputer, w.bond, "the refuted claim's bond, to the long and the disputer");
     let back = live(&ft, 1, at, &back);
     assert_eq!(back.s, rest.s, "the restored half and the remainder have one state");
     assert_ne!(back.id, rest.id);

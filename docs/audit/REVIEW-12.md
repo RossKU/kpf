@@ -278,3 +278,27 @@ contest probability below 80 to 90 %, and the shipped tools make that probabilit
 a clock the counterparty can reset, stake that is used up per contest).
 Convergence now depends on the watcher and the judge's capacity being real (discovery, defence, reusable aged stake) and
 on a close window or bond sized to a stated contest probability, not on more covenant rules.
+
+## Fix status
+
+Fixed in the working tree after `8218f4d` (not committed), documented in `docs/DESIGN-ORACLE-IMPL.md` 30 (30.1 the
+invariants E-liar, E-false-contest, E-delay, E-stake; 30.2 what the claim walk found on the templates of `8218f4d`:
+5,722 violations reproducing F1 to F8; 30.3 the rules; 30.4 the numbers on the gold pair; 30.7 the watcher service).
+
+| # | Rule | What remains |
+|---|---|---|
+| R12-F1 | `KpfPairO.propose`: the bond is `ceil(take x sigmaBps / 10^4)` (at least `bondMin`), the take being what the claim can move from the parties who did not sign it (a close: the closer's payout at its close price + 0.02 KAS; a liquidation: the part and a carrier); `kappa = 10^4 / sigmaBps`, testnet `sigmaBps` 10,000 (kappa 1). On the gold pair a false close at the extreme posts 1,600.02 KAS: break-even 33.3 % at the feed, at most 50 % for any claim. Discovery without a chain follower: `claim_of_spend`, `oracle-watch --spent-by`, `contest --pair --claim-tx` | an honest close posts its own payout (760.02 KAS) for W, a liquidation the part (1,600.20 KAS); a chain follower that finds the spending transaction within W (30.7) |
+| R12-F2 | `KpfPendingO.contest`: the opening stake must be at least `ceil(mu x B)` (the bond is the claim's first YES weight). A false contest risks 1.25 times what it can win (break-even defence probability 44.4 %). `dispute_of_contest`, DEFEND NOW, `deposit --pending --opening` | an undefended true claim is still refuted by a contester that puts up the stake; the claimant must defend (`mu^2 x B` of aged stake, its own or a service's) |
+| R12-F3 | `KpfPairO.propose` kind 1 has no quiet time: the close lands on the amended pair at once | none for the close; every other party entry keeps its quiet time |
+| R12-F4 | the bond (F1): at least the loser's value at its trigger, so a race is a loss contested for sure (-102.25 KAS from the trigger at 80 % a year) | the race itself (two spends of one UTXO), now priced |
+| R12-F5 | the bond (F1): the escape costs more than it keeps (-41.27 KAS on the gold pair); `renew` warns in the last round | the restored part still cannot be renewed or liquidated |
+| R12-F6 | no contract rule: carrying a stake's age through a won dispute can be forged (a free stake's state is writable at creation); each refuted false claim pays the victim its whole bond, at least the next one's take (attacker's net 800 - 1,600.02 k KAS) | a contest still uses up its stake UTXO for 7.5 days; capacity is a count of aged UTXOs of at least the bar |
+| R12-F7 | `KpfPendingO.finalize` finalizes a late-contested part at once (as if uncontested) and leaves a husk for the dispute; a husk is never finalized | none |
+| R12-F8 | `KpfPendingO.restorePaying`: a void liquidation pays the defender `max(keeperFeeMin, 0.02 KAS)` (0.1 KAS on testnet) | the freeze of W once per term, now priced; an honest delayed underwriter pays 0.1 KAS |
+| R12-N1 | `oracle-watch --feed-at-p`; the CONTEST NOW hint names `--claim-tx` and the stake needed | sessions are still the user's |
+| R12-N2 | the two-moment rule's text (template, tools, runbook): t0 read at the last block at or before its DAA score, P at the accepting block; no feed value makes a claim false | the judge's reading is still off chain |
+| R12-N3 | `kpf oracle-revoke --tx`; `oracle-close` refuses a funder other than the closer without `--funder-pays-bond` | a revocation is a race like any double spend |
+
+Tests: every `r12_exploit_` and `r12_bounded_` test of `audit12_tests.rs` is now a `r12_holds_` test of its rule (14
+tests); `audit12_walk_tests` holds on the same random pairs; the claim walk (`claimwalk`, run by `econ_walk_tests`)
+holds on 20 seeds x 400 steps.

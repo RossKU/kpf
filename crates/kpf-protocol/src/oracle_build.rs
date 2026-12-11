@@ -851,11 +851,12 @@ pub fn propose(pair: &OLive<OPair>, c: &ClaimTerms, vouch: &KeyUtxo, funder: &[K
 }
 
 /// Review 11 (R11-F1): a party's own close of `n` units of its `side` at the price it states for `t0`: in 0 the pair
-/// (propose kind 1, the closer's signature, sequence quietDaa), then the funding (the closer's own: it posts the bond, and
-/// the carrier of the new part when n < s); out 0 the pending part (a fresh covenant id), 1 the remainder (n < s), then
-/// change. No underwriter input. The close settles W after it lands at `price` moved by g against the closer, unless it
-/// is contested and refuted (the feed definition: true only within g of the feed at t0 and when it lands), which costs
-/// the closer its bond. Refused when the closer is below its maintenance at `price`.
+/// (propose kind 1, the closer's signature; no sequence lock since review 12, R12-F3), then the funding (the closer's
+/// own: it posts the bond, its own payout at the close price plus 0.02 KAS at the testnet kappa of 1, and the carrier of
+/// the new part when n < s); out 0 the pending part (a fresh covenant id), 1 the remainder (n < s), then change. No
+/// underwriter input. The close settles W after it lands at `price` moved by g against the closer, unless it is
+/// contested and refuted (the feed definition: true only within g of the feed at t0 and when it lands), which costs the
+/// closer its bond. Refused when the closer is below its maintenance at `price`.
 pub fn propose_close(pair: &OLive<OPair>, side: i64, n: i64, price: i64, t0: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, OPending)> {
     let k = pinned::kit();
     let p = &pair.s;
@@ -873,13 +874,25 @@ pub fn propose_close(pair: &OLive<OPair>, side: i64, n: i64, price: i64, t0: i64
     let closer = if side == LONG { p.long_key } else { p.short_key };
     let mut d = ODraft::new(rate, FeeMode::Relay);
     d.lock(t0.max(0) as u64);
-    d.contract(pair, OWhich::Pair, p.redeem(k), "propose", vec![iv(n), iv(KIND_CLOSE), iv(side), iv(price), iv(t0), iv(0), Arg::Sig(closer), iv(fb), iv(0), bv(&k.pending.prefix), bv(&k.pending.suffix)], "pair", p.m.p.quiet_daa as u64);
+    d.contract(pair, OWhich::Pair, p.redeem(k), "propose", vec![iv(n), iv(KIND_CLOSE), iv(side), iv(price), iv(t0), iv(0), Arg::Sig(closer), iv(fb), iv(0), bv(&k.pending.prefix), bv(&k.pending.suffix)], "pair", 0);
     d.genesis(OObj::Pending(w.clone()), p.pending_value(pair.value, &w) as u64, 0, "pending part (the close)");
     if n < p.size {
         d.obj(OObj::Pair(p.rest_of(p.size - n)), p.rest_value(pair.value, n) as u64, Some((0, id)), "remainder");
     }
     d.fund(funder, change_to);
     Ok((d.finish()?, w))
+}
+
+/// Review 12 (R12-N3): the revocation of a claim (or any signed transaction) that has not landed: a plain transaction
+/// spending `utxos` (the claim's own funding inputs, of the funder's key) back to `to`. Once it lands the claim can
+/// never land (one of its inputs is spent). It races the claim like any double spend: send it with a higher fee rate.
+pub fn revoke(utxos: &[KeyUtxo], to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    if utxos.is_empty() {
+        return invalid("nothing to spend: none of the claim's inputs is a funding UTXO of this key");
+    }
+    let mut d = ODraft::new(rate, FeeMode::Relay);
+    d.fund(utxos, to);
+    d.finish()
 }
 
 // ---------------------------------------------------------------- the trace (review 7, R7-F2)
@@ -1012,6 +1025,168 @@ pub fn trace_dispute(dispute: &OLive<Js>, opening: &Transaction, birth: &Transac
     Ok(t)
 }
 
+// ---------------------------------------------------------------- discovery (review 12, R12-F1, R12-F2)
+
+/// The data pushes of a push-only script (a signature script), in order: each push's bytes, a small integer as its
+/// script-number bytes (OP_0 empty, OP_1 to OP_16 one byte, OP_1NEGATE 0x81). `None` when an opcode is not a push.
+pub fn script_pushes(s: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let mut v = vec![];
+    let mut i = 0usize;
+    while i < s.len() {
+        let op = s[i];
+        i += 1;
+        let (len, skip) = match op {
+            0x00 => {
+                v.push(vec![]);
+                continue;
+            }
+            0x01..=0x4b => (op as usize, 0),
+            0x4c => (*s.get(i)? as usize, 1),
+            0x4d => (u16::from_le_bytes([*s.get(i)?, *s.get(i + 1)?]) as usize, 2),
+            0x4e => (u32::from_le_bytes(s.get(i..i + 4)?.try_into().ok()?) as usize, 4),
+            0x4f => {
+                v.push(vec![0x81]);
+                continue;
+            }
+            0x51..=0x60 => {
+                v.push(vec![op - 0x50]);
+                continue;
+            }
+            _ => return None,
+        };
+        i += skip;
+        v.push(s.get(i..i + len)?.to_vec());
+        i += len;
+    }
+    Some(v)
+}
+
+/// A script number (little-endian, sign in the top bit of the last byte) of at most 8 bytes.
+fn script_num(b: &[u8]) -> Option<i64> {
+    if b.len() > 8 {
+        return None;
+    }
+    let Some(&last) = b.last() else { return Some(0) };
+    let mut r: i128 = 0;
+    for (k, x) in b.iter().enumerate() {
+        r |= (*x as i128) << (8 * k);
+    }
+    if last & 0x80 != 0 {
+        r &= !(0x80i128 << (8 * (b.len() - 1)));
+        r = -r;
+    }
+    i64::try_from(r).ok()
+}
+
+/// An 8-byte argument (`byte[8]`, sign and magnitude as `sm8` writes it).
+fn arg8(b: &[u8]) -> Option<i64> {
+    let mut a: [u8; 8] = b.try_into().ok()?;
+    let neg = a[7] & 0x80 != 0;
+    a[7] &= 0x7f;
+    let m = i64::from_le_bytes(a);
+    Some(if neg { -m } else { m })
+}
+
+fn spk_hash_of(spk: &ScriptPublicKey) -> [u8; 32] {
+    let mut h = spk.version().to_be_bytes().to_vec();
+    h.extend_from_slice(spk.script());
+    *blake3::hash(&h).as_bytes()
+}
+
+/// A claim found in the transaction that spent a watched pair UTXO (`claim_of_spend`).
+#[derive(Clone, Debug)]
+pub struct ClaimFound {
+    /// The pending part the claim wrote, as born.
+    pub pending: OPending,
+    /// Its output in the transaction, its covenant id, and the trace of its birth (review 7).
+    pub out: u32,
+    pub id: Hash,
+    pub trace: ClaimTrace,
+}
+
+/// Review 12 (R12-F1, the discovery a watcher needs): the claim that the transaction `tx` made of the pair UTXO `pair`.
+/// The pending part's address commits to the claimed price and t0, so a party cannot compute where a claim against it
+/// will be; it can read it from the transaction that spent its pair: the pair input ran `KpfPairO.propose` with the
+/// claim's arguments, from which the pair state writes exactly one pending part (`pending_of`, its maker this input).
+/// That part must be the output the arguments name, and its birth must trace (`trace_claim`). Refused for any other
+/// spend of the pair (a hand-over, an amend, a renewal, close-versus-close: no claim).
+pub fn claim_of_spend(pair: &OLive<OPair>, tx: &Transaction) -> Result<ClaimFound> {
+    let k = pinned::kit();
+    let i = tx.inputs.iter().position(|x| x.previous_outpoint == pair.op).ok_or_else(|| Error::Invalid("the transaction does not spend this pair UTXO".into()))?;
+    let pair_len = k.pair.prefix.len() + PAIR_STATE_LEN + k.pair.suffix.len();
+    let sig = &tx.inputs[i].signature_script;
+    let rs = ran(sig, pair_len, pinned::pair_base(), "propose").ok_or_else(|| Error::Invalid("the pair was spent by another entry than propose (a hand-over, an amend, a renewal, close-versus-close): no claim".into()))?;
+    if rs != pair.s.redeem(k).as_slice() {
+        return invalid("the spending input carries another pair state than the one watched");
+    }
+    // propose(n, kind, side, p, t0, j, s, fb, k, pPre, pSuf), then the dispatch tag and the redeem script.
+    let ps = script_pushes(sig).ok_or_else(|| Error::Invalid("the pair input's signature script is not push-only".into()))?;
+    if ps.len() != 13 {
+        return invalid(format!("the propose input pushes {} items, not 13", ps.len()));
+    }
+    let num = |j: usize| script_num(&ps[j]).ok_or_else(|| Error::Invalid(format!("the propose argument {j} is not a number")));
+    let (n, kind, side, p, t0, out) = (num(0)?, num(1)?, num(2)?, num(3)?, num(4)?, num(8)?);
+    let (w, _) = pair.s.pending_of(k, n, kind, side, p, t0).ok_or_else(|| Error::Invalid("this pair cannot propose that claim (the contract refuses it)".into()))?;
+    let w = w.made_by(&pair.op);
+    let o = tx.outputs.get(out.max(0) as usize).ok_or_else(|| Error::Invalid("the claim's output index is out of range".into()))?;
+    if o.script_public_key != pay_to_script_hash_script(&w.redeem(k)) {
+        return invalid("the output the claim names is not the pending part this pair writes for it");
+    }
+    let id = o.covenant.ok_or_else(|| Error::Invalid("the claim's output carries no covenant id".into()))?.covenant_id;
+    let trace = trace_claim(id, tx, &w.redeem(k))?;
+    Ok(ClaimFound { pending: w, out: out as u32, id, trace })
+}
+
+/// A dispute found in the transaction that contested a watched claim (`dispute_of_contest`).
+#[derive(Clone, Debug)]
+pub struct DisputeFound {
+    pub contested: OPending,
+    pub contested_out: u32,
+    pub dispute: Js,
+    pub dispute_out: u32,
+    pub receipt: Js,
+    pub receipt_out: u32,
+    /// The opening stake (what the claim's defence must outweigh by mu to take the lead).
+    pub opener_value: i64,
+}
+
+/// Review 12 (R12-F2, the discovery a claimant needs to defend a true claim): the dispute that the transaction `tx`
+/// opened on the claim UTXO `pending` (its `daa` is the claim's P). The claim input ran `KpfPendingO.contest(u, d)`, the
+/// opener input `u` ran `KpfStake.open` with a free stake whose state its redeem script carries; the contested part,
+/// the opener's receipt and the dispute are rebuilt from them and must be the transaction's outputs.
+pub fn dispute_of_contest(pending: &OLive<OPending>, tx: &Transaction) -> Result<DisputeFound> {
+    let k = pinned::kit();
+    let w = &pending.s;
+    let i = tx.inputs.iter().position(|x| x.previous_outpoint == pending.op).ok_or_else(|| Error::Invalid("the transaction does not spend this claim UTXO".into()))?;
+    let pend_len = k.pending.prefix.len() + PENDING_STATE_LEN + k.pending.suffix.len();
+    let sig = &tx.inputs[i].signature_script;
+    ran(sig, pend_len, pinned::pending_base(), "contest").ok_or_else(|| Error::Invalid("the claim was spent by another entry than contest (a finalize, a cure): no dispute".into()))?;
+    let ps = script_pushes(sig).ok_or_else(|| Error::Invalid("the claim input's signature script is not push-only".into()))?;
+    if ps.len() != 4 {
+        return invalid("the contest input does not push its two arguments, the tag and the redeem script");
+    }
+    let (u, d) = (arg8(&ps[0]).unwrap_or(-1), arg8(&ps[1]).unwrap_or(-1));
+    let opener_in = tx.inputs.get(u.max(0) as usize).filter(|_| u >= 0).ok_or_else(|| Error::Invalid("the contest names no opener input".into()))?;
+    let stake_len = k.stake.prefix.len() + crate::judge::STATE_LEN + k.stake.suffix.len();
+    let ors = ran(&opener_in.signature_script, stake_len, pinned::stake_base(), "open").ok_or_else(|| Error::Invalid("the opener input did not run KpfStake.open".into()))?;
+    let OObj::Stake(st) = OObj::decode(ors)? else { return invalid("the opener is not a judge stake") };
+    let v = tx.outputs.get(u as usize).ok_or_else(|| Error::Invalid("the opener's receipt output is missing".into()))?.value as i64;
+    let p = pending.daa as i64;
+    let jm = w.m.judge_market();
+    let w2 = w.contested(p, st.owner);
+    let w2spk = pay_to_script_hash_script(&w2.redeem(k));
+    let rc = Js::receipt(st.owner, jm, NO, v, 0, p);
+    let dsp = Js::opened(jm, spk_hash_of(&w2spk), p, v);
+    let spk_at = |j: i64| tx.outputs.get(j.max(0) as usize).map(|o| o.script_public_key.clone());
+    if spk_at(i as i64) != Some(w2spk) {
+        return invalid("the contested part is not the continuation this claim writes (another P than the claim's UTXO DAA?)");
+    }
+    if spk_at(u) != Some(pay_to_script_hash_script(&k.stake.redeem(&rc.state_bytes()))) || spk_at(d) != Some(pay_to_script_hash_script(&k.stake.redeem(&dsp.state_bytes()))) {
+        return invalid("the receipt or the dispute is not what this opening writes (a receipt worth more than its stake?)");
+    }
+    Ok(DisputeFound { contested: w2, contested_out: i as u32, dispute: dsp, dispute_out: d as u32, receipt: rc, receipt_out: u as u32, opener_value: v })
+}
+
 fn trusted(t: &Trust, id: Option<Hash>) -> Result<()> {
     match t {
         Trust::Untraced => Ok(()),
@@ -1042,6 +1217,15 @@ pub fn contest(pending: &OLive<OPending>, opener: &OLive<Js>, base: u64, funder:
     }
     if opener.daa as i64 + jm.p.age > pending.daa as i64 {
         return invalid(format!("the opener's stake must be accepted {} DAA before the claim (at {})", jm.p.age, pending.daa));
+    }
+    // Review 12 (R12-F2): the claim's bond is its first YES weight; the opening stake must outweigh it by mu.
+    if (opener.value as i64) < w.contest_bar() {
+        return invalid(format!(
+            "the opening stake holds {} sompi: a contest must outweigh the claim's bond ({} sompi) by mu, so it needs a stake of at least {} sompi (review 12: a contester risks more than the bond it can win)",
+            opener.value,
+            w.bond,
+            w.contest_bar()
+        ));
     }
     let p = pending.daa as i64;
     let w2 = w.contested(p, opener.s.owner);
@@ -1140,17 +1324,23 @@ pub fn decide(dispute: &OLive<Js>, contested: &OLive<OPending>, funder: &[KeyUtx
 
 /// Finalize: in 0 the part, then the funding; the outputs of [`OPending::settlement`]: (close) the long at 0, change,
 /// the short last; (forfeit) the underwriter at 0, the forfeited part at 1, change; (restore) the defender (refuted) or
-/// the underwriter (void) at 0, the restored part at 1, change, the disputer last.
+/// the underwriter (void) at 0, the restored part at 1, change, the disputer (refuted) or the defender's void fee (void)
+/// last. A contested part whose contest landed after the window (review 12, R12-F7) is finalized at once as if
+/// uncontested, with the husk of its state (0.02 KAS, funded by the funder) after the claim's own outputs.
 pub fn finalize(pending: &OLive<OPending>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Settlement)> {
     let k = pinned::kit();
     let w = &pending.s;
     let id = pending.id.ok_or_else(|| Error::Invalid("the part has no covenant id".into()))?;
-    let (p, seq) = match w.status {
-        PENDING => (pending.daa as i64, w.m.p.challenge_daa as u64),
-        UPHELD | REFUTED => (w.clock, 0),
-        _ => return invalid("a contested part is decided by its dispute's resolution, not finalized"),
+    if (pending.value as i64) < w.bond + PLAIN_DUST {
+        return invalid("this part is worth less than its bond plus 0.02 KAS: the husk of a late contest, which pays nothing");
+    }
+    let (p, seq, late) = match w.status {
+        PENDING => (pending.daa as i64, w.m.p.challenge_daa as u64, false),
+        UPHELD | REFUTED => (w.clock, 0, false),
+        CONTESTED if w.late_finalizable(pending.daa) => (w.clock, 0, true),
+        _ => return invalid("a contest accepted within the window is decided by its dispute's resolution; only a late one lets the part be finalized at once"),
     };
-    let s = w.settlement(pending.value, p);
+    let s = if late { w.decided(true, pending.daa as i64).settlement(pending.value, p) } else { w.settlement(pending.value, p) };
     let mut d = ODraft::new(rate, FeeMode::Relay);
     d.contract(pending, OWhich::Pending, w.redeem(k), "finalize", vec![], "pending part", seq);
     let mut last: Option<(i64, [u8; 32], &str)> = None;
@@ -1168,18 +1358,24 @@ pub fn finalize(pending: &OLive<OPending>, funder: &[KeyUtxo], change_to: &[u8; 
             d.obj(OObj::Pair(part.clone()), *value as u64, Some((0, id)), "forfeited part");
         }
         Settlement::Restore { part, value, defender, disputer, proposer } => {
-            if *defender > 0 {
-                d.payout(*defender, &w.defender(), "defender: the bond");
-            }
-            // Review 11: a void liquidation (one that landed after its last valid DAA) pays the bond back to its proposer.
             if *proposer > 0 {
-                d.payout(*proposer, &w.b.uw_key, "underwriter: its bond back (a void claim)");
+                // Review 11, 12: a void liquidation (one that landed after its last valid DAA) pays the bond back to its
+                // proposer less the void fee, which goes to the defender (last).
+                d.payout(*proposer, &w.b.uw_key, "underwriter: its bond back less the void fee (a void claim)");
+                if *defender > 0 {
+                    last = Some((*defender, w.defender(), "defender: the void fee"));
+                }
+            } else if *defender > 0 {
+                d.payout(*defender, &w.defender(), "defender: the bond");
             }
             d.obj(OObj::Pair(part.clone()), *value as u64, Some((0, id)), "restored part");
             if *disputer > 0 {
                 last = Some((*disputer, w.disputer, "disputer's share"));
             }
         }
+    }
+    if late {
+        d.obj(OObj::Pending(w.clone()), VIABLE_OUTPUT_MIN, Some((0, id)), "husk of the late contest (its dispute resolves against it)");
     }
     d.fund(funder, change_to);
     if let Some((v, key, label)) = last {

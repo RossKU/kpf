@@ -11,14 +11,17 @@ pragma silverscript ^0.1.0;
 // pair input that proposed it (mkParent), so no second pair can propose into it.
 //
 // Statuses: 1 pending, 2 contested, 3 upheld, 4 refuted.
-//   pending    contest(u, dOut)  anyone with aged judge stake (KpfStake.open on NO in the same transaction): the part
-//                                becomes contested, recording P (this UTXO's DAA score, exact) and the opener's key
+//   pending    contest(u, dOut)  anyone with aged judge stake that outweighs the claim's bond by mu (KpfStake.open on NO
+//                                in the same transaction; review 12): the part becomes contested, recording P (this
+//                                UTXO's DAA score, exact) and the opener's key
 //              cure(s)           kind 2 only, the loser's signature: the loser's bound moves to cureBound, the proposer
 //                                (the underwriter) is repaid its refund
 //              finalize()        anyone, once challengeDaa old (CSV): settle, or restore when the claim is void
 //   contested  decide(d)         anyone, in the transaction that resolves the dispute (KpfStake.resolve naming this
 //                                input): upheld if YES leads, refuted if NO leads, upheld whatever the verdict when the
 //                                contest was accepted after the window (P + challengeDaa or later)
+//              finalize()        anyone, at once, when the contest was accepted after the window (review 12): settle as
+//                                if uncontested (or restore when void), leaving a husk of this state for the dispute
 //   upheld     finalize()        anyone, at once: settle, or restore when the claim is void
 //   refuted    finalize()        anyone, at once: restore; the bond goes to the defender, the disputer's share to it
 //
@@ -43,17 +46,30 @@ pragma silverscript ^0.1.0;
 // deadline is enforced after the fact: the contested part's own DAA score (the contest's acceptance, exact when decide
 // reads it) must be below P + challengeDaa, or the verdict is ignored and the claim settles as if uncontested. A timely
 // contest and a finalize (age >= challengeDaa) can therefore never both be valid.
+// DESIGN: review 12 (R12-F7): a late contest was ignored only when its dispute resolved, a judge round later, so a
+// contest landed at P + challengeDaa (racing the finalize) delayed a true claim by a round for its fees. A contested part
+// whose contest was accepted after the window is finalized at once, as if uncontested, and leaves a husk (this very
+// state, 0.02 KAS, under this id) that the dispute resolves against; a husk can never be finalized (it is worth less
+// than the bond), so it pays nothing and the late contester's stake comes back from its pool.
 //
 // Bond, refund and fee (DESIGN 4.5d, the slash of DESIGN-ORACLE-2.md 1.7):
-//   - the bond B (max(bondMin, 0.02 KAS, q(n, coverRate * sigmaBps / 10^4))) is in this part, posted by the claim's
-//     proposer: the underwriter for a liquidation (kind 2), the closer for a close (kind 1, which the closer alone signs
-//     and prices, review 11); refund = B, plus the carrier the proposer funded when n < s;
+//   - the bond B (max(bondMin, 0.02 KAS, ceil(take * sigmaBps / 10^4)), review 12: the take is what the claim can move
+//     from the parties who did not sign it, KpfPairO.propose) is in this part, posted by the claim's proposer: the
+//     underwriter for a liquidation (kind 2), the closer for a close (kind 1, which the closer alone signs and prices,
+//     review 11); refund = B, plus the carrier the proposer funded when n < s;
 //   - uncontested or upheld and valid: the proposer gets its refund (a liquidation: B + fee to the underwriter);
 //   - refuted: the part is restored (value >= v - B), the disputer (the opening staker) gets floor(B * betaBps / 10^4) at
 //     output M - 1 - i, the defender (the party the claim would have wronged) the rest at output i;
-//   - void (a liquidation delayed past its last valid landing): the part is restored, the proposer gets B back. A
-//     proposer cannot freeze a pair with void claims for free: KpfPairO.propose refuses a liquidation from a pair UTXO
-//     accepted too late to be valid, and the restored part is such a UTXO, so each part can be frozen once per term.
+//   - void (a liquidation delayed past its last valid landing): the part is restored, the defender gets the void fee
+//     max(keeperFeeMin, 0.02 KAS) (at most B) at output M - 1 - i and the proposer the rest of B at output i (review 12,
+//     R12-F8: the freeze of W and the cleared listings are no longer free). A proposer cannot freeze a pair with void
+//     claims at will: KpfPairO.propose refuses a liquidation from a pair UTXO accepted too late to be valid, and the
+//     restored part is such a UTXO, so each part can be frozen once per term.
+// DESIGN: review 12 (R12-F2): a true claim contested by one aged stake and not defended was refuted, its bond to the
+// contester (as the defender and as the disputer) whose stake came back with its pool: a false contest was a winning
+// bet against any claimant without an aged stake. The bond is now the claim's first YES weight: the opening stake must
+// outweigh it by mu (at least ceil(mu x B)), so a false contest risks at least mu times what it can win, and loses on
+// average whenever the claim is defended with probability above 1 / (1 + mu).
 // DESIGN: the note has no proposer bond ("the slot is liable") and no rule for a void claim; here every claim carries a
 // bond, a close's is posted by the closer, and a void claim's bond goes back to its proposer (review 11; before, to the
 // defender, which made an honest claim delayed by others cost its proposer the bond).
@@ -301,13 +317,25 @@ contract KpfPendingO(
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
-    // The single output of this id: the P2SH of the hash h, holding at least v.
-    function only(byte[32] h, int v) {
+    // The first output of this id: the P2SH of the hash h, holding at least v; with `husk` 1 the id has a second output,
+    // the husk of a late contest (huskAt).
+    function only(byte[32] h, int v, int husk) {
         byte[32] selfId = OpInputCovenantId(this.activeInputIndex);
-        require(OpCovOutputCount(selfId) == 1);
+        require(OpCovOutputCount(selfId) == 1 + husk);
         int o = OpCovOutputIdx(selfId, 0);
         require(tx.outputs[o].scriptPubKey == byte[](new ScriptPubKeyP2SH(h)));
         require(tx.outputs[o].value >= v);
+        if (husk == 1) {
+            huskAt(OpCovOutputIdx(selfId, 1));
+        }
+    }
+
+    // Review 12 (R12-F7): the husk a late-contested part leaves when it is finalized at once: this input's own script
+    // under this id (the dispute's resolution needs a claim input of the id whose script hash its opening recorded), at
+    // least 0.02 KAS. It is worth less than the bond plus 0.02 KAS, so finalize refuses it: it pays nothing.
+    function huskAt(int o) {
+        require(tx.outputs[o].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+        require(tx.outputs[o].value >= PLAIN_DUST);
     }
 
     // This part's continuation at output `self` with the status window w (51 bytes) and the maker zero, and the guards
@@ -457,6 +485,8 @@ contract KpfPendingO(
     // outputs of this id. KpfStake.open checks the rest (the stake's age before P, the receipt, the dispute's state).
     // The continuation records P (this UTXO's DAA score, refused while unknown) and the opener's key, who receives the
     // disputer's share of the bond if the claim is refuted.
+    // Review 12 (R12-F2): the claim's bond is its first YES weight: the opening stake must outweigh it by mu (at least
+    // ceil(mu x B), split product), so a lone contester risks more than the bond it can win from an undefended claim.
     entry contest(byte[8] ub, byte[8] db) {
         int self = this.activeInputIndex;
         checkMarket();
@@ -483,6 +513,7 @@ contract KpfPendingO(
         require(push8(u, 18) == d);
         require(d >= 0);
         require(OpOutputCovenantId(d) == id);
+        require(tx.inputs[u].value >= (bond / BPS) * muBps + ((bond % BPS) * muBps + BPS - 1) / BPS);
         cont(i9(CONTESTED) + i9(p) + st.slice(0, 33));
     }
 
@@ -541,7 +572,7 @@ contract KpfPendingO(
             b1 = cureBound;
             add = quoteOf(n, cureBound - bs, scale - 1);
         }
-        only(cureHash, quoteOf(n, b1 - b0, 0) + carrier);
+        only(cureHash, quoteOf(n, b1 - b0, 0) + carrier, 0);
         int o = OpCovOutputIdx(OpInputCovenantId(self), 0);
         require(tx.outputs[o].value - tx.inputs[self].value + refund >= add);
         payTo(self, uwKey, refund);
@@ -561,46 +592,58 @@ contract KpfPendingO(
     // A claim that does not settle: the part returns to the restore state with this UTXO's value less the bond. Refuted:
     // the bond goes to the defender at output i, less the disputer's share floor(B * betaBps / 10^4) at output M - 1 - i
     // (at least the input count); a share below dust is not created (the defender gets it), a defender's remainder below
-    // dust goes to the disputer. Void (only a liquidation can be void, review 11): the bond goes back to its proposer,
-    // the underwriter, at output i.
+    // dust goes to the disputer. Void (only a liquidation can be void, review 11): the void fee max(keeperFeeMin, 0.02
+    // KAS), at most B, goes to the defender at output M - 1 - i and the rest of the bond back to its proposer, the
+    // underwriter, at output i (review 12). `husk`: a late contest's husk is the id's second output.
     // DESIGN: review 11 (R11-F3): a void claim paid its bond to the defender, so an honest, true claim delayed past the
     // lateness limit or the last valid landing paid the loser it was right about. Lateness no longer voids (the judge
     // reads the feed at t0 and at P), and propose refuses a liquidation that is certainly void (KpfPairO), so a void
     // claim is one delayed across the boundary of its expiry window: at most one per part per term, a freeze of at most W.
-    function restorePaying(int refuted) {
+    // DESIGN: review 12 (R12-F8): that freeze, with both listings cleared, cost the proposer nothing. It now costs the
+    // fee floor of a liquidation, paid to the party it froze: an honest underwriter delayed across the boundary pays 0.1
+    // KAS on testnet, which covers the two relistings.
+    function restorePaying(int refuted, int husk) {
         int self = this.activeInputIndex;
-        only(restoreHash, tx.inputs[self].value - bond);
-        int share = 0;
+        only(restoreHash, tx.inputs[self].value - bond, husk);
+        int share = keeperFeeMin;
+        if (share < PLAIN_DUST) { share = PLAIN_DUST; }
+        pubkey to = uwKey;
+        pubkey last = defender();
         if (refuted == 1) {
             share = (bond / BPS) * betaBps + ((bond % BPS) * betaBps) / BPS;
+            to = defender();
+            last = disputerKey;
         }
         if (share < PLAIN_DUST) { share = 0; }
+        if (share > bond) { share = bond; }
         int rest = bond - share;
         if (rest < PLAIN_DUST) {
             share = bond;
             rest = 0;
         }
-        pubkey to = defender();
-        if (refuted == 0) { to = uwKey; }
         payTo(self, to, rest);
         if (share > 0) {
             int j = tx.outputs.length - 1 - self;
             require(j >= tx.inputs.length);
-            payTo(j, disputerKey, share);
+            payTo(j, last, share);
         }
     }
 
     // The settlement of a valid claim (DESIGN 4.5d's finalize with the tolerance g inside the payout). kind 1: the
     // closer is paid at the vouched price moved by g against it (a long at floor(p * (10^4 - g) / 10^4), a short at
     // ceil(p * (10^4 + g) / 10^4), clamped to [bl, bs]) plus its refund at output i (long) or M - 1 - i (short), the other
-    // party the rest; no output of the id; a payout of the other party below dust goes to the closer. kind 2 (forfeit and
-    // keep): the forfeited part (forfeitHash) with this UTXO's value less B and the fee, the underwriter B + fee at i.
-    function settle() {
+    // party the rest; no output of the id but a late contest's husk; a payout of the other party below dust goes to the
+    // closer. kind 2 (forfeit and keep): the forfeited part (forfeitHash) with this UTXO's value less B and the fee, the
+    // underwriter B + fee at i.
+    function settle(int husk) {
         int self = this.activeInputIndex;
         byte[32] selfId = OpInputCovenantId(self);
         int v = tx.inputs[self].value;
         if (kind == KIND_CLOSE) {
-            require(OpCovOutputCount(selfId) == 0);
+            require(OpCovOutputCount(selfId) == husk);
+            if (husk == 1) {
+                huskAt(OpCovOutputIdx(selfId, 0));
+            }
             int pc = quote * (BPS - gBps) / BPS;
             if (side == SIDE_SHORT) { pc = (quote * (BPS + gBps) + BPS - 1) / BPS; }
             int c = clampP(pc);
@@ -625,27 +668,38 @@ contract KpfPendingO(
                 payTo(j, shortKey, sp);
             }
         } else {
-            only(forfeitHash, v - bond - fee);
+            only(forfeitHash, v - bond - fee, husk);
             payTo(self, uwKey, bond + fee);
         }
     }
 
     // Finalize: anyone. A pending part once challengeDaa old (CSV; its P is its own DAA score), an upheld or refuted
-    // part at once (its P is the recorded one). Refuted: restore, the bond to the defender and the disputer. Otherwise
-    // the claim settles if it is valid and is restored with the bond to the defender if it is void.
+    // part at once (its P is the recorded one), and a contested part at once when the contest was accepted after the
+    // window (review 12: its own DAA score, exact, is at least P + challengeDaa), which leaves a husk. Refuted: restore,
+    // the bond to the defender and the disputer. Otherwise the claim settles if it is valid and is restored with the void
+    // fee to the defender if it is void. A part worth less than its bond plus 0.02 KAS (a husk) is never finalized.
     entry finalize() {
         int self = this.activeInputIndex;
         require(OpCovInputCount(OpInputCovenantId(self)) == 1);
+        require(tx.inputs[self].value >= bond + PLAIN_DUST);
         int p = clock;
+        int husk = 0;
         if (status == PENDING) {
             require(this.ageDaa >= challengeDaa);
             p = OpTxInputDaaScore(self);
             require(p >= 0);
         } else {
-            require(status == UPHELD || status == REFUTED);
+            if (status == CONTESTED) {
+                int c = OpTxInputDaaScore(self);
+                require(c >= 0);
+                require(c >= clock + challengeDaa);
+                husk = 1;
+            } else {
+                require(status == UPHELD || status == REFUTED);
+            }
         }
         if (status == REFUTED) {
-            restorePaying(1);
+            restorePaying(1, 0);
         } else {
             int valid = 1;
             if (kind != KIND_CLOSE) {
@@ -653,9 +707,9 @@ contract KpfPendingO(
                 if (expiry > p + termDaa + stepDaa) { valid = 0; }
             }
             if (valid == 1) {
-                settle();
+                settle(husk);
             } else {
-                restorePaying(0);
+                restorePaying(0, husk);
             }
         }
     }

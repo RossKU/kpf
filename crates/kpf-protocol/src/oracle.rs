@@ -178,8 +178,9 @@ impl OMarket {
     /// steps, tail 3.25 days) and the judge of slice B1 (mu 1.25, 7-day age and unbonding, 12-hour rounds, 10 % burn,
     /// 100 KAS stakes); W 2 minutes (review 11: a claim is contestable only by an automated watcher), a claim's t0 at
     /// most 10 s old when the tools send it (the judge reads the feed at t0 and at P), 60 s of quiet after every party
-    /// entry, a lapsed pair settles at its entry after 7 days idle, the bond 10 % of the cover (at least 1 KAS), the
-    /// disputer 20 % of a refuted bond; mmr 5 %, g 0.5 %, fee 0.5 %.
+    /// entry, a lapsed pair settles at its entry after 7 days idle, the bond the whole take (sigma 100 %, kappa 1, review
+    /// 12: a lie loses on average whenever it is contested with probability above 50 %; at least 1 KAS), the disputer 20 %
+    /// of a refuted bond; mmr 5 %, g 0.5 %, fee 0.5 %.
     pub fn testnet(feed_hash: [u8; 32]) -> OMarket {
         OMarket {
             bond: BondParams::testnet(),
@@ -198,7 +199,7 @@ impl OMarket {
                 challenge_daa: 1_200,
                 late_daa: 100,
                 quiet_daa: 600,
-                sigma_bps: 1_000,
+                sigma_bps: 10_000,
                 beta_bps: 2_000,
                 bond_min: 100_000_000,
             },
@@ -244,20 +245,34 @@ impl OMarket {
         Ok(OMarket { bond, judge, feed_hash, p })
     }
 
-    /// The bond of a claim on a part of `n` at cover rate `cr`: `max(bondMin, 0.02 KAS, q(n, floor(cr * sigma / 10^4)))`
-    /// (`KpfPairO.propose`).
-    pub fn bond_of(&self, n: i64, cr: i64) -> i64 {
-        let r = (cr as i128 * self.p.sigma_bps as i128 / BPS as i128) as i64;
-        q(n, r, self.p.scale, 0).max(self.p.bond_min).max(PLAIN_DUST)
+    /// Review 12 (R12-F1, `KpfPairO.propose`): the bond of a claim whose take (what it can move from the parties who did
+    /// not sign it, `OPair::take_of`) is `take`: `max(bondMin, 0.02 KAS, ceil(take * sigma / 10^4))` (split product).
+    pub fn bond_for(&self, take: i64) -> i64 {
+        let s = self.p.sigma_bps;
+        ((take / BPS) * s + ((take % BPS) * s + BPS - 1) / BPS).max(self.p.bond_min).max(PLAIN_DUST)
+    }
+
+    /// Review 12 (30.1): kappa, the most a claim can move per unit of what its claimant loses when it is refuted:
+    /// `10^4 / sigma`. A lie loses on average whenever it is contested with probability above `kappa / (1 + kappa)`.
+    pub fn kappa(&self) -> f64 {
+        BPS as f64 / self.p.sigma_bps.max(1) as f64
+    }
+
+    /// Review 12 (R12-F8, `KpfPendingO.restorePaying`): the fee a void claim pays the party it froze,
+    /// `max(keeperFeeMin, 0.02 KAS)`, at most the bond.
+    pub fn void_fee(&self, bond: i64) -> i64 {
+        self.p.keeper_fee_min.max(PLAIN_DUST).min(bond)
     }
 
     /// The disputer's share of a refuted bond: `floor(B * beta / 10^4)` (split product), 0 below dust; and the
-    /// defender's rest (`KpfPendingO.restorePaying`).
+    /// defender's rest (`KpfPendingO.restorePaying`). Not refuted (a void claim, review 12): the void fee and the
+    /// proposer's rest.
     pub fn bond_split(&self, bond: i64, refuted: bool) -> (i64, i64) {
-        let mut share = if refuted { (bond / BPS) * self.p.beta_bps + ((bond % BPS) * self.p.beta_bps) / BPS } else { 0 };
+        let mut share = if refuted { (bond / BPS) * self.p.beta_bps + ((bond % BPS) * self.p.beta_bps) / BPS } else { self.p.keeper_fee_min.max(PLAIN_DUST) };
         if share < PLAIN_DUST {
             share = 0;
         }
+        share = share.min(bond);
         let mut rest = bond - share;
         if rest < PLAIN_DUST {
             share = bond;
@@ -286,7 +301,7 @@ pub struct FeedCheck {
 /// The feed definition template `kpf oracle-market --feed-template` writes (review 11): the judge's convention is part of
 /// every market, so the `time:` and `disagreement:` lines carry the two-moment rule (a claim is true only if within g of
 /// the feed both at its t0 and at P, the DAA it landed at), and the series must publish faster than the tools' lateDaa.
-pub const FEED_TEMPLATE: &str = "kpf feed definition v1\nquantity: example slow underlying, published at least every 10 seconds\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: a claim names the DAA score t0 it prices; it is judged at t0 and at P, the DAA score of the block that accepted it, each mapped to that block's timestamp\nsessions: always open; a claim whose t0 or P falls in a closed session is false\ndisagreement: a claim is true only if its price is within g (the market's gBps) of the median both at t0 and at P\n";
+pub const FEED_TEMPLATE: &str = "kpf feed definition v1\nquantity: example slow underlying, published at least every 10 seconds\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: a claim names the DAA score t0 it prices; it is judged at t0, read as the timestamp of the last block at or before that DAA score, and at P, the DAA score of the block that accepted it, read as that block's own timestamp; a moment at which the series has no value (before its first publication, or in a gap longer than its interval) makes the claim false\nsessions: always open; a claim whose t0 or P falls in a closed session is false\ndisagreement: a claim is true only if its price is within g (the market's gBps) of the median both at t0 and at P\n";
 
 /// The keys a feed definition is expected to state, one per line as `key: value` (`docs/TESTNET.md`).
 pub const FEED_KEYS: [&str; 6] = ["quantity", "unit", "sources", "time", "sessions", "disagreement"];
@@ -875,6 +890,25 @@ impl OPair {
             self.bs as i128 * b >= ((p * (b + g) + b - 1) / b) * (b + m)
         }
     }
+    /// Review 12 (R12-F1, `KpfPairO.propose`): the take of a claim on the part n, the most it can move from the parties
+    /// who did not sign it if it stands, over every feed price: a liquidation's loser loses at most its whole side, so
+    /// the part (`q(n, bs - bl)` and a carrier); a close pays the closer at its close price, so the other party loses at
+    /// most that payout and the payout floor (`owe(c) + 0.02 KAS`).
+    pub fn take_of(&self, n: i64, kind: i64, side: i64, p: i64) -> i64 {
+        let sc = self.m.p.scale;
+        if kind != KIND_CLOSE {
+            return self.range_of(n) + self.m.p.carrier;
+        }
+        let (b, g) = (BPS as i128, self.m.p.g_bps as i128);
+        let pp = p as i128;
+        if side == LONG {
+            let c = ((pp * (b - g) / b) as i64).min(self.bs);
+            q(n, c - self.bl, sc, 0) + PLAIN_DUST
+        } else {
+            let c = (((pp * (b + g) + b - 1) / b) as i64).max(self.bl);
+            q(n, self.bs - c, sc, 0) + PLAIN_DUST
+        }
+    }
     /// Review 11 (R11-F3, `KpfPairO.propose` kind 2): a liquidation may be proposed from a pair UTXO accepted at `born`
     /// only if a claim landing then could be valid: `born + W + step <= X <= born + term + step`.
     pub fn liquidatable_from(&self, born: i64) -> bool {
@@ -922,7 +956,7 @@ impl OPair {
         } else if kind != KIND_CLOSE {
             return None;
         }
-        let bond = self.m.bond_of(n, self.b.cover_rate);
+        let bond = self.m.bond_for(self.take_of(n, kind, side, p));
         let refund = bond + if n < self.size { self.m.p.carrier } else { 0 };
         Some((
             OPending {
@@ -1191,14 +1225,34 @@ impl OPending {
         utxo_daa.saturating_add(self.m.p.challenge_daa.max(1) as u64) - 1
     }
 
-    /// What finalize pays for a part of `value` whose P is `p` (`KpfPendingO.finalize`).
+    /// Review 12 (R12-F2, `KpfPendingO.contest`): the least opening stake of a contest: the bond outweighed by mu
+    /// (`ceil(mu x B)`, the bond being the claim's first YES weight), and at least the market's least stake.
+    pub fn contest_bar(&self) -> i64 {
+        let mu = self.m.judge.mu_bps;
+        ((self.bond / BPS) * mu + ((self.bond % BPS) * mu + BPS - 1) / BPS).max(self.m.judge.min_stake)
+    }
+    /// Review 12 (R12-F7, `KpfPendingO.finalize`): a contested part whose own UTXO was accepted at `utxo_daa` (the
+    /// contest's acceptance) can be finalized at once, as if uncontested, leaving a husk: the contest came after the
+    /// window.
+    pub fn late_finalizable(&self, utxo_daa: u64) -> bool {
+        self.status == CONTESTED && !self.contest_in_time(self.clock, utxo_daa as i64)
+    }
+
+    /// What finalize pays for a part of `value` whose P is `p` (`KpfPendingO.finalize`); a contested part is finalized
+    /// only after a late contest, as if uncontested (review 12).
     pub fn settlement(&self, value: u64, p: i64) -> Settlement {
         let v = value as i64;
         let part = self.pair_part();
         if self.status == REFUTED || !self.valid_at(p) {
-            let (disputer, defender) = self.m.bond_split(self.bond, self.status == REFUTED);
             let refuted = self.status == REFUTED;
-            return Settlement::Restore { part: part.restore_state(self.n), value: v - self.bond, defender: if refuted { defender } else { 0 }, disputer, proposer: if refuted { 0 } else { defender } };
+            let (share, rest) = self.m.bond_split(self.bond, refuted);
+            // Refuted: the rest to the defender, the share to the disputer; void (review 12): the void fee to the
+            // defender, the rest back to the proposer.
+            return if refuted {
+                Settlement::Restore { part: part.restore_state(self.n), value: v - self.bond, defender: rest, disputer: share, proposer: 0 }
+            } else {
+                Settlement::Restore { part: part.restore_state(self.n), value: v - self.bond, defender: share, disputer: 0, proposer: rest }
+            };
         }
         if self.kind == KIND_CLOSE {
             let c = self.close_price();
@@ -1270,7 +1324,10 @@ impl OMarket {
     /// `cr` (at least `rl + rs`), paying `premium` per whole unit per term.
     pub fn worst_case(&self, size: i64, rl: i64, rs: i64, cr: i64, premium: i64) -> WorstCase {
         let sc = self.p.scale;
-        let bond = self.bond_of(size, cr);
+        // Review 12: the largest bond of a claim on the whole pair, a liquidation's (its take is the whole part); a close
+        // posts at most as much (its take is the closer's payout, at most the range and the payout floor).
+        let _ = cr;
+        let bond = self.bond_for(q(size, rl + rs, sc, 0) + self.p.carrier);
         let (share, rest) = self.bond_split(bond, true);
         WorstCase {
             long_margin: q(size, rl, sc, 0),
@@ -1335,8 +1392,16 @@ pub fn market_warnings(m: &OMarket, daa_per_second: i64) -> Vec<String> {
     if m.bond.rho_bps > 20_000 {
         w.push(format!("rho is {}: an underwriter may underwrite {} times its bond; a coalition of underwriters can falsely settle that multiple of what it holds", m.bond.rho_bps as f64 / 1e4, m.bond.rho_bps as f64 / 1e4));
     }
-    if p.sigma_bps < 500 && p.bond_min < 100_000_000 {
-        w.push(format!("a claim's bond is {} % of its cover with a floor of {} KAS: a refuted claim costs its proposer little", p.sigma_bps as f64 / 100.0, p.bond_min as f64 / 1e8));
+    // Review 12 (R12-F1): a claim's bond is sigma of its take, so a claim may take kappa = 10^4 / sigma times what it
+    // risks; above kappa 1 a lie is a winning bet unless it is contested more than half the time.
+    if p.sigma_bps < 10_000 {
+        let k = m.kappa();
+        w.push(format!(
+            "a claim's bond is {} % of what it can take (kappa {:.2}): a false claim is a winning bet unless it is contested with probability above {:.1} % (the testnet default is 100 %, kappa 1, 50 %)",
+            p.sigma_bps as f64 / 100.0,
+            k,
+            100.0 * k / (1.0 + k)
+        ));
     }
     if p.beta_bps > 5_000 {
         w.push(format!("the disputer takes {} % of a refuted bond; the wronged party gets the rest", p.beta_bps as f64 / 100.0));

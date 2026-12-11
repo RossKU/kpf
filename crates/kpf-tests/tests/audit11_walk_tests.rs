@@ -1243,7 +1243,7 @@ impl Walk {
                     self.count(if mode == 1 { "upheld by YES, pool with a loser closed" } else { "late contest ignored, pool closed" });
                 }
                 (_, Settlement::Restore { defender, disputer, .. }) => {
-                    assert_eq!((*defender, *disputer), (0, 0), "an upheld but void claim's bond goes back to its proposer (review 11)");
+                    assert_eq!((*defender, *disputer), (pw.m.void_fee(pw.bond), 0), "an upheld but void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                     self.count("upheld but void, restored");
                 }
                 (_, Settlement::Close { .. }) => panic!("a liquidation settled as a close"),
@@ -1373,7 +1373,7 @@ impl Walk {
                 self.pairs.push(WP { lp: live(&ft, 1, self.now, &part), ..w });
             }
             Settlement::Restore { part, defender, .. } => {
-                assert_eq!(defender, 0, "a void claim's bond goes back to its proposer (review 11)");
+                assert_eq!(defender, pw.m.void_fee(pw.bond), "a void claim pays the void fee to the defender and the rest of its bond back to its proposer (reviews 11, 12)");
                 self.count("void claim restored");
                 if tardy {
                     assert!(!pw.valid_at(pdaa));

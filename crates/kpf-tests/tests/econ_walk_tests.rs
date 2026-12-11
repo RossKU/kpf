@@ -21,6 +21,7 @@
 //! compiled from source. The walk records violations instead of stopping, so a run on older templates lists what fails;
 //! it detects which rules the templates carry by probing a party's own close once.
 
+mod claimwalk;
 mod common;
 mod oraclekit;
 
@@ -1391,7 +1392,7 @@ impl Walk {
                 // E-claim: a true claim that is void (late, or landing after the last valid DAA before the expiry) must
                 // not cost its honest proposer the bond.
                 self.checked(Inv::Claim);
-                if honest && defender > 0 {
+                if honest && defender > pw.m.void_fee(pw.bond) {
                     self.violation(Inv::Claim, format!("an honest {} true at t0 and at P, landing {} DAA after t0 (P {pdaa}, X {}), was void and its bond {} went to the defender", if kind == CLOSE { "close" } else { "liquidation" }, pdaa - t0, p.b.expiry, defender));
                     self.metric("E-claim on the old rules: the bond an honest late claim paid to the defender (sompi)", defender);
                 }
@@ -1568,7 +1569,7 @@ impl Walk {
                     continue;
                 }
                 let kp = self.key(&k);
-                let probe = Live { daa: self.now.saturating_sub(p.m.p.quiet_daa as u64), ..w.lp.clone() };
+                let probe = w.lp.clone();
                 let could = self.new_rules && p.close_ok(side, f) && accepted(&self_close_tx(&probe, side, p.size, f, self.now as i64, self.now, &kp).0);
                 if could {
                     self.allow(k, "a lapse at the entry its own close could have avoided", loss);
@@ -1611,8 +1612,10 @@ impl Walk {
                 continue;
             }
             let kp = self.key(if side == L { &p.long_key } else { &p.short_key });
-            let probe = Live { daa: w.lp.daa.min(self.now.saturating_sub(p.m.p.quiet_daa as u64)), ..w.lp.clone() };
-            let (t, pw) = self_close_tx(&probe, side, p.size, f, self.now as i64, self.now, &kp);
+            // Review 12: the probe runs at the pair UTXO's real age (it was forged to be quiet-old; a close needs no quiet
+            // time since review 12), with the sequence a node accepts (at most the UTXO's age).
+            let seq = self.now.saturating_sub(w.lp.daa).min(p.m.p.quiet_daa as u64);
+            let (t, pw) = claimwalk::cw_close(&w.lp, side, f, self.now as i64, self.now, &kp, seq);
             if !accepted(&t) {
                 self.violation(Inv::Exit, format!("the {} of a pair (X {}, now {}, underwriter {}) cannot close its own side at the feed {f}", if side == L { "long" } else { "short" }, p.b.expiry, self.now, if w.silent { "silent" } else { "renewing" }));
                 continue;
@@ -1680,7 +1683,7 @@ impl Walk {
             return;
         }
         match s {
-            Settlement::Restore { defender, .. } if defender > 0 => {
+            Settlement::Restore { defender, .. } if defender > w.m.void_fee(w.bond) => {
                 self.violation(Inv::Claim, format!("an honest claim true at t0 and at P (variant {v}: t0 {t0}, P {pl}, last valid landing {last}) paid its bond {defender} to the defender"));
                 self.metric("E-claim on the old rules: the bond an honest late claim paid to the defender (sompi)", defender);
             }
@@ -2194,4 +2197,33 @@ fn r11_holds_the_economic_walk_with_a_short_contest_window() {
     let (total, violations) = run_walks(a..=b, 400);
     set_omarket(None);
     report(&total, &violations, &["open", "renew", "propose close", "lapse settle", "close settled", "exit: its own close at the feed, finalized W later"]);
+}
+
+/// Review 12 fix (docs/DESIGN-ORACLE-IMPL.md 30.1, 30.2): the claim walk (`claimwalk`), 20 seeds x 400 steps of the
+/// testnet market with absent watchers, used-up stakes, undefended disputes, extreme quotes, false contests of true
+/// claims (in time and late), disputes across steps and expiries, and the exit probe at the real age raced by the
+/// counterparty: E-liar, E-false-contest, E-delay, E-stake and E-exit hold, and the largest take / stake at risk of each
+/// claim type is printed against kappa.
+#[test]
+fn r12_holds_the_claim_walk_with_absent_watchers_and_used_up_stakes() {
+    let (a, b) = seeds_from("CLAIM_SEEDS", (1, 20));
+    let (total, violations, bar) = claimwalk::run_claim_walks(a..=b, 400);
+    for (s, st, i, v) in violations.iter().take(30) {
+        println!("seed {s} step {st}: {i}: {v}");
+    }
+    println!("the templates carry the contest bar of 30.3: {bar}");
+    assert!(violations.is_empty(), "{} invariant violations", violations.len());
+    for k in [
+        "a party's false close at the extreme",
+        "a false claim contested",
+        "a true claim contested falsely by the party it binds",
+        "a true claim contested late by the party it binds",
+        "a falsely contested true claim defended by its claimant",
+        "dispute resolved",
+        "scenario: a false close racing a due liquidation",
+        "scenario: a void liquidation",
+        "exit: the close re-signed on the counterparty's amended pair lands at once",
+    ] {
+        assert!(total.steps.get(k).copied().unwrap_or(0) > 0, "the claim walk never ran {k}");
+    }
 }

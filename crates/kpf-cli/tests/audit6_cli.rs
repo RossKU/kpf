@@ -74,7 +74,8 @@ fn holds_oracle_check_states_every_judge_parameter_and_warns_on_a_hard_judge() {
 }
 
 /// Review 6, notes 1 and 2: the words state that a new market has no judge for its first M_age and that a late
-/// contest delays a claim for a round at the cost of fees; the testnet defaults raise no contest warning.
+/// contest is ignored (since review 12 it delays nothing: the claim is finalized at once); the testnet defaults raise no
+/// contest warning.
 #[test]
 fn holds_oracle_check_states_the_new_market_and_the_late_contest() {
     let (d, feed) = dir("notes");
@@ -84,7 +85,8 @@ fn holds_oracle_check_states_the_new_market_and_the_late_contest() {
     let (ok, out) = kpf(&["oracle-check", "--market", &market, "--feed", &feed]);
     assert!(ok, "{out}");
     assert!(out.contains("A new market has no judge for its first 168.00 h"), "{out}");
-    assert!(out.contains("A contest that lands after the window is ignored for the verdict"), "{out}");
+    assert!(out.contains("A contest that lands after the window is ignored: anyone finalizes the claim at once"), "{out}");
+    assert!(out.contains("a false one loses on average whenever it is contested with probability above 50.0 %"), "{out}");
     assert!(out.contains("amending the pair does not postpone it"), "{out}");
     assert!(!out.contains("not realistically possible"), "{out}");
 }

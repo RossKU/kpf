@@ -135,8 +135,8 @@ fn oracle_market_lifecycle_from_the_command_line() {
     let (ex, exk) = h.key("exec");
     let f = h.funding(30_100);
     let slot = h.step(&["bond", "--market", &market, "--value", "30000", "--funder", &uw, "--funding", &f, "--daa", "0"], "underwriting slot", 0);
-    let f = h.funding(1_010);
-    let stake = h.step(&["stake", "--market", &market, "--value", "100", "--funder", &st, "--funding", &f], "judge stake", 0);
+    let f = h.funding(4_010);
+    let stake = h.step(&["stake", "--market", &market, "--value", "4000", "--funder", &st, "--funding", &f], "judge stake", 0);
     let f = h.funding(3_100);
     let lo = h.step(&["oracle-order", "--market", &market, "--side", "long", "--size", "2000", "--limit", "10.5", "--rate", "1", "--min-counter-rate", "1.5", "--expiry", "1000000000", "--prem-max", "0.1", "--min-fill", "1000", "--any-slot", "--escrow", "3000", "--funder", &lk, "--funding", &f], "oracle order", 1_000_000);
     let f = h.funding(5_100);
@@ -146,15 +146,16 @@ fn oracle_market_lifecycle_from_the_command_line() {
     let out = h.ok(&["oracle-watch", "--me", &lkk, "--object", &pair, "--daa", "7100000"]);
     assert!(out.contains("your underwriter's cover runs until DAA 27216000"), "{out}");
     // The underwriter vouches a liquidation of the long.
-    let vouch = h.funding(700);
+    let vouch = h.funding(3_100);
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&vouch).unwrap()).unwrap();
     v[0]["scriptPublicKey"] = json!(format!("000020{uwk}ac"));
     std::fs::write(&vouch, serde_json::to_string(&v).unwrap()).unwrap();
     let f = h.funding(10);
     let pend = h.step(&["vouch", "--pair", &pair, "--kind", "liquidate", "--side", "long", "--price", "9.2", "--t0", "7999000", "--vouch", &vouch, "--key", &uw, "--funder", &ex, "--funding", &f, "--daa", "7999000"], "oracle pending part", 8_000_000);
-    // Defect 1 of the first live run: the vouch input (700 KAS) funds the liquidation's bond (600 KAS) and the remaining 100 KAS
+    // Defect 1 of the first live run: the vouch input (3,100 KAS) funds the liquidation's bond (the part, 3,000.2 KAS since
+    // review 12) and the remaining 99.8 KAS
     // go back to the underwriter in an explicit output; the funder pays only the fee.
-    assert!(h.last.contains("underwriter: the vouch input's remainder back 100 KAS"), "{}", h.last);
+    assert!(h.last.contains("underwriter: the vouch input's remainder back 99.8 KAS"), "{}", h.last);
     assert!(h.last.contains("in  1: the underwriter's vouch"), "{}", h.last);
     let out = h.ok(&["oracle-watch", "--me", &lkk, "--object", &pend, "--daa", "8000100"]);
     assert!(out.contains("A CLAIM AGAINST YOU") && out.contains("contest until DAA 8001199 (1099 DAA left)"), "{out}");
@@ -184,6 +185,34 @@ fn oracle_market_lifecycle_from_the_command_line() {
         .expect("the vouch's transaction file")
         .display()
         .to_string();
+    // Review 12 (the discovery): the long's watcher is given only its pair and the transaction that spent it; it reads
+    // the claim from it, traces it, and says CONTEST NOW (exit code 3) with the stake the contest needs.
+    {
+        let (ok, out, err) = h.run(&["oracle-watch", "--me", &lkk, "--object", &pair, "--daa", "8000100", "--feed-price", "10", "--spent-by", &claim_tx]);
+        assert!(!ok && err.contains("CONTEST NOW"), "{err}");
+        assert!(out.contains("A CLAIM AGAINST YOU") && out.contains("traced to your pair") && out.contains("kpf contest --pair"), "{out}");
+        assert!(out.contains("a contest needs an aged stake of at least 3750.25 KAS"), "{out}");
+        let out = h.ok(&["oracle-watch", "--me", &lkk, "--object", &pair, "--daa", "8000100", "--feed-price", "9.2", "--spent-by", &claim_tx]);
+        assert!(out.contains("true, do not contest"), "{out}");
+        // The contest built from the same input (the pair and the spending transaction).
+        let f = h.funding(10);
+        let o = h.ok(&["contest", "--pair", &pair, "--claim-tx", &claim_tx, "--claim-daa", "8000000", "--stake", &stake, "--key", &st, "--funder", &ex, "--funding", &f, "--daa", "8000100", "--accept-untraced", "--no-save"]);
+        assert!(o.contains("found: the claim") && o.contains("traced to the pair"), "{o}");
+        // A stake below the bar is refused before anything is built.
+        let f2 = h.funding(1_010);
+        let small = h.step(&["stake", "--market", &market, "--value", "1000", "--funder", &st, "--funding", &f2], "judge stake", 0);
+        let err = h.fail(&["contest", "--pending", &pend, "--stake", &small, "--key", &st, "--funder", &ex, "--funding", &f, "--daa", "8000100", "--accept-untraced"]);
+        assert!(err.contains("needs an aged stake of at least 3750.25 KAS"), "{err}");
+        // R12-N3: a signed claim that has not landed is revoked by spending its vouch input back.
+        let o = h.ok(&["oracle-revoke", "--tx", &claim_tx, "--funder", &uw, "--funding", &vouch, "--no-save"]);
+        assert!(o.contains("revoking") && o.contains("once this lands the claim can never land"), "{o}");
+        // R12-N3: a close funded by a key other than the closer's is refused unless the funder says it pays the bond.
+        let err = h.fail(&["oracle-close", "--pair", &pair, "--side", "long", "--price", "10", "--key", &lk, "--funder", &ex, "--funding", &f, "--daa", "7999000", "--dry-run"]);
+        assert!(err.contains("is not the closer") && err.contains("--funder-pays-bond"), "{err}");
+        let f3 = h.funding(1_000);
+        let o = h.ok(&["oracle-close", "--pair", &pair, "--side", "long", "--price", "10", "--key", &lk, "--funder", &lk, "--funding", &f3, "--daa", "7999000", "--dry-run", "--no-save"]);
+        assert!(o.contains("it can land at once (no quiet time") && o.contains("DEFEND NOW"), "{o}");
+    }
     let err = h.fail(&["contest", "--pending", &pend, "--stake", &stake, "--key", &st, "--funder", &ex, "--funding", &f, "--daa", "8000100", "--out-dir", &out]);
     assert!(err.contains("refused without --node") && err.contains("--accept-untraced"), "{err}");
     let o = h.ok(&["contest", "--pending", &pend, "--stake", &stake, "--key", &st, "--funder", &ex, "--funding", &f, "--daa", "8000100", "--out-dir", &out, "--claim-tx", &claim_tx, "--accept-untraced"]);
@@ -197,7 +226,7 @@ fn oracle_market_lifecycle_from_the_command_line() {
         v["daa"] = json!(8_001_200);
         std::fs::write(&late, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         let o = h.ok(&["oracle-watch", "--me", &lkk, "--object", &late, "--daa", "8001200"]);
-        assert!(o.contains("after the window") && o.contains("the verdict will be ignored"), "{o}");
+        assert!(o.contains("after the window") && o.contains("finalize the claim at once"), "{o}");
         let o = h.ok(&["oracle-watch", "--me", &lkk, "--object", &cw, "--daa", "8001200"]);
         assert!(!o.contains("after the window"), "{o}");
         std::fs::remove_file(&late).unwrap();
@@ -225,6 +254,14 @@ fn oracle_market_lifecycle_from_the_command_line() {
         // The claim's birth given as the opening: the trace fails and the command refuses.
         let err = h.fail(&["deposit", "--dispute", &dispute, "--side", "yes", "--stake", &stake, "--key", &st, "--funder", &ex, "--funding", &f, "--opening", &claim_tx, "--claim-tx", &claim_tx, "--accept-untraced"]);
         assert!(err.contains("the dispute's trace failed"), "{err}");
+        // Review 12 (the discovery): the underwriter's watcher is given its own claim and the transaction that spent it;
+        // it reads the dispute from it and says DEFEND NOW (exit code 3) with the YES deposit the defence needs.
+        let (ok, out, err) = h.run(&["oracle-watch", "--me", &uwk, "--object", &pend, "--daa", "8000200", "--spent-by", &opening]);
+        assert!(!ok && err.contains("DEFEND NOW"), "{err}");
+        assert!(out.contains("DEFEND NOW: your claim is contested by a stake of 4000 KAS") && out.contains("unless YES reaches 5000 KAS"), "{out}");
+        // The deposit built from the same input (the claim as born and the contest transaction).
+        let o = h.ok(&["deposit", "--pending", &pend, "--opening", &opening, "--opening-daa", "8000100", "--side", "yes", "--stake", &stake, "--key", &st, "--funder", &ex, "--funding", &f, "--accept-untraced", "--no-save"]);
+        assert!(o.contains("found: the dispute opened on your claim") && o.contains("after the deposit"), "{o}");
     }
     let f = h.funding(10);
     let decided = h.step(&["resolve", "--dispute", &dispute, "--pending", &cw, "--funder", &ex, "--funding", &f], "oracle pending part", 8_600_000);

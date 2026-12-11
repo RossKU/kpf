@@ -152,13 +152,24 @@ fn words(m: &OMarket, pair: Option<(i64, i64, i64, i64, i64, i64)>) -> String {
         j.burn_bps as f64 / 100.0
     );
     s += &format!("A new market has no judge for its first {}: no stake can count before it is that old, so a claim made earlier cannot be contested.\n", h(j.age));
-    s += &format!("A contest that lands after the window is ignored for the verdict, but the part still waits for the dispute (at least {}): a late contest delays a claim for the price of its fees.\n", h(j.round));
-    s += &format!("An underwriter may underwrite up to {} times its bond. Its bond is never paid to you in this version: a refuted claim costs its proposer the claim's bond ({} % of the cover, at least {} KAS), {} % of it to the disputer and the rest to the wronged party.\n", m.bond.rho_bps as f64 / 1e4, p.sigma_bps as f64 / 100.0, k(p.bond_min), p.beta_bps as f64 / 100.0);
+    s += "A contest that lands after the window is ignored: anyone finalizes the claim at once as if uncontested (a husk of 0.025 KAS stays for the dispute, whose stakes come back), so a late contest delays nothing.\n";
+    let kappa = m.kappa();
+    s += &format!(
+        "An underwriter may underwrite up to {} times its bond. Its bond is never paid to you in this version: a refuted claim costs its proposer the claim's bond, {} % of what the claim could take from the parties who did not sign it (a close: the closer's payout at its close price; a liquidation: the loser's whole part), at least {} KAS; {} % of it to the disputer and the rest to the wronged party. So a claim can take at most {:.2} times what it risks, and a false one loses on average whenever it is contested with probability above {:.1} %. A contest must put up an aged stake of at least {} times the claim's bond (the bond is the claim's first YES weight), so a false contest of a true claim risks more than the bond it can win; a claimant whose true claim is contested defends it with a YES deposit of {} times the opening stake, its own or a staking service's.\n",
+        m.bond.rho_bps as f64 / 1e4,
+        p.sigma_bps as f64 / 100.0,
+        k(p.bond_min),
+        p.beta_bps as f64 / 100.0,
+        kappa,
+        100.0 * kappa / (1.0 + kappa),
+        j.mu_bps as f64 / 1e4,
+        j.mu_bps as f64 / 1e4
+    );
     s += &format!("A side is liquidated (it forfeits its whole margin to the other side) when a vouched price, moved {} % in its favour, is past its trigger at {} % maintenance. Each party may close its own side (or part of it) at any time at the price it states for the present, posting its own bond, with no underwriter and no counterparty (kpf oracle-close): it settles {} after it lands at that price moved {} % against the closer, unless contested and refuted; a party below its maintenance at its own price cannot close (it adds margin first, or is liquidated).\n", p.g_bps as f64 / 100.0, p.mmr_bps as f64 / 100.0, dur(p.challenge_daa), p.g_bps as f64 / 100.0);
     s += &format!("The cover runs for a term of {} and is renewed by the underwriter at the agreed premium, taken half from each side's margin. If the underwriter stops, each party still closes its own side at the feed; once {} has passed after its cover's expiry (the lapse after {}, then {} more by the calendar; amending the pair does not postpone it), anyone settles it at its entry price, which pays the side the feed favours less than its own close would.\n", h(m.bond.term), h(m.bond.tail + p.idle_daa), h(m.bond.tail), h(p.idle_daa));
     s += &format!("Until a party acts on the pair after its cover's expiry, the underwriter can still renew it late, even once the settle is due: each late renewal charges a full premium for a term that has partly or wholly passed and moves the settle date one term ({}) later; a renewal landing more than a term after the expiry it renews is the last. Any party entry after the expiry (an amend is enough) makes the pair unrenewable and fixes the settle date. A pair handed over, restored or cured after its expiry is never renewed.\n", h(m.bond.term));
     s += "Each side may add margin, and be cured, up to its own half of the cover rate from the entry price (the short up to half above it, rounded down, the long the rest below it), whatever the other side or a newcomer does; a side opened beyond its half keeps its bound but cannot widen it.\n";
-    s += &format!("A liquidation must land at least the contest window and one step before the cover expires, or it is void (the part is restored and the bond goes back to the underwriter); a close is valid at any time. The tools price the present: a claim's t0 is at most {} old when it is sent. Each party entry, a close included, waits {} after the last change of the pair.\n", dur(p.late_daa), dur(p.quiet_daa));
+    s += &format!("A liquidation must land at least the contest window and one step before the cover expires, or it is void (the part is restored and the bond goes back to the underwriter); a close is valid at any time. The tools price the present: a claim's t0 is at most {} old when it is sent. Each party entry (amend, margin, hand-over) waits {} after the last change of the pair; a party's own close waits for nothing, so the other side's entries never delay it.\n", dur(p.late_daa), dur(p.quiet_daa));
     s += "The winner of a pair bears every move beyond the loser's margin (gaps, a silent underwriter). The underwriter is never a party to its own pairs by key; a second key of the same owner cannot be detected.\n";
     if let Some((size, x, rl, rs, cr, prem)) = pair {
         let w = m.worst_case(size, rl, rs, cr, prem);
@@ -665,7 +676,7 @@ pub fn open_cmd(a: &Args) -> R<()> {
 /// DAA it landed at. Printed by `vouch`, `oracle-close`, `contest`, `deposit` and `oracle-market`.
 pub fn two_moment_rule(m: &OMarket) -> String {
     format!(
-        "A claim is true only if its price lies within {} % of the feed both at its t0 (the DAA it names) and at P (the DAA of the block that accepted it), each mapped to that block's timestamp, and neither moment falls in a closed session; the judge (and every staker voting) decides by this rule. A delay between t0 and P costs nothing unless the feed moved by more than g meanwhile.",
+        "A claim is true only if its price lies within {} % of the feed both at its t0 and at P, and neither moment falls in a closed session; t0 is the DAA score the claim names, read as the timestamp of the last block at or before that DAA score, and P is the DAA score of the block that accepted the claim, read as that block's own timestamp; a moment at which the feed has no value (before its first publication, or in a gap longer than its stated interval) makes the claim false. The judge (and every staker voting) decides by this rule. A delay between t0 and P costs nothing unless the feed moved by more than g meanwhile.",
         m.p.g_bps as f64 / 100.0
     )
 }
@@ -761,27 +772,36 @@ pub fn vouch_cmd(a: &Args) -> R<()> {
 /// disputer). Refused when the closer is below its maintenance at that price (it must add margin first). `t0` is the
 /// node's DAA (a `--t0` older than lateDaa is refused); with `--node` it is signed and submitted in one step.
 pub fn oracle_close_cmd(a: &Args) -> R<()> {
-    only(a, &["pair", "side", "price", "t0", "n", "dry-run"])?;
+    only(a, &["pair", "side", "price", "t0", "n", "dry-run", "funder-pays-bond"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let lp = pair_of(a, "pair", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let sd = side(a.need("side")?)?;
+    // Review 12 (R12-N3): the bond is posted from the funder's UTXOs and its refund goes to the closer's key; a funder
+    // other than the closer gives the bond away, which it must say.
+    let closer = if sd == LONG { lp.s.long_key } else { lp.s.short_key };
+    if fk != closer && !a.has("funder-pays-bond") {
+        return Err(format!(
+            "REFUSED: the funder {} is not the closer {}: the bond is posted from the funder's UTXOs and every refund of it (and a refuted close's loss) is the closer's. Fund the close from the closer's key, or pass --funder-pays-bond to give the bond to the closer",
+            p2pk_address(&fk, net),
+            p2pk_address(&closer, net)
+        ));
+    }
     let t = now(a, &mut node)?;
     let t0 = fresh_t0(a, &lp.s.m, t)?;
     let n = if a.has("n") { parse_amount(a.need("n")?, lp.s.m.p.scale)? } else { lp.s.size };
     let px = price(a, "price")?;
-    let quiet_from = lp.daa + lp.s.m.p.quiet_daa as u64;
     let (b, w) = propose_close(&lp, sd, n, px, t0, &fu, &fk, rate(a)?).map_err(e)?;
     let m = &w.m;
     println!(
-        "your own close of the {} ({} units) at {} KAS (t0 {t0}): you post the bond {} KAS{}; it lands from DAA {quiet_from} (the pair must be quiet {} DAA), may be contested for {} DAA after it lands, and settles at {} KAS (the price moved {} % against you) from P + {}: {} KAS to you besides your bond back. No underwriter signs; its cover does not matter.",
+        "your own close of the {} ({} units) at {} KAS (t0 {t0}): you post the bond {} KAS (your payout at the close price and 0.02 KAS: kappa {:.2}){}; it can land at once (no quiet time since review 12), may be contested for {} DAA after it lands, and settles at {} KAS (the price moved {} % against you) from P + {}: {} KAS to you besides your bond back. No underwriter signs; its cover does not matter.",
         if sd == LONG { "long" } else { "short" },
         fmt_units(n as i128, m.p.scale as i128),
         fmt_kas(px as i128),
         fmt_kas(w.bond as i128),
+        m.kappa(),
         if n < lp.s.size { format!(" and the new part's carrier {} KAS", fmt_kas(m.p.carrier as i128)) } else { String::new() },
-        m.p.quiet_daa,
         m.p.challenge_daa,
         fmt_kas(w.close_price() as i128),
         m.p.g_bps as f64 / 100.0,
@@ -789,8 +809,37 @@ pub fn oracle_close_cmd(a: &Args) -> R<()> {
         fmt_kas(if sd == LONG { kpf_protocol::payoff::q(n, w.close_price() - w.bl, m.p.scale, 0) } else { kpf_protocol::payoff::q(n, w.bs - w.close_price(), m.p.scale, 0) } as i128)
     );
     println!("{} A close at a price that is not true at both moments is refuted when contested and costs you the bond.", two_moment_rule(m));
+    // Review 12 (R12-F2): a true close can be contested falsely; undefended it is refuted and its bond goes to the
+    // contester, so the closer's watcher must read the contest and defend.
+    println!(
+        "If this close is contested, it is refuted unless someone defends it within the dispute's round ({:.1} h): a contest must put up at least {} KAS of aged stake, and the defence is a YES deposit of {} times the contester's stake, aged {:.1} days before the close lands (your own, or a staking service's). Run kpf oracle-watch --object <the pending part's file> --spent-by <the contesting transaction or its block> for DEFEND NOW and the deposit to make.",
+        m.judge.round as f64 / DAA_PER_SECOND as f64 / 3600.0,
+        fmt_kas(w.contest_bar() as i128),
+        m.judge.mu_bps as f64 / 1e4,
+        m.judge.age as f64 / DAA_PER_SECOND as f64 / 86_400.0
+    );
+    println!("Until it lands you can revoke it: kpf oracle-revoke --tx <this close's kpf-tx file> spends its funding back to you (a revocation that lands first makes the close void for ever; a close released late is judged at the feed when it lands).");
     let submit = node.is_some() && !a.has("dry-run");
     finish_with(a, "oracle-close: a party's own close", &b, &keys, net, &mut node, submit)
+}
+
+/// `oracle-revoke` (review 12, R12-N3): a signed claim that has not landed (a close, a vouched liquidation) is revoked by
+/// spending one of its funding inputs: this spends every input of the claim's transaction (`--tx`, a `kpf-tx/1` file or
+/// a transaction body) that is a plain UTXO of the funder (`--funding` or the node) back to the funder, at a fee rate
+/// above the claim's (`--fee-rate`, default ten times the minimum) so that it wins the race.
+pub fn oracle_revoke_cmd(a: &Args) -> R<()> {
+    only(a, &["tx"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let claim = tx_body(a.need("tx")?)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let ins: Vec<KeyUtxo> = fu.into_iter().filter(|u| claim.inputs.iter().any(|i| i.previous_outpoint == u.outpoint)).collect();
+    if ins.is_empty() {
+        return Err(format!("none of the claim's inputs is a plain UTXO of the funder {} (in --funding or at the node): it may have landed already, or another key funded it", p2pk_address(&fk, net)));
+    }
+    let r = if a.has("fee-rate") { rate(a)? } else { 10 * MIN_FEE_RATE };
+    println!("revoking {}: spending {} of its funding input(s) back to {}; once this lands the claim can never land", claim.id(), ins.len(), p2pk_address(&fk, net));
+    finish(a, "oracle-revoke: a claim that has not landed", &revoke(&ins, &fk, r).map_err(e)?, &keys, net, &mut node)
 }
 
 /// A transaction body file: a `kpf-tx/1` file this tool wrote (`transaction`), a node's `rpc` object, or the bare
@@ -827,23 +876,72 @@ fn untraced_or_refuse(a: &Args, node: bool, what: &str, traced: bool) -> R<()> {
     Ok(())
 }
 
-/// `contest`: open a dispute on a pending claim with an aged judge stake on NO.
+/// Review 12 (the discovery): the transactions of a `--spent-by`, `--claim-tx` or `--opening` file: a `kpf-tx/1` file, a
+/// node's `rpc` object, a bare `RpcTransaction`, or a block (`{"block": {...}}`, or `{"header": {...}, "transactions":
+/// [...]}`, as a node's getBlock returns it with its transactions). A block's `header.daaScore` is returned with each of
+/// its transactions: the claim's P is the DAA score of the chain block that accepted it, at least that score, so a
+/// deadline computed from it is never later than the true one.
+fn spends_from(path: &str) -> R<Vec<(kaspa_consensus_core::tx::Transaction, Option<u64>)>> {
+    let v = read_json(path)?;
+    let b = v.get("block").unwrap_or(&v);
+    if let Some(txs) = b.get("transactions").and_then(|t| t.as_array()) {
+        let daa = b.get("header").and_then(|h| h.get("daaScore")).and_then(|d| d.as_u64().or_else(|| d.as_str().and_then(|s| s.parse().ok())));
+        return txs.iter().map(|t| kpf_protocol::tx::tx_from_rpc_json(t).map(|x| (x, daa)).map_err(|x| format!("{path}: {x}"))).collect();
+    }
+    Ok(vec![(tx_body(path)?, None)])
+}
+
+/// The object file of an output that a transaction created (the claim a pair's spend wrote, the dispute a contest
+/// opened), its DAA score from the node when one is given, else from `daa` (a block's score), else unknown.
+fn created_file<T: Transport>(tx: &kaspa_consensus_core::tx::Transaction, out: u32, redeem: Vec<u8>, daa: Option<u64>, node: &mut Option<Node<T>>, net: Network) -> R<ObjFile> {
+    let o = tx.outputs.get(out as usize).ok_or("no such output")?;
+    let f = ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: tx.id(), index: out }, amount: o.value, daa, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem };
+    crate::cmds::with_node_facts(f, node, net)
+}
+
+/// An object file as it was written, without asking the node (its UTXO may be spent: a watched pair, a claim already
+/// contested).
+fn file_live<T: Clone>(path: &str, pick: fn(OObj) -> Option<T>) -> R<(ObjFile, OLive<T>)> {
+    let f = ObjFile::load(path)?;
+    let o = pick(OObj::decode(&f.redeem).map_err(e)?).ok_or_else(|| format!("{path} is not the object this needs"))?;
+    let l = OLive { s: o, value: f.amount, id: (f.covenant_id != Hash::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) };
+    Ok((f, l))
+}
+
+/// `contest`: open a dispute on a pending claim with an aged judge stake on NO. The claim is `--pending` (its file), or
+/// (review 12) read from the transaction that spent the party's pair: `--pair P.json --claim-tx TX` (the transaction,
+/// or its block), traced by the same reading.
 pub fn contest_cmd(a: &Args) -> R<()> {
-    only(a, &["pending", "stake", "base", "claim-tx", "accept-untraced"])?;
+    only(a, &["pending", "pair", "stake", "base", "claim-tx", "claim-daa", "accept-untraced"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let w = pending_of(a, "pending", &mut node, net)?;
     let st = stake_at(a.need("stake")?, &mut node, net)?;
-    let trace = match a.get("claim-tx") {
-        Some(p) => {
-            let id = w.id.ok_or("the pending part has no covenant id")?;
-            let raw = ObjFile::load(a.need("pending")?)?.redeem;
-            let t = trace_claim(id, &tx_body(p)?, &raw).map_err(|x| format!("the claim's trace failed: {x}"))?;
-            println!("traced: the claim was born alone in {} as the pending part of the pair {}:{} (KpfPairO.propose); {}", t.birth, t.pair_in.transaction_id, t.pair_in.index, TRACE_LIMITS);
-            Some(t)
-        }
-        None => None,
+    let (w, trace) = if a.has("pending") {
+        let w = pending_of(a, "pending", &mut node, net)?;
+        let trace = match a.get("claim-tx") {
+            Some(p) => {
+                let id = w.id.ok_or("the pending part has no covenant id")?;
+                let raw = ObjFile::load(a.need("pending")?)?.redeem;
+                let t = trace_claim(id, &tx_body(p)?, &raw).map_err(|x| format!("the claim's trace failed: {x}"))?;
+                println!("traced: the claim was born alone in {} as the pending part of the pair {}:{} (KpfPairO.propose); {}", t.birth, t.pair_in.transaction_id, t.pair_in.index, TRACE_LIMITS);
+                Some(t)
+            }
+            None => None,
+        };
+        (w, trace)
+    } else {
+        let (_, lp) = file_live(a.need("pair")?, |o| if let OObj::Pair(p) = o { Some(p) } else { None })?;
+        let txs = spends_from(a.need("claim-tx").map_err(|_| "--pair needs --claim-tx (the transaction that spent the pair, or its block)".to_string())?)?;
+        let (tx, daa) = txs.iter().find(|(t, _)| t.inputs.iter().any(|i| i.previous_outpoint == lp.op)).ok_or("no transaction of --claim-tx spends this pair UTXO")?;
+        let found = claim_of_spend(&lp, tx).map_err(|x| format!("the pair's spend is not a claim that traces: {x}"))?;
+        let daa = if a.has("claim-daa") { Some(int(a, "claim-daa")? as u64) } else { *daa };
+        let f = created_file(tx, found.out, found.pending.redeem(kpf_protocol::oracle_artifacts::kit()), daa, &mut node, net)?;
+        println!("found: the claim {} ({} of the {} at {} KAS, t0 {}) in {}, traced to the pair {}:{}; {}", found.id, if found.pending.kind == KIND_LIQ { "liquidation" } else { "close" }, if found.pending.side == LONG { "long" } else { "short" }, fmt_kas(found.pending.quote as i128), found.pending.t0, tx.id(), lp.op.transaction_id, lp.op.index, TRACE_LIMITS);
+        (live_of(&f, found.pending.clone())?, Some(found.trace))
     };
+    if (st.value as i64) < w.s.contest_bar() {
+        return Err(format!("REFUSED: this contest needs an aged stake of at least {} KAS (mu times the claim's bond {} KAS, review 12); {} holds {} KAS", fmt_kas(w.s.contest_bar() as i128), fmt_kas(w.s.bond as i128), a.need("stake")?, fmt_kas(st.value as i128)));
+    }
     untraced_or_refuse(a, node.is_some(), "contest", trace.is_some())?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let t = now(a, &mut node)?;
@@ -861,15 +959,29 @@ pub fn contest_cmd(a: &Args) -> R<()> {
     finish(a, "contest", &b, &keys, net, &mut node)
 }
 
-/// `deposit`: stakes join the trailing side of a dispute (`--side yes|no`, up to 7 `--stake` files).
+/// `deposit`: stakes join the trailing side of a dispute (`--side yes|no`, up to 7 `--stake` files). The dispute is
+/// `--dispute` (its file), or (review 12, the claimant's defence) read from the transaction that contested a claim:
+/// `--pending W.json --opening TX` (the claim as it was born, its DAA its P; the contest transaction or its block).
 pub fn deposit_cmd(a: &Args) -> R<()> {
-    only(a, &["dispute", "side", "stake", "opening", "claim-tx", "accept-untraced"])?;
+    only(a, &["dispute", "pending", "side", "stake", "opening", "claim-tx", "opening-daa", "accept-untraced"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     // Review 7 (R7-F2): the dispute is read through the node when one is given (its UTXO, value and id confirmed).
-    let d = match load(a, "dispute", &mut node, net)? {
-        (f, OObj::Stake(s)) => live_of(&f, s)?,
-        (_, o) => return Err(format!("--dispute is a {}, not a judge stake", o.kind())),
+    let d = if a.has("dispute") {
+        match load(a, "dispute", &mut node, net)? {
+            (f, OObj::Stake(s)) => live_of(&f, s)?,
+            (_, o) => return Err(format!("--dispute is a {}, not a judge stake", o.kind())),
+        }
+    } else {
+        let (pf, lw) = file_live(a.need("pending")?, |o| if let OObj::Pending(w) = o { Some(w) } else { None })?;
+        pf.known_daa().map_err(|x| format!("--pending: the claim's P (its UTXO's DAA) is needed to rebuild its dispute: {x}"))?;
+        let txs = spends_from(a.need("opening").map_err(|_| "--pending needs --opening (the transaction that contested it, or its block)".to_string())?)?;
+        let (tx, daa) = txs.iter().find(|(t, _)| t.inputs.iter().any(|i| i.previous_outpoint == lw.op)).ok_or("no transaction of --opening spends this claim UTXO")?;
+        let found = dispute_of_contest(&lw, tx).map_err(|x| format!("the claim's spend is not a contest: {x}"))?;
+        let daa = if a.has("opening-daa") { Some(int(a, "opening-daa")? as u64) } else { *daa };
+        let f = created_file(tx, found.dispute_out, OObj::Stake(found.dispute.clone()).redeem(), daa, &mut node, net)?;
+        println!("found: the dispute opened on your claim in {} by a stake of {} KAS on NO; a YES deposit of at least {} KAS of stake aged before DAA {} takes the lead", tx.id(), fmt_kas(found.opener_value as i128), fmt_kas(lw.s.m.judge.need(found.opener_value).map_err(e)? as i128), lw.daa);
+        live_of(&f, found.dispute)?
     };
     let sd = match a.need("side")? {
         "yes" => YES,
@@ -878,11 +990,15 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     };
     let trace = match (a.get("opening"), a.get("claim-tx")) {
         (Some(o), Some(c)) => {
-            let t = trace_dispute(&d, &tx_body(o)?, &tx_body(c)?).map_err(|x| format!("the dispute's trace failed: {x}"))?;
+            let opening = spends_from(o)?.into_iter().map(|(t, _)| t).find(|t| t.outputs.iter().any(|x| x.covenant.is_some_and(|cv| Some(cv.covenant_id) == d.id))).ok_or("no transaction of --opening writes this dispute's id")?;
+            let t = trace_dispute(&d, &opening, &tx_body(c)?).map_err(|x| format!("the dispute's trace failed: {x}"))?;
             println!("traced: the dispute was opened on the claim born alone in {} as the pending part of the pair {}:{} (KpfPairO.propose); {}", t.birth, t.pair_in.transaction_id, t.pair_in.index, TRACE_LIMITS);
             Some(t)
         }
         (None, None) => None,
+        // Review 12: with --pending the opening is the transaction the dispute was read from; without the claim's birth
+        // it is untraced.
+        (Some(_), None) if a.has("pending") => None,
         _ => return Err("the trace needs both --opening and --claim-tx".into()),
     };
     untraced_or_refuse(a, node.is_some(), "deposit", trace.is_some())?;
@@ -949,6 +1065,20 @@ pub fn renew_cmd(a: &Args) -> R<()> {
     let sl = slot_of(a, "slot", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let t = now(a, &mut node)?;
+    // Review 12 (R12-F5): a claim pending across the expiry cannot be renewed (a pending part is not a pair), and the
+    // part it restores after X is never renewed again; renew at the opening of the window.
+    for p in &pairs {
+        let late = p.s.b.expiry - p.s.m.judge.round - p.s.m.p.challenge_daa;
+        if t as i64 > late {
+            println!(
+                "WARNING: renewing pair {}:{} less than a judge round and the window before its expiry (DAA {}): a claim that lands before the renewal and is contested is pending across the expiry, and the part it restores can no longer be renewed or liquidated. Renew at the opening of the window (from DAA {})",
+                p.op.transaction_id,
+                p.op.index,
+                p.s.b.expiry,
+                p.s.b.expiry - p.s.m.bond.step
+            );
+        }
+    }
     let extra = uw_utxo(a, &sl.s.owner)?;
     let fu: Vec<KeyUtxo> = fu.into_iter().filter(|u| extra.as_ref().is_none_or(|x| x.outpoint != u.outpoint)).collect();
     finish(a, "renew", &renew_with(&pairs, &sl, t, &fu, &fk, rate(a)?, extra.as_ref()).map_err(e)?.0, &keys, net, &mut node)
@@ -1216,7 +1346,7 @@ pub fn inspect_oracle(a: &Args, o: &OObj, rs: &[u8], file: Option<&ObjFile>, net
 /// With `--node` every object's DAA score and value are read from the node; without it a DAA read from a file is shown
 /// as unchecked (review 6).
 pub fn watch_cmd(a: &Args) -> R<()> {
-    a.only(&["me", "object", "scan", "daa", "node", "json", "feed-price", "feed-at-t0"])?;
+    a.only(&["me", "object", "scan", "daa", "node", "json", "feed-price", "feed-at-t0", "feed-at-p", "spent-by"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let me = keys::party(a.need("me")?, net)?;
@@ -1231,16 +1361,108 @@ pub fn watch_cmd(a: &Args) -> R<()> {
         }
     }
     let mut rows = vec![];
-    // Review 11: with W of minutes a claim is contestable only by an automated watcher; given the feed (`--feed-price`, the
-    // feed now, which is the feed at P for a claim that has just landed, and optionally `--feed-at-t0`), every pending
+    // Review 11: with W of minutes a claim is contestable only by an automated watcher; given the feed, every pending
     // claim within its window that is not within g of the feed at both moments is marked CONTEST NOW with its deadline.
+    // Review 12 (R12-N1): the verdict reads the feed at P (`--feed-at-p`) and at t0 (`--feed-at-t0`); `--feed-price` (the
+    // feed now) stands in for both when they are not given, which is right only for a claim that has just landed.
     let feed_now = if a.has("feed-price") { Some(price(a, "feed-price")?) } else { None };
-    let feed_t0 = if a.has("feed-at-t0") { Some(price(a, "feed-at-t0")?) } else { feed_now };
+    let feed_p = if a.has("feed-at-p") { Some(price(a, "feed-at-p")?) } else { feed_now };
+    let feed_t0 = if a.has("feed-at-t0") { Some(price(a, "feed-at-t0")?) } else { feed_p };
     let mut urgent: Vec<(String, i64)> = vec![];
+    let mut defend: Vec<(String, i64)> = vec![];
     let within = |q: i64, f: i64, g: i64| (f as i128) * 10_000 >= q as i128 * (10_000 - g) as i128 && (f as i128) * 10_000 <= q as i128 * (10_000 + g) as i128;
+    // Review 12 (R12-F1, R12-F2, the discovery): the transactions (or blocks) that spent watched objects. A claim's address
+    // commits to its price and t0, so a party finds a claim against it only in the transaction that spent its pair, and
+    // a dispute against its own claim only in the transaction that spent that claim.
+    let mut spends = vec![];
+    for p in a.all("spent-by") {
+        for (tx, d) in spends_from(p)? {
+            spends.push((tx, d, p.to_string()));
+        }
+    }
+    let k = kpf_protocol::oracle_artifacts::kit();
     for f in files {
         let Ok(mut of) = ObjFile::load(&f) else { continue };
         let Ok(obj) = OObj::decode(&of.redeem) else { continue };
+        if let Some((tx, bdaa, src)) = spends.iter().find(|(x, _, _)| x.inputs.iter().any(|i| i.previous_outpoint == of.op)) {
+            let id = (of.covenant_id != Hash::default()).then_some(of.covenant_id);
+            match &obj {
+                OObj::Pair(p) if p.long_key == me || p.short_key == me => {
+                    let lp = OLive { s: p.clone(), value: of.amount, id, op: of.op, daa: of.daa.unwrap_or(0) };
+                    let msg = match claim_of_spend(&lp, tx) {
+                        Err(x) => format!("your pair was spent by {} ({src}): not a claim ({x})", tx.id()),
+                        Ok(found) => {
+                            let w = &found.pending;
+                            let wdaa = w.m.p.challenge_daa;
+                            let pdaa = created_file(tx, found.out, w.redeem(k), *bdaa, &mut node, net).ok().and_then(|x| x.daa).map(|d| d as i64);
+                            let against = w.defender() == me;
+                            let what = if w.kind == KIND_LIQ { "liquidation" } else { "close" };
+                            let truth = match (feed_p, feed_t0) {
+                                (Some(fp), Some(f0)) => Some(within(w.quote, f0, w.m.p.g_bps) && within(w.quote, fp, w.m.p.g_bps)),
+                                _ => None,
+                            };
+                            let until = pdaa.map(|p| p + wdaa - 1);
+                            let open = until.is_none_or(|u| t <= u);
+                            let when = match until {
+                                Some(u) => format!("contest until DAA {u} ({} DAA left)", u - t),
+                                None => format!("its P is unknown (no block DAA, no --node): contest at once, the window is {wdaa} DAA from P"),
+                            };
+                            let head = format!(
+                                "{} the {what} {} of the {} at {} KAS (t0 {}), found in {} and traced to your pair; its bond {} KAS; a contest needs an aged stake of at least {} KAS; {when}",
+                                if against { "A CLAIM AGAINST YOU:" } else { "a claim on your pair:" },
+                                found.id,
+                                if w.side == LONG { "long" } else { "short" },
+                                fmt_kas(w.quote as i128),
+                                w.t0,
+                                tx.id(),
+                                fmt_kas(w.bond as i128),
+                                fmt_kas(w.contest_bar() as i128)
+                            );
+                            match truth {
+                                Some(false) if against && open => {
+                                    urgent.push((f.clone(), until.unwrap_or(t + wdaa - 1)));
+                                    format!("{head}; CONTEST NOW: the price is not within {} % of the feed at both moments: kpf contest --pair {f} --claim-tx {src} --stake <your aged stake of at least {} KAS>", w.m.p.g_bps as f64 / 100.0, fmt_kas(w.contest_bar() as i128))
+                                }
+                                Some(true) => format!("{head}; within g of the feed at both moments: true, do not contest"),
+                                _ => head,
+                            }
+                        }
+                    };
+                    rows.push((f.clone(), msg));
+                    continue;
+                }
+                OObj::Pending(w0) if w0.proposer() == me && w0.status == PENDING => {
+                    let lw = OLive { s: w0.clone(), value: of.amount, id, op: of.op, daa: of.daa.unwrap_or(0) };
+                    let msg = match (of.daa, dispute_of_contest(&lw, tx)) {
+                        (None, _) => format!("your claim was spent by {} ({src}); its P (the claim UTXO's DAA) is unknown, so its dispute cannot be rebuilt: run kpf status --object {f} --node URL --update before it is spent, or pass its block", tx.id()),
+                        (_, Err(x)) => format!("your claim was spent by {} ({src}): not a contest ({x}); if it was finalized, it has settled", tx.id()),
+                        (Some(pd), Ok(found)) => {
+                            let cdaa = created_file(tx, found.dispute_out, OObj::Stake(found.dispute.clone()).redeem(), *bdaa, &mut node, net).ok().and_then(|x| x.daa).map(|d| d as i64);
+                            let m = &w0.m;
+                            let need = m.judge.need(found.opener_value).map_err(e)?;
+                            if cdaa.is_some_and(|c| c >= pd as i64 + m.p.challenge_daa) {
+                                format!("your claim was contested late (at DAA {}, after its window): finalize it at once, as if uncontested (kpf oracle-finalize --pending <the contested part, output {} of {}>)", cdaa.unwrap_or(0), found.contested_out, tx.id())
+                            } else {
+                                let until = cdaa.map(|c| c + m.judge.round - 1);
+                                defend.push((f.clone(), until.unwrap_or(t + m.judge.round - 1)));
+                                format!(
+                                    "DEFEND NOW: your claim is contested by a stake of {} KAS on NO (in {}); unless YES reaches {} KAS of stake accepted at or before DAA {} within the round{}, it is refuted and its bond {} KAS goes to the contester: kpf deposit --pending {f} --opening {src} --side yes --stake <your aged stakes>",
+                                    fmt_kas(found.opener_value as i128),
+                                    tx.id(),
+                                    fmt_kas(need as i128),
+                                    pd as i64 - m.judge.age,
+                                    until.map(|u| format!(" (it closes at DAA {u})")).unwrap_or_default(),
+                                    fmt_kas(w0.bond as i128)
+                                )
+                            }
+                        }
+                    };
+                    rows.push((f.clone(), msg));
+                    continue;
+                }
+                _ => {}
+            }
+        }
         // Review 6 (note 3): the DAA score decides whether a claim is valid and when its window ends, so it is read from
         // the node whenever one is given; a file's own `daa` is marked as unchecked.
         let unchecked = match node.as_mut() {
@@ -1276,14 +1498,21 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                             String::new()
                         };
                         // Review 11: the watcher's verdict at the feed it was given (the two-moment rule).
-                        let verdict = match (feed_now, feed_t0) {
+                        let verdict = match (feed_p, feed_t0) {
                             (Some(fp), Some(f0)) if t <= until => {
                                 let g = w.m.p.g_bps;
                                 if within(w.quote, f0, g) && within(w.quote, fp, g) {
                                     format!("; within {} % of the feed at both moments: true, do not contest", g as f64 / 100.0)
                                 } else {
                                     urgent.push((f.clone(), until));
-                                    format!("; CONTEST NOW (by DAA {until}): the price is not within {} % of the feed ({} KAS at t0, {} KAS now)", g as f64 / 100.0, fmt_kas(f0 as i128), fmt_kas(fp as i128))
+                                    format!(
+                                        "; CONTEST NOW (by DAA {until}): the price is not within {} % of the feed ({} KAS at t0, {} KAS at P{}); with --node the contest needs the claim's birth: kpf contest --pending {f} --claim-tx <the transaction that wrote it> --stake <an aged stake of at least {} KAS>",
+                                        g as f64 / 100.0,
+                                        fmt_kas(f0 as i128),
+                                        fmt_kas(fp as i128),
+                                        if a.has("feed-at-p") { "" } else { ", the feed now standing in for it" },
+                                        fmt_kas(w.contest_bar() as i128)
+                                    )
                                 }
                             }
                             _ => String::new(),
@@ -1300,7 +1529,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     }
                     (PENDING, None) => format!("a pending {what}: its DAA is unknown (run kpf status --update)"),
                     (CONTESTED, Some(c)) if c >= w.clock + w.m.p.challenge_daa => format!(
-                        "a contested {what}, but the contest landed at DAA {c}, after the window (it ended at DAA {}): the verdict will be ignored and the claim settles as if uncontested once its dispute resolves (kpf resolve)",
+                        "a contested {what}, but the contest landed at DAA {c}, after the window (it ended at DAA {}): it is ignored; finalize the claim at once as if uncontested (kpf oracle-finalize --pending {f}: a husk stays for the dispute, review 12)",
                         w.clock + w.m.p.challenge_daa - 1
                     ),
                     (CONTESTED, _) => format!("a contested {what}: resolves when its dispute's round closes (kpf resolve)"),
@@ -1370,7 +1599,8 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             .iter()
             .map(|(f, m)| {
                 let u = urgent.iter().find(|(uf, _)| uf == f);
-                json!({"file": f, "status": m, "contestNow": u.is_some(), "contestUntil": u.map(|(_, d)| *d)})
+                let dd = defend.iter().find(|(uf, _)| uf == f);
+                json!({"file": f, "status": m, "contestNow": u.is_some(), "contestUntil": u.map(|(_, d)| *d), "defendNow": dd.is_some(), "defendUntil": dd.map(|(_, d)| *d)})
             })
             .collect();
         println!("{}", serde_json::to_string_pretty(&json!(v)).expect("json"));
@@ -1384,13 +1614,18 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     let _ = (Path::new("."), SHORT);
     // Review 11: a watcher's check ends with an error (exit code 3, `main`) when a claim must be contested now.
     if let Some((f, d)) = urgent.iter().min_by_key(|(_, d)| *d) {
-        return Err(format!("{CONTEST_NOW}: {} claim(s) to contest; the first deadline is DAA {d} ({f})", urgent.len()));
+        return Err(format!("{CONTEST_NOW}: {} claim(s) to contest; the first deadline is DAA {d} ({f}){}", urgent.len(), if defend.is_empty() { String::new() } else { format!("; and {DEFEND_NOW}: {} of your claims", defend.len()) }));
+    }
+    if let Some((f, d)) = defend.iter().min_by_key(|(_, d)| *d) {
+        return Err(format!("{DEFEND_NOW}: {} of your claims contested; the first round closes at DAA {d} ({f})", defend.len()));
     }
     Ok(())
 }
 
 /// The prefix of the error `oracle-watch` ends with when a claim must be contested now (`main` exits with code 3).
 pub const CONTEST_NOW: &str = "CONTEST NOW";
+/// Review 12: the prefix when one of the user's own claims is contested and must be defended (exit code 3 too).
+pub const DEFEND_NOW: &str = "DEFEND NOW";
 
 #[cfg(test)]
 mod tests {

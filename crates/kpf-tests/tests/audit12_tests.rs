@@ -1,16 +1,17 @@
-//! Review 12 (docs/audit/REVIEW-12.md): the oracle-market family at commit `1313454` (the fix of review 11: a party's
-//! own close without the underwriter, the two-moment rule, no void for lateness, a void liquidation returns its bond, the
-//! part floor in every split, W = 2 minutes and lateDaa = 10 s on the testnet defaults). Every transaction here runs
-//! every input in the real script engine with the covenant context (`common::run`), except the honest life
-//! (`r12_holds_the_honest_life_with_own_closes_...`), which builds every transaction with the tool's own builders on the
-//! pinned artifacts and checks it with `verify::verify`.
+//! Review 12 (docs/audit/REVIEW-12.md) and its fix (docs/DESIGN-ORACLE-IMPL.md 30): the oracle-market family after the
+//! fix of review 12. Every transaction here runs every input in the real script engine with the covenant context
+//! (`common::run`), except the honest life (`r12_holds_the_honest_life_with_own_closes_...`), which builds every
+//! transaction with the tool's own builders on the pinned artifacts and checks it with `verify::verify`.
 //!
-//! `r12_exploit_` tests an attack that works, `r12_holds_` one that is refused (or a shape that keeps its rule),
-//! `r12_bounded_` a residual that is measured. Worked numbers use the gold-like pair of review 11 on the testnet
-//! defaults (`OMarket::testnet`): 0.1 oz at 80,000 KAS an ounce (8,000 KAS notional), 10x on each side (bounds 72,000 and
-//! 88,000, 800 KAS of margin each), cover rate 20,000 KAS an ounce (2,000 KAS of cover, a 200 KAS bond), W 1,200 DAA
-//! (2 minutes), quiet 600 DAA (60 s), judge rounds 432,000 DAA (12 hours), stake age 6,048,000 DAA (7 days), 100 KAS
-//! stakes, mu 1.25, at 10 DAA/s.
+//! Review 12 wrote one `r12_exploit_` and seven `r12_bounded_` tests here; after the fix each is a `r12_holds_` test of
+//! the rule that answers it (30.3): a claim's bond is sized to its take (kappa = 10^4 / sigma, 1 on testnet), a contest
+//! must outweigh the claim's bond by mu, a party's close needs no quiet time, a late contest is finalized at once (a husk
+//! stays for its dispute), a void liquidation pays the party it froze. Where a residual remains, the bound is asserted at
+//! the feed price with the liar's expected value shown negative at the stated contest probability (50 %). Worked numbers
+//! use the gold-like pair of review 11 on the testnet defaults (`OMarket::testnet`): 0.1 oz at 80,000 KAS an ounce (8,000
+//! KAS notional), 10x on each side (bounds 72,000 and 88,000, 800 KAS of margin each), cover rate 20,000 KAS an ounce, W
+//! 1,200 DAA (2 minutes), quiet 600 DAA (60 s), judge rounds 432,000 DAA (12 hours), stake age 6,048,000 DAA (7 days),
+//! mu 1.25, at 10 DAA/s.
 
 mod common;
 mod oraclekit;
@@ -29,6 +30,8 @@ const DUST: i64 = 2_000_000;
 /// 80,000 KAS an ounce.
 const E: i64 = 8_000_000_000_000;
 const SLOT_TAG: u8 = 0x5d;
+/// The stated contest probability of the testnet kappa (1): a lie loses on average above kappa / (1 + kappa).
+const PI: f64 = 0.5;
 
 fn uop(tag: u8, n: u32) -> TransactionOutpoint {
     let mut b = [tag; 32];
@@ -40,11 +43,12 @@ fn kas(v: i64) -> String {
     format!("{:.4}", v as f64 / KAS as f64)
 }
 
-/// The testnet defaults as shipped after review 11 (W 1,200, lateDaa 100, quiet 600).
+/// The testnet defaults as shipped after review 12 (W 1,200, lateDaa 100, quiet 600, sigma 100 %: kappa 1).
 fn gold_market() -> OMarket {
     let m = OMarket::testnet(feed_hash_of(b"review 12: a gold-like underlying priced in KAS"));
     assert!(m.check().is_ok());
-    assert_eq!((m.p.challenge_daa, m.p.late_daa, m.p.quiet_daa), (1_200, 100, 600));
+    assert_eq!((m.p.challenge_daa, m.p.late_daa, m.p.quiet_daa, m.p.sigma_bps), (1_200, 100, 600, 10_000));
+    assert_eq!(m.kappa(), 1.0);
     m
 }
 
@@ -84,9 +88,8 @@ fn true_at(p: i64, f: i64, g: i64) -> bool {
     f * 10_000 >= p * (10_000 - g) && f * 10_000 <= p * (10_000 + g)
 }
 
-/// The lowest price at which `side` may close its own side of `p` (the contract's maintenance rule at the close price).
-fn lowest_close(p: &OPair, side: i64) -> i64 {
-    assert_eq!(side, L);
+/// The lowest price at which the long may close its own side of `p` (the contract's maintenance rule at the close price).
+fn lowest_close(p: &OPair) -> i64 {
     let (mut lo, mut hi) = (p.bl, p.bs * 2);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -113,7 +116,7 @@ fn highest_short_close(p: &OPair) -> i64 {
     lo
 }
 
-/// `self_close_tx` with the pair input's sequence given (the kit's commits quietDaa).
+/// A party's own close with the pair input's sequence given (the node accepts at most the UTXO's age).
 #[allow(clippy::too_many_arguments)]
 fn close_seq(lp: &LPair, side: i64, n: i64, p: i64, t0: i64, lock: u64, closer: &Keypair, seq: u64) -> (T, OPending) {
     let k = kit();
@@ -198,20 +201,28 @@ fn kept_after_delay(f0: f64, bl: f64, k: f64, sigma: f64, secs: f64, units: f64)
     sum * h / 3.0 / (2.0 * std::f64::consts::PI).sqrt()
 }
 
-// ---------------------------------------------------------------- lead 1: the party's own close
+/// The liar's expected gain at contest probability `pi`: the take if it stands, the stake at risk if refuted.
+fn liar_ev(take: i64, risk: i64, pi: f64) -> f64 {
+    (1.0 - pi) * take as f64 - pi * risk as f64
+}
 
-/// Lead 1 (R12-F1). A party alone takes its counterparty's whole side with a false close: the long of the gold pair
-/// closes at 88,442.21 (the lowest price whose close price, moved by g against it, is the short's bound 88,000; the feed
-/// is 80,000 at t0 and at P, so the claim is false at both moments). It needs only the long's signature and its own bond
-/// (200 KAS); uncontested within W (2 minutes) it settles: the long gets 1,600 KAS (the whole range) and its bond back,
-/// the short 0.2 KAS (the carrier) for its 800 KAS of value at the feed. Contested and refuted it costs the long the
-/// bond (160 KAS to the short, 40 to the disputer). The break-even contest probability is 800 / (800 + 200) = 80 %: a
-/// false close is a winning bet against any counterparty that is contested less often than that. The short's mirror (a
-/// close at 1 sompi) takes the long's side. And the tools cannot see it: the pending part's address commits to the
-/// claimed price and t0, so the victim cannot compute it, and `kpf oracle-watch` reads claims only from object files
-/// (the node API looks UTXOs up by address); the victim's pair file only turns into "NOT AT THE NODE".
+fn olive<S: Clone>(l: &Live<S>) -> kpf_protocol::oracle_build::OLive<S> {
+    kpf_protocol::oracle_build::OLive { s: l.s.clone(), value: l.value, id: l.id, op: l.op, daa: l.daa }
+}
+
+// ---------------------------------------------------------------- R12-F1: the take and the bond
+
+/// R12-F1 (High, was `r12_exploit_a_party_takes_its_counterpartys_side_by_a_false_close_the_tools_cannot_see`). The long
+/// of the gold pair closes falsely at 88,442.21 (the price that pays it the whole range; the feed is 80,000 at t0 and at
+/// P). Its bond is now its take: the closer's payout at its close price, 1,600 KAS, and the payout floor: 1,600.02 KAS,
+/// against the short's 800 KAS of value at the feed. Contested and refuted it costs the long 1,600.02 KAS (1,280.02 to the
+/// short, 320.00 to the disputer); its expected gain at the stated contest probability (50 %) is -400 KAS, and the
+/// break-even probability is 800 / 2,400.02 = 33.3 % (50 % for a pair whose victim's value is the whole range). An honest
+/// close at the feed posts 760.02 KAS for 2 minutes. And the victim's tools find the claim: `claim_of_spend` reads it from
+/// the transaction that spent the pair and traces its birth (the address alone commits to a price and t0 it cannot
+/// guess).
 #[test]
-fn r12_exploit_a_party_takes_its_counterpartys_side_by_a_false_close_the_tools_cannot_see() {
+fn r12_holds_a_false_close_risks_more_than_it_can_take_and_is_found_from_the_transaction() {
     let m = gold_market();
     let w_ = m.p.challenge_daa;
     let g = m.p.g_bps;
@@ -221,82 +232,123 @@ fn r12_exploit_a_party_takes_its_counterpartys_side_by_a_false_close_the_tools_c
     let pf = ((p.bs as i128 * 10_000 + (10_000 - g as i128) - 1) / (10_000 - g as i128)) as i64;
     assert!(p.close_ok(L, pf) && !true_at(pf, E, g), "the price passes the closer's maintenance rule and is false at the feed");
     let (t, w) = self_close_tx(&lp, L, p.size, pf, pland, pland as u64, &long_kp());
-    must("the long's false close, its own signature and bond only", &t);
+    must("the long's false close, its own signature and bond", &t);
+    assert_eq!(w.bond, 1_600 * KAS + DUST, "the bond is the take: the closer's payout at its close price and the payout floor");
+    assert_eq!(p.take_of(p.size, CLOSE, L, pf), w.bond);
     let lw = live(&t, 0, pland as u64, &w);
     let (ft, s) = finalize_tx(&lw, pland, w_ as u64);
     must("finalize W later, uncontested", &ft);
     let Settlement::Close { long, short } = s else { panic!("{s:?}") };
     let short_fair = lp.value as i64 - p.long_at(E);
     let taken = short_fair - short;
-    assert_eq!(long - w.refund, p.range_of(p.size), "the long is paid the whole range");
-    assert_eq!(short, m.p.carrier, "the short keeps only the carrier");
+    assert_eq!(long - w.refund, p.range_of(p.size), "uncontested, the long is paid the whole range");
     assert_eq!(taken, 800 * KAS);
-    assert_eq!(w.bond, 200 * KAS);
+    // E-liar: the take over every feed price (the short's value at bl is the whole pair) is at most kappa x the bond.
+    let take_max = lp.value as i64 - short;
+    assert!(take_max as f64 <= m.kappa() * w.bond as f64, "{take_max} > {}", w.bond);
     let refuted = lw.s.contested(pland, x(&keypair(70))).decided(false, pland + 1);
     let Settlement::Restore { defender, disputer, .. } = refuted.settlement(lw.value, pland) else { panic!() };
-    assert_eq!((defender, disputer), (160 * KAS, 40 * KAS));
-    // The short's mirror: a close at 1 sompi takes the long's side.
-    assert!(p.close_ok(S, 1));
+    assert_eq!((defender, disputer), (w.bond - w.bond / 5, w.bond / 5));
+    let ev = liar_ev(taken, w.bond, PI);
+    assert!(ev < 0.0);
+    println!("a false close at the extreme: take {} KAS at the feed ({} over the range), bond {} KAS; break-even contest probability {:.1} %; at {:.0} % the liar's expected gain is {:.2} KAS", kas(taken), kas(take_max), kas(w.bond), 100.0 * taken as f64 / (taken + w.bond) as f64, PI * 100.0, ev / 1e8);
+    // The contest must outweigh the bond by mu: 2,000.03 KAS; one sompi less is refused by the claim.
+    let bar = lw.s.contest_bar();
+    assert_eq!(bar, m.judge.need(w.bond).unwrap());
+    refused("a contest whose stake does not outweigh the bond", &contest_tx(&lw, &gstake(&m, 70, bar as u64 - 1, 0, 0xa0), 70, pland as u64 + 1).0, 0);
+    must("a contest by a stake of mu x the bond", &contest_tx(&lw, &gstake(&m, 70, bar as u64, 0, 0xa0), 70, pland as u64 + 1).0);
+    // The short's mirror (a close at 1 sompi) posts the long's whole range too.
     let (t2, w2) = self_close_tx(&lp, S, p.size, 1, pland, pland as u64, &short_kp());
     must("the short's false close at 1 sompi", &t2);
-    let (ft2, s2) = finalize_tx(&live(&t2, 0, pland as u64, &w2), pland, w_ as u64);
-    must("finalize", &ft2);
-    let Settlement::Close { long: l2, .. } = s2 else { panic!() };
-    assert_eq!(l2, m.p.carrier, "the long keeps only the carrier");
-    // The victim cannot compute where the claim is: one sompi of price or one DAA of t0 is another address.
-    let (_, w3) = self_close_tx(&lp, L, p.size, pf + 1, pland, pland as u64, &long_kp());
-    let (_, w4) = self_close_tx(&lp, L, p.size, pf, pland - 1, pland as u64, &long_kp());
-    assert_ne!(pend_spk(&w), pend_spk(&w3));
-    assert_ne!(pend_spk(&w), pend_spk(&w4));
-    // The economics.
-    let be = taken as f64 / (taken + w.bond) as f64;
-    println!("a false close takes {} KAS for a bond of {} KAS: break-even contest probability {:.1} %", kas(taken), kas(w.bond), be * 100.0);
-    for pi in [0.0, 0.5, 0.8, 0.9, 0.99] {
-        println!("  contested with probability {:.0} %: the closer's expected gain {} KAS", pi * 100.0, kas(((1.0 - pi) * taken as f64 - pi * w.bond as f64) as i64));
-    }
-    // Leverage does not help: with the cover at the range the bond is sigma of the range and the take half of it.
+    assert_eq!(w2.bond, 1_600 * KAS + DUST);
+    // An honest close at the feed posts its own payout: 760.02 KAS.
+    let (_, wh) = self_close_tx(&lp, L, p.size, E, pland, pland as u64, &long_kp());
+    assert_eq!(wh.bond, 760 * KAS + DUST);
+    // Discovery: the victim's watcher reads the claim from the transaction that spent its pair, and the trace holds.
+    let found = kpf_protocol::oracle_build::claim_of_spend(&olive(&lp), &t.0).expect("the claim, from the spending transaction");
+    assert_eq!(found.pending, w);
+    assert_eq!((found.out, found.id), (0, lw.id.unwrap()));
+    assert_eq!(found.trace.pair_in, lp.op);
+    // A spend that is not a claim (an amend) is reported as no claim.
+    let (at, _) = amend_tx(&lp, S, &short_kp(), 1_000, 600);
+    assert!(kpf_protocol::oracle_build::claim_of_spend(&olive(&lp), &at.0).is_err());
+    // Leverage and cover: the break-even never exceeds kappa / (1 + kappa) = 50 %.
     for lev in [2i64, 5, 10, 20] {
         let margin = q(p.size, E / lev, m.p.scale);
-        for (name, cr) in [("cover = range", 2 * E / lev), ("cover = 1.25 range", 5 * E / (2 * lev))] {
-            let bond = m.bond_of(p.size, cr);
-            println!("  {lev}x, {name}: take {} KAS, bond {} KAS, break-even {:.1} %", kas(margin), kas(bond), 100.0 * margin as f64 / (margin + bond) as f64);
-        }
+        let b = m.bond_for(q(p.size, 2 * E / lev, m.p.scale) + DUST);
+        println!("  {lev}x: a false close at the extreme takes {} KAS for a bond of {} KAS: break-even {:.1} %", kas(margin), kas(b), 100.0 * margin as f64 / (margin + b) as f64);
+        assert!(margin as f64 / (margin + b) as f64 <= 0.5);
     }
-    println!("  the worst case (the victim's value at the feed is the whole cover): break-even 1 / (1 + sigma) = {:.1} %", 100.0 / (1.0 + m.p.sigma_bps as f64 / 10_000.0));
 }
 
-/// Lead 1 / lead 3 (R12-F2). A true close (the long at the feed, 80,000) contested by the counterparty itself with one
-/// aged stake of its own, and nobody deposits YES: NO leads, the claim is refuted, the short receives the whole bond (160
-/// KAS as the defender and 40 as the disputer) and its stake back with the pool, and the long is back in the pair, 200
-/// KAS poorer. The contract offers the defence (the closer's YES deposit of 1.25 times the opener's stake, aged 7 days
-/// before the claim: then upheld, settled at the close price, and the short's stake forfeited), but the closer needs an
-/// aged stake and the dispute's UTXO, which is a new output of the contester's transaction that the closer's tools cannot
-/// find (`oracle-watch` shows the closer's own claim only as gone from the node, and prompts no defence).
+/// R12-F1 for the underwriter's liquidation (review 12's table: the same ratio). A false liquidation of the gold pair's
+/// long at 75,000 while the feed is 80,000: it takes the long's 800 KAS of value at the feed (the whole part at most:
+/// 1,600.20 KAS), and its bond is the part: 1,600.20 KAS. Refuted, 1,280.16 to the long and 320.04 to the disputer.
 #[test]
-fn r12_bounded_a_false_contest_of_a_true_close_that_nobody_defends_takes_the_closers_bond() {
+fn r12_holds_a_false_liquidation_risks_its_whole_take() {
     let m = gold_market();
-    let w_ = m.p.challenge_daa as u64;
+    let pland: i64 = 30_000_000;
+    let p = gold_pair(&m, expiry_after(&m, pland, 2_000_000), 0);
+    let lp = genesis_pair(p.clone(), p.floor() as u64, 0x6f, (pland - 1_000_000) as u64);
+    let spec = ClaimSpec { kind: LIQ, side: L, n: p.size, p: 7_500_000_000_000, t0: pland, lock: pland as u64 };
+    let (t, w) = propose_tx(&lp, &spec, &uw_kp(), None);
+    must("the underwriter's false liquidation", &t);
+    assert_eq!(w.bond, p.range_of(p.size) + m.p.carrier);
+    assert_eq!(w.bond, 1_600 * KAS + 20_000_000);
+    let take = p.long_at(E);
+    assert!(lp.value as i64 <= w.bond, "the take over every feed price (the long's whole side) is at most the bond");
+    let watcher = gstake(&m, 70, lp.s.pending_of(kit(), p.size, LIQ, L, spec.p, pland).unwrap().0.contest_bar() as u64, 0, 0xa9);
+    let (s, _, _, _, _) = contest_and_resolve(&live(&t, 0, pland as u64, &w), &watcher, 70, pland as u64 + 1);
+    let Settlement::Restore { defender, disputer, .. } = s else { panic!("{s:?}") };
+    assert_eq!(defender + disputer, w.bond);
+    assert!(liar_ev(take, w.bond, PI) < 0.0);
+    println!("a false liquidation: take {} KAS at the feed, bond {} KAS: break-even {:.1} %; the honest underwriter posts {} KAS per liquidation for W", kas(take), kas(w.bond), 100.0 * take as f64 / (take + w.bond) as f64, kas(w.bond));
+}
+
+// ---------------------------------------------------------------- R12-F2: a false contest
+
+/// R12-F2 (was `r12_bounded_a_false_contest_of_a_true_close_that_nobody_defends_takes_the_closers_bond`). A true close
+/// (the long at the feed, its bond 760.02 KAS) contested by the counterparty: a stake of 100 KAS is refused, the opening
+/// must outweigh the bond by mu (950.03 KAS). Undefended, NO wins and the short receives the bond (760.02 KAS) for a
+/// stake that a defence would have taken (950.03 KAS): a false contest loses on average whenever the claim is defended
+/// with probability above 760.02 / 1,710.05 = 44.4 %. Defended (YES with 1,187.54 KAS, need(950.03)), the close is upheld
+/// and settled and the short's stake is forfeited to the defender's pool. The claimant's watcher finds the dispute from
+/// the contest transaction (`dispute_of_contest`).
+#[test]
+fn r12_holds_a_false_contest_must_outweigh_the_bond_it_can_win() {
+    let m = gold_market();
     let pland: i64 = 30_000_000;
     let p = gold_pair(&m, expiry_after(&m, pland, 2_000_000), 0);
     let lp = genesis_pair(p.clone(), p.floor() as u64, 0x71, (pland - 1_000_000) as u64);
     let (t, w) = self_close_tx(&lp, L, p.size, E, pland, pland as u64, &long_kp());
     must("the long's true close at the feed", &t);
     let lw = live(&t, 0, pland as u64, &w);
-    let short_stake = gstake(&m, 42, 100 * KAS as u64, 0, 0xa1);
+    refused("a contest with a 100 KAS stake (less than mu x the bond)", &contest_tx(&lw, &gstake(&m, 42, 100 * KAS as u64, 0, 0xa1), 42, pland as u64 + 1).0, 0);
+    let bar = lw.s.contest_bar();
+    assert_eq!(bar, m.judge.need(760 * KAS + DUST).unwrap());
+    let short_stake = gstake(&m, 42, bar as u64, 0, 0xa1);
     let (s, _, r_daa, pool, receipt) = contest_and_resolve(&lw, &short_stake, 42, pland as u64 + 1);
     let Settlement::Restore { defender, disputer, part, .. } = s else { panic!("{s:?}") };
-    assert_eq!((defender, disputer), (160 * KAS, 40 * KAS));
-    assert_eq!((w.defender(), x(&short_kp())), (x(&short_kp()), x(&short_kp())), "defender and disputer are the short");
+    assert_eq!(defender + disputer, w.bond);
     assert_eq!(part, p.restore_state(p.size), "the long is back in the pair");
     let (stx, _, pays) = settle_tx(&pool, &[receipt.clone()], r_daa + 10);
     must("the short's receipt wins the pool (NO led)", &stx);
-    assert!(pays[0] >= short_stake.value, "the short's stake comes back");
-    println!("an undefended false contest of a true close: the short receives {} KAS of the long's bond and its {} KAS stake back; the long is restored after {} DAA (12 h)", kas(defender + disputer), kas(short_stake.value as i64), m.judge.round);
-    // Defended: the long deposits YES with an aged stake of 125 KAS; upheld, the close settles, the short's stake lost.
+    assert!(pays[0] >= short_stake.value);
+    // E-false-contest: the gain if nobody defends is at most kappa x the loss if the claim is defended.
+    let (gain, loss) = (defender + disputer, short_stake.value as i64);
+    assert!(gain as f64 <= m.kappa() * loss as f64);
+    assert!(liar_ev(gain, loss, PI) < 0.0);
+    println!("a false contest of a true close: {} KAS if undefended against {} KAS lost if defended: break-even defence probability {:.1} %", kas(gain), kas(loss), 100.0 * gain as f64 / (gain + loss) as f64);
+    // Defended: the long's YES deposit of need(950.03) aged 7 days before the claim; upheld, the short's stake lost.
     let (ct, w2, rc, dj) = contest_tx(&lw, &short_stake, 42, pland as u64 + 1);
     must("contest", &ct);
+    // The closer's watcher reads the dispute from the contest transaction.
+    let found = kpf_protocol::oracle_build::dispute_of_contest(&olive(&lw), &ct.0).expect("the dispute, from the contest transaction");
+    assert_eq!((found.contested.clone(), found.dispute.clone(), found.receipt.clone()), (w2.clone(), dj.clone(), rc.clone()));
+    assert_eq!((found.contested_out, found.receipt_out, found.dispute_out), (0, 1, 2));
+    let need = m.judge.need(found.opener_value).unwrap();
     let (cw, r_short, ld) = (live(&ct, 0, pland as u64 + 1, &w2), live(&ct, 1, pland as u64 + 1, &rc), live(&ct, 2, pland as u64 + 1, &dj));
-    let long_stake = gstake(&m, 41, 125 * KAS as u64, 0, 0xa2);
+    let long_stake = gstake(&m, 41, need as u64, 0, 0xa2);
     let (dt, d2, rs) = deposit_tx(&ld, YES, &[(long_stake, 41)], pland as u64 + 10);
     must("the long's YES deposit", &dt);
     assert_eq!(d2.side, YES);
@@ -311,16 +363,17 @@ fn r12_bounded_a_false_contest_of_a_true_close_that_nobody_defends_takes_the_clo
     let (stx, _, pays) = settle_tx(&live(&xt, 0, r2, &pool2), &[r_short, r_long], r2 + 10);
     must("settle the pool", &stx);
     assert_eq!(pays[0], 0, "the short's stake is forfeited");
-    let _ = w_;
+    println!("the defence needs {} KAS of aged stake (mu x the opening), and wins {} KAS of it less the burn", kas(need), kas(found.opener_value));
 }
 
-/// Lead 1 (R12-F3). The quiet time of a party's own close is the pair UTXO's age, and the counterparty restarts it with
-/// any entry of its own (an amend, 0.033 KAS): at each minute's boundary the close and the counterparty's amend become
-/// valid at the same DAA and spend the same outpoint, so whoever lands first (a miner's choice, or the higher fee) wins
-/// it; a close one DAA early is refused by the script. Five rounds measured; at the documented amend fee the hold costs
-/// the counterparty 47.52 KAS a day. The underwriter's liquidation needs no quiet time, so it is not held.
+// ---------------------------------------------------------------- R12-F3: the quiet time
+
+/// R12-F3 (was `r12_bounded_the_counterparty_restarts_the_quiet_time_of_a_close_every_minute`). A party's close needs no
+/// quiet time: when the counterparty's amend lands first at the boundary, the closer re-signs its close on the amended
+/// pair at once (sequence 0) and it is accepted; the counterparty's next amend must wait 60 s, so it cannot hold the
+/// closer. Five rounds.
 #[test]
-fn r12_bounded_the_counterparty_restarts_the_quiet_time_of_a_close_every_minute() {
+fn r12_holds_the_counterpartys_amends_do_not_delay_a_close() {
     let m = gold_market();
     let quiet = m.p.quiet_daa as u64;
     let pland: i64 = 30_000_000;
@@ -328,32 +381,28 @@ fn r12_bounded_the_counterparty_restarts_the_quiet_time_of_a_close_every_minute(
     let mut cur = genesis_pair(p.clone(), p.floor() as u64, 0x72, (pland - 1_000_000) as u64);
     let mut now = cur.daa + quiet;
     for i in 0..5 {
-        let (ct, _) = close_seq(&cur, L, p.size, E, now as i64, now, &long_kp(), quiet);
-        must("the long's close, valid from the pair's age 600", &ct);
         let (at, a) = amend_tx(&cur, S, &short_kp(), 1_000 + i, quiet);
-        must("the short's amend at the same age (spends the same outpoint)", &at);
+        must("the short's amend at the boundary", &at);
         cur = live(&at, 0, now, &a);
-        let (early, _) = close_seq(&cur, L, p.size, E, now as i64, now, &long_kp(), quiet - 1);
-        refused("the long's close one DAA before the amended pair's quiet time", &early, 0);
+        must("the long's close on the amended pair at once (no quiet time)", &close_seq(&cur, L, p.size, E, now as i64, now, &long_kp(), 0).0);
+        refused("the short's next amend before the amended pair is quiet", &amend_tx(&cur, S, &short_kp(), 2_000 + i, quiet - 1).0, 0);
         now += quiet;
     }
-    let (lt, _) = propose_tx(&cur, &ClaimSpec { kind: LIQ, side: L, n: p.size, p: 7_500_000_000_000, t0: now as i64, lock: now }, &uw_kp(), None);
-    must("the underwriter's liquidation needs no quiet time (the model's claim at 75,000)", &lt);
-    println!("each minute the close races an amend of the counterparty (0.033 KAS each): 1,440 a day = {} KAS a day", kas(1_440 * 3_300_000));
+    println!("the close is valid on every pair UTXO: the counterparty's amends delay it by nothing");
 }
 
-/// Lead 1 (R12-F4): a false close racing a due liquidation. The long of the gold pair is below maintenance at the feed
-/// (75,000; trigger 75,789.47): the underwriter's liquidation at 75,000 is valid, and so is the long's false close at
-/// 76,170.33 (the lowest price its own maintenance rule accepts), both spending the same pair UTXO. If the close lands,
-/// a watcher contests it, it is refuted after a round (12 h) and the part restored; the liquidation from the restored UTXO
-/// lands at once (no quiet time), the long's next close is refused for 60 s. The loser bought 12 h 2 min of delay for
-/// the bond (200 KAS, 160 to the short). The delay is worth E[n (f - bl) 1{f >= 75,789}] after 12 h to a loser that has
-/// no cure: printed for both volatilities; with a cure on offer (the gold pair at 75,000: a top-up of 110.63 KAS keeps
-/// the position) the race buys nothing a cure does not.
+// ---------------------------------------------------------------- R12-F4, R12-F5: delay bought by a false close
+
+/// R12-F4 (was `r12_bounded_a_false_close_racing_a_due_liquidation_buys_a_judge_round_for_its_bond`). The long of the gold
+/// pair is below maintenance at the feed (75,000); its false close at the lowest price its maintenance rule accepts
+/// (76,170.33) races the underwriter's due liquidation. Its bond is its payout at its close price: 378.97 KAS, at least
+/// its value at its trigger (378.95 KAS) and so more than anything the delay can keep (its 300 KAS at the feed). Refuted
+/// a round later (the bond to the short and the disputer) and liquidated: what the round is worth to it (E[n (f - bl)
+/// 1{f >= trigger}] after 12 h, both volatilities) is below the bond, so the race is a loss even contested for sure, and
+/// uncontested its break-even is at most 50 %.
 #[test]
-fn r12_bounded_a_false_close_racing_a_due_liquidation_buys_a_judge_round_for_its_bond() {
+fn r12_holds_a_false_close_racing_a_due_liquidation_costs_more_than_the_delay_is_worth() {
     let m = gold_market();
-    let quiet = m.p.quiet_daa as u64;
     let f0 = 7_500_000_000_000i64;
     let pland: i64 = 30_000_000;
     let p = gold_pair(&m, expiry_after(&m, pland, 1_000_000), 0);
@@ -361,42 +410,40 @@ fn r12_bounded_a_false_close_racing_a_due_liquidation_buys_a_judge_round_for_its
     assert!(p.long_liquidatable(f0) && !p.close_ok(L, f0));
     let liq = ClaimSpec { kind: LIQ, side: L, n: p.size, p: f0, t0: pland, lock: pland as u64 };
     must("the underwriter's true liquidation", &propose_tx(&lp, &liq, &uw_kp(), None).0);
-    let pmin = lowest_close(&p, L);
-    assert!(!p.close_ok(L, pmin - 1));
+    let pmin = lowest_close(&p);
     let (t, w) = self_close_tx(&lp, L, p.size, pmin, pland, pland as u64, &long_kp());
     must("the loser's false close from the same UTXO", &t);
     assert!(!true_at(pmin, f0, m.p.g_bps));
+    let trig_value = q(p.size, p.trigger_of(L) - p.bl, m.p.scale);
+    assert!(w.bond >= p.long_at(f0) && w.bond >= trig_value, "the bond {} covers the loser's value at the feed {} and at its trigger {trig_value}", w.bond, p.long_at(f0));
     let lw = live(&t, 0, pland as u64, &w);
-    let watcher = gstake(&m, 70, 100 * KAS as u64, 0, 0xa3);
+    let watcher = gstake(&m, 70, lw.s.contest_bar() as u64, 0, 0xa3);
     let (s, ft, r_daa, _, _) = contest_and_resolve(&lw, &watcher, 70, pland as u64 + 1);
     let Settlement::Restore { part, defender, disputer, .. } = s else { panic!("{s:?}") };
+    assert_eq!(defender + disputer, w.bond);
     let restored = live(&ft, 1, r_daa, &part);
-    let liq2 = ClaimSpec { t0: r_daa as i64, lock: r_daa, ..liq };
-    must("the liquidation from the restored part, at once", &propose_tx(&restored, &liq2, &uw_kp(), None).0);
-    refused("the loser's second close before the quiet time", &close_seq(&restored, L, p.size, pmin, r_daa as i64, r_daa, &long_kp(), quiet - 1).0, 0);
+    must("the liquidation from the restored part, at once", &propose_tx(&restored, &ClaimSpec { t0: r_daa as i64, lock: r_daa, ..liq }, &uw_kp(), None).0);
     let delay = r_daa as i64 - pland;
-    println!("the loser's false close at {}: refuted, {} KAS to the short and {} to the disputer; the liquidation waits {} DAA ({:.2} h)", kas(pmin), kas(defender), kas(disputer), delay, delay as f64 / 36_000.0);
-    let cure = p.cure_bound_of(L, f0).map(|cb| q(p.size, p.bl - cb, m.p.scale));
-    println!("a cure at 75,000 costs a top-up of {} KAS (the position is kept)", cure.map(kas).unwrap_or("none".into()));
     let trig = p.trigger_of(L) as f64 / 1e8;
     for sigma in [0.15, 0.80] {
         for (name, start) in [("at 75,000", 75_000.0), ("at the trigger", trig)] {
             let kept = kept_after_delay(start, 72_000.0, trig, sigma, delay as f64 / 10.0, 0.1);
-            println!("  {:.0} % a year, the feed {name}: the loser keeps {kept:.2} KAS in expectation (a liquidation leaves it 0); net of the bond {:.2} KAS, if the close is contested for sure", sigma * 100.0, kept - 200.0);
+            let net = kept - w.bond as f64 / 1e8;
+            println!("  {:.0} % a year, the feed {name}: the round keeps the loser {kept:.2} KAS in expectation; net of its bond {net:.2} KAS (contested for sure)", sigma * 100.0);
+            assert!(net < 0.0);
         }
     }
+    let gain = p.range_of(p.size) - p.long_at(f0);
+    println!("the race: bond {} KAS (its value at the trigger {} KAS, at the feed {}); uncontested it would gain {} KAS: break-even {:.1} %", kas(w.bond), kas(trig_value), kas(p.long_at(f0)), kas(gain), 100.0 * (w.bond.min(gain)) as f64 / (gain + w.bond) as f64);
 }
 
-/// Lead 1 / lead 2 (R12-F5): a false close pending across the expiry. The pair has not been renewed yet (the underwriter
-/// may renew until X); the long falls below maintenance in the last step (where no liquidation is valid before a
-/// renewal). At X - 12 h + 100 the long posts a false close; contested at once and refuted a round later, the part is
-/// restored after X. A part written after its expiry is never renewed (review 9), and no liquidation can be proposed from
-/// it (review 11's claimability): the loser is never liquidated. The short exits by its own close at the feed (or the
-/// lapse settle at the entry); the long keeps its 300 KAS of value at the feed that the liquidation would have taken,
-/// for its bond (200 KAS, 160 of it to the short). Had the underwriter renewed before the last round, the liquidation
-/// from the renewed pair is valid.
+/// R12-F5 (was `r12_bounded_a_false_close_pending_across_the_expiry_leaves_the_part_unliquidatable`). The pair is not yet
+/// renewed, the long below maintenance in the last step; its false close lands at X - 12 h + 100, is contested at once and
+/// refuted after X. The restored part can be neither renewed nor liquidated (as before), but the false close cost the
+/// long its bond (378.97 KAS): it keeps 337.70 KAS that the liquidation would have forfeited, a net of -41.27 KAS even
+/// contested for sure. The underwriter that renews at the opening of the window is not exposed (asserted).
 #[test]
-fn r12_bounded_a_false_close_pending_across_the_expiry_leaves_the_part_unliquidatable() {
+fn r12_holds_a_false_close_across_the_expiry_costs_more_than_the_liquidation_it_escapes() {
     let m = gold_market();
     let (step, term, quiet, w_) = (m.bond.step, m.bond.term, m.p.quiet_daa as u64, m.p.challenge_daa as u64);
     let round = m.judge.round;
@@ -407,16 +454,10 @@ fn r12_bounded_a_false_close_pending_across_the_expiry_leaves_the_part_unliquida
     let sl = gold_slot(&m, 10_000 * KAS as u64);
     let at = (x0 - round + 100) as u64;
     let liq = |l: &LPair, d: u64| propose_tx(l, &ClaimSpec { kind: LIQ, side: L, n: p.size, p: f0, t0: d as i64, lock: d }, &uw_kp(), None).0;
-    // A liquidation from the old UTXO is still accepted (its DAA score allows a valid one), but landing in the last step
-    // it is void: frozen W, the bond back to the underwriter.
-    let lwv = live(&liq(&lp, at), 0, at, &lp.s.pending_of(kit(), p.size, LIQ, L, f0, at as i64).unwrap().0.made_by(&lp.op));
-    let (vt, vs) = finalize_tx(&lwv, at as i64, w_);
-    must("the void liquidation's finalize", &vt);
-    assert!(matches!(vs, Settlement::Restore { defender: 0, .. }), "a liquidation landing in the last step before a renewal is void: {vs:?}");
-    let (t, w) = self_close_tx(&lp, L, p.size, lowest_close(&p, L), at as i64, at, &long_kp());
+    let (t, w) = self_close_tx(&lp, L, p.size, lowest_close(&p), at as i64, at, &long_kp());
     must("the loser's false close in the last round before X", &t);
     let lw = live(&t, 0, at, &w);
-    let watcher = gstake(&m, 70, 100 * KAS as u64, 0, 0xa4);
+    let watcher = gstake(&m, 70, lw.s.contest_bar() as u64, 0, 0xa4);
     let (s, ft, r_daa, _, _) = contest_and_resolve(&lw, &watcher, 70, at + 1);
     assert!(r_daa as i64 > x0);
     let Settlement::Restore { part, .. } = s else { panic!("{s:?}") };
@@ -427,57 +468,68 @@ fn r12_bounded_a_false_close_pending_across_the_expiry_leaves_the_part_unliquida
     must("the short's own close at the feed", &st);
     let (sf, ss) = finalize_tx(&live(&st, 0, r_daa + quiet, &sw), (r_daa + quiet) as i64, w_);
     must("its finalize", &sf);
-    let Settlement::Close { long, short } = ss else { panic!() };
-    println!("restored at {r_daa} (X {x0}): unrenewable, unliquidatable; the short closes at the feed: the long keeps {} KAS (its value at the feed {}), the short {} KAS; the liquidation would have forfeited the long's {} KAS", kas(long), kas(p.long_at(f0)), kas(short - sw.refund), kas(p.long_at(f0)));
-    must("the lapse settle at the entry, the other way out", &lapse_tx(&restored, restored.s.lapse_from(), 0));
-    // Renewed before the last round: the liquidation is valid again.
+    let Settlement::Close { long, .. } = ss else { panic!() };
+    let net = long - w.bond;
+    println!("restored after X: the long keeps {} KAS (its value at the feed {}), for a bond of {} KAS it lost: net {} KAS contested for sure", kas(long), kas(p.long_at(f0)), kas(w.bond), kas(net));
+    assert!(net < 0, "the escape costs more than it keeps");
+    // Renewed at the opening of the window: the liquidation from the renewed pair is valid.
     let (rt, r2, _) = renew_at(&lp, &sl, (x0 - step) as u64);
     must("an on-time renewal at X - step", &rt);
-    let renewed = live(&rt, 0, (x0 - step) as u64, &r2);
-    must("the liquidation from the renewed pair", &liq(&renewed, at));
+    must("the liquidation from the renewed pair", &liq(&live(&rt, 0, (x0 - step) as u64, &r2), at));
 }
 
-// ---------------------------------------------------------------- lead 2 / lead 3: the window, the judge's resources
+// ---------------------------------------------------------------- R12-F6: stakes used up
 
-/// Lead 3 (R12-F6): a contest uses up the opener's aged stake for the stake age. After a refuted false close, the
-/// watcher's stake comes back from the pool as a new free stake (its age restarts); the attacker's next false close (one
-/// round and the quiet time later) cannot be contested with it, only with another stake bonded 7 days before. A watcher
-/// with k aged stakes stops k false closes every 7.5 days; the (k + 1)-th stands. On the gold pair the attacker's net is
-/// 800 - 200 k KAS: positive against a counterparty (or a market) with at most 3 aged stakes per such period.
+/// R12-F6 (was `r12_bounded_a_contest_uses_up_an_aged_stake_for_the_stake_age`). A contest still uses up its stake for
+/// the stake age (the stake comes back from the pool as a fresh UTXO; carrying its age in the state would let a genesis
+/// forge it, 30.3), but each false close the attacker loses pays the victim the whole bond, at least the next close's
+/// take: on the gold pair a false close at the extreme takes 800 KAS and each refuted one pays the short 1,600.02 KAS, so
+/// the attacker's net after k refuted closes and one that stands is 800 - 1,600.02 k KAS, negative for every k >= 1.
 #[test]
-fn r12_bounded_a_contest_uses_up_an_aged_stake_for_the_stake_age() {
+fn r12_holds_an_attacker_pays_more_than_it_takes_while_stakes_regain_their_age() {
     let m = gold_market();
-    let quiet = m.p.quiet_daa as u64;
     let pland: i64 = 30_000_000;
     let p = gold_pair(&m, expiry_after(&m, pland, 2_000_000), 0);
     let lp = genesis_pair(p.clone(), p.floor() as u64, 0x75, (pland - 1_000_000) as u64);
-    let pf = lowest_close(&p, L) + 500_000_000_000;
+    let g = m.p.g_bps;
+    let pf = ((p.bs as i128 * 10_000 + (10_000 - g as i128) - 1) / (10_000 - g as i128)) as i64;
     let (t, w) = self_close_tx(&lp, L, p.size, pf, pland, pland as u64, &long_kp());
     must("false close 1", &t);
-    let s1 = gstake(&m, 70, 100 * KAS as u64, 0, 0xa5);
+    let bar = w.contest_bar() as u64;
+    let s1 = gstake(&m, 70, bar, 0, 0xa5);
     let (s, ft, r_daa, pool, receipt) = contest_and_resolve(&live(&t, 0, pland as u64, &w), &s1, 70, pland as u64 + 1);
-    let Settlement::Restore { part, .. } = s else { panic!() };
+    let Settlement::Restore { part, defender, disputer, .. } = s else { panic!() };
     let (stx, _, _) = settle_tx(&pool, &[receipt], r_daa + 10);
     must("the pool pays the watcher", &stx);
     let back = live(&stx, 1, r_daa + 10, &Js::free(x(&keypair(70)), m.judge_market()));
     let restored = live(&ft, 1, r_daa, &part);
-    let at = r_daa + 10 + quiet;
+    let at = r_daa + 10;
     let (t2, w2) = self_close_tx(&Live { daa: r_daa + 10, ..restored }, L, p.size, pf, at as i64, at, &long_kp());
-    must("false close 2", &t2);
+    must("false close 2, at once after the restore (no quiet time)", &t2);
     let lw2 = live(&t2, 0, at, &w2);
-    refused("a contest with the stake that came back from the pool", &contest_tx(&lw2, &back, 70, at + 1).0, 1);
-    let s2 = gstake(&m, 70, 100 * KAS as u64, 0, 0xa6);
-    must("a contest with a second stake bonded 7 days before", &contest_tx(&lw2, &s2, 70, at + 1).0);
+    refused("a contest with the stake that came back from the pool (its age restarted)", &contest_tx(&lw2, &back, 70, at + 1).0, 1);
+    must("a contest with a second stake bonded 7 days before", &contest_tx(&lw2, &gstake(&m, 70, bar, 0, 0xa6), 70, at + 1).0);
+    // The take at the feed of a false close that stands: the short's value at the feed less the carrier it keeps.
+    let take = lp.value as i64 - p.long_at(E) - m.p.carrier;
+    assert_eq!(take, 800 * KAS);
+    let paid = defender + disputer;
+    for k in 1..=3 {
+        let net = take - k * paid;
+        println!("  after {k} refuted false close(s) and one that stands: the attacker's net {} KAS", kas(net));
+        assert!(net < 0);
+    }
     let period = m.judge.age + m.judge.round;
-    println!("a stake is out for {} DAA ({:.1} days) per contest; the attacker can repeat every {} DAA ({:.2} h): {} attempts in a period", period, period as f64 / 864_000.0, at - pland as u64, (at - pland as u64) as f64 / 36_000.0, period / (at as i64 - pland));
+    println!("a stake is out for {} DAA ({:.1} days) per contest; the attacker can repeat every {} DAA ({:.2} h), each time for a bond of {} KAS", period, period as f64 / 864_000.0, at - pland as u64, (at - pland as u64) as f64 / 36_000.0, kas(w.bond));
 }
 
-/// Lead 3 (R12-F7, Low): a late contest delays a true close by a judge round for its fees. At P + W the finalize and a
-/// contest are both valid on the pending part; if the contest lands, the verdict is ignored (upheld), but the close
-/// settles only after the dispute resolves (12 h), and the late contester's NO receipt wins its own pool: it loses
-/// nothing. The closer's payout is fixed (at its close price), so the delay costs it only time.
+// ---------------------------------------------------------------- R12-F7, R12-F8 (Low)
+
+/// R12-F7 (was `r12_bounded_a_late_contest_delays_a_true_close_for_its_fees`). At P + W the finalize and a contest are
+/// both valid on the pending part; the late contest lands. The contested part is finalized at once, as if uncontested
+/// (the close settles at P + W), leaving a husk of the contested state for the dispute; the dispute resolves against the
+/// husk a round later, the decided husk pays nothing, and the late contester's stake comes back from its pool.
 #[test]
-fn r12_bounded_a_late_contest_delays_a_true_close_for_its_fees() {
+fn r12_holds_a_late_contest_delays_nothing() {
     let m = gold_market();
     let w_ = m.p.challenge_daa as u64;
     let pland: i64 = 30_000_000;
@@ -486,22 +538,33 @@ fn r12_bounded_a_late_contest_delays_a_true_close_for_its_fees() {
     let (t, w) = self_close_tx(&lp, L, p.size, E, pland, pland as u64, &long_kp());
     must("the long's true close", &t);
     let lw = live(&t, 0, pland as u64, &w);
-    must("its finalize at P + W", &finalize_tx(&lw, pland, w_).0);
-    let st = gstake(&m, 42, 100 * KAS as u64, 0, 0xa7);
-    let (s, _, r_daa, pool, receipt) = contest_and_resolve(&lw, &st, 42, pland as u64 + w_);
-    assert!(matches!(s, Settlement::Close { .. }), "late: upheld whatever the verdict");
-    let (stx, _, pays) = settle_tx(&pool, &[receipt], r_daa + 10);
+    let st = gstake(&m, 42, lw.s.contest_bar() as u64, 0, 0xa7);
+    let c = pland as u64 + w_;
+    let (ct, w2, rc, dj) = contest_tx(&lw, &st, 42, c);
+    must("a late contest at P + W (racing the finalize)", &ct);
+    let (cw, r0, ld) = (live(&ct, 0, c, &w2), live(&ct, 1, c, &rc), live(&ct, 2, c, &dj));
+    refused("a finalize of a contest in time is not a late finalize", &late_finalize_tx(&live(&contest_tx(&lw, &st, 42, c - 1).0, 0, c - 1, &w2)).0, 0);
+    let (lt, s, hi) = late_finalize_tx(&cw);
+    must("the late-contested close finalized at once", &lt);
+    assert!(matches!(s, Settlement::Close { .. }), "settled as if uncontested: {s:?}");
+    let husk = live(&lt, hi, c, &cw.s);
+    let r = c + m.judge.round as u64;
+    let (dt, pool, dw) = decide_tx(&ld, &husk, r);
+    must("the dispute resolves against the husk", &dt);
+    refused("the decided husk pays nothing", &finalize_tx(&live(&dt, 1, r, &dw), dw.clock, 0).0, 0);
+    refused("the undecided husk pays nothing either", &late_finalize_tx(&husk).0, 0);
+    let (stx, _, pays) = settle_tx(&live(&dt, 0, r, &pool), &[r0], r + 10);
     must("the late contester's pool", &stx);
     assert!(pays[0] >= st.value);
-    println!("a late contest delays the close by {} DAA (12 h) and returns the contester's stake ({} KAS)", r_daa - pland as u64 - w_, kas(pays[0] as i64));
+    println!("a late contest: the close settles at P + W ({} DAA), the contester's stake returns a round later", w_);
 }
 
-/// Lead 2 (R12-F8, Low): a void liquidation is free. The underwriter proposes from a UTXO that can carry a valid claim
-/// and lands it one DAA after the last valid landing (it holds it; or a miner delays it): void, the part frozen W and
-/// restored, the bond back to the underwriter, and both parties' listings cleared (every restore is unlisted). The
-/// restored UTXO cannot carry another liquidation until the renewal, so it happens once per term.
+/// R12-F8 (was `r12_bounded_a_void_liquidation_freezes_and_unlists_the_pair_for_free_once_a_term`). A liquidation landing
+/// one DAA after its last valid landing is void: frozen W, both listings cleared, once per term; the defender is now paid
+/// the void fee (the keeper fee floor, 0.1 KAS, which covers its relistings) and the underwriter gets the rest of its
+/// bond back.
 #[test]
-fn r12_bounded_a_void_liquidation_freezes_and_unlists_the_pair_for_free_once_a_term() {
+fn r12_holds_a_void_liquidation_pays_the_party_it_froze() {
     let m = gold_market();
     let w_ = m.p.challenge_daa as u64;
     let x0 = 10 * m.bond.step;
@@ -515,13 +578,22 @@ fn r12_bounded_a_void_liquidation_freezes_and_unlists_the_pair_for_free_once_a_t
     let (ft, s) = finalize_tx(&lw, last + 1, w_);
     must("finalize the void liquidation", &ft);
     let Settlement::Restore { part, proposer, defender, .. } = s else { panic!("{s:?}") };
-    assert_eq!((proposer, defender), (lw.s.bond, 0));
+    assert_eq!((defender, proposer), (m.void_fee(lw.s.bond), lw.s.bond - m.void_fee(lw.s.bond)));
+    assert_eq!(defender, m.p.keeper_fee_min);
+    assert!(defender >= 2 * 3_300_000, "the void fee covers two relistings at the documented amend fee");
     assert_eq!((part.long_ask, part.short_bid), (0, 0), "both listings cleared");
+    // The fee goes to the defender, not to the underwriter: one sompi more to the underwriter is refused.
+    let mut h = ft.clone();
+    h.0.outputs[0].value += 1;
+    let last_out = h.0.outputs.len() - 1;
+    h.0.outputs[last_out].value -= 1;
+    h.0.finalize();
+    refused("the void fee short by one sompi", &h, 0);
     let restored = live(&ft, 1, (last + 1) as u64 + w_, &part);
     refused("a second liquidation from the restored part", &propose_tx(&restored, &ClaimSpec { t0: last + 2_000, lock: (last + 2_000) as u64, ..spec }, &uw_kp(), None).0, 0);
 }
 
-// ---------------------------------------------------------------- lead 1 / lead 5: rules that hold
+// ---------------------------------------------------------------- rules that hold (lead 1, lead 5)
 
 /// Lead 1: the maintenance rule of a party's own close at its edges, on a whole pair, a split part and a cured part: the
 /// lowest accepted long price and the highest accepted short price are accepted, one sompi beyond is refused by the
@@ -536,14 +608,11 @@ fn r12_holds_the_close_maintenance_rule_at_its_edges() {
     let lp = genesis_pair(p.clone(), p.floor() as u64, 0x78, (pland - 1_000_000) as u64);
     let g = m.p.g_bps;
     for n in [p.size, p.size / 2] {
-        let lo = lowest_close(&p, L);
-        must(&format!("the long's close of {n} at the lowest accepted price"), &close_seq(&lp, L, n, lo, pland, pland as u64, &long_kp(), 600).0);
-        let mut bad = close_seq(&lp, L, n, lo, pland, pland as u64, &long_kp(), 600);
-        // The same close one sompi lower: build it against the model's refusal.
-        bad = (self_close_tx(&lp, L, n, lo - 1, pland, pland as u64, &long_kp()).0, bad.1);
-        refused("one sompi lower", &bad.0, 0);
+        let lo = lowest_close(&p);
+        must(&format!("the long's close of {n} at the lowest accepted price"), &close_seq(&lp, L, n, lo, pland, pland as u64, &long_kp(), 0).0);
+        refused("one sompi lower", &self_close_tx(&lp, L, n, lo - 1, pland, pland as u64, &long_kp()).0, 0);
         let hi = highest_short_close(&p);
-        must("the short's close at the highest accepted price", &close_seq(&lp, S, n, hi, pland, pland as u64, &short_kp(), 600).0);
+        must("the short's close at the highest accepted price", &close_seq(&lp, S, n, hi, pland, pland as u64, &short_kp(), 0).0);
         refused("one sompi higher", &self_close_tx(&lp, S, n, hi + 1, pland, pland as u64, &short_kp()).0, 0);
         // A true close at lo needs the feed f >= lo (1 - g) >= c; the lowest price true there does not liquidate.
         let c = (lo as i128 * (10_000 - g as i128) / 10_000) as i64;
@@ -556,10 +625,10 @@ fn r12_holds_the_close_maintenance_rule_at_its_edges() {
     let (ct, cured) = cure_tx(&lw, &long_kp());
     must("cure", &ct);
     let lc = live(&ct, 1, pland as u64 + 1, &cured);
-    let lo = lowest_close(&cured, L);
-    assert!(lo < lowest_close(&p, L));
-    must("the cured long's close at its lowest price", &close_seq(&Live { daa: pland as u64 - 600, ..lc.clone() }, L, cured.size, lo, pland, pland as u64, &long_kp(), 600).0);
-    refused("one sompi lower", &self_close_tx(&Live { daa: pland as u64 - 600, ..lc }, L, cured.size, lo - 1, pland, pland as u64, &long_kp()).0, 0);
+    let lo = lowest_close(&cured);
+    assert!(lo < lowest_close(&p));
+    must("the cured long's close at its lowest price, at once after the cure", &close_seq(&lc, L, cured.size, lo, pland, pland as u64, &long_kp(), 0).0);
+    refused("one sompi lower", &self_close_tx(&lc, L, cured.size, lo - 1, pland, pland as u64, &long_kp()).0, 0);
 }
 
 /// Lead 5 (R7 in spirit, with the new close): two pairs of one state, both closed by their (common) long into ONE pending
@@ -578,14 +647,15 @@ fn r12_holds_two_pairs_never_close_into_one_pending_part() {
     let ins = vec![pair_in(&a, "propose", args()), pair_in(&b, "propose", args()), key_in(uop(0x7b, 0), 10_000 * KAS as u64, 0, &long_kp())];
     let mut outs = vec![out(p.pending_value(a.value, &wa) as u64, pend_spk(&wa), None), out(9_000 * KAS as u64, p2pk_spk(&long_kp()), None)];
     place(&mut outs, 0, 0, a.op, a.id.unwrap(), Lineage::Fresh);
-    let t = build_ext(&ins, outs, pland as u64, &[600, 600, 0]);
+    let t = build_ext(&ins, outs, pland as u64, &[0, 0, 0]);
     let v = verdicts(&t);
     assert!(v[0] && !v[1], "the first pair accepts its own pending part, the second refuses it: {v:?}");
 }
 
 /// Lead 5 (R10, R11-F7 in spirit): a partial close is a split, and keeps the part floor: on the 1-unit pair at 1 KAS a
 /// unit, 10x (each side's 0.1 KAS), a close of 0.19 unit or of half is refused; on the gold pair a close of 0.01 oz is
-/// accepted (80 KAS of each side in the smaller piece).
+/// accepted (80 KAS of each side in the smaller piece), and its bond is the take of that piece alone (no split shrinks a
+/// claim's bond below its pieces' takes).
 #[test]
 fn r12_holds_a_partial_close_keeps_the_part_floor() {
     let m = gold_market();
@@ -599,7 +669,12 @@ fn r12_holds_a_partial_close_keeps_the_part_floor() {
     }
     let g = gold_pair(&m, expiry_after(&m, pland, 1_000_000), 0);
     let lg = genesis_pair(g.clone(), g.floor() as u64, 0x7d, 1_000);
-    must("a close of 0.01 oz of the gold pair", &self_close_tx(&lg, L, 1_000_000, E, pland, pland as u64, &long_kp()).0);
+    let (t, w) = self_close_tx(&lg, L, 1_000_000, E, pland, pland as u64, &long_kp());
+    must("a close of 0.01 oz of the gold pair", &t);
+    assert_eq!(w.bond, 76 * KAS + DUST, "the piece's own take");
+    let whole = g.take_of(g.size, CLOSE, L, E);
+    let pieces: i64 = (0..10).map(|_| g.take_of(g.size / 10, CLOSE, L, E)).sum();
+    assert!(pieces >= whole, "ten pieces post at least the whole's bond: {pieces} against {whole}");
 }
 
 /// Lead 5 (R6 in spirit): the verdict of a dispute of another covenant id cannot decide a contested close.
@@ -612,7 +687,7 @@ fn r12_holds_a_verdict_of_another_dispute_cannot_decide_a_close() {
     let (t, w) = self_close_tx(&lp, L, p.size, E + 1_000_000_000_000, pland, pland as u64, &long_kp());
     must("a false close", &t);
     let lw = live(&t, 0, pland as u64, &w);
-    let st = gstake(&m, 70, 100 * KAS as u64, 0, 0xa8);
+    let st = gstake(&m, 70, lw.s.contest_bar() as u64, 0, 0xa8);
     let (ct, w2, _, dj) = contest_tx(&lw, &st, 70, pland as u64 + 1);
     must("contest", &ct);
     let (cw, ld) = (live(&ct, 0, pland as u64 + 1, &w2), live(&ct, 2, pland as u64 + 1, &dj));
@@ -682,23 +757,26 @@ mod life {
 
     /// Two pairs of 0.1 oz of the gold pair: A, whose underwriter disappears right after the open (it never renews,
     /// vouches or answers): its long closes half of its side at the feed before the expiry, its short the rest after
-    /// the expiry; B, whose long closes at the feed and whose short contests that true close with its own aged stake;
-    /// the long defends it with a YES deposit of its own aged stake; upheld, settled; the pool pays the long the short's
-    /// stake less the burn. Returns the fees and the payouts checked.
+    /// the expiry; B, whose long closes at the feed and whose short contests that true close with its own aged stake
+    /// (outweighing the close's bond by mu); the long's watcher finds the dispute from the contest transaction and the
+    /// long defends with a YES deposit of its own aged stake; upheld, settled; the pool pays the long the short's stake
+    /// less the burn. The victim's side: the short's watcher finds the long's close from the transaction that spent the
+    /// pair. Returns the fees.
     pub fn run() -> Vec<(String, u64)> {
         let (lk, sk, uk, ek) = (k(41), k(42), k(31), k(60));
         let mut c = Chain::new(&[41, 42, 31, 60]);
         let r = MIN_FEE_RATE;
         let m = super::gold_market();
         let jm = m.judge_market();
-        let (step, w_, q_, round) = (m.bond.step as u64, m.p.challenge_daa as u64, m.p.quiet_daa as u64, m.judge.round as u64);
+        let round = m.judge.round as u64;
         let sc = m.p.scale;
         let e = super::E;
-        let f = c.mint(lk, 201 * KAS);
-        let sg = c.sign("the long bonds a 200 KAS judge stake", create_stake(&m, lk, 200 * KAS, &[f], &lk, r));
+        // The stakes: the short's must outweigh a close's bond (760.02 KAS) by mu, the long's the short's by mu.
+        let f = c.mint(lk, 1_301 * KAS);
+        let sg = c.sign("the long bonds a 1,300 KAS judge stake", create_stake(&m, lk, 1_300 * KAS, &[f], &lk, r));
         let lstake = nth(&sg, 1, Js::free(lk, jm), 0);
-        let f = c.mint(sk, 101 * KAS);
-        let sg = c.sign("the short bonds a 100 KAS judge stake", create_stake(&m, sk, 100 * KAS, &[f], &sk, r));
+        let f = c.mint(sk, 1_001 * KAS);
+        let sg = c.sign("the short bonds a 1,000 KAS judge stake", create_stake(&m, sk, 1_000 * KAS, &[f], &sk, r));
         let sstake = nth(&sg, 1, Js::free(sk, jm), 0);
         let f = c.mint(uk, 10_001 * KAS);
         let sg = c.sign("the underwriter bonds a 10,000 KAS slot", create_slot(&m, uk, 10_000 * KAS, 0, &[f], &uk, r));
@@ -726,7 +804,7 @@ mod life {
         let f = c.mint(sk, esc(&so) + KAS);
         let sg = c.sign("short order, 0.2 oz at 80,000, 10x", create_order(&so, esc(&so), &[f], &sk, r));
         let mut sorder = nth(&sg, 1, so.clone(), 1_000);
-        let x_ = 9 * step as i64;
+        let x_ = 9 * m.bond.step;
         let mut pairs = vec![];
         for i in 0..2u64 {
             let lock = 2_000_000 + 700 * i;
@@ -749,9 +827,12 @@ mod life {
         // A: the underwriter is gone. The long closes half of its side at the feed before the expiry.
         let t1 = 10_000_000u64;
         let half = a.s.size / 2;
-        let f = c.mint(lk, 300 * KAS);
+        let f = c.mint(lk, 1_000 * KAS);
         let (bb, w) = propose_close(&a, LONG, half, e, t1 as i64, &[f], &lk, r).unwrap();
         let sg = c.sign("A: the long closes half its side at the feed (underwriter gone)", Ok(bb));
+        // The short's watcher finds the close from the transaction that spent the pair.
+        let found = claim_of_spend(&a, &sg.tx).expect("the close, from the spending transaction");
+        assert_eq!(found.pending, w);
         let pend = nth(&sg, 0, w, t1);
         let rest = nth(&sg, 1, a.s.rest_of(a.s.size - half), t1);
         let f = c.mint(ek, 10 * KAS);
@@ -762,7 +843,7 @@ mod life {
         c.sign("A: finalize the long's close, W later", Ok(bb));
         // The short closes the rest after the expiry (the cover has lapsed; the close is valid at any time).
         let t2 = x_ as u64 + 1_000;
-        let f = c.mint(sk, 300 * KAS);
+        let f = c.mint(sk, 1_000 * KAS);
         let (bb, w) = propose_close(&OLive { daa: t1, ..rest }, SHORT, a.s.size - half, e, t2 as i64, &[f], &sk, r).unwrap();
         let sg = c.sign("A: the short closes the rest at the feed after the expiry", Ok(bb));
         let pend = nth(&sg, 0, w, t2);
@@ -770,20 +851,25 @@ mod life {
         let (bb, s) = finalize(&pend, &[f], &ek, r).unwrap();
         assert!(matches!(s, Settlement::Close { .. }));
         c.sign("A: finalize the short's close", Ok(bb));
-        // B: the long closes at the feed; the short contests the true close; the long defends it.
+        // B: the long closes at the feed; the short contests the true close; the long finds the dispute and defends.
         let t3 = 12_000_000u64;
-        let f = c.mint(lk, 300 * KAS);
+        let f = c.mint(lk, 1_000 * KAS);
         let (bb, w) = propose_close(&b, LONG, b.s.size, e, t3 as i64, &[f], &lk, r).unwrap();
         let sg = c.sign("B: the long closes at the feed", Ok(bb));
         let pend = nth(&sg, 0, w, t3);
+        let small = OLive { value: 100 * KAS, ..sstake.clone() };
+        let f = c.mint(ek, 10 * KAS);
+        assert!(contest(&pend, &small, 50_000_000, &[f], &ek, r, &Trust::Untraced).is_err(), "a 100 KAS stake does not outweigh the close's bond");
         let f = c.mint(ek, 10 * KAS);
         let (bb, cw, d) = contest(&pend, &sstake, 50_000_000, &[f], &ek, r, &Trust::Untraced).unwrap();
         let sg = c.sign("B: the short contests the true close (false)", Ok(bb));
+        let found = dispute_of_contest(&pend, &sg.tx).expect("the dispute, from the contest transaction");
+        assert_eq!((found.contested.clone(), found.dispute.clone()), (cw.clone(), d.clone()));
         let (cpart, dispute) = (nth(&sg, 0, cw, t3 + 1), nth(&sg, 2, d, t3 + 1));
         let r_short = nth(&sg, 1, Js::receipt(sk, jm, NO, sstake.value as i64, 0, t3 as i64), t3 + 1);
         let f = c.mint(ek, 10 * KAS);
         let (bb, d2) = deposit(&dispute, YES, &[lstake.clone()], &[f], &ek, r, &Trust::Untraced).unwrap();
-        let sg = c.sign("B: the long defends its close (YES, 200 KAS)", Ok(bb));
+        let sg = c.sign("B: the long defends its close (YES, 1,300 KAS)", Ok(bb));
         assert_eq!(d2.side, YES);
         let dispute = nth(&sg, 0, d2, t3 + 2);
         let r_long = nth(&sg, 1, Js::receipt(lk, jm, YES, lstake.value as i64, 0, t3 as i64), t3 + 2);
@@ -802,22 +888,23 @@ mod life {
         let (bb, p2) = pool_settle(&pool, &[r_short, r_long], &[f], &ek, r).unwrap();
         let sg = c.sign("B: settle the pool (the short's stake forfeited)", Ok(bb));
         let won = sg.tx.outputs[2].value;
-        assert!(won > lstake.value + 80 * KAS, "the long wins the short's stake less the burn: {won}");
+        assert!(won > lstake.value + 800 * KAS, "the long wins the short's stake less the burn: {won}");
         let _ = c.sign("B: close the pool", pool_close(&nth(&sg, 0, p2, at + 10), &ek, r));
-        let _ = (w_, q_);
         c.fees
     }
 }
 
-/// Lead 6: the honest life of review 11 with the new defaults and the new exits, every transaction built by the tool's
-/// builders on the pinned artifacts, signed and passed through `verify::verify`: both parties of one pair exit by their
-/// own closes while its underwriter has disappeared after the open (half before the expiry, the rest after it); on the
-/// other pair the long's true close is contested falsely by the short, the long defends it with its own aged stake, the
-/// claim is upheld and settled, and the pool pays the long. Every fee is printed against the documented one (29.5).
+/// Lead 6: the honest life with the defaults and exits of review 12, every transaction built by the tool's builders on
+/// the pinned artifacts, signed and passed through `verify::verify`: both parties of one pair exit by their own closes
+/// while its underwriter has disappeared after the open (half before the expiry, the rest after it), the short's watcher
+/// reading the long's close from the transaction that spent the pair; on the other pair the long's true close is
+/// contested falsely by the short with a stake outweighing the bond, the long's watcher reads the dispute from the
+/// contest transaction, the long defends it, the claim is upheld and settled, and the pool pays the long. Every fee is
+/// printed against the documented one (30.5).
 #[test]
 fn r12_holds_the_honest_life_with_own_closes_a_defended_close_and_a_vanished_underwriter() {
     let fees = life::run();
-    let doc = [("closes", 4_100_000u64), ("open", 9_940_000), ("finalize", 970_000), ("contest", 2_970_000), ("defends", 4_000_000), ("resolve", 2_930_000), ("settle the pool", 5_940_000), ("close the pool", 2_020_000)];
+    let doc = [("closes", 4_100_000u64), ("open", 9_940_000), ("finalize", 1_100_000), ("contest", 3_100_000), ("defends", 4_000_000), ("resolve", 3_100_000), ("settle the pool", 5_940_000), ("close the pool", 2_020_000)];
     for (name, fee) in &fees {
         let d = doc.iter().find(|(k, _)| name.contains(k)).map(|(_, v)| *v);
         println!("{name}: {} KAS{}", kas(*fee as i64), d.map(|v| format!(" (documented {})", kas(v as i64))).unwrap_or_default());

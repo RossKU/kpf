@@ -246,7 +246,7 @@ fn r11_holds_a_late_honest_claim_settles_and_one_delayed_past_its_last_landing_k
     let (ft, s) = finalize_tx(&lw, last + 50, w_ as u64);
     must("finalize the claim delayed across its last valid landing", &ft);
     let Settlement::Restore { defender, proposer, .. } = s else { panic!("{s:?}") };
-    assert_eq!((defender, proposer), (0, lw.s.bond));
+    assert_eq!((defender, proposer), (m.void_fee(lw.s.bond), lw.s.bond - m.void_fee(lw.s.bond)), "void: the void fee to the defender (review 12)");
     println!("delayed across the last valid landing: void, the bond {} KAS back to the underwriter, the defender 0", kas(proposer));
     let young = Live { daa: (last + 1) as u64, ..lp.clone() };
     refused("a liquidation from a pair UTXO accepted after the last valid landing", &propose_tx(&young, &ClaimSpec { kind: LIQ, side: L, n: p.size, p: 7_500_000_000_000, t0: last + 1, lock: (last + 1) as u64 }, &uw_kp(), None).0, 0);
@@ -538,8 +538,9 @@ mod life {
         let prem = super::premium_10pct(&m, 2_000_000_000_000);
         let sc = m.p.scale;
         // Stake, slot, orders.
-        let f = c.mint(stk, 201 * KAS);
-        let sg = c.sign("the staker bonds 200 KAS", create_stake(&m, stk, 200 * KAS, &[f], &stk, r));
+        // Review 12: a contest must outweigh the claim's bond (a liquidation's: the part, 1,600.20 KAS) by mu.
+        let f = c.mint(stk, 2_101 * KAS);
+        let sg = c.sign("the staker bonds 2,100 KAS", create_stake(&m, stk, 2_100 * KAS, &[f], &stk, r));
         let stake = nth(&sg, 1, Js::free(stk, jm), 0);
         let f = c.mint(uk, 10_001 * KAS);
         let sg = c.sign("the underwriter bonds a 10,000 KAS slot", create_slot(&m, uk, 10_000 * KAS, 0, &[f], &uk, r));
@@ -608,7 +609,7 @@ mod life {
         let a = nth(&sg, 1, p, 3_003_000);
         // Pair B: a true liquidation of the long at 75,000, cured.
         let liq = |t0: i64| ClaimTerms { kind: KIND_LIQ, side: LONG, n: sc / 10, price: 7_500_000_000_000, t0 };
-        let vouch = c.mint(uk, 300 * KAS);
+        let vouch = c.mint(uk, 1_700 * KAS);
         let f = c.mint(ek, 10 * KAS);
         let (bb, w) = propose(&b_, &liq(10_000_000), &vouch, &[f], &ek, r).unwrap();
         let sg = c.sign("B: propose the liquidation of the long at 75,000", Ok(bb));
@@ -619,11 +620,11 @@ mod life {
         let b_ = nth(&sg, 1, cured, 10_000_100);
         // Review 11 (R11-F1): B's long closes its own side at the feed (80,000), its own bond, no underwriter input.
         // R11-F6: the same close funded from the underwriter's key is refused at signing (it would vouch it).
-        let f = c.mint(uk, 300 * KAS);
+        let f = c.mint(uk, 1_000 * KAS);
         let bad = propose_close(&b_, LONG, b_.s.size, super::E, 10_001_000, &[f], &uk, r).unwrap().0;
         let e = bad.sign(&c.keys).unwrap_err().to_string();
         assert!(e.contains("R11-F6"), "{e}");
-        let f = c.mint(lk, 300 * KAS);
+        let f = c.mint(lk, 1_000 * KAS);
         let (bb, w) = propose_close(&b_, LONG, b_.s.size, super::E, 10_001_000, &[f], &lk, r).unwrap();
         let sg = c.sign("B: the long closes its own side at the feed", Ok(bb));
         let pend = nth(&sg, 0, w, 10_001_000);
@@ -633,7 +634,7 @@ mod life {
         assert_eq!(long - pend.s.refund, kpf_protocol::payoff::q(b_.s.size, pend.s.close_price() - b_.s.bl, sc, 0));
         c.sign("B: finalize its own close, W later", Ok(bb));
         // Pair C: a true liquidation of the long, forfeited after W.
-        let vouch = c.mint(uk, 300 * KAS);
+        let vouch = c.mint(uk, 1_700 * KAS);
         let f = c.mint(ek, 10 * KAS);
         let (bb, w) = propose(&cpair, &liq(10_001_000), &vouch, &[f], &ek, r).unwrap();
         let sg = c.sign("C: propose the liquidation of the long at 75,000", Ok(bb));
@@ -651,7 +652,7 @@ mod life {
         let a = nth(&sg, 0, rs[0].clone(), lock);
         slot = slot_at(&sg, 1, lock);
         // Pair A: a false liquidation (the feed 80,000), contested, nobody defends, refuted.
-        let vouch = c.mint(uk, 300 * KAS);
+        let vouch = c.mint(uk, 1_700 * KAS);
         let f = c.mint(ek, 10 * KAS);
         let (bb, w) = propose(&a, &liq(30_000_000), &vouch, &[f], &ek, r).unwrap();
         let sg = c.sign("A: propose a false liquidation at 75,000", Ok(bb));
@@ -670,7 +671,8 @@ mod life {
         let (bb, s) = finalize(&decided, &[f], &ek, r).unwrap();
         let sg = c.sign("A: finalize, restored (the bond to T1 and the staker)", Ok(bb));
         let Settlement::Restore { part, defender, disputer, .. } = s else { panic!("{s:?}") };
-        assert_eq!((defender, disputer), (160 * KAS as i64, 40 * KAS as i64));
+        assert_eq!(defender + disputer, pend.s.bond, "the bond (the renewed part and the carrier) to T1 and the staker");
+        assert_eq!(disputer, pend.s.m.bond_split(pend.s.bond, true).0);
         let a = nth(&sg, 1, part, 30_432_300);
         let f = c.mint(ek, 10 * KAS);
         let (bb, p2) = pool_settle(&pool, &[receipt], &[f], &ek, r).unwrap();

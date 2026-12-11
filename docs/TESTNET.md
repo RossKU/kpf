@@ -445,6 +445,19 @@ pending claim within its window whose price is not within g of the feed as `CONT
 least one judge round (12 hours) after the contest to resolve. For a drill by hand, create the market with a longer
 window (`--window-daa`, below).
 
+**Bonds and contests since review 12** (`docs/DESIGN-ORACLE-IMPL.md` 30). A claim's bond is what it can take from the
+parties who did not sign it (`sigmaBps` 10,000, kappa 1): a close posts the closer's own payout at its close price (plus
+0.02 KAS), a liquidation the whole part (its range and a carrier); so a false claim loses on average whenever it is
+contested more than half the time. A contest must put up an aged stake of at least 1.25 times the claim's bond (the bond
+is the claim's first YES weight), and a claimant whose true claim is contested must defend it (a YES deposit of 1.25
+times the contester's stake, aged before the claim), or it is refuted. A claim against you is found in the transaction
+that spent your pair, not at an address you can compute: `kpf oracle-watch --spent-by <that transaction or its block>`
+reads it, traces it and prints `CONTEST NOW`; a contest of your own claim is `DEFEND NOW` (both exit with code 3), and
+`kpf contest --pair P --claim-tx TX` and `kpf deposit --pending W --opening TX` build from the same files. What finds
+that transaction on a live network is a chain follower (30.7), not part of this tool yet. A close needs no quiet time; a
+late contest is ignored and the claim is finalized at once; a void liquidation pays the frozen party 0.1 KAS; a signed
+claim that has not landed is revoked with `kpf oracle-revoke --tx <its kpf-tx file>`.
+
 ### 9.1 What must exist before
 
 Everything of sections 1 and 2, and: keys `uw` (underwriter), `alice` (long), `bob` (short), `sam` (staker), `exec`
@@ -482,7 +495,7 @@ cat feed.txt
 # quantity: example slow underlying, published at least every 10 seconds
 # unit: KAS per whole unit
 # sources: median of three named public sources
-# time: a claim names the DAA score t0 it prices; it is judged at t0 and at P, the DAA score of the block that accepted it, each mapped to that block's timestamp
+# time: a claim names the DAA score t0 it prices; it is judged at t0, read as the timestamp of the last block at or before that DAA score, and at P, the DAA score of the block that accepted it, read as that block's own timestamp; a moment at which the series has no value (before its first publication, or in a gap longer than its interval) makes the claim false
 # sessions: always open; a claim whose t0 or P falls in a closed session is false
 # disagreement: a claim is true only if its price is within g (the market's gBps) of the median both at t0 and at P
 kpf oracle-market --feed feed.txt --out market.json            # testnet defaults; prints the id and the worst cases
@@ -547,7 +560,7 @@ the bond, and when `--n` is less than the pair's size also the carrier of the ne
 refund). The underwriter pays the carrier of every split it proposes and gets it back only on a cure; a valid settlement
 pays it the bond and the keeper fee and leaves the carrier in the forfeited part (the winner's); a refuted claim leaves
 the carrier in the restored part and pays the bond to the defender and the disputer; a void one (it landed after its
-last valid DAA) leaves the carrier there and returns the bond to the underwriter (review 11). The rest of the vouch UTXO
+last valid DAA) leaves the carrier there, pays the defender the void fee (0.1 KAS, review 12) and returns the rest of the bond to the underwriter (review 11). The rest of the vouch UTXO
 goes back to the underwriter in an explicit output (`underwriter: the vouch input's remainder back`; none if it is
 exactly zero); the funder pays only the network fee.
 
@@ -562,7 +575,7 @@ vouch UTXO: it would be judged at the feed when it lands, and refuted (the bond 
 
 **A close** is the party's own (review 11, R11-F1): the closing party states the price for the present, posts the bond
 (and the new part's carrier when `--n` is less than the pair's size) and signs alone; no underwriter and no
-counterparty sign, and the close is valid whatever the cover's expiry. It needs the pair's UTXO `quietDaa` old, and the
+counterparty sign, and the close is valid whatever the cover's expiry and on a pair UTXO of any age (no quiet time since review 12); the
 closer may not be below its maintenance at its own price (it adds margin first). It settles `W` after it lands at the
 price moved by g against the closer; a close that is not true at both moments is refuted when contested and costs the
 closer its bond.
@@ -598,10 +611,10 @@ kpf stake-withdraw --stake out/leave/*-judge-stake.json --key $UW [--to ADDRESS]
 
 An unbonding stake counts nowhere; `kpf inspect` shows a stake file's state.
 
-What to check: a contest landing at `P + W` or later is ignored (the claim settles); a refuted claim restores the part
+What to check: a contest landing at `P + W` or later is ignored (the claim is finalized at once, a husk staying for the dispute: review 12); a refuted claim restores the part
 exactly and pays its bond to the long and to sam; an upheld one finalizes at once; an uncontested one finalizes after
 `W`. Lateness voids nothing (review 11): a claim is judged at the feed at its `t0` and at `P`. A liquidation that lands
-less than `W` and a step before the expiry is void: finalize restores the part and returns the bond to the underwriter.
+less than `W` and a step before the expiry is void: finalize restores the part, pays the defender the void fee and returns the rest of the bond to the underwriter.
 The loser of a pending liquidation can cure instead (`kpf oracle-cure --pending ... --key $A`).
 
 ### 9.6 Renewal, lapse, leaving
