@@ -646,3 +646,7 @@ path = "tests/auditTK1_token.rs"
 [[test]]
 name = "auditTK2_token"
 path = "tests/auditTK2_token.rs"
+
+[[test]]
+name = "options_model"
+path = "tests/options_model.rs"

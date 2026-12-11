@@ -860,9 +860,12 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// once every `--sync-secs` (default 10) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
-    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate"])?;
-    if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit"].iter().any(|f| a.has(f)) {
-        return Err("--lib, --post-max, --epoch-table, --committee and --submit are of --answer (the member posts its kept signature of a disputed price)".into());
+    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate", "post-days", "day-daa"])?;
+    if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit", "post-days", "day-daa"].iter().any(|f| a.has(f)) {
+        return Err("--lib, --post-max, --epoch-table, --committee, --submit, --post-days and --day-daa are of --answer (the member posts its kept signature of a disputed price, and with --post-days of its market's days)".into());
+    }
+    if a.has("day-daa") && !a.has("post-days") {
+        return Err("--day-daa N is the day of --post-days".into());
     }
     let mut node = connect(a)?;
     let m = cmarket_from(a.need("market")?)?.0;
@@ -1065,7 +1068,18 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     let mut keys = kpf_protocol::tx::KeySet::new();
     let key = keys.add_keypair(*kp);
     println!("--answer: the disputes of {} librar{} read at the node; a disputed price of this market at a time this member kept a signature of is posted once, at most {} KAS of posts a day{}", libs.len(), if libs.len() == 1 { "y" } else { "ies" }, fmt_kas(post_max as i128), if a.has("submit") { "" } else { " (a dry run: add --submit)" });
-    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]) })
+    // (Options, step O0: docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2.)
+    let days = if a.has("post-days") {
+        let len = int_or(a, "day-daa", kpf_protocol::options::DAY_DAA)?;
+        if !kpf_protocol::options::day_len_ok(len) {
+            return Err(format!("--day-daa is a multiple of {} DAA (24 grid times of 100): {len} is not", kpf_protocol::options::DAY_LEN_STEP));
+        }
+        println!("--post-days: at each grid time that is a day of this market (its hour {}: D mod {len} = {}{}), its kept signature of that time is posted unasked, once, within --post-max (docs/DESIGN-OPTIONS.md 2.8, 1)", kpf_protocol::options::market_hour(&market), kpf_protocol::options::day_offset(&market, len), if len == kpf_protocol::options::DAY_DAA { "" } else { "; a SHORTER DAY of a measurement on testnet-10, of no series" });
+        Some(len)
+    } else {
+        None
+    };
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()) })
 }
 
 const KAS_ONE: i64 = 100_000_000;

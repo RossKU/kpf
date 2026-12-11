@@ -1050,3 +1050,42 @@ fn an_epoch_nobody_rolled_is_rolled_by_the_members_loop_before_it_posts() {
     let out = w.answer(&w.members[0], 36_060, &["--committee", &w.committee]);
     assert!(!out.contains("== committee roll"), "{out}");
 }
+
+/// Options, step O0 (docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2): a member's loop with `--post-days` posts its kept
+/// signature of a day of its market unasked, nothing disputed; here a shorter day of a measurement (`--day-daa 2400`: the
+/// market's days at 100 h of every 2,400 DAA). Posted once: its next round posts nothing, by its journal. A loop without
+/// `--post-days` posts nothing; `--post-days` is of `--answer`, and `--day-daa` of `--post-days`.
+#[test]
+fn a_member_posts_its_markets_day_unasked() {
+    let w = world("days", "10", 33_500);
+    let hour = kpf_protocol::options::market_hour(&w.market_id());
+    let d = 33_600 + 100 * hour as u64;
+    assert!(kpf_protocol::options::is_day_of(&w.market_id(), d as i64, 2_400));
+    for m in &w.members {
+        w.sign(m, d + 20);
+    }
+    let out = w.answer(&w.members[0], d + 40, &["--post-days", "--day-daa", "2400"]);
+    assert!(out.contains("--post-days: at each grid time that is a day of this market") && out.contains("a SHORTER DAY of a measurement"), "{out}");
+    assert!(out.contains(&format!("the day of its market at DAA {d}: its kept signature posted unasked")) && out.contains(&format!("price post: 1 record(s), DAA {d}")) && out.contains("SUBMITTED"), "{out}");
+    let sent = posts(&w.submitted());
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].records[0].sp.t0, sent[0].records[0].market), (d as i64, w.market_id()));
+    // (Its next round: posted, by its journal. Another member's loop without --post-days: nothing asked of it.)
+    w.mine(d + 45);
+    let out = w.answer(&w.members[0], d + 50, &["--post-days", "--day-daa", "2400"]);
+    assert!(!out.contains("price post:"), "{out}");
+    let out = w.answer(&w.members[1], d + 55, &[]);
+    assert!(!out.contains("price post:"), "{out}");
+    assert_eq!(w.submitted().len(), 1, "nothing new sent");
+    // (Its day posted by a second member: two posts of the day.)
+    let out = w.answer(&w.members[1], d + 60, &["--post-days", "--day-daa", "2400"]);
+    assert!(out.contains(&format!("price post: 1 record(s), DAA {d}")), "{out}");
+    // (The flags' rules.)
+    let m = w.market.clone();
+    let (ok, out, err) = w.h.run(&["member", "run", "--once", "--daa", "33700", "--price", "10", "--market", &m, "--key", &w.members[2], "--post-days"]);
+    assert!(!ok && format!("{out}{err}").contains("are of --answer"), "{out}{err}");
+    let (ok, out, err) = w.h.run(&["member", "run", "--answer", "--once", "--daa", "33700", "--price", "10", "--market", &m, "--key", &w.members[2], "--day-daa", "2400", "--node", &w.url, "--lib", &w.lib.genesis]);
+    assert!(!ok && format!("{out}{err}").contains("--day-daa N is the day of --post-days"), "{out}{err}");
+    let (ok, out, err) = w.h.run(&["member", "run", "--answer", "--once", "--daa", "33700", "--price", "10", "--market", &m, "--key", &w.members[2], "--post-days", "--day-daa", "3000", "--node", &w.url, "--lib", &w.lib.genesis, "--dir", &w.dir_of(&w.members[2])]);
+    assert!(!ok && format!("{out}{err}").contains("--day-daa is a multiple of 2400"), "{out}{err}");
+}

@@ -792,7 +792,21 @@ pub(crate) struct Member<'a> {
     pub committee: std::cell::RefCell<Option<String>>,
     /// The change of its own sends of this process, spent by its next ones before the node lists it.
     pub change: std::cell::RefCell<Vec<kpf_protocol::tx::KeyUtxo>>,
+    /// `--post-days` (docs/DESIGN-OPTIONS.md 2.8, 1; step O0): the length of a day (864,000 DAA, or a shorter one of a
+    /// measurement, `--day-daa`) at whose market's hour it posts its kept signature unasked.
+    pub days: Option<i64>,
+    /// The days of its market it said it could not post, once each.
+    pub told: std::cell::RefCell<HashSet<i64>>,
 }
+
+/// How far back a member's loop with `--post-days` posts a day of its market it has not posted (ten minutes; it keeps
+/// 200 grid times).
+pub(crate) const DAY_POST_BACK: i64 = 6_000;
+/// What a day of the market asks in a member's round, where a dispute names itself.
+const DAY_ASKED: &str = "the day of its market (unasked)";
+/// How long after a day a member's loop says it holds no kept signature of it (thirty seconds: it signs a time 20 DAA
+/// after it, `--lag`).
+const DAY_QUIET: i64 = 300;
 
 /// What a member's loop did in one round of answers.
 #[derive(Default, Debug)]
@@ -972,6 +986,17 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             seen_line(&mb.dir, "disputed.jsonl", json!({ "committee": to_hex(&committee), "market": to_hex(&market), "t0": s.d.t0, "daa": s.d.t0 }));
         }
     }
+    // (Options, step O0: docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2. With --post-days, each grid time of the last ten
+    // minutes that is a day of its market is asked of the member unasked, as a dispute asks it: its kept signature of it
+    // posted once. A day it cannot post is said once.)
+    if let Some(len) = mb.days {
+        for d in kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len) {
+            // (A day its journal says it posted is not read at the node again.)
+            if !asked.iter().any(|(t, _)| *t == d) && published(mb.key_path, &[], &mb.key, &committee, &market, d).is_empty() {
+                asked.push((d, DAY_ASKED.to_string()));
+            }
+        }
+    }
     if asked.is_empty() {
         return Ok(out);
     }
@@ -980,23 +1005,39 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let mine = posts_of(n, &log, mb.net, &[mb.key], first)?;
     let mut records = vec![];
     for (t0, did) in &asked {
+        let day = did == DAY_ASKED;
+        // (A day's line is said once; a day just passed whose signature is not kept yet says nothing.)
+        let say = |line: String| {
+            if !day || mb.told.borrow_mut().insert(*t0) {
+                println!("{line}");
+            }
+        };
         let Some(sp) = kept(&mb.dir, &mb.key, &committee, &market, *t0) else {
-            println!("not posted for DAA {t0} (disputed by {}): no kept signature of that time in {} (a member that was not signing then has none, and never signs a past time anew)", &did[..16.min(did.len())], mb.dir.display());
+            if !day || now as i64 - t0 > DAY_QUIET {
+                say(format!("not posted for DAA {t0} ({}): no kept signature of that time in {} (a member that was not signing then has none, and never signs a past time anew)", if day { DAY_ASKED.to_string() } else { format!("disputed by {}", &did[..16.min(did.len())]) }, mb.dir.display()));
+            }
             continue;
         };
         let before = published(mb.key_path, &mine, &mb.key, &committee, &market, *t0);
         if before == [sp.price] {
-            println!("posted already: its price {} KAS of DAA {t0} (read from its journal and the chain): not posted again", crate::args::fmt_kas(sp.price as i128));
+            if !day {
+                println!("posted already: its price {} KAS of DAA {t0} (read from its journal and the chain): not posted again", crate::args::fmt_kas(sp.price as i128));
+            }
             continue;
         }
         if !before.is_empty() {
-            println!("NOT POSTED: this key published {:?} for DAA {t0} and keeps {}: a second price for one time is proof against the member", before, sp.price);
+            say(format!("NOT POSTED: this key published {:?} for DAA {t0} and keeps {}: a second price for one time is proof against the member", before, sp.price));
             continue;
         }
         match table_for(&tables, &committee, *t0, Some(&mut *n), mb.net) {
-            Ok(t) if t.s.members.iter().any(|x| x.taken() && x.key == mb.key) => records.push(Record { market, sp }),
-            Ok(t) => println!("not posted for DAA {t0}: this key is not in the epoch table of its epoch [{}, {}): a signature of it adds no weight", t.s.from, t.s.until),
-            Err(x) => println!("not posted for DAA {t0}: {x}"),
+            Ok(t) if t.s.members.iter().any(|x| x.taken() && x.key == mb.key) => {
+                if day {
+                    println!("the day of its market at DAA {t0}: its kept signature posted unasked (docs/DESIGN-OPTIONS.md 2.8, 1)");
+                }
+                records.push(Record { market, sp })
+            }
+            Ok(t) => say(format!("not posted for DAA {t0}: this key is not in the epoch table of its epoch [{}, {}): a signature of it adds no weight", t.s.from, t.s.until)),
+            Err(x) => say(format!("not posted for DAA {t0}: {x}")),
         }
     }
     let spent: HashSet<TransactionOutpoint> = HashSet::new();

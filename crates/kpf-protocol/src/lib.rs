@@ -97,5 +97,6 @@ pub mod exit;
 pub mod token;
 pub mod token_artifacts;
 pub mod token_build;
+pub mod options;
 
 pub use error::{Error, Result};

@@ -32,6 +32,7 @@ mod reserve_cmds;
 mod ncmds;
 mod next_grid;
 mod posts;
+pub mod series_cmds;
 mod cfollow;
 pub mod xcmds;
 
@@ -43,7 +44,7 @@ kpf - Kaspa Perpetual Futures command line (TESTNET-10 RESEARCH PROTOTYPE; mainn
 
 Usage: kpf <object> <verb> [--flag value]...   (kpf buy, sell, book, show, shell and help stand alone)
 Objects: position leg statement order offer bid reserve executor market library registry fees committee member vault
-token price charge key node legacy. The words are in docs/GLOSSARY.md.
+token series price charge key node legacy. The words are in docs/GLOSSARY.md.
 
 Offline first: every command works on files. A node is used only with --node <ws://host:port> (no default node).
 Nothing is submitted without --submit. Every transaction is verified locally in the script engine first.
@@ -117,6 +118,19 @@ Markets
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa)
 
+Options (step O0 of docs/DESIGN-OPTIONS.md: a series' file and its market's days. No script of options is built, and
+no order of a series is placed, before step O1)
+  series create    --market M.json --kind call|put --strike KAS (--day DAA | --next-day DAA) [--dispute-period 600]
+                   [--bond-bps 1000] [--out S.json]   a series: the market's 201 bytes of terms, a call or a put, a strike
+                   and a day at the market's hour of the day (228 bytes, their hash the template of its book; an order
+                   of it carries them in its payload, `kpf-series-1`); the file says them
+  series show      --series S.json   what a series says
+  series check     --series S.json [--market M.json]   its bytes and its file, its bounds, its day at its market's hour;
+                   with --market, that its terms are the market's
+  series days      --market M.json [--from DAA | --node URL] [--count 5] [--day-daa 864000]   the market's hour and its
+                   next days (D mod 864,000 = 36,000 h, h its id's first eight bytes as a number modulo 24); --day-daa N,
+                   a multiple of 2,400, a shorter day of a measurement on testnet-10 alone (`member run --post-days`)
+
 The registry (the library of the live forms and its registry: `library create --form bilateral`, below)
   registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
                    [--begin-from DIR] [--market M.json ...]   the folder DIR of a bilateral registry brought to the
@@ -167,7 +181,11 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    covers the present it rolls the committee, and retires the tables its rolls wrote. With
                    --token-market HEX: the market it signs and answers is a token's (named by its token, of the
                    committee of --market; `position deposit-token` says it), its feed the token's log
-                   (--price-file DIR/price.txt of `tools/feed/kob_token.py`): a disputed token price is posted as any
+                   (--price-file DIR/price.txt of `tools/feed/kob_token.py`): a disputed token price is posted as any.
+                   With --answer --post-days [--day-daa N] (docs/DESIGN-OPTIONS.md 2.8, step O0): at each grid time
+                   that is a day of its market (D mod 864,000 = 36,000 h; N, a multiple of 2,400, a shorter day of a
+                   measurement on testnet-10), its kept signature of that time is posted unasked, once, within
+                   --post-max
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake
@@ -252,6 +270,7 @@ pub const COMMANDS: &[&str] = &[
     "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve back",
     "executor run",
     "market create", "market check", "market candles",
+    "series create", "series show", "series check", "series days",
     "library create", "library copy", "library check", "library status", "registry sync",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
@@ -550,6 +569,12 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         "market create" => ccmds::market_cmd(a),
         "market check" => ccmds::check_cmd(a),
         "market candles" => reserve_cmds::candles_cmd(a),
+
+        // (Options, step O0: docs/DESIGN-OPTIONS.md, "As built, O0".)
+        "series create" => series_cmds::create_cmd(a),
+        "series show" => series_cmds::show_cmd(a),
+        "series check" => series_cmds::check_cmd(a),
+        "series days" => series_cmds::days_cmd(a),
 
         "library create" if a.get("form") == Some("bilateral") => bilateral_cmds::lib_cmd(&without(a, "form")),
         "library copy" => bilateral_cmds::lib_copy_cmd(a),
