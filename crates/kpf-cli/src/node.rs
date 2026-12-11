@@ -805,6 +805,16 @@ impl<T: Transport> Node<T> {
         SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(id)
     }
+
+    /// Submits a transaction as the replacement of the waiting one it conflicts with (rusty-kaspa's
+    /// `submitTransactionReplacement`: it must pay a higher rate than what it replaces). Review IR3-4: to be confirmed
+    /// on testnet-10.
+    pub fn submit_replacement(&mut self, rpc_tx: &Value) -> Result<String, String> {
+        let p = self.t.call("submitTransactionReplacement", json!({ "transaction": rpc_tx }))?;
+        let id = p.get("transactionId").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("no transactionId in {p}"))?;
+        SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(id)
+    }
 }
 
 /// Where a node notifies nothing, a wait asks it this seldom (never every second).

@@ -232,7 +232,8 @@ pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript
 }
 
 /// `state_behind`, where a stranger closes a side behind a called reserve: that reserve (`shown`) is input 2, named at
-/// places 1 and 2, and written again as it is at output 2 ("The call, written again", 2).
+/// places 1 and 2, and written again as it is at output 2 ("The call, written again", 2). A side's own statement may
+/// show the reserve its note asks the same way (review IR4-5).
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
@@ -267,6 +268,18 @@ pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &Lib
 #[allow(clippy::too_many_arguments)]
 pub fn close_by_anyone(lib: &[u8; 32], position: &OLive<Either>, reserve: &OLive<Reserve>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
     let (st, tk, e) = position.s.closed_by_anyone(side, a, t0, position.value as i64, stater, &reserve.s)?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, Some(reserve), p)?, st, tk, e))
+}
+
+/// An end by `side`'s own key (or a liquidation by the other's) at a price a leg `a` of `t0`, showing `reserve`, the
+/// reserve its note asks (the model's `ends_by_shown`, review IR4-5): its bond counts no more of the ask than that
+/// reserve holds. The reserve is input 2, named at places 1 and 2, and written again as it is.
+#[allow(clippy::too_many_arguments)]
+pub fn end_behind_shown(lib: &[u8; 32], position: &OLive<Either>, reserve: &OLive<Reserve>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    if a.len() != position.s.x.legs.len() {
+        return invalid("a price a leg");
+    }
+    let (st, tk, e) = position.s.ends_by_shown(kind, side, a, t0, position.value as i64, &reserve.s)?;
     Ok((state_behind_shown(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, Some(reserve), p)?, st, tk, e))
 }
 
@@ -332,7 +345,8 @@ pub fn answer_price_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     if nt.committee != l.committee || nt.market != l.market || nt.t0 != c.t0 {
         return invalid("the citation is not of the leg's committee and market and the statement's time");
     }
-    let right = force.unwrap_or_else(|| crate::thin::price_right(l, &tk.rows[i - 1], nt.price, on.x.t.g_bps));
+    // (One-sided, docs/DESIGN-IR-CORRECTIONS.md E5: within g against the stater, within the citation's spread in its favour.)
+    let right = force.unwrap_or_else(|| crate::thin::price_right_stated(l, tk.rows[i - 1].a, nt.price, on.x.t.g_bps, nt.spread_bps, crate::thin::stater_favours_up(&c.stater_key, &on.x.a_key, &on.x.b_key, l)));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -501,28 +515,21 @@ pub fn back_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScri
     d.finish()
 }
 
-/// `KpfResWithdrawBilateral.forgo`: the owner of a reserve (input 0) writes off what claims owe it; output 0 the
-/// reserve, 1 the copy.
-pub fn forgo_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, p: Payer) -> Result<(OBuilt, Reserve)> {
-    let s = &reserve.s;
-    let next = forgone(s)?;
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
-    let mut args = head(0);
-    args.extend([bv(s.fixed_hash().to_vec()), bv(s.moving()), Arg::Sig(s.owner)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfResWithdrawBilateral", "forgo", args)?;
-    d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "reserve", None);
-    keep_out(&mut d, script, 1, lid)?;
-    d.fund(p.funds, &p.change_to);
-    Ok((d.finish()?, next))
-}
-
 /// `KpfResCallPayBilateral.pay`: the claim (input 2) of the called reserve (input 0) paid its share. Output 0 the
 /// reserve, 1 the copy, then the note of coins to a payee reserve, then the claim again; a key is paid at the last
 /// output.
 pub fn call_pay_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, SharePaid)> {
-    let sp = share_paid(&reserve.s, &claim.s, claim.value as i64)?;
-    Ok((call_pay_behind_as(lib, reserve, claim, script, &sp, p)?, sp))
+    call_pay_behind_at(lib, reserve, claim, script, 0, None, p)
+}
+
+/// `call_pay_behind` where the reserve and the claim are `age` DAA old (`either::share_paid_at`): a claim to a reserve
+/// whose part is below a note's least is swept at thirty days even where that reserve is still owed, the transaction
+/// asking that age of both (review IR1-5), and only where that payee alone owes the reserve: `counter`, the payee's
+/// own claim to this reserve, is shown at place 2 (input 3), as old, and written again as it is (review IR4-1).
+pub fn call_pay_behind_at(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, age: i64, counter: Option<&OLive<EitherNote>>, p: Payer) -> Result<(OBuilt, SharePaid)> {
+    let sp = share_paid_at(&reserve.s, &claim.s, claim.value as i64, age, counter.map(|c| &c.s))?;
+    let shown = if sp.counter.is_some() { counter } else { None };
+    Ok((call_pay_behind_shown(lib, reserve, claim, script, &sp, shown, p)?, sp))
 }
 
 /// `KpfResCallPayBilateral.pay` ended by the claim's key (`either::share_ended`): its part with its own coins, the rest
@@ -537,16 +544,29 @@ pub fn call_end_claim_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &O
 
 /// The same, of what is written as given (a test's forgeries).
 pub fn call_pay_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, sp: &SharePaid, p: Payer) -> Result<OBuilt> {
+    call_pay_behind_shown(lib, reserve, claim, script, sp, None, p)
+}
+
+/// `call_pay_behind_as` with the payee's claim to the reserve shown at place 2 (input 3) and written again as it is,
+/// after the payee's coins (review IR4-1); `None`: place 2 repeats the claim's.
+pub fn call_pay_behind_shown(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, sp: &SharePaid, counter: Option<&OLive<EitherNote>>, p: Payer) -> Result<OBuilt> {
     let s = &reserve.s;
     let c = &claim.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
-    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    // (The age the pay asks of the reserve and the claim: thirty days where a claim to a reserve is swept while that
+    // reserve is still owed, review IR1-5; else nothing.)
+    let age = sp.age.max(0);
+    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", age as u64)?;
+    let who: Vec<u8> = [0i64, 2, if counter.is_some() { 3 } else { 2 }].iter().flat_map(|w| sm8(*w)).collect();
     // (Ended by its key where it signs: review T41-6. The sweep signs nothing.)
     let sig = if sp.by_key { Arg::Sig(c.key) } else { bv(vec![0; 65]) };
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(c.side), bv(c.payee.to_vec()), bv(c.key.to_vec()), iv(c.asked), sig];
+    let dn = counter.map(|x| x.s).unwrap_or(EitherNote { sid: NONE, root: NONE, side: 0, payee: NONE, key: NONE, asked: 0 });
+    let args = vec![bv(who), bv(sm8(age).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(c.side), bv(c.payee.to_vec()), bv(c.key.to_vec()), iv(c.asked), iv(dn.side), bv(dn.key.to_vec()), iv(dn.asked), sig];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfResCallPayBilateral", "pay", args)?;
-    slot_in(&mut d, lib, claim, &c.hash(), 1, 1, "claim", 0)?;
+    slot_in(&mut d, lib, claim, &c.hash(), 1, 1, "claim", age as u64)?;
+    if let Some(x) = counter {
+        slot_in(&mut d, lib, x, &x.s.hash(), 1, 2, "the payee's claim to the reserve", age as u64)?;
+    }
     d.out(reserve.value.saturating_sub(sp.paid as u64), hash_spk(lib, &sp.reserve.hash()), Some((0, id)), "reserve", None);
     keep_out(&mut d, script, 1, lid)?;
     if let Some((n, v)) = &sp.coins {
@@ -554,6 +574,9 @@ pub fn call_pay_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLiv
     }
     if let Some(n) = &sp.again {
         d.out(claim.value, hash_spk(lib, &n.hash()), Some((0, id)), "the claim again", None);
+    }
+    if let Some(x) = counter {
+        d.out(x.value, hash_spk(lib, &x.s.hash()), Some((0, id)), "the payee's claim to the reserve, as it is", None);
     }
     d.fund(p.funds, &p.change_to);
     if sp.to_key > 0 {

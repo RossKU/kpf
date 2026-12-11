@@ -375,9 +375,9 @@ fn fee_library_of_94() {
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
     assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the fourteen as they were pinned");
+    assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_686, 701, 2_445, 3_843, 1_789, 1_196], "the fourteen as they are pinned (KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5)");
     println!("the five twins' bytes: {:?}", &sizes[14..]);
-    assert_eq!(&sizes[14..], &[3_220, 2_978, 1_600, 2_599, 6_902], "the five twins as pinned (the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
+    assert_eq!(&sizes[14..], &[3_220, 2_978, 1_687, 2_599, 6_902], "the five twins as pinned (KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
     assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
     let net = kpf_protocol::bilateral_artifacts::base("KpfBiNetHoldingFee").expect("pinned");

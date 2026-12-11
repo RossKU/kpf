@@ -17,8 +17,9 @@ pragma silverscript ^0.1.0;
 //       anyone's where that side is behind a called reserve, shown by its
 //       fixed hash and moving part (rfixed, rmoving) and written again as it
 //       was. Of kind 3 it is the other side's key, the side said being in the
-//       position. t0 is a multiple of 100 DAA. `ns` is the side whose note
-//       the end writes, and `asked` what the note asks of its reserve.
+//       position. A side's own statement may show the reserve its note asks
+//       the same way. t0 is a multiple of 100 DAA. `ns` is the side whose
+//       note the end writes, and `asked` what the note asks of its reserve.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -181,27 +182,36 @@ contract KpfBiStateLegsBehind(int init_version) {
         // A stranger's close. Where the stater is not that side's key, it is a
         // close of a side behind whose reserve is called: the reserve is
         // shown, under the position's id, its id the side's, of a bilateral
-        // registry, its call place not nothing. It is written again as it
-        // was, the id's second output. No price beyond the position's is said.
+        // registry, its call place not nothing. A side's own statement may
+        // show the reserve of the side `ns` whose note it writes, called or
+        // not. A reserve shown is written again as it was, the id's second
+        // output. No price beyond the position's is said. `rh` is what the
+        // note's reserve holds where it is shown, else below nothing.
         byte[32] id = OpInputCovenantId(j);
         int nr = 0;
+        int st = 0;
+        int sr = ns;
         if (mv.slice(33 * who2 - 32, 33 * who2) != byte[](stater)) {
             require(kind == 4);
-            require(mv.slice(151 + 33 * side, 183 + 33 * side) != z32);
             require(jr != j);
+            st = 1;
+            sr = side;
+        }
+        int rh = -1;
+        if (jr != j) {
+            require(mv.slice(151 + 33 * sr, 183 + 33 * sr) != z32);
             byte[] rr = slotOf(jr, slotLen);
             byte[] rm = byte[](rmoving);
             require(blake2b(p33(rfixed) + rm) == byte[32](rr.slice(STATE_AT, STATE_AT + 32)));
             require(OpInputCovenantId(jr) == id);
-            require(rm.slice(138, 171) == mv.slice(150 + 33 * side, 183 + 33 * side));
+            require(rm.slice(138, 171) == mv.slice(150 + 33 * sr, 183 + 33 * sr));
             require(rm.slice(103, 111) == z8);
-            require(rm.slice(130, 138) != z8);
+            if (st == 1) { require(rm.slice(130, 138) != z8); }
             int c1 = OpCovOutputIdx(id, 1);
             require(tx.outputs[c1].scriptPubKey == tx.inputs[jr].scriptPubKey);
             require(tx.outputs[c1].value >= tx.inputs[jr].value);
             nr = 1;
-        } else {
-            require(jr == j);
+            if (sr == ns) { rh = iAt(rm, 67); }
         }
 
         // The note. It is the first output, the object going on (flag 0) as
@@ -234,13 +244,22 @@ contract KpfBiStateLegsBehind(int init_version) {
         }
         require(sum <= held);
 
-        // The bond. It is twice the lesser of the two margins at the position's
-        // bond rate, rounded down, and a note's least at the least. The counter
-        // margin the other side asked of the stater is the least it is of.
+        // The bond. It is twice the greatest of the lesser of the two
+        // margins, the counter margin the other side asked of the stater, and
+        // what the note asks of a reserve that is not the stater's own, at
+        // the position's bond rate, rounded down, and a note's least at the
+        // least. A statement that asks another's reserve stakes as much as it
+        // asks, at that rate; where that reserve is shown, no more than it
+        // holds, which is the most its note can be paid.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
         int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
         if (keep > lesser) { lesser = keep; }
+        if (mv.slice(33 * ns - 32, 33 * ns) != byte[](stater)) {
+            int ak = asked;
+            if (rh >= 0 && rh < ak) { ak = rh; }
+            if (ak > lesser) { lesser = ak; }
+        }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
         if (bond < NOTE_MIN) { bond = NOTE_MIN; }

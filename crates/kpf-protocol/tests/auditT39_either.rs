@@ -508,7 +508,8 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 // ---------------------------------------------------------------- the library's genesis
 
 /// Item 6: the genesis of the library (123 names with those of several legs, of the holding fee, of a hand-over and the
-/// pay of a called reserve; 126 outputs at one copy) at 11 and 12 KAS a copy, with and without the fee pool of a committee,
+/// pay of a called reserve; 132 copies at one copy each, four of the dispute and of KpfBiState since rebuild C) at 11 and
+/// 12 KAS a copy, with and without the fee pool of a committee,
 /// and with one script more (a third copy of `KpfResTakeLeg` standing for a 124th): its bytes and storage mass, against a
 /// block's 500,000.
 #[test]

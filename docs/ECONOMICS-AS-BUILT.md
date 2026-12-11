@@ -29,18 +29,29 @@ The three forms, as this page names them:
    (LIVE-36, "the loop's lapse"). So the catch probability above which a price lie loses is **0.9989** against a
    margin of 10 KAS (F183) and **0.99989** where a reserve of 100 KAS backs the other side (F249), retried every
    2,601 DAA, 332 times a day a position (c). With the bond truly at stake (a citation in time) it is 0.833 and 0.990.
+   (At the engine: confirmed for F249 and F183, auditIR2_econ::ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond;
+   a lapsed try cost the stater 0.0096 and 0.0089 KAS, so 0.99990 and 0.9991 at q = 0; 0.990 and 0.833 unchanged.)
 2. **A lie that asks a reserve stakes a bond sized by the position, not by what it asks.** In F249 the bond is 1 % of
    the notional at the defaults; a long position of 0.001 unit (0.01 KAS of notional), taken from the owner's resting
    order of min fill nothing (the tool's default, T42-2), can ask the reserve behind the short 1,000 KAS at the
    testnet's price limit for a bond of 0.2 KAS: break-even **0.9998** even where every price is answered (c).
+   (At the engine: confirmed, auditIR2_econ::ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas:
+   the note asks 999.99 KAS, the bond 0.2 KAS, and the reserve pays it whole.)
 3. **A reserve's counterparties are secured by nothing beyond the moment they close.** Its owner pays all it holds
-   free to anyone by an order far from the market and a true close (no lie, no stake); its gate reads one row, so a
+   free to anyone by an order far from the market and a true close (no lie, no stake) (at the engine: confirmed,
+   auditIR2_econ::ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie: 100 KAS of 100 out, the
+   take's gate passing with nothing free; the close's bond comes back; an honest counterparty then paid 1.6 KAS of 30); its gate reads one row, so a
    reserve met 2.98 times its requirement over three markets (m, T42-4) and four rows allow four times; and it pays
    first come until a note finds it short: a reserve at its gate facing ten equal counterparties, the price 15 % the
-   wrong way for it, pays six of them whole and four 7.2 %, where one share would pay 62.9 % each (c).
+   wrong way for it, pays six of them whole and four 7.2 %, where one share would pay 62.9 % each (c) (at the engine:
+   confirmed: 7.17 % and 62.87 %). Rebuild C (docs/DESIGN-IR-CORRECTIONS.md, "As built, rebuild C") closed both: the
+   gate reads every row, and a note of one leg calls its reserve by its own move on its row, so each of the ten is paid
+   one share, 62.87 % (auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note).
 4. **The tolerance is a free option to whoever closes first.** A close may state a price up to g = 50 basis points
    from the committee's in its own favour (`crates/kpf-protocol/src/thin.rs` 1529-1532; `cmarket.rs` 135): up to
    0.5 % of the notional, a tenth of the maintenance, moves at each close; in F249 either side closes at any time.
+   (At the engine: confirmed, auditIR2_econ::ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it:
+   0.5 KAS on 100; a dispute of it is answered RIGHT and its disputer loses its 1 KAS bond.)
 5. **The perpetual stays near the index with no funding rate**, because every exit is at the committee's price
    within g: a resting order inside the index ± g is taken and closed at once. The basis is bounded at about
    ±0.54 % at 100 KAS and ±0.9 to 1.0 % at 10 KAS (c). The holding fee carries time; three fee books a market price it
@@ -364,19 +375,272 @@ Not otherwise.
 
 1. **Make a caught price lie cost its bond**: the loop answers every price point it disputes with the committee's
    note (and members sign on the testnet); until then a price lie loses only where it is caught more than 0.9989
-   (F183) to 0.99989 (F249, a reserve of 100 KAS) of the time, retried 332 times a day a position.
+   (F183) to 0.99989 (F249, a reserve of 100 KAS) of the time, retried 332 times a day a position (at the engine:
+   confirmed, auditIR2_econ::ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond; 0.9991 and
+   0.99990 at the measured fees).
 2. **Size the bond of an F249 statement by what its note asks of a reserve** (for example a fifth of `asked`, which
    `KpfBiStateBehind` already reads): today 1 KAS, or 0.2 KAS on a leg of 0.001 unit, stakes a whole reserve
-   (break-even 0.990 at 100 KAS, 0.9998 at 1,000); at a fifth it is 0.833 whatever the reserve. Its cost: a disputer
+   (break-even 0.990 at 100 KAS, 0.9998 at 1,000) (at the engine: confirmed,
+   auditIR2_econ::ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas); at a fifth it is 0.833 whatever the reserve. Its cost: a disputer
    posts as much, so a watch holds a fifth of the largest gain it disputes for up to 60 s.
 3. **Decide what a reserve promises its counterparties**: its owner pays all it holds free to a colluder by an
-   off-market entry and a true close, with no lie and no stake (N9: 100 KAS of 100); either a band on a reserve's
+   off-market entry and a true close, with no lie and no stake (N9: 100 KAS of 100) (at the engine: confirmed,
+   auditIR2_econ::ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie); either a band on a reserve's
    entries (a committee price cited beside each match that a reserve takes: a transaction carrying a citation was
    8,900 bytes, LIVE-26; a band of the maintenance still lets each such leg move 5 % of its notional) or the plain
    line, said before every signature, that a gain on a reserve is as safe as its owner and the order of arrival.
 4. **Call at the requirement over every row, not at nothing free**: the gate reads one row (2.98 times the
    requirement measured over three markets, four times possible) and notes are first come until one finds the reserve
-   short (after a 15 % move, 6 of 10 counterparties paid whole and 4 at 7.2 %, where one share pays 62.9 %).
+   short (after a 15 % move, 6 of 10 counterparties paid whole and 4 at 7.2 %, where one share pays 62.9 %) (at the
+   engine: confirmed; built in rebuild C as the gate over every row and the call by the note's own move,
+   auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note).
 5. **Decide the tolerance**: g = 50 basis points moves up to 0.5 % of the notional to whoever closes first at every
-   close, sets the book's spread at about 1 %, and lets a side at the counter margin asked be liquidated after a
+   close (at the engine: confirmed, auditIR2_econ::ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it), sets the book's spread at about 1 %, and lets a side at the counter margin asked be liquidated after a
    0.024 % move; 20 basis points would cut each by 60 %, if the committee's spread is 5 bp or less.
+
+---
+
+## After the corrections (at `cbdc0d4`)
+
+Status: the same reviewer, later on 7 December 2026, at `cbdc0d4` (branch `review/2026-12-07`). Read: the founder's
+eight decisions (`docs/DESIGN-IR-CORRECTIONS.md`, section 7, "Decided"), rebuild B (`84c6cf4`), the tool's corrections
+(`5ab6beb`), rebuild C (`cbdc0d4`), their three "As built" sections, and reviews IR1 to IR4 with their "As corrected"
+lines. By reading and `node -e`; nothing compiled, run or sent to a node. The sections above are the morning's record
+and stay as written. Marks as in the head of this page; line numbers are those at `cbdc0d4`.
+
+The corrections split on q, so this section reads every row twice:
+
+- **q = 0**: testnet-10 as it stands. No member has signed on a network (DESIGN-IR-CORRECTIONS, "As built, the tool",
+  step 7), so no price note answers a disputed price.
+- **q = 1**: members sign every grid time (decision 2), and the loop of the 249 form is given their signed prices
+  (`--signed-prices`). The loop of the 183 form still answers no price: it alarms and leaves `statement answer
+  --price-note` to a human (`crates/kpf-cli/src/bwatch.rs` 1371-1376). On that form q is a human's answer within 60 s.
+
+### A. The answer first
+
+1. **At q = 0 every price lie still costs fees alone, in every form.** `KpfStmtDisputePoint` did not change: a point of
+   kinds 2 to 4 that nobody answers lapses with both bonds back. Break-even 0.99911 (F183) and 0.99990 (F249) (m: IR2-1),
+   whatever the bond.
+2. **At q = 1 a lie that asks another's reserve now loses where it is caught more than 0.833 of the time, at every
+   size** (was 0.990 at 100 KAS and 0.9998 on a dust leg). E2 stakes twice the ask at the bond rate, capped at what the
+   shown reserve holds (`contracts/KpfBiStateBehind.sil` 209, 249-260) (c). The 0.833 is the default rate of 1,000 bp.
+3. **First come is closed for notes of one leg.** Every claim takes one share: in the morning's book each of ten is paid
+   62.87 %, where six were paid whole and four 7.2 % (m: `auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note`).
+   Notes of several legs still race.
+4. **At q = 1 the tolerance shrinks from 50 bp to the citation's spread** on the stater's own side: 10 bp at the
+   testnet's committee, 12 at most. But the loop disputes only beyond 28 bp in the stater's favour, so a wrong price
+   between 10 and 28 bp stands unless someone disputes it by hand.
+5. **Still paying at any q**: the owner's drain through a colluder (N9: 100 KAS of 100), the F171 family's rows, a
+   side's hold of its own liquidation (row 4), notes of several legs racing (N2), the holding fee beyond thirty days
+   (N5, N6), a hand-over paid beside the transaction (N8 b), a market with no committee note (N11), the committee's own
+   rows (6, 7), and F183's late refund at 100x (N10).
+6. **The 0.99 is still not measured, and it no longer decides.** At q = 1 the rows need p above 0.833 to 0.952; at q =
+   0 they need 0.9990 to 0.99990, which no watch reaches.
+
+### B. The acceptance table again
+
+p\* = G / (G + qS + f) as in "Reference terms", with f the measured cost of a lapsed try: 0.0089 KAS (F183) and 0.0096
+KAS (F249) (m: IR2-1). "Now" is what the liar faces at `cbdc0d4`: **loses** (it loses where p is above the
+break-even shown), **bounded** (smaller and capped), **still pays**, or **closed** (no path).
+
+| # | Who, and the act | Form | At `b47a42d` | What changed | Break-even now | Now |
+|---|---|---|---|---|---|---|
+| 1 | A stranger's false statement nobody disputes | F171 | pays: 0.998 at 100 KAS | nothing; no script of the family changed | 0.998 (c) | **still pays** |
+| | | F183, F249 | closed (F249: a stranger closes only a side behind a called reserve) | a stranger's price is held to the citation's spread on both sides (IR4-2; `KpfBiAnswerPriceBehind.sil` 255-262) | | closed; what is left is N12 |
+| 2 | Anyone, against a watch with gaps | F171 | pays (Z9: +25 KAS a day on 100 KAS) | nothing | | **still pays** |
+| | | F183 | pays at q = 0 | the loop disputes on four copies, every lie of a round, but answers no price | 0.99911 (q = 0, m); 0.8327 (q = 1, by hand) (c) | **still pays** at q = 0; **loses** at q = 1 where p > 0.833 |
+| | | F249 | pays: up to the whole reserve, 332 tries a day | the loop reads the lie with no `--sync-dir` (47 scripts walked, `bwatch.rs` 92) and answers WRONG with the committee's note; the bond is a fifth of the ask (E2) | 0.99990 (q = 0: a 20 KAS bond comes back at the lapse); 0.8333 (q = 1) at every reserve size (c) | **still pays** at q = 0; **loses** at q = 1 where p > 0.833. A gap of 70 s still lets one lie stand |
+| 3 | The first closer takes the tolerance | F171 | about 24 bp a leg | nothing: the two-sided check is kept | | **still pays** |
+| | | F183, F249 | 0.5 KAS on 100 KAS (g = 50 bp); a liquidation after an index move of 0.024 % | the stater's own side is held to the citation's spread (`KpfBiAnswerPrice.sil` 251-260; `KpfBiAnswerPriceBehind.sil` 255-262; at most g / 4, `crates/kpf-protocol/src/thin.rs` 1536): 0.10 to 0.12 KAS on 100 KAS, a liquidation after 0.424 % at a spread of 10 bp, 0.404 % at 12 (c). The loop disputes in the stater's favour only beyond 28 bp (12 and its margin of 16: `bwatch.rs` 79, 940-944): 10 to 28 bp is WRONG at the script and stands unless disputed by hand (0.18 KAS more on 100 KAS; a liquidation after 0.244 %) (c) | the extra 18 bp, caught by hand: 0.151 (P249-1, bond 1 KAS), 0.082 (P183, bond 2 KAS) (c) | **bounded**: 50 bp to 10-12 at the script, 28 against a loop alone. At q = 0 it is row 2 |
+| 4 | A side holds off its own liquidation by disputing its own close | F183, F249 | one hold in two lives, 0.02 KAS a round | nothing. A loop answers RIGHT only its own statement disputed by another, and WRONG only a price it judges wrong (`bwatch_either.rs` 757-758): a right price disputed by its stater's own key is answered by nobody | | **still pays** for a side near its line |
+| 5 | Anyone disputes a right statement's price | F171 | pays in coins | nothing | | **still pays** |
+| | | F183 | a free hold | answered by hand only | | **still pays** as a hold, unless a human answers |
+| | | F249 | a free hold, 6.6 KAS a day | at q = 1 the stater's loop answers RIGHT with the committee's note (`bwatch_either.rs` 758); the disputer loses its bond, a fifth of the ask where the close asks another's reserve (6 KAS a hold in IR1-2's book) (c) | | **loses** at q = 1; **still pays** at q = 0 |
+| 6 | A third of the committee's weight refuses citations | all | pays, through an accomplice | the loop alarms where it finds no quorum's signatures; silence is still not charged | | **still pays** |
+| 7 | Two thirds sign false prices | all | pays; F249: the whole reserve behind the other side | on a market listed by decision 8 a false price is at most ten times the index (`crates/kpf-cli/src/ccmds.rs` 1203-1218) | | **still pays**, up to the members' stake where a charge is upheld |
+| 8 | A side's false statement the other side does not dispute | F183 | 0.833 / 0.9989 | nothing at the script; no loop answers its price | 0.8327 (q = 1); 0.99911 (q = 0, m) | **still pays** where unwatched |
+| | | F249-1, the side behind lies | 0.909 / 0.9989 | nothing: its note is its own reserve's, so the base bond of 1 KAS | 0.908, and 0.952 after a 10 % move (q = 1); 0.9990 (q = 0) (c) | **still pays** where unwatched; bounded to one position |
+| | | F249-1, the side in the position lies; F249-2 | 0.990 at 100 KAS, 0.999 at 1,000, 0.9998 on 0.001 unit | E2. The dust lie's 0.2 KAS bond is refused and 199.998 KAS is staked (m: `ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least`). On a market listed at ten times its index, 0.001 unit asks at most 0.09 KAS (c) | 0.8333 at every size (q = 1); 0.99990 (q = 0) (c) | **loses** at q = 1 where p > 0.833; **still pays** at q = 0 |
+| 9 | A side holds the other's close or hand-over | F183, F249 | bounded by the band | the band is the spread (row 3) | | **bounded** |
+| N1 | Forcing a call by timing | F249 | harm to an owner's book | a set-off book is still called after a move of 9.43 % or 7.06 % (the row left is on the other side). A one-sided reserve that can pay is now called at 9 % by a note's own move; its claims are paid whole, and anyone brings it back before any share. While it is called its positions close within the spread, not within g (DESIGN-IR-CORRECTIONS, E4's table; IR4-2) (c) | | **bounded**: the owner's book closes at fair prices |
+| N2 | Racing a call | F249 | six whole and four at 7.2 % after 15 % | a note of one leg calls its reserve by its own move (`KpfResApplyLeftBilateral.sil` 242-260): ten claims at 62.87 % each (m). A note of several legs is still paid first come until one finds the reserve short (`KpfResApplyLeftManyBilateral.sil` 8-12) | | **closed** for notes of one leg; **still pays** for notes of several legs (the morning's numbers where every note is of several legs) |
+| N3 | A claimant's own close within the band | F249 | up to 0.5 % of its notional | a side's key within the spread on its side; any other key within the spread on both | | **bounded**: 0.10 to 0.12 % |
+| N4 | Dust below a note's least | F249 | no | the sweep by age only where the payee alone owes the payer (IR4-1); rings of three stay called (told) | | no |
+| N5 | The fee beyond thirty days | F249 | pays where the payer reserve falls short | nothing at its bound; a fee note of one leg now calls by its own move, so the side paid shares and does not race | | **still pays** where the payer reserve is short |
+| N6 | A fee agreed to drain a reserve | F249 | pays, to an owner that strips its reserve | nothing | | **still pays** |
+| N7 | Both sides of a position and a third party's reserve | F171 | pays (0.998) | nothing | | **still pays** (F249: closed) |
+| N8 | Hand-over and offered side | F249 | (a) a stayer that signs blind; (b) the leaver paid beside the transaction | the take of a hand-over reads every row; (b) unchanged | | (b) **still pays** where the leaver's reserve is short |
+| N9 | The reserve's owner drains it through a colluder, telling no lie | F249 | 100 KAS of 100 | nothing. The take passes a leg that lowers its row's requirement at its own price (`KpfResTakeLeg.sil` 238, `\|\| gneed <= gneed0`). Decision 4: the plain line is told, no band. At ten times the index, draining H takes H / (9 x index) units or more (c) | | **still pays** (m: `ir2_3_...`, not turned) |
+| N10 | A late statement | F183 | pays at 100x | nothing (`KpfStmtVoid` unchanged) | | **still pays** at 100x |
+| | | F249 | the whole bond lost | the tool voids it in the round it reads it (IR1-3) and states at the node's estimate; with E2 the bond lost is up to a fifth of the ask | | **loses**; an honest late close too (E below) |
+| N11 | Legs of several markets | F249 | the band; a market the committee does not price | the band is the spread a leg; a market with no committee note at t0 still has q = 0 on its leg | | the band **bounded**; the unpriced market **still pays** |
+| N12 | Anyone's false close of a called reserve's position | F249 | pays where nobody disputes | claimants' loops with `--sync-dir` learn, dispute and close (IR1-4); a stranger is held to the spread both ways (IR4-2); its bond is a fifth of the ask, capped at the called reserve shown: 5.16 KAS in IR1-3's book (m) | as row 8 | **loses** at q = 1 where a claimant's loop runs; **still pays** at q = 0 (told) |
+| C1 | **New.** A burst of lies that all ask one reserve, beyond the watch's coins | F249 | IR3-2: one dispute a coin a round | the loop disputes every lie it judges wrong in a round, chained, as far as its funder holds each bond and 0.03 KAS (`bwatch.rs` 1637-1655). Each lie that asks a reserve of H stakes H / 5, and all of them gain at most H: at q = 1 the burst loses once five are disputed (c) | | **bounded** by the funder's coins: about H |
+
+**The rows that still pay.** At q = 0 (testnet-10 today): rows 1, 2, 3, 5 and N7 of F171; rows 2, 5 (as a hold) and 8
+of F183 and F249; 4; 6; 7; N2 for notes of several legs; N5; N6; N8 (b); N9; N10 (F183 at 100x); N11 (an unpriced
+market); N12. At q = 1, F249's rows 2, 5 and 8 and N12 leave the list where p is above 0.833; F183's rows 2, 5 and 8
+leave it only where a human answers within 60 s. N2 for notes of one leg is closed at any q. Bounded: 3, 9, N1, N3, the
+band of N11, C1.
+
+**The 0.833 rests on the bond rate.** Both orders of a position name it (1 to 10,000 bp, `KpfOrderMatchBehind.sil`
+265-266; the tool's default 1,000). At a rate r, a lie that asks another's reserve breaks even at 1/(1 + 2r): 0.833 at
+1,000 bp, 0.909 at 500, 0.980 at 100, 0.9998 at 1 bp (c). The tool does not say this before signing.
+
+### C. The catch probability
+
+What the assumed 0.99 rests on, component by component, as review IR3 listed it, at `cbdc0d4`.
+
+| Component | At `b47a42d` (IR3) | At `cbdc0d4` | Mark |
+|---|---|---|---|
+| The window | 700 DAA from t0; about 640 at a landing, less 60 kept | unchanged (`KpfStmtDisputePoint` not changed) | c |
+| Round, listening | 3.6 to 4.9 s from a landing (LIVE-36) | unchanged; never run on the 249 form, which no node has seen | m (183); not measured (249) |
+| Round, polling | 17 to 35 s (LIVE-27) | unchanged | m |
+| Form coverage | 0 on the 249 form without `--sync-dir` | 47 scripts walked; the 249 lie disputed in the round it lands (`auditIR3_watch_cli::ir3_1_..._refused`) | m (tool test); not measured on a node |
+| The walk | at least 2 answers a newer spend, unbounded: 122 for 60 | the four window scripts first (`bwatch.rs` 100); at most 32 outpoints a round while a spender is unread (104): 2 answers in the same test | m (test); traffic on the four first-walked scripts not measured |
+| A busy copy | up to 180 s a lie, every duty behind it | no wait in a round: the loop's own copy, another of four, or a replacement of the holder (`submitTransactionReplacement`) | m (test); replacement on testnet-10 not confirmed |
+| Copies | one | four of `KpfStmtDisputePoint` and of `KpfBiState` (`bilateral_build.rs` 87); `KpfBiStateBehind` one | c |
+| Coins | one dispute a coin a round: 12 to 19 a window listening, 2 to 4 polling | every lie judged wrong in a round, chained, as far as the coins hold (`bwatch.rs` 1637-1655) | m (test of two lies); the node's longest chain not measured |
+| Bonds | K x b at once | K x b, b up to a fifth of the reserve asked (E2): a funder of about H makes a burst lose (C1). The tool's alarm asks more: a lie on every watched position at once (`bonds_of`, 1659) | c |
+| `--bond-max` | raised past by anyone's merge for 0.011 KAS | bounds price points only; its default is the largest bond counted each round; said before any statement | m (test) |
+| A stop | one late landing stops a position for good | a dismissal is an alarm; the position is watched on | m (test) |
+| After a gap | the gap's traffic walked first, unbounded | bounded a round; a lie whose window passed still stands | m (test) |
+| Detection of downtime | one period and a round (about 65 s), for a statement's fee | an apply comes at a drawn delay below one period (`bwatch_either.rs` 705): the probe still answers within about two periods (120 s). The loop still lapses an unanswered point as soon as its period ends (`bwatch_either.rs` 727-745): a dispute of one's own right statement is a probe at a fixed time, for about 0.02 KAS | c; by reading, not tested |
+| Fee priority | priced to land; full blocks cost 5 KAS a second | unchanged; a stuck dispute is replaced at the estimate | c |
+| Uptime | not measured; 0.9 a watcher assumed | not measured | a |
+| Independence of two watchers | does not hold | partly restored (four copies, a bounded walk, a drawn apply); still one library's traffic, one committee, often one node | a |
+| Price shields (Z7) | the loop alarms | the 249 loop answers its own price with the committee's note, given members' signed prices; the 183 loop still alarms | m (test) |
+| q | 0 on testnet-10 | still 0: no member has signed on a network | a |
+
+**Verdict.** The 0.99 is **still not measured**. Read against the tool at `cbdc0d4`, no test now drives p to 0 for a
+listening loop: IR3's zeros (the 249 form unread, a stop after a late landing, one copy held, one coin a round, an
+unbounded walk) are closed in the tool's tests. But no transaction of the 249 form has been sent to a node; replacement
+and chains of waiting transactions are not confirmed there; uptime and independence are assumed; and the lapse still
+shows a liar when the watch is down. So 0.99 is fair only as a target with conditions: a listening loop, the walk of
+47 scripts or `--sync-dir`, a funder holding about what the reserves it guards hold, and members signing. Outside those
+conditions it is **too high**: a polling or restarted loop, a funder short of a burst's bonds, and F183's prices, which
+no loop answers. It is also no longer the number that decides. At q = 1 the rows need 0.833 to 0.952. At q = 0 they
+need 0.9990 to 0.99990, and no watch is that good.
+
+**What would measure it on testnet-10** (a plan; not run). Each run needs a library of rebuild C on testnet-10 first
+(none was sent).
+
+| Run | What is sent | What it measures |
+|---|---|---|
+| W1, a soak | two listening loops and one polling loop, `--sync-dir`, seven days, on positions of the three cells of the 249 form and of 183 bytes; no lies | time up, the longest gap, gaps a day, restarts, and how often both listening loops are down at once |
+| W2, lies at random | a liar key states one lie an hour at a random grid time, an end, a row and a price in turn, for seven days (about 168) | p for each kind and form; landing-to-dispute seconds |
+| W3, q | members sign every grid time for the same seven days; the loop answers each price it disputes | grid times with a quorum; dispute-to-answer seconds; prices answered in time out of those disputed |
+| W4, bursts | K = 1, 5, 20 and 40 lies at one grid time on K positions of one participant, the funder holding 5 and then 40 bonds | lies disputed a round; the node's longest chain of waiting transactions; the alarm |
+| W5, held copies | floor-fee spends of one to four dispute copies, kept waiting at a busy hour | whether the node takes the replacement; seconds to the dispute |
+| W6, traffic | 50, 100 and 200 spends of the four first-walked scripts after a lie; and a restart after ten minutes down | rounds and seconds to the dispute; whether it lands in the window |
+| W7, the probe | a prober disputes its own right statements and reads the lapses and applies, then times lies to the gaps it sees | how often its "down" is right; p of lies timed by it |
+
+How many lies a run needs (c, the rule of three): with no miss, 18 lies show p above 0.833 at 95 % confidence, 60 show
+0.95, and 300 show 0.99. W2's 168 lies can show the 0.95 the rows need at q = 1, not 0.99.
+
+### D. What is still open, ranked
+
+Each line: what, its number, and what closes it.
+
+1. **q = 0 on testnet-10.** Every price lie costs fees alone: 0.0089 to 0.0096 KAS a try, break-even 0.99911 to 0.99990
+   (m). Closed by the committee's operation (decision 2), then a measurement (W3).
+2. **The owner's drain through a colluder (N9).** All a reserve holds free, with no lie and no stake: 100 KAS of 100
+   (m). Decision 4 chose to tell it; only a script band on entries would bound it, and it was not built.
+3. **p is not measured.** Uptime, gaps, independence, chains, replacement, and the 249 form on a node. Closed by a
+   measurement (W1, W2, W4 to W7).
+4. **No loop answers a price on the 183 form.** Its q is a human's within 60 s; rows 2, 5 and 8 stay as at q = 0. Closed
+   by the tool (the price writer on that form).
+5. **The loop's own band, 10 to 28 bp in the stater's favour.** A wrong price stands there unless disputed by hand:
+   0.18 KAS on 100 KAS, a liquidation after 0.244 % (c). Closed by the tool: judge at the committee's price note where
+   the loop holds it, not at its feed with a margin.
+6. **The lapse is a probe.** A self-disputed right statement shows within a round whether the watch is up, for about
+   0.02 KAS (by reading). Closed by the tool: lapse at a drawn time, or only when the watched side needs the position.
+7. **Notes of several legs still race (N2).** The morning's six whole and four at 7.2 % holds where every note is of
+   several legs (c). Closed by a script.
+8. **The F171 family (rows 1, 2, 3, 5, N7).** A stranger's lie breaks even at 0.998 at 100 KAS (c). Closed by its
+   retirement: no new 171-byte position, then the family gone.
+9. **A side's hold of its own liquidation (row 4)**, 0.02 KAS a round, at any q. Closed by the tool: answer RIGHT a right
+   price on a watched position that its own stater's key disputes (a quarter of that bond to the answerer).
+10. **A hand-over paid beside the transaction (N8 b).** The side's worth, taken from the leaver's reserve's other
+    counterparties. Closed by a script.
+11. **The holding fee beyond thirty days and the fee drain (N5, N6).** 0.9 KAS owed and 0.3 held at 1 bp on 100 KAS for
+    90 days (c). Told; closed by a script.
+12. **A market the committee does not price (N11).** q = 0 on its leg. Closed by the committee's operation: every listed
+    market signed every grid time.
+13. **Late statements (N10).** F183 at 100x still pays; an honest F249 close that lands late loses its whole bond, now up
+    to a fifth of its gain. Closed by a script (the void's refund for 282 bytes shown) or by a measurement of late
+    landings at the node's estimate.
+14. **A lapsed price lie costs the watch twice the liar (IR3-8).** 0.0192 against 0.0095 KAS, 6.4 KAS a day a position
+    at q = 0 (m). Closed by q = 1, or by the tool (lapse only when needed).
+15. **Rings of three called reserves stay called (IR4-1).** Told; closed by a script.
+16. **Two thirds of the committee (row 7).** Bounded by the members' stake where a charge is upheld; outside these
+    corrections.
+17. **The bond rate.** The break-even is 1/(1 + 2r), 0.9998 at 1 bp (c). Closed by the tool: say it before signing.
+
+**What users are told before they sign.** `order place` of tag 32, `buy` and `sell --reserve`, `position hand-over` and
+`offer take` of the 249 form print seven limits first, and the help holds them (`crates/kpf-cli/src/either_cmds.rs`
+353-363): what a reserve promises (all its free coins can go to a colluder; a note of one leg calls it, notes of several
+legs are first come; the gate reads every row at entry); prices are checked only where the committee signs; a claim on
+a called reserve is guarded only by loops with the registry's folder; at q = 0 the other side of a called reserve's
+position chooses when its claim is fixed (13.3 KAS to 6.14 in IR1's book); a late statement of the 249 form loses its
+whole bond; two called reserves end after thirty days, rings of three or more stay called; a stranger's close is held to
+the spread. `position close` and `position liquidate` of the 249 form print the bond and the E5 line; every entry of the 249 form
+warns where a market's limit is above ten times its index. **Not told**: the 10 to 28 bp band (item 5), the lapse probe
+(item 6), the bond rate's break-even (item 17), the funder a watch needs (C1), and anything on the 183 form: the seven
+lines are printed by the 249 form's commands alone (`either_cmds.rs` 345, 1315, 1457), though the price line holds
+there too.
+
+### E. What the corrections cost honest users
+
+**Larger bonds (E2).** A close that asks another's reserve stakes twice the ask at the bond rate: a fifth of its gain at
+1,000 bp. P249-1 at 13: 6 KAS where it was 1 (m: `e2_an_honest_winner_posts_the_larger_bond_and_has_it_back`); a
+claimant's close of a called reserve's side in IR1-3's book, 5.16 KAS (m); a dust leg on a market file older than
+decision 8, 199.998 KAS (m). The bond is held from the statement to its application: the max delay and one dispute
+period, about 70 s (c: 100 + 600 DAA). The loop applies its own at once, and longer only where a dispute is answered.
+The winner must hold the bond in coins when it closes, and **an honest close that lands late now loses a fifth of its
+gain** (6 KAS on a gain of 30), not 1 % of the notional. A watch posts the same bond to dispute, for up to 60 s: to
+make a burst lose it holds about what the reserve it guards holds (C1), and the tool's alarm asks for a lie on every
+watched position at once (a reserve of 100 KAS facing ten positions: 200 KAS, c).
+
+**Shaded closes (E5).** The tool's own closes and liquidations state their reading moved 12 bp against the stater
+(`bwatch.rs` 952-967; `thin.rs` 1536). That is 0.12 KAS a close on 100 KAS of notional, about twice the fees of a round
+trip (c), paid to the other side where the reading is the committee's. A loop liquidates a long of 10 at 10 with 5 KAS
+after an index move of 0.643 %, not 0.424 % (c): later, so a short margin falls more on the reserve behind. Against it:
+a first closer now takes 0.10 to 0.12 KAS, not 0.5; and the perpetual's band for whoever states at the committee's price
+note narrows to about ±(spread + c/N): ±0.16 % at 100 KAS and ±0.66 % at 10 in F249, ±0.14 % and ±0.50 % in F183
+(c), where it was ±0.54 % and ±0.90 to 1.04 %.
+
+**Larger scripts and transactions** (m: the sizes, DESIGN-IR-CORRECTIONS, "As built" and "As built, rebuild C"; e: a
+fee at the relay floor of the compute mass, at 1.105 grams a byte, the measured increment of the heaviest match).
+
+| Script | Bytes at `b47a42d` | At `cbdc0d4` | Fee a transaction more, at the floor |
+|---|---|---|---|
+| `KpfResTakeLeg` (a match of one side behind runs one take) | 2,425 | 3,365 | +0.0010 KAS (e) |
+| `KpfResTakeLegFee`, `KpfResTakeHandOver` | 2,573; 2,465 | 3,517; 3,368 | +0.0010 KAS (e) |
+| `KpfBiStateBehind`, `KpfBiStateLegsBehind` | 1,964; 1,979 | 2,139; 2,151 | +0.0002 KAS (e) |
+| `KpfResApplyLeftBilateral` | 2,692 | 2,940 | +0.0003 KAS (e) |
+| `KpfResApplyLeftFeeBilateral`, `...ManyBilateral` | 6,416; 4,926 | 6,793; 5,070 | +0.0004, +0.0002 KAS (e) |
+| `KpfResCallPayBilateral` (the sweep by age also shows a third object) | 1,843 | 2,181 | +0.0004 KAS, more for the sweep (e) |
+| the five price answers | 1,599 to 1,636 | 1,686 to 1,740 | +0.0001 KAS (e) |
+| `KpfResWithdrawBilateral` | 2,326 | 1,926 | -0.0004 KAS (e) |
+
+The heaviest transaction, a match of two sides behind with two takes, went from 13,347 to 15,246 bytes and from
+18,767 to 20,866 grams of compute mass; its transient mass is 60,984 of a standard transaction's 100,000 (m). At the
+floor it pays 0.0209 KAS where it paid 0.0188 (c). A block ranks it by half its transient mass, 30,492 grams, so at
+100 sompi a gram of that it pays 0.0305 KAS (c). A round trip of F249 (an entry, a close, its application and its note)
+goes from about 0.054 to 0.0555 KAS (e). No operation grows by more than 0.003 KAS at the floor, beside the 0.002 KAS
+each pays its script's copy. The cost that matters per close is the shade, not the bytes.
+
+**Four copies at genesis (IR3-4).** A library of the bilateral registry now writes 132 copies (126 before). Its genesis
+is 11,750 bytes, storage mass 439,960 of a block's 500,000 (m; 419,961 before). At the tool's least of 12 KAS a copy it
+locks 1,584 KAS (1,512 before) (c). It leaves 60,040 of storage mass: three more copies of a third script would raise
+the least to 13 KAS a copy. This is a cost once, to whoever makes the library. No operation pays more for it: each still
+pays its copy 0.002 KAS, and what the copies buy is no wait, where a held copy cost up to 180 s.
+
+**The other honest costs.** A reserve with legs in several markets now needs every row's requirement at entry; it could
+enter up to four times that before (m: `e4_the_gate_reads_every_row`). A set-off book in one market keeps its saving
+(m: `e4_a_reserve_set_off_within_one_market_still_takes_legs`). A one-sided reserve that can pay is called at 9 % by a
+note's own move: no coin is lost, but its book is closed at fair prices unless it is brought back first. A market's limit
+at ten times its index lowers the keep of a short unit from 10^6 KAS to ten times the index; at the usual sizes that is
+still about all a reserve holds (c). At q = 0 each lapsed price lie still costs the watch 0.0192 KAS (m: IR3-8); each
+dispute of a round asks 0.03 KAS beside its bond (`bwatch.rs` 1637).

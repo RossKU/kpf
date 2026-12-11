@@ -4,13 +4,15 @@ pragma silverscript ^0.1.0;
 // reserve behind one of its sides. The note's leg leaves the reserve's row
 // from the side the reserve backs. What the note holds beyond its least comes
 // into the reserve. What it asks is paid whole where the reserve holds it
-// free of its claims and is not called: to its key, or into the payee's
-// reserve by a note of that reserve with the same leg. Otherwise nothing is
-// paid, the whole ask is a claim to the key or to the payee, a note with no
-// leg, and the reserve is called. A claim is applied by this script while
-// the reserve is not called. A note with no key is of another reserve's
-// payer: with a leg, what it asks is owed to this reserve; with none, it
-// brings coins towards what is owed.
+// free of its claims, is not called, and would hold free after it what the
+// units its row keeps on the leg's side ask at the note's own move: to its
+// key, or into the payee's reserve by a note of that reserve with the same
+// leg. Otherwise nothing is paid, the whole ask is a claim to the key or to
+// the payee, a note with no leg, and the reserve is called, so that every
+// claim takes one share (docs/DESIGN-IR-CORRECTIONS.md, E4). A claim is
+// applied by this script while the reserve is not called. A note with no
+// key is of another reserve's payer: with a leg, what it asks is owed to
+// this reserve; with none, it brings coins towards what is owed.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, leg, r, side,
@@ -135,12 +137,16 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // The leg leaves. It is a futures leg whose row `r` is its market's,
         // of its scale and price limit. The reserve's units in it are its size
         // where the side it backs is long, below zero where short. The row
-        // loses them, its gross the size, not below nothing, and what the legs
-        // were entered at the leg's notional at entry, signed the same way, a
-        // short leg's rounded up so that a leg left in pieces leaves it never
-        // low. A
-        // row left with nothing is the empty row, and the ledger's sum of gross
-        // units loses the size.
+        // loses them, its gross the size, not below nothing, and what its legs
+        // were entered at, its last number, the leg's notional at entry,
+        // rounded down and not below nothing (nothing where its gross is). The
+        // basis loses that notional signed the same way, a short leg's rounded
+        // up so that a leg left in pieces leaves it never low. A row left with
+        // nothing is the empty row, and the ledger's sum of gross units loses
+        // the size. `us` is what the row keeps on the leg's side: its units
+        // there after the leg leaves.
+        int us = 0;
+        int lsz = 1;
         if (lg.length == 111) {
             int sc = iAt(lg, 67);
             int size = iAt(lg, 85);
@@ -164,15 +170,20 @@ contract KpfResApplyLeftBilateral(int init_version) {
             require(rg >= 0);
             int fr = (size % sc) * (e % sc);
             int we = (size / sc) * e + (size % sc) * (e / sc) + fr / sc;
+            int ent = iAt(row, 97) - we;
+            if (ent < 0 || rg == 0) { ent = 0; }
             if (u > 0) {
                 basis = basis - we;
+                us = rn;
             } else {
                 if (fr % sc != 0) { we = we + 1; }
                 basis = basis + we;
+                us = 0 - rn;
             }
+            lsz = size;
             byte[] hd = row.slice(0, 78);
-            if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
-            rw = rw.slice(0, 105 * r) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
+            if (rn == 0 && rg == 0) { hd = empty; }
+            rw = rw.slice(0, 105 * r) + hd + i9(rn) + i9(rg) + i9(ent) + rw.slice(105 * r + 105, 420);
             gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
         }
 
@@ -228,7 +239,28 @@ contract KpfResApplyLeftBilateral(int init_version) {
                     basis = basis - pay;
                 }
             } else {
-                if (called != 0 || asked > held - owed) { pay = 0; }
+                // The note's own move on its row. The units the row keeps on
+                // the leg's side would ask as much a unit as the note: us x
+                // asked / size, rounded down (above 3,000,000,000 units both
+                // counted in a larger unit). Where what the reserve holds free
+                // after this note is below that, the note pays nothing and the
+                // reserve is called, so that every claim takes one share.
+                int fr = held - owed - asked;
+                if (called != 0 || fr < 0) { pay = 0; }
+                if (pay > 0 && us > 0) {
+                    int m = lsz;
+                    if (us > m) { m = us; }
+                    m = m / 3000000000 + 1;
+                    int a2 = us / m;
+                    int s2 = (lsz - 1) / m + 1;
+                    if (a2 > 0) {
+                        if (asked / s2 > fr / a2) {
+                            pay = 0;
+                        } else {
+                            if ((asked / s2) * a2 + ((asked % s2) * a2) / s2 > fr) { pay = 0; }
+                        }
+                    }
+                }
                 rest = asked - pay;
                 owed = owed + rest;
                 basis = basis + rest;

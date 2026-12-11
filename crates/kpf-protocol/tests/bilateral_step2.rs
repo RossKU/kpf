@@ -20,7 +20,7 @@ use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::error::to_hex;
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
-use kpf_protocol::thin::{price_right, VoidRule};
+use kpf_protocol::thin::{favours_up, price_right_sided, VoidRule};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
@@ -1710,7 +1710,9 @@ fn two2_random_ends() {
     assert!(right >= 60 && wrong >= 60, "{right} {wrong}");
 }
 
-/// `KpfBiAnswerPrice` against `price_right` at prices about the committee's and its tolerance.
+/// `KpfBiAnswerPrice` against `price_right_sided` at prices about the committee's, its tolerance and the citation's
+/// spread. One-sided since rebuild B (docs/DESIGN-IR-CORRECTIONS.md E5): side A, long, withdraws; a higher price favours
+/// it, so above the committee's it is held to the spread and below to the tolerance.
 #[test]
 fn two2_random_price() {
     let w = world();
@@ -1721,12 +1723,15 @@ fn two2_random_price() {
     let g = x.t.g_bps;
     let lo = c * (10_000 - g) / 10_000;
     let hi = (c * (10_000 + g) + 9_999) / 10_000;
+    let s = cited.note.spread_bps;
+    let his = (c * (10_000 + s) + 9_999) / 10_000;
+    assert!(favours_up(KIND_POSITION_WITHDRAW, SIDE_A, &x.legs[0]), "side A is long: a higher price favours it");
     let (mut right, mut wrong) = (0, 0);
-    for (i, p) in [lo - 1, lo, lo + 1, c, hi - 1, hi, hi + 1, 1, c / 2, 2 * c].into_iter().enumerate() {
+    for (i, p) in [lo - 1, lo, lo + 1, c, his - 1, his, his + 1, hi - 1, hi, hi + 1, 1, c / 2, 2 * c].into_iter().enumerate() {
         let (st, tk) = raw_take(x, SIDE_A, PAY_MIN, p, T0, pos.value as i64);
         let q = pointed_raw(&w, &st, 2, 800 + i as u32);
         let b2 = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-        let want = price_right(&x.legs[0], &tk.rows[0], c, g);
+        let want = price_right_sided(&x.legs[0], tk.rows[0].a, c, g, s, true);
         let run = |v: Option<bool>| tb::bilateral_answer_price(&w.lib, &q, &b2, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 55)), v).expect("a price");
         assert_eq!(run(None).1, want);
         assert!(accepted(&run(Some(want)).0, &w.keys), "price {p}: the model's verdict {want} refused");
@@ -1737,7 +1742,7 @@ fn two2_random_price() {
             wrong += 1;
         }
     }
-    assert_eq!((right, wrong), (5, 5));
+    assert_eq!((right, wrong), (5, 8), "right: lo, lo + 1, c and up to the spread above (his - 1, his); wrong: the rest (hi - 1 and hi were right before E5)");
 }
 
 /// `KpfBiHandOver` against `Bilateral::passed` over random hand-overs: the side, the newcomer, what is held, when the coin
@@ -1980,7 +1985,7 @@ fn two2_library() {
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     // (Several legs: KpfBiState 1,919, KpfBiAnswerWithdraw 2,189, KpfBiAnswerClose 3,298, KpfBiHandOver 701: docs/DESIGN-STEP2-LEGS.md.)
-    assert_eq!(sizes, [1_919, 2_189, 3_298, 1_599, 701], "the compiled sizes (review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
+    assert_eq!(sizes, [1_919, 2_189, 3_298, 1_686, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
     let args = [("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
