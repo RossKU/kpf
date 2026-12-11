@@ -49,7 +49,8 @@ pub fn call(sig: &[u8]) -> Option<(Committee, String, Vec<(String, Vec<u8>)>)> {
     let redeem = p.pop()?;
     let tag = p.pop()?;
     let CObj::Committee(c) = CObj::decode(&redeem).ok()? else { return None };
-    let abi = pinned::committee_base();
+    // (A committee that writes day tables runs its own script, whose roll takes the day table's template too.)
+    let abi = if c.p.days() { pinned::day_committee_base() } else { pinned::committee_base() };
     let (entry, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
     (e.params.len() == p.len()).then(|| (c, entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
 }
@@ -168,5 +169,33 @@ mod tests {
         assert!(s.after.changed() && s.table.is_none());
         // Another committee's id, or no committee spent: none.
         assert!(step(&tx, &[1; 32]).is_none());
+    }
+
+    /// A committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8) is read back from its own script: its roll, which
+    /// writes a day table beside its epoch tables, and a join.
+    #[test]
+    fn a_committee_that_writes_day_tables_is_read_back() {
+        let id = Hash::from_bytes([0x55; 32]);
+        let mut table = EMPTY_TABLE;
+        for (i, w) in [30i64, 22, 15].iter().enumerate() {
+            table[i] = Member { key: [i as u8 + 1; 32], weight: w * KAS };
+        }
+        let t = CommitteeParams::testnet();
+        let p = CommitteeParams { exit: crate::options::exit_daa(t.epoch), charge: ChargeParams { days: true, ..t.charge }, ..t };
+        let c = OLive { s: Committee { p, from: 33_000, members: table, holds: NO_HOLDS, last: [0; 32] }, value: 68 * KAS as u64, id: Some(id), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([9; 32]), index: 0 }, daa: 33_000 };
+        let kp = secp256k1::Keypair::from_secret_key(&secp256k1::Secp256k1::new(), &secp256k1::SecretKey::from_slice(&[7; 32]).unwrap());
+        let payer = kp.x_only_public_key().0.serialize();
+        let mut ks = crate::tx::KeySet::new();
+        ks.add_keypair(kp);
+        let (b, r, t, days) = cb::roll_days(&c, 1, &[coin(1, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
+        assert_eq!(days.len(), 1);
+        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes()).expect("the day committee's roll is read");
+        assert_eq!((s.entry.as_str(), s.after, s.index), ("roll", r, 0));
+        assert!(s.after.p.days());
+        assert_eq!(s.table.expect("its table").0, t);
+        let c2 = OLive { s: r, daa: 36_100, ..c };
+        let (b, r2, _) = cb::join(&c2, 3, [9; 32], 10 * KAS, &[coin(2, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
+        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes()).expect("a join is read");
+        assert_eq!((s.entry.as_str(), s.after), ("join", r2));
     }
 }
