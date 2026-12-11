@@ -651,3 +651,35 @@ token holdings beside the bilateral ones, and does on them what it does on any s
   (an end disputed answered RIGHT, a token price disputed said unanswered without the committee's price, a lapse after
   the period); `bwatch::token::tests::token_objects_are_rebuilt_from_their_spenders` (each spender rebuilt, no node). Not
   run on a node.
+
+## As built, a disputed token price read from the posts (11 December 2026)
+
+Run W3 on testnet-10: side B's loop judged A's close of a token position (kind 4) wrong at the price of its futures leg
+(point 2) and disputed it, and the four members posted their signed price of that market and time (46.8609 KAS of DAA
+646,363,400). The loop wrote no note and never answered; each round it said that no committee's price note proves the
+price, and the dispute lapsed.
+
+- **Cause**: the loop reads the members' posts (`bwatch::posts_pass`) only of the disputed prices it lists, and it
+  listed those of the bilateral forms alone. A disputed token statement was never listed: no post was read for it, no
+  note written, and the answer (`price_answer`, `cited_for`) found none.
+- **Corrected**: each price point of a disputed token statement within its period is listed beside them
+  (`bwatch_token::disputed_prices`): a futures leg's (point 2i, the leg i) and the token's own (point 2n + 2, the
+  token's market under the position's committee, which the members sign with `member run --token-market`: "As built,
+  T0"), each with its stated price, its favour and the tolerance, so that a note of the folder that proves it either
+  way stops the reading, as for any price. The note is written from the window of the posts that proves the loop's
+  verdict, cited once it is in a block, and the price answered by `KpfBiAnswerPriceToken` by the rule of any
+  statement: WRONG where the statement is another's, the token position again and half the stater's bond to the
+  funder.
+- **What the loop is given**: the posts are read only on an epoch table of the statement's time: `--epoch-table FILE`,
+  or a table the loop learns following the committee on chain from `--committee FILE` (or from its record in the
+  folder) through the rolls after it. The roll that wrote a committee's file is not read: a loop given only the
+  committee's file whose output still stands finds no table, and says to give that roll's table (`--epoch-table
+  FILE`); where the members have rolled the committee since the file, the loop follows it to the newest roll and takes
+  its tables. A loop given neither says so, in place of the note it lacks.
+- **Tests**: `crates/kpf-cli/tests/auditIR13_posts_cli.rs`,
+  `w3_a_token_statements_disputed_futures_price_is_answered_from_the_posts` (A's close at 11 KAS where the members sign
+  10, the point 2 disputed by B: B's loop reads the three posts, writes the note and answers WRONG, the token
+  position's file written again and half the bond paid to the funder; loops given no table say what to give) and
+  `w3_a_token_statements_disputed_token_price_is_answered_from_the_posts` (A's token at its cap of 0.5 KAS where the
+  members sign the token's market at 0.3, the point 4: answered WRONG from the posts). Both failed before the
+  correction, the first with the run's alarm. Not run on a node.

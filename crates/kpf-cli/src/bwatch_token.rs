@@ -170,6 +170,26 @@ pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<Stri
     }
 }
 
+/// The disputed prices of the folder's token statements whose members' posts the loop reads (`bwatch::posts_pass`, as of
+/// the bilateral forms' `point_price`): each price point within its period, a futures leg's or the token's own (the
+/// members sign the token's market under the position's committee: "As built, T0"), with its time, its leg, the price
+/// stated, the favour it is judged in and the tolerance. (Live run W3: the posts were read of the bilateral forms' alone,
+/// so a token statement's disputed price was never answered.)
+pub(super) fn disputed_prices(w: &Watch, now: i64) -> Vec<(i64, kpf_protocol::cross::XLeg, i64, Option<bool>, i64)> {
+    let mut out = vec![];
+    for en in folder(w).0 {
+        let TokenObj::Pointed { on, q, said, .. } = &en.l.obj else { continue };
+        let Some(landed) = en.l.f.daa else { continue };
+        if !kpf_protocol::post::price_point(q.st.kind, q.point) || landed as i64 + q.lapse_age() <= now {
+            continue;
+        }
+        let i = (q.point / 2) as usize;
+        let (Some(leg), Some(row)) = (leg_of(on, i), PosWithdraw::read(said).and_then(|tk| tk.rows.get(i.wrapping_sub(1)).copied())) else { continue };
+        out.push((q.st.t0, leg, row.a, up_at(on, &q.st, i), on.x.t.g_bps));
+    }
+    out
+}
+
 /// A token position's identity for the stop (3.3): its two keys and its marked fixed part.
 fn pid(on: &TokenPosition) -> String {
     to_hex(&blake2b(&[&on.x.a_key[..], &on.x.b_key[..], &on.fixed_hash()[..]].concat()))[..16].to_string()

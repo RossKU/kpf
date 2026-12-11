@@ -1312,15 +1312,17 @@ fn point_price(obj: &BilateralObj) -> Option<(kpf_protocol::cross::XLeg, i64, Op
 }
 
 /// Form P, items 3 and 4 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: where no `--signed-prices DIR` is given, the
-/// members' posts of each price point of the folder disputed within its period (of either form) and of no note in the
-/// folder, read at the node (`posts::posts_of`: waiting, and in the chain of the loop's log `posts-chain.json`, which
-/// reaches `KEEP_DAA` back however late the loop began: review IR13, IR13-1), each held to the epoch table of its time
-/// (`posts::table_for`: an `--epoch-table FILE`, or a table of the committee followed on chain, `cfollow`, whatever files
-/// the loop began with: IR13-2). What a note is written from and a price judged at (`attested`, `committee_price`). Two
-/// prices of one key for one market and time among the posts read are proof against it: sent `member forfeit`
-/// (`forfeit_pass`). The node is asked only while a price is disputed: the two lists of the members' addresses, the
-/// chain's ids from the log, the committee's address, the blocks of the posts. The members read a disputed leg's market
-/// from the statement's own transaction, which carries the position's legs (IR13-3): the loop writes none.
+/// members' posts of each price point of the folder disputed within its period (of either form, and of a token
+/// statement: `token::disputed_prices`, live run W3) and of no note in the folder, read at the node (`posts::posts_of`:
+/// waiting, and in the chain of the loop's log `posts-chain.json`, which reaches `KEEP_DAA` back however late the loop
+/// began: review IR13, IR13-1), each held to the epoch table of its time (`posts::table_for`: an `--epoch-table FILE`,
+/// or a table of the committee followed on chain, `cfollow`, whatever files the loop began with: IR13-2; never the roll
+/// that wrote a `--committee FILE`). What a note is written from and a price judged at (`attested`,
+/// `committee_price`). Two prices of one key for one market and time among the posts read are proof against it: sent
+/// `member forfeit` (`forfeit_pass`). The node is asked only while a price is disputed: the two lists of the members'
+/// addresses, the chain's ids from the log, the committee's address, the blocks of the posts. The members read a
+/// disputed leg's market from the statement's own transaction, which carries the position's legs (IR13-3): the loop
+/// writes none.
 ///
 /// The notes written against the epoch tables of the time are read too, the loop's own and every other writer's
 /// (`posts::note_records`: one listing and one list of waiting transactions a table, and the spends back along each
@@ -1332,9 +1334,9 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
     if w.a.has("signed-prices") {
         return;
     }
-    // (Each with whether a note of the folder already proves its price: the posts are then not read, but the notes on
-    // chain are, for two prices of one key.)
-    let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64, bool)> = vec![];
+    // (Each disputed price within its period: its time, its leg, and what a note proves of it, `point_price`; of either
+    // form, and of a token statement, a futures leg's or the token's own: live run W3.)
+    let mut points: Vec<(i64, kpf_protocol::cross::XLeg, Option<(kpf_protocol::cross::XLeg, i64, Option<bool>, i64)>)> = vec![];
     for en in all {
         let (q, legs) = match &en.l.obj {
             BilateralObj::Pointed { q, on, .. } => (q, on.legs.clone()),
@@ -1346,15 +1348,22 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             continue;
         }
         let Some(leg) = legs.get((q.point / 2 - 1) as usize) else { continue };
+        points.push((q.st.t0, *leg, point_price(&en.l.obj)));
+    }
+    points.extend(token::disputed_prices(w, now).into_iter().map(|(t0, leg, a, up, g)| (t0, leg, Some((leg, a, up, g)))));
+    // (Each with whether a note of the folder already proves its price: the posts are then not read, but the notes on
+    // chain are, for two prices of one key.)
+    let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64, bool)> = vec![];
+    for (t0, leg, price) in points {
         // (Review IR13-11: the posts are read where no note of the folder proves the disputed price either way; two
         // notes of one time are expected, the second written from the window that proves it.)
-        let proved = point_price(&en.l.obj).is_some_and(|(l, a, up, g)| [true, false].iter().any(|v| notes_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).iter().any(|(_, n)| note_proves(n, &l, &Want { a, up, g_bps: g, right: *v }))));
+        let proved = price.is_some_and(|(l, a, up, g)| [true, false].iter().any(|v| notes_of(w, None, &leg.market, Some(&leg.committee), t0).iter().any(|(_, n)| note_proves(n, &l, &Want { a, up, g_bps: g, right: *v }))));
         // (Another point of the same market and time asks the posts where this one's price is not proved.)
-        if let Some(k) = wanted.iter().position(|(l, t, _)| l.market == leg.market && l.committee == leg.committee && *t == q.st.t0) {
+        if let Some(k) = wanted.iter().position(|(l, t, _)| l.market == leg.market && l.committee == leg.committee && *t == t0) {
             wanted[k].2 &= proved;
             continue;
         }
-        wanted.push((*leg, q.st.t0, proved));
+        wanted.push((leg, t0, proved));
     }
     if wanted.is_empty() {
         return;
@@ -1401,8 +1410,14 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         tables.extend(f.iter().flat_map(|f| f.tables.iter().cloned()));
         let table = if tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(leg.committee)) {
             crate::posts::table_for(&tables, &leg.committee, t0, Some(&mut *n), w.net)
+        } else if !anchors.iter().any(|c| c.id.map(|h| h.as_bytes()) == Some(leg.committee)) && f.is_none_or(|f| f.c.is_none()) {
+            // (Nothing to follow the committee from: `cfollow::follow` begins at a file of it or a table given, or at its
+            // record in the folder.)
+            Err(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE) and no file of it (--committee FILE), nor a record of it in its folder: it follows the committee on chain from one of them, and reads the members' posts only on a table of the time. Give --epoch-table FILE of the time, or --committee FILE where the committee rolled after it (or --signed-prices DIR): a member table says whose posts make a price", &to_hex(&leg.committee)[..16]))
         } else {
-            Err("no epoch table of the committee is given (--epoch-table FILE) nor found on chain (no roll of it in the loop's log), and no --signed-prices DIR: a member table says whose posts make a price".to_string())
+            // (`cfollow::follow` learns tables from the rolls after the committee's file or record, never from the roll
+            // that wrote the file given.)
+            Err("no epoch table of the committee is given (--epoch-table FILE) nor found on chain (no roll of it read after the committee's file or the loop's record: the roll that wrote a --committee FILE is not read, give its table as --epoch-table FILE), and no --signed-prices DIR: a member table says whose posts make a price".to_string())
         };
         // The records of the posts and the notes of this market and time: two prices of one key among them are proof
         // against it, wherever they stand (a post and a note, or two notes: docs/DESIGN-PRICE-BAND.md, "As built, small").

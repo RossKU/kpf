@@ -7,7 +7,8 @@
 //! members (30, 22 and 15 KAS) rolled into [33,000, 36,000), its market, a library, A's reserve behind a long leg against
 //! B in the position, B's close at a price of the time `t0`; a websocket node on this machine that answers from the
 //! world's transactions and holds what the commands send as waiting until the test puts it in a block. The node does not
-//! run scripts or check signatures: a transaction the test makes stands for one its sender signs.
+//! run scripts or check signatures: a transaction the test makes stands for one its sender signs. The tests of live run
+//! W3's token statement add a token position of 183 bytes in the same library and market (`token_close`).
 
 #![allow(dead_code)]
 
@@ -513,11 +514,17 @@ impl W {
     }
     /// A loop of `who` over `folder` at `daa`, at the node.
     fn round(&self, who: &str, folder: &str, daa: u64, more: &[&str]) -> String {
+        let mut v = vec!["--epoch-table", self.table.as_str()];
+        v.extend(more);
+        self.round_bare(who, folder, daa, &v)
+    }
+    /// `round` given no epoch table.
+    fn round_bare(&self, who: &str, folder: &str, daa: u64, more: &[&str]) -> String {
         self.at(daa);
         let feed = self.h.p("feed.log");
         std::fs::write(&feed, format!("{}\n", json!({"tick": self.t0, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
         let feed_arg = format!("{}={feed}", self.market);
-        let mut v = vec!["executor", "run", "--dir", folder, "--watch-for", who, "--bond-max", "100", "--scripts", &self.lib.dir, "--node", &self.url, "--rounds", "1", "--funder", &self.funder, "--funding", &self.coins, "--out-dir", folder, "--feed-log", &feed_arg, "--epoch-table", &self.table];
+        let mut v = vec!["executor", "run", "--dir", folder, "--watch-for", who, "--bond-max", "100", "--scripts", &self.lib.dir, "--node", &self.url, "--rounds", "1", "--funder", &self.funder, "--funding", &self.coins, "--out-dir", folder, "--feed-log", &feed_arg];
         v.extend(more);
         self.h.ok(&v)
     }
@@ -874,4 +881,138 @@ fn w3_a_lost_committee_costs_a_round_a_bounded_reading() {
     let asked = blocks_asked(&w) - before;
     assert!(!out.contains("were not read for the committee"), "{out}");
     assert!(asked <= 40, "the next round reads the blocks after those read: {asked} blocks asked");
+}
+
+/// The token object of a token file (`token_loop_cli.rs`).
+fn token_of(f: &str) -> kpf_protocol::token::TokenObj {
+    kpf_protocol::token::TokenObj::decode(&kpf_protocol::error::from_hex(read(f)["token"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+/// A token position of 183 bytes in the world's library and market (`token_loop_cli.rs`'s): A long 10 at 10 against B,
+/// margins of 20 KAS each, 100 of A's tokens in A's margin at a cap of 0.5 KAS and a haircut of 30 %, placed through a
+/// registry of two anchors of its own; then A's close at `price` KAS of `t0`, the token at `token` KAS, landed `t0 + 10`.
+/// Every transaction of it in the node's chain, from 33,520 on. The statement's file, and the token's market.
+fn token_close(w: &mut W, price: &str, token: &str, t0: u64) -> (String, String) {
+    let (funder, a, b) = (w.funder.clone(), w.a.clone(), w.b.clone());
+    let genesis = w.lib.genesis.clone();
+    let (d, _) = w.h.build(&funder, &["library", "create", "--form", "bilateral", "--lib", &genesis, "--anchors", "2"]);
+    w.block(33_520, vec![tx_in(&d)]);
+    let anchors = w.h.objs(&d, "bilateral-anchor", 33_520);
+    let registry = files(&d, "-tx.json")[0].clone();
+    let market = w.market.clone();
+    let place = w.script("KpfOrderPlace");
+    let (d, _) = w.h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    w.block(33_530, vec![tx_in(&d)]);
+    let long = w.h.obj(&d, "bilateral-order", 33_530);
+    let place = w.h.obj(&d, "script-KpfOrderPlace", 33_530);
+    let (d, _) = w.h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    w.block(33_531, vec![tx_in(&d)]);
+    let short = w.h.obj(&d, "bilateral-order", 33_531);
+    let m = w.script("KpfOrderMatch");
+    let (d, _) = w.h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "33540"]);
+    w.block(33_540, vec![tx_in(&d)]);
+    let pos = w.h.obj(&d, "bilateral-position", 33_540);
+    // (A's tokens: an output of KOB's reference program of a token id of the test's, not in the chain: the node does not
+    // run the deposit's scripts.)
+    let k = kpf_cli::keys::load(std::path::Path::new(&a)).unwrap();
+    let s = kpf_protocol::kob::TokenState::p2pk(150, k.public, Hash::from_bytes([0; 32]));
+    let f = kpf_cli::files::ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([0x7c; 32]), index: 0 }, amount: KAS, daa: Some(30_000), covenant_id: Hash::from_bytes([0x7c; 32]), redeem: s.redeem() };
+    let tokens = w.h.p("tokens.json");
+    std::fs::write(&tokens, serde_json::to_string_pretty(&f.to_json(Network::Testnet10)).unwrap()).unwrap();
+    let s = w.script("KpfBiDepositToken");
+    let (d, _) = w.h.build(&funder, &["position", "deposit-token", "--position", &pos, "--tokens", &tokens, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--key", &b, "--script", &s]);
+    w.block(33_550, vec![tx_in(&d)]);
+    let tp = w.h.obj(&d, "token-position", 33_550);
+    let kpf_protocol::token::TokenObj::Position(t) = token_of(&tp) else { panic!("a token position") };
+    let s = w.script("KpfBiStateToken");
+    let at = t0.to_string();
+    let (d, _) = w.h.build(&funder, &["position", "close", "--position", &tp, "--side", "a", "--price", price, "--token-price", token, "--t0", &at, "--key", &a, "--script", &s]);
+    w.block(t0 + 10, vec![tx_in(&d)]);
+    (w.h.obj(&d, "token-statement", t0 + 10), kpf_protocol::error::to_hex(&t.tl.market))
+}
+
+/// Live run W3, corrected: side B's loop disputed the price of the futures leg (point 2) of A's close of a token position,
+/// and the members posted their prices of that market and time; but the loop read the members' posts only of the
+/// disputed prices of the bilateral forms, never of a token statement's: it wrote no note, never answered, and said
+/// every round that no committee's price note proves the price; the dispute lapsed. Here A closes at 11 KAS where the
+/// members sign 10, and B disputes the point 2; the three members post; B's loop reads their posts and writes the note,
+/// and once the note is in a block answers WRONG: the token position again, half the stater's bond to the funder.
+#[test]
+fn w3_a_token_statements_disputed_futures_price_is_answered_from_the_posts() {
+    let mut w = world("w3token", "10", 33_500);
+    let t0 = 33_800u64;
+    let (stmt, _) = token_close(&mut w, "11", "0.5", t0);
+    // (The loops' feed reads 10 KAS at `t0`, as the run's did: the loop judges the point 2 wrong and would answer it.)
+    w.t0 = t0;
+    let b = w.b.clone();
+    let copy = w.script("KpfStmtDisputePoint");
+    let (d, _) = w.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+    let dtx = tx_in(&d);
+    w.block(t0 + 30, vec![dtx.clone()]);
+    let pointed = w.h.obj(&d, "disputed-token-statement", t0 + 30);
+    let kpf_protocol::token::TokenObj::Pointed { on, q, .. } = token_of(&pointed) else { panic!("a disputed token statement") };
+    assert_eq!(q.point, 2);
+    for m in &w.members {
+        w.sign(m, t0 + 20);
+        let out = w.answer(m, t0 + 40, &[]);
+        assert!(out.contains(&format!("price post: 1 record(s), DAA {t0}")) && out.contains("SUBMITTED"), "{out}");
+    }
+    w.mine(t0 + 45);
+    // A loop given no table of the time reads no posts, and says what to give: given nothing of the committee, a table or
+    // the committee's file; given only the committee's file whose output still stands (no roll after it), its table (the
+    // roll that wrote the file is not read).
+    let committee = w.committee.clone();
+    for (name, more, said) in [("b-none", vec![], "the loop holds no epoch table of the committee"), ("b-committee", vec!["--committee", committee.as_str()], "the roll that wrote a --committee FILE is not read")] {
+        let out = w.round_bare(&w.b, &w.folder(name, &pointed, t0 + 30), t0 + 50, &more);
+        assert!(out.contains("(point 2) is disputed and not answered: ") && out.contains(said) && !out.contains("price write"), "{out}");
+    }
+    let wb = w.folder("b-token", &pointed, t0 + 30);
+    // THE CORRECTION: the posts of the leg's market and time are read for the token statement, and the note written.
+    let out = w.round(&w.b, &wb, t0 + 50, &["--submit"]);
+    assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market"), "THE CORRECTION: {out}");
+    assert!(!out.contains("no committee's price note of the leg's market at its time proves the price either way"), "{out}");
+    assert_eq!(files(&wb, "-note.json").len(), 1, "{out}");
+    w.mine(t0 + 52);
+    let out = w.round(&w.b, &wb, t0 + 60, &["--submit"]);
+    assert!(out.contains(&format!("(point 2) by the committee's price note of DAA {t0}: WRONG: the token position again; half the stater's bond to the funder")), "THE CORRECTION: {out}");
+    // The answer: the token position again (its file written into the folder), and half the stater's bond to the funder.
+    let back = files(&wb, "-token-position.json");
+    assert_eq!(back.len(), 1, "{out}");
+    assert_eq!(token_of(&back[0]), kpf_protocol::token::TokenObj::Position(on), "{out}");
+    let fspk = kpf_protocol::tx::p2pk_spk(&kpf_cli::keys::party(&w.funder, Network::Testnet10).unwrap());
+    let answer = w.submitted().into_iter().find(|t| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == dtx.id())).expect("the answer spends the dispute");
+    assert!(answer.outputs.iter().any(|o| o.script_public_key == fspk && o.value as i64 >= q.st.bond / 2), "half the stater's bond ({} KAS) to the funder", q.st.bond / 2);
+}
+
+/// Live run W3, the token's own price: the members sign the token's market under the position's committee (`member run
+/// --token-market`, "As built, T0"), so a disputed token price is read from their posts as a futures leg's is. A closes
+/// with its token at its cap of 0.5 KAS where the members sign 0.3; B disputes the point 4; the three members post the
+/// token's market; B's loop reads their posts, writes the note of the token's market, and answers WRONG.
+#[test]
+fn w3_a_token_statements_disputed_token_price_is_answered_from_the_posts() {
+    let mut w = world("w3tokenprice", "10", 33_500);
+    let t0 = 33_800u64;
+    let (stmt, tm) = token_close(&mut w, "10", "0.5", t0);
+    w.t0 = t0;
+    let b = w.b.clone();
+    let copy = w.script("KpfStmtDisputePoint");
+    let (d, _) = w.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "4", "--script", &copy]);
+    w.block(t0 + 30, vec![tx_in(&d)]);
+    let pointed = w.h.obj(&d, "disputed-token-statement", t0 + 30);
+    let (sign_at, answer_at) = ((t0 + 20).to_string(), (t0 + 40).to_string());
+    w.at(t0 + 40);
+    for m in &w.members {
+        let dir = format!("{m}.token.dir");
+        w.h.ok(&["member", "run", "--once", "--daa", &sign_at, "--price", "0.3", "--market", &w.market, "--token-market", &tm, "--key", m, "--dir", &dir]);
+        let o = format!("{m}.token.out");
+        let out = w.h.ok(&["member", "run", "--answer", "--once", "--daa", &answer_at, "--node", &w.url, "--lib", &w.lib.genesis, "--epoch-table", &w.table, "--price", "0.3", "--market", &w.market, "--token-market", &tm, "--key", m, "--dir", &dir, "--submit", "--out-dir", &o]);
+        assert!(out.contains(&format!("price post: 1 record(s), DAA {t0}")) && out.contains("SUBMITTED"), "{out}");
+    }
+    w.mine(t0 + 45);
+    let wb = w.folder("b-token", &pointed, t0 + 30);
+    let out = w.round(&w.b, &wb, t0 + 50, &["--submit"]);
+    assert!(out.contains(&format!("posts: the market {} at DAA {t0}: 3 of the 3 member(s)", &tm[..16])) && out.contains("price write: the committee's price of the market"), "{out}");
+    w.mine(t0 + 52);
+    let out = w.round(&w.b, &wb, t0 + 60, &["--submit"]);
+    assert!(out.contains("answer: the token's price of") && out.contains(&format!("(point 4) by the committee's price note of DAA {t0}: WRONG: the token position again")), "{out}");
 }
