@@ -23,7 +23,8 @@
 //!    (a shield, Z7), is answered RIGHT at once and the wrong point disputed after it, chained, while the statement can
 //!    still be disputed; a right price of it is not answered, and lapses.
 //! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): its vault
-//!    note is written under the registry's id.
+//!    note is written under the registry's id. One that landed beyond its max delay voided (`KpfStmtVoid` shown the
+//!    token position: `token_build::token_void`): the token position again.
 //! 4. A vault note of a watched key paid (anyone's: `KpfBiPayVaultNote`), its vault and the vault's tokens found in the
 //!    folder: the units owed to the other side's key, the rest back to the token side's.
 //!
@@ -503,6 +504,34 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &Tok
     send(w, node, "statement apply", b, None, &lib, &[TMade::Obj(at, TokenObj::Note(note)), TMade::Script(1, "KpfStmtApply")]).map(|_| ())
 }
 
+/// Duty 3: a token statement on a watched position that landed beyond its max delay voided (`KpfStmtVoid`, shown the
+/// token position it binds: `token_build::token_void`): nobody disputes or applies it, and while it stands the position
+/// is held. Late before its stater may state again, the funder has 0.1 KAS, a quarter of the rest of the stake goes to
+/// the other side's margin and the stater has the rest; later, half the stake to the funder and half burned; the token
+/// position again, its token leg kept. Sent again each round; said after `VOID_ROUNDS` rounds.
+#[allow(clippy::too_many_arguments)]
+fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, landed: u64, now: i64, alarms: &mut Vec<String>) -> R<()> {
+    let h = to_hex(&st.hash());
+    match state.voided.iter_mut().find(|(x, _, _)| *x == h) {
+        Some(v) => {
+            v.2 += 1;
+            if v.2 >= VOID_ROUNDS {
+                alarms.push(format!("the void of {} was first sent at DAA {} and has not landed in {} rounds: the late token statement holds the position; the loop sends it again each round. A node that holds the first void refuses another of the same coin: wait for it, or `statement void --statement FILE --fee-rate N` from another funder", en.path, v.1, v.2));
+            }
+        }
+        None => state.voided.push((h, now, 0)),
+    }
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtVoid", node)?;
+    let (b, after) = tkb::token_void(&lib, &OLive { daa: landed, ..tlive(en, *st) }, on, &s, w.funder, payer(w, &coin)).map_err(e)?;
+    println!("void: {} landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): nobody disputes or applies it; {}; the token position again, its token leg kept", en.path, st.t0, st.max_delay, crate::reserve_cmds::void_told(st, landed, &on.shown()));
+    // (Where the loop's own key or its funder stated it, a void races nothing a late landing loses: at the relay floor
+    // (T35-1). Another's holds the position: its void pays the node's estimate, to land soon (review T36-2).)
+    let bound = (!w.me.contains(&st.stater_key) && st.stater_key != w.funder).then_some(Bound::Before(now + VOID_SOON));
+    send(w, node, "statement void", b, bound, &lib, &[TMade::Obj(0, TokenObj::Position(after)), TMade::Script(1, "KpfStmtVoid")]).map(|_| ())
+}
+
 /// Duty 4: the vault note of `en` paid, its vault and the vault's tokens found in the folder. `Ok(false)`: one of them
 /// is not there (said).
 fn pay(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry], en: &TEntry, alarms: &mut Vec<String>) -> R<bool> {
@@ -748,12 +777,15 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     if !keep {
         return;
     }
-    // ---- 3: token statements that stood applied (never one judged wrong).
+    // ---- 3: token statements that stood applied (never one judged wrong), late ones voided.
     for en in &watched_all {
         let TokenObj::Statement { on, st, u, .. } = &en.l.obj else { continue };
         let Some(landed) = en.l.f.daa else { continue };
-        if !st.in_time(landed) {
-            alarms.push(format!("{} landed outside its max delay: a late token statement holds the position until it is voided, which is not built for a token statement (T1): the position waits", en.path));
+        if !st.in_time(landed) && st.max_delay < LATE_AGAIN {
+            if let Err(x) = void_late(w, node, state, pool, en, on, st, landed, now, alarms) {
+                alarms.push(format!("{} was not voided: {x}", en.path));
+                unfinished.push(format!("the void of {}", en.path));
+            }
             continue;
         }
         if now < landed as i64 + st.dispute_period && (landed as i64) < st.last_dispute() {
@@ -855,6 +887,10 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
         },
         TokenObj::Statement { on, st, said, u } => {
             cands.push(TokenObj::Position(on.clone()));
+            // (A late void writes it again with the other side's quarter in its margin: `TokenPosition::voided`.)
+            if let Some(d) = en.l.f.daa {
+                cands.push(TokenObj::Position(on.voided(st, d)));
+            }
             cands.push(TokenObj::Note(on.vault_note(*u)));
             if let Some(p) = args_of("KpfStmtDisputePoint") {
                 if p.len() >= 2 {
@@ -952,6 +988,15 @@ mod tests {
         let on = d.position.bound_by(st.kind, SIDE_A, 6_500, &st.stater_key);
         let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: e.u };
         assert_eq!(made_of(&sc.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, stated.clone())]));
+        // Landed late (6,700: its time 6,500 and the max delay of 100 passed) and voided: the position again, B's margin
+        // raised by a quarter of the rest of A's stake, the token leg kept.
+        let late = nth(&sc, 0, st, 6_700);
+        let (b0, after) = tkb::token_void(&lib, &late, &on, &script("KpfStmtVoid"), xk(&f), pay(8)).expect("a void");
+        assert!(after.x.b_margin > on.x.b_margin && after.x.a_margin == on.x.a_margin && after.tl == on.tl);
+        let s0 = b0.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&s0.tx, &s0.entries).is_ok(), "the void runs");
+        assert_eq!(made_of(&s0.tx, &entry(&late, &lib, stated.clone())), Ok(vec![(0, TokenObj::Position(after))]));
+        assert!(tkb::token_void(&lib, &nth(&sc, 0, st, 6_550), &on, &script("KpfStmtVoid"), xk(&f), pay(8)).is_err(), "landed in time: no void");
         // Its dispute (point 0, by C), then its answer RIGHT.
         let sl = nth(&sc, 0, st, 6_510);
         let (bq, q) = tb::bilateral_point(&lib, &sl, &script("KpfStmtDisputePoint"), xk(&c), 0, pay(4)).expect("a dispute");

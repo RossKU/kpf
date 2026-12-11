@@ -25,6 +25,9 @@
 //! - `the_loop_counters_a_shield_of_a_wrong_token_statement` (Z7): B states A's tokens at 0.1 KAS where their log reads
 //!   0.5 and disputes its own end (a right point): A's loop answers the end RIGHT at once and disputes the token's price
 //!   after it, chained on the statement that stands again.
+//! - `a_late_token_statement_is_voided`: B's close landed 150 DAA after its time (the max delay 100): A's loop voids it,
+//!   and so does `statement void` (KpfStmtVoid shown the token position): the token position again, its token leg kept,
+//!   A's margin raised by a quarter of the rest of B's stake. One that landed in time is not voided.
 
 #![allow(dead_code)]
 
@@ -376,6 +379,43 @@ fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
     let tx = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-tx.json")).map(|p| read(&p.display().to_string())).find(|v| v["title"] == "statement dispute").expect("the dispute's transaction");
     let ins = tx["transaction"]["inputs"].as_array().unwrap();
     assert!(ins.iter().any(|i| i["previousOutpoint"]["transactionId"] == spent["txid"] && i["previousOutpoint"]["index"] == spent["index"]), "the dispute spends the statement standing again: {spent} {ins:?}");
+}
+
+#[test]
+fn a_late_token_statement_is_voided() {
+    let mut w = world("t1-loop-void");
+    let (tp, _, _, _) = deposited(&mut w);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateToken", 30_050);
+    let (d, _) = w.h.build(&w.funder, &["position", "close", "--position", &tp, "--side", "b", "--price", "11", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
+    // Landed at 31,150: 150 DAA after its time, beyond the max delay of 100.
+    let late = w.h.obj(&d, "token-statement", 31_150);
+    let TokenObj::Statement { on, st: s, .. } = token_of(&late) else { panic!("a statement") };
+    // (Kind 4: the stake is the bond; 0.1 KAS to whoever voids it, a quarter of the rest into A's margin.)
+    let credit = (s.bond - 10_000_000) / 4;
+    let dir = folder(&w.h, "wa", &[&late]);
+    let (ok, out, err) = looped(&mut w, &dir, "31200", &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("void: ") && out.contains("beyond its max delay (its time 31000 and 100 DAA)") && out.contains("the token position again") && out.contains("== statement void"), "{out}");
+    assert!(!out.contains("is not built") && !out.contains("== statement apply") && out.contains("no alarm"), "{out}");
+    let again = written(&dir, "token-position");
+    assert_eq!(again.len(), 1, "{again:?}");
+    let TokenObj::Position(p) = token_of(&again[0]) else { panic!("a token position") };
+    assert_eq!(p.tl, on.tl);
+    assert_eq!((p.x.a_margin, p.x.b_margin), (on.x.a_margin + credit, on.x.b_margin));
+    assert!(credit > 0);
+    // At the command line, by anyone: the same position.
+    let vs = w.h.obj(&w.lib.dir, "script-KpfStmtVoid", 30_050);
+    let (dv, out) = w.h.build(&w.funder, &["statement", "void", "--statement", &late, "--script", &vs]);
+    assert!(out.contains("ended as void: the token position again") && out.contains("== statement void"), "{out}");
+    let again2 = w.h.obj(&dv, "token-position", 31_250);
+    assert_eq!(token_of(&again2), TokenObj::Position(p));
+    // Landed in time: not voided, at the command line or by the loop.
+    let in_time = w.h.obj(&d, "token-statement", 31_050);
+    let err = w.h.refused(&w.funder.clone(), &["statement", "void", "--statement", &in_time, "--script", &vs]);
+    assert!(err.contains("landed in time"), "{err}");
+    let dir2 = folder(&w.h, "wb", &[&in_time]);
+    let (ok, out, _) = looped(&mut w, &dir2, "31200", &["--jobs", "keep"]);
+    assert!(ok && !out.contains("void: ") && !out.contains("== statement void"), "{out}");
 }
 
 // ------------------------------------------------------------------------------------------- the harness

@@ -2,8 +2,8 @@
 //! (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1"): tokens of one side enter its margin (`position deposit-token`, both
 //! sides sign), a token position is added to (`position deposit`), closed or liquidated (`position close`, `position
 //! liquidate` with `--token-feed`, the token's log read at the statement's time (T0), or `--token-price` by hand), its
-//! end disputed, answered and applied (`statement dispute`, `statement answer`,
-//! `statement apply`), and its vault note paid (`vault pay`). As every command of the live forms: offline unless
+//! end disputed, answered, applied or voided where it landed late (`statement dispute`, `statement answer`, `statement
+//! apply`, `statement void`), and its vault note paid (`vault pay`). As every command of the live forms: offline unless
 //! `--node`, nothing sent without `--submit`, every transaction verified in the script engine first, on testnet-10 alone.
 //!
 //! The file of a token object is an object's file with its state under `token` (`TokenObj::encode`), its kind and its
@@ -70,9 +70,10 @@ Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step 
    --tick 100`: what a set depth of KAS fetches sold into its KOB book's bids, averaged over ten minutes), its reading of
    that very grid time held to the cap and refused where it has none (with --next-grid waited for beside the
    market's), or --token-price KAS by hand; by `position deposit` (coins added: the token side's cheaper way to close); and its
-   end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement
-   apply`. Its end pays the token side's coins first, then what it owes beyond them in its tokens at the same price and
-   haircut, to the other side's key; a token price of 0 in a close by either side's key is right with no citation. A
+   end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price), `statement apply`
+   and `statement void` (one that landed beyond its max delay: the token position again). Its end pays the token side's
+   coins first, then what it owes beyond them in its tokens at the same price and haircut, to the other side's key; a
+   token price of 0 in a close by either side's key is right with no citation. A
    token position is liquidated whole, and is not withdrawn from, merged, netted, handed over, exited or closed by both
    in T1.)
 ";
@@ -112,7 +113,8 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
             "statement apply" => apply_cmd(a),
             "statement dispute" => dispute_cmd(a),
             "statement answer" => answer_cmd(a),
-            _ => Err(format!("REFUSED: `{cmd}` of a token statement is not built at the command line (the builders are `bilateral_build`'s, as for any statement)")),
+            "statement void" => void_cmd(a),
+            _ => Err(format!("REFUSED: `{cmd}` of a token statement is not built at the command line (the builders are `bilateral_build`'s, as for any statement; the loop sends it)")),
         });
     }
     None
@@ -468,6 +470,29 @@ fn apply_cmd(a: &Args) -> R<()> {
     println!("applied as stated: the position ends; its vault note pays {} units to {} and {} back to {}; the bond of {} KAS back to the stater", u, p2pk_address(&note.to, net), on.tl.amount - u, p2pk_address(&note.owner, net), fmt_kas(st.bond as i128));
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "statement apply", &sg, net, &mut node, &l.lib, &[Made::Obj(at, TokenObj::Note(note)), Made::Script(1, "KpfStmtApply")]).map(|_| ())
+}
+
+/// `statement void` of a token statement: anyone ends the statement `--statement`, which landed beyond the max delay of
+/// its time (`KpfStmtVoid`, the token position it binds shown: `token_build::token_void`). Late before its stater may
+/// state again: 0.1 KAS to the funder, a quarter of the rest of the stake into the other side's margin, the rest of the
+/// bond back to the stater; later, half the stake to the funder and half burned (`reserve_cmds::void_told`). The token
+/// position again, its token leg kept.
+fn void_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["statement", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, _, _, q) = stated_at(a, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed: it is answered (statement answer) or lapses".into());
+    }
+    let script = script_in(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
+    let (b, after) = tkb::token_void(&l.lib, &obj, &on, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("ended as void: the token position again, its token leg kept and its stater's cooldown written; {}", crate::reserve_cmds::void_told(&st, obj.daa, &on.shown()));
+    // (No dispute takes a late statement: a void races only another void, and one that does not land costs nothing.
+    // Review T35-1.)
+    let sg = crate::fees::sign_floor(a, b, &keys, "a void")?;
+    sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Position(after)), Made::Script(1, "KpfStmtVoid")]).map(|_| ())
 }
 
 /// `vault pay`: anyone pays the vault note `--note` out of its vault `--vault` and its tokens `--tokens`.

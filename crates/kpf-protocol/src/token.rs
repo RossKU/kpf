@@ -265,6 +265,29 @@ impl TokenPosition {
         blake2b(&[p33(&self.fixed_hash()), self.moving()].concat())
     }
 
+    /// What `KpfStmtVoid` is shown of this position: the push of its marked fixed part and its 183 bytes, whose hash is its
+    /// state (216 bytes: the script reads it as any position of both margins).
+    pub fn shown(&self) -> Vec<u8> {
+        [p33(&self.fixed_hash()), self.moving()].concat()
+    }
+
+    /// The position `KpfStmtVoid` writes again of the statement `st` on it (`self` as the statement binds it) that landed
+    /// at `landed` outside its max delay (`Bilateral::voided`): late before its stater may state again, the other side's
+    /// margin raised by a quarter of the rest of the stake; else as it is. The token leg stays.
+    pub fn voided(&self, st: &Statement, landed: u64) -> TokenPosition {
+        let mut x = self.x.clone();
+        if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral {
+            if let Some((_, _, credit)) = st.void_split_shown(landed, &self.shown()) {
+                if st.stater_key == self.x.a_key {
+                    x.b_margin += credit;
+                } else if st.stater_key == self.x.b_key {
+                    x.a_margin += credit;
+                }
+            }
+        }
+        self.with(x)
+    }
+
     /// What `KpfBiStateToken` is shown at `form`: the terms, the chain of the other legs and the token leg.
     pub fn form(&self) -> Vec<u8> {
         [self.terms(), self.x.legs_root().to_vec(), self.tl.bytes()].concat()

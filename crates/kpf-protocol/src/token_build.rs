@@ -185,6 +185,23 @@ pub fn token_liquidate(lib: &[u8; 32], position: &OLive<TokenPosition>, script: 
     Ok((token_state(lib, position, script, &st, &tk.said(), e.u, p)?, st, tk, e))
 }
 
+/// `KpfStmtVoid.void` of the token statement `obj` that landed outside its max delay, shown the token position `on` it
+/// binds (216 bytes, as any position of both margins: `TokenPosition::shown`), ended by `ender`
+/// (`thin_build::stated_void_shown`): late before its stater may state again, 0.1 KAS to the ender, a quarter of the
+/// rest of the stake into the other side's margin, the rest of the bond to the stater. Output 0 the token position again
+/// (returned: `TokenPosition::voided`, its token leg kept), output 1 the copy.
+pub fn token_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &TokenPosition, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, TokenPosition)> {
+    if on.hash() != obj.s.position {
+        return invalid("the token position shown is not the one the statement binds (its stater's time written)");
+    }
+    let b = crate::thin_build::stated_void_shown(lib, obj, &on.shown(), script, ender, p)?;
+    let after = on.voided(&obj.s, obj.daa);
+    if b.tx.outputs.first().map(|o| &o.script_public_key) != Some(&hash_spk(lib, &after.hash())) {
+        return invalid("the void writes a position that is not the token position again: refused");
+    }
+    Ok((b, after))
+}
+
 fn point_of_token(obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw) -> Result<()> {
     let c = &obj.s.st;
     if c.arg != tk.arg() || (c.kind != KIND_POSITION_LIQUIDATE && c.kind != KIND_POSITION_CLOSE) {
