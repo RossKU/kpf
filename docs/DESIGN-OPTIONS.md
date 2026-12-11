@@ -8,7 +8,8 @@ of `docs/GOAL.md`'s fifth item of work ("5. Options") on the forms as they stand
 margins in them, and of 249 bytes with a side behind its own reserve. Where it differs from `docs/DESIGN-PORTS-LIVE.md`
 section 1 (options O1 and O2, 8 December 2026), this page holds; section 1.2 says what changed and why. Sections 14 and
 15 list the findings of review R1 and R2 and where each fix is written; the sections above carry the fixes. The
-founder's rule stands: the whole of it is read once before any of it is built.
+founder's rule stands: the whole of it is read once before any of it is built. Step O0 (no script) was built the same
+day: "As built, O0", at the end, with the numbers above it did not reproduce as written.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -940,3 +941,83 @@ futures markets before O2.
 rather than its second (no exit until the last day table that holds the key retires), because the exit then needs to
 read no table. N3's day note keeps 1 KAS for good, as the first writing's did, so that each spend that would hold the
 table costs that coin; the review's figure of about 2.6 million KAS in thirty days is reproduced (c).
+
+## As built, O0 (12 December 2026)
+
+Built from `a27fc8f` by one builder: no script, no library or registry code, no token file changed; nothing run on a
+node. What section 10 lists for O0, and where it is:
+
+| Piece | Where |
+|---|---|
+| The series (2.2): its 228 bytes, its hash (the book's template), the payload an order of it carries (`kpf-series-1` and the bytes), what the tool and O1's match ask of it (a call or a put, K above nothing and below the limit, a limit of 10^14 or below, D a day of its market's hour), N_s, P, the premium's bound (L4), the leg a match writes | `kpf_protocol::options::Series` (`crates/kpf-protocol/src/options.rs`) |
+| A market's hour and days | `options::market_hour`, `is_day`, `next_day_of`, `days_between`; `exit_daa` and `DAY_TABLE_LIFE` |
+| The series' file | `kpf series create`, `series show`, `series check`, `series days` (`crates/kpf-cli/src/series_cmds.rs`); the file holds the 228 bytes and what they say, each field held to them when read |
+| The model of R and what reads it | `options::risk` (2.6, with L and U per leg against the side and a sompi a leg), `Position::line`, `liquidated`, `written` (W), `floor` (R2's greatest of R, W and the ask), `take_max`, `fee`, `restores`, `candidates` and `restoring_cuts` (the companion's search, M1), `least_step`, `whole_refused`, `stater_paid` (L5's cap), `bond` and `bond_base`, `writer_least` (L4), `statement_life` (T, L6), `price_refusal` (M2) |
+| The members' posts at their markets' hours | `kpf member run --answer --post-days [--day-daa N]` (`crates/kpf-cli/src/posts.rs`, the member's round): each grid time of the last 6,000 DAA that is a day of its market is asked of the member as a dispute asks it, its kept signature posted once within `--post-max`; a day its journal says it posted is not read at the node again |
+| A note of a day written by `KpfPriceWrite` as a stand-in, and how soon | `tools/options/day_note_probe.py`: in one `kpf shell`, from each day D the members' posts read every five seconds until they attest a price, then (`--write`) the note written from them (`price write --from-chain`); a line a day of when D was passed, each post seen and landed, the quorum and the note sent |
+| A log of each market's realized volatility (O3b's taker) | `tools/feed/volatility.py`: from a feed's `oracle.jsonl`, the log returns over the seconds between readings, a window's (a day by default) volatility a year, a day and a grid time, a line each `--every` seconds; `--grid` the market's own grid readings, `--sample S` a coarser sampling, `--follow S` beside a running feed |
+| Tests | `crates/kpf-protocol/tests/options_model.rs` (18), `crates/kpf-cli/tests/options_cli.rs` (2), `posts_cli.rs`'s `a_member_posts_its_markets_day_unasked` |
+
+**Left to O1, and why.** `order place --series` (an expiry before D less T, the holder's default cap of 1,500 bp) and
+`buy` and `sell --series`: an order of a series has no match before O1, and its rules are the match's. `book --series`
+from orders' payloads: no order of a series stands before O1 to read, and a payload is read by `registry sync`, the
+registry's code, which this step does not touch; the codec it reads is here (`Series::from_payload`). The committee of a
+series (2.2, S16): no committee of this build writes day tables and none can be told from its id, so `series create` and
+`series check` say so in one line and refuse nothing for it; the refusal is `order place --series`'s, with O1's committee.
+
+**Decided while building** (the page leaves each open; each is the model's, and O1's scripts are to read it so):
+
+1. **A market's hour** reads the id's first eight bytes as a script reads `int(byte[8])` (little-endian, the top bit the
+   sign), modulo 24 and not below nothing (a script adds 24 to a remainder below nothing). `--day-daa N`, a multiple of
+   2,400 (so that every hour of it is a grid time), is a shorter day of a measurement alone; a series' day is of 864,000.
+2. **The sompi a leg** (2.6, 1) is counted for every unended leg of a group, a held option on the worthless line too; so
+   the page's "nothing" is a sompi a leg, and every figure of 2.6's table is the model's less that.
+3. **W** is the maintenance's rate of each written option's N_s, rounded up, summed (not the rate of the sum).
+4. **The base**: the holder's cap of N_s is rounded up, as a counter margin is.
+5. **Near the day**: from D - T on (`t0 + T >= D`), a held option counts on the worthless line.
+6. **Groups** are runs of legs next to each other of one market and committee; an ended leg within a run does not break it
+   (it adds nothing); the one-price rules compare every pair, as M2 asks.
+7. **What the pot cannot pay** (as built) is taken off the lines' part alone; a step's line after the cut counts it as
+   before the cut, as `step_restores` counts what a side keeps whole.
+8. **The search's corners** are found on the line through the cut of none and the cut of all of the leg: where the
+   group's losses at L and at U are equal, where each is nothing, where the lines' part meets what the pot cannot pay,
+   where the fee meets its least and the whole's; the candidates are 1, n - 1 and the whole numbers either side of each
+   corner. `least_step` bisects below the least candidate that restores.
+9. **The stater's cap** is its due less its line after the cut at the step's rate (5.5 %); f is the least of its margin on
+   the cut, the room above a note's least and that, not below nothing; below a payment with the fee, minus the fee, as
+   built.
+
+**The page's (c) numbers** (each test names its section): reproduced to the page's decimals, every R of the model being
+the page's and a sompi a leg: 2.6's table whole (four positions, the gross, both lines); 3.3 (the writer's R at 4.5 %,
+the thresholds 10.9004/10.9005 and 11.0047/11.0048, the dues at the day, the gap at 12, the step at 11.1: least four, fee
+0.222, 3.778 against 3.663, 3.8335 against 4.2735, A paid 4.48 below 4.60); 3.4 and 0.3 (the covered call's 5 and 0.75,
+W 5.75, R 1.325 at the line's rate); M1's hedged side (2.475; 1.505 against 2.42; 1.78 against 5.445; 1.89 against 1.815,
+fee 0.11; cuts of two to seven restore); L5 (4.101 and 16.404 uncapped; capped 2.205 less two sompi, the sompi a leg of
+the stater's two legs); N1 (W 5.25, 9.75 taken at 9, R a sompi there, U 9.495); L4 (5.05, 6.05, 1.00, R 4.50); 2.6, 5
+(0 to 9.50; T 2,500 and 4,100); the bond (base 15, cap 15.75, 3 KAS; 5.25, 1.05; the deep call's 3,001.5 and 202.1);
+the review's rounding case (460 and 470 against 450 and 460, never below from 1,001 to 1,033; the first writing's
+440.9); the day's arithmetic (25,920,000; 25,926,000 at epochs of 3,000; 720 tables; 2,592,000 notes; the posts' 2.0 to
+3.9 and 9.9 to 19.7 KAS a year). **Not reproduced as written**:
+
+- **The break-even 0.935** (2.4, 5; S1; L-a) is 0.9346 with no fee; with the fee of 0.011 KAS a try that PORTS-LIVE's
+  0.833 and 0.986 count, it is **0.934**.
+- **The search on the review's hedged side** (2.7) finds cuts of **four, five and six** calls, not "two, four, five and
+  six": the corners there are the losses' equality and zeros at five, and the fee's least below one; two, the least
+  step, is found by the bisection below four. The whole is refused either way.
+- **The random runs' counts** are of the page's writer's draws, not reproducible as numbers. The model's own: R below the
+  worst loss of the move in 0 of 23,000 groups (20,000 at 10^6 to 10^10 sompi a unit on 401 prices and every strike and
+  its neighbours, 3,000 at 2,000 to 40,000 on every whole price); futures alone above the built rule in 5,000 of 5,000
+  books, by 4,558,144 sompi at the most (books of up to six million units: less than a sompi a unit and three a leg, the
+  bound the test holds), and with an opposite leg below it in 5,000 of 5,000; 4,000 sides below their line, 2,457 of
+  them restorable by a step, the search missing none and finding no cut that does not restore, the cuts that restore one
+  run in every leg.
+- The sizes, stacks and library figures (3.1, 7) are O1's: no script was written.
+
+**For the node** (run by the founder; nothing here was): members of a market, on its committee, run `kpf member run
+--answer --post-days --day-daa 7200 --submit ...` (a day of twelve minutes on testnet-10: five days an hour, each at the
+market's hour of it, `kpf series days --day-daa 7200` lists them); beside them `python tools/options/day_note_probe.py
+--kpf target/release/kpf --node URL --market M.json --lib GENESIS-tx.json --epoch-table T.json --out DIR --day-daa 7200
+--days 10 --write --funder KEY.json`; and `python tools/feed/volatility.py --log DIR/oracle.jsonl --grid --follow 600`
+beside each feed. What they measure is section 13's: how soon a quorum's posts land after a day, and how soon a note of
+it is written. On W3's 45 hours of XAG/KAS (`run/w3/feed`), the tool read 63.7 % a year at the grid of ten seconds, 70.5
+sampled at a minute and 67.6 at five: which sampling a taker reads is O3b's question.
