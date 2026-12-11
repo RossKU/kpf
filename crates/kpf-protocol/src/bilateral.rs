@@ -1303,6 +1303,35 @@ pub fn part_least_refusal(l: &XLeg, u: i64, x: i64, g_bps: i64) -> Option<&'stat
     part_least_refusal_w(worth(u, x, l.scale), worth(l.size, x, l.scale), g_bps)
 }
 
+/// `KpfBiAnswerWithdraw`'s measures of a side by the last row (`Bilateral::withdraw_lines`, review IR26-1): A's margin
+/// and gain, the side's due, what A's margin and gain leave the other side (`cut`), what the side keeps whole as its
+/// line counts it (`sx`), its line, and its notional.
+#[derive(Clone, Copy, Debug)]
+struct WithdrawLines {
+    am: i64,
+    due: i64,
+    cut: i64,
+    sx: i64,
+    line: i64,
+    worth: i64,
+}
+
+/// `KpfBiAnswerClose`'s measures of the side an end is of by the last row (`Bilateral::close_lines`, review IR26-1): the
+/// pot, A's and B's dues once what the pot cannot pay A (`owed`, only where A's margin and gain pass it) and what A's
+/// margin cannot pay B (`lack`, only where they are below nothing) are set aside, the side's due, its notional and what
+/// it keeps whole less that, the other side's, and the two lines at the maintenance less the tolerance.
+#[derive(Clone, Copy, Debug)]
+struct CloseLines {
+    pot: i64,
+    am: i64,
+    bm: i64,
+    mine: i64,
+    ws: i64,
+    es: i64,
+    lo: i64,
+    lo2: i64,
+}
+
 /// What a withdrawal cuts (docs/DESIGN-LAYOUT-W3.md, 3.1): where it names no leg (`skip` 0), `said`'s 91..99 is the cut
 /// leg's scale, 100..108 the leg k (1 to the rows) and 108..116 the cut u. A part's `PosWithdraw` carries them as the
 /// leaving leg's head and units with no market (`leave = Some((Head { scale, price_max: k, .. }, u))`), so that `said`
@@ -1666,8 +1695,8 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     if !(0..LATE_AGAIN).contains(&a.t.late_daa) {
         return Some("the max delay is out of range");
     }
-    if said.len() < 116 || (said.len() - 116) % 112 != 0 || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
-        return Some("what is said is not of the length and form of kinds 2 to 4");
+    if said.len() < 116 || (said.len() - 116) % 112 != 0 || said.len() > crate::thin::SAID_MAX || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+        return Some("what is said is not of the length and form of kinds 2 to 4 (a row a leg, six at the most: review IR26-5)");
     }
     let side = int8(&said[..8]);
     if side != SIDE_A && side != SIDE_B {
@@ -1997,7 +2026,9 @@ impl Bilateral {
 
     /// What `side` is due by the last row: `clamp(am + gain, 0, pot)`, B the rest.
     fn due_by(&self, side: i64, last: &Row) -> i64 {
-        let due_a = (self.a_margin + last.gain).clamp(0, self.pot());
+        // (In 128 bits: a gain a stater wrote never panics here (review IR26-1); the verdicts count it as the scripts do,
+        // `withdraw_lines` and `close_lines`.)
+        let due_a = (self.a_margin as i128 + last.gain as i128).clamp(0, self.pot() as i128) as i64;
         if side == SIDE_A {
             due_a
         } else {
@@ -2232,46 +2263,53 @@ impl Bilateral {
         if self.withdraw_end_fails(KIND_POSITION_WITHDRAW, tk, held) {
             return false;
         }
-        let Some(last) = tk.rows.last() else { return false };
-        let Some(key) = self.key_of(tk.side) else { return false };
-        let pot = self.pot();
-        let due = self.due_by(tk.side, last);
+        // (Review IR26-1: past the twin, only what the script computes, by the engine's arithmetic: no number of the
+        // stater's panics here, and the verdict is the script's.)
+        self.take_end_made(tk, stater_key, outs, held).unwrap_or(false)
+    }
+
+    fn take_end_made(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<bool> {
+        use engine::sub;
+        let Some(last) = tk.rows.last() else { return Some(false) };
+        let Some(key) = self.key_of(tk.side) else { return Some(false) };
+        let pot = engine::add(self.a_margin, self.b_margin)?;
         // (A part, docs/DESIGN-LAYOUT-W3.md 3.1: the floor on the notional that stays, the counter margins scaled; the
         // root the last row's second chain, which row k's answer holds to the cut leg; the amount may be nothing. A leg
         // out, docs/DESIGN-LEG-OUT.md 2: a part whose piece is leg k whole, of two rows or more, the count one less. A leg
         // beyond the rows is WRONG, its piece not read: review IR23-1.)
         let (k, u, sc) = tk.piece();
         if tk.skip < 0 || tk.skip > tk.rows.len() as i64 || (tk.skip > 0 && (tk.rows.len() < 2 || u == 0)) {
-            return false;
+            return Some(false);
         }
         if u != 0 && (k < 1 || k as usize > tk.rows.len() || sc <= 0) {
-            return false;
+            return Some(false);
         }
-        let Some(w) = tk.piece_worth_checked() else { return false };
+        let Some(w) = tk.piece_worth_checked() else { return Some(false) };
         let amount_bad = tk.amount < PAY_MIN && (tk.amount != 0 || u == 0);
         if last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || (key != *stater_key && u == 0) || amount_bad {
-            return false;
+            return Some(false);
         }
+        let m = self.withdraw_lines(tk.side, last)?;
         // (The floor once the trace is the position's, as the script reads the piece only then: review IR24-1.)
-        let floor = self.floor_cut(tk.side, last, w).min(due);
-        if due - tk.amount < floor {
-            return false;
+        let floor = self.floor_cut(tk.side, last, w).min(m.due);
+        if sub(m.due, tk.amount)? < floor {
+            return Some(false);
         }
         // The other side not left to be liquidated (`KpfBiAnswerWithdraw`; STEP2 16): its due, the pot less the withdrawer's, at or
         // above its maintenance less the tolerance with what it keeps whole, as a liquidation counts it. Nor the side
         // below its own (review IR16-1): a side the other side may liquidate does not withdraw, nor cut itself out of
-        // its liquidation by a part that takes nothing out.
-        if self.leaves_liquidated(tk.side, last) || self.below_line(tk.side, last) {
-            return false;
+        // its liquidation by a part that takes nothing out. (Review IR26-1: as the script counts them, `withdraw_lines`.)
+        if sub(pot, m.due)? < self.other_line(tk.side, last, &m)? || m.due < m.line {
+            return Some(false);
         }
-        let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
+        let (mut am, mut bm) = (m.am, sub(pot, m.am)?);
         if tk.side == SIDE_A {
-            am -= tk.amount;
+            am = sub(am, tk.amount)?;
         } else {
-            bm -= tk.amount;
+            bm = sub(bm, tk.amount)?;
         }
         if am < 0 || bm < 0 {
-            return false;
+            return Some(false);
         }
         // The next state by the last row's second chain (the script has no legs to rebuild; a cut is in it). Of a part,
         // the counter margins scaled; no second entry where the amount is nothing. Of a leg out, the count one less.
@@ -2284,26 +2322,54 @@ impl Bilateral {
         let mut paid = 0;
         if u != 0 {
             if last.wa <= 0 {
-                return false;
+                return Some(false);
             }
             (next.a_counter_margin, next.b_counter_margin) = self.cut_asks(last.wa, w);
-            paid = part_paid_within(next.margin_of(other), last.wa, w, next.a_margin + next.b_margin - NOTE_MIN);
+            paid = part_paid_within(next.margin_of(other), last.wa, w, sub(sub(pot, tk.amount)?, NOTE_MIN)?);
             if other == SIDE_A {
-                next.a_margin -= paid;
+                next.a_margin = sub(next.a_margin, paid)?;
             } else {
-                next.b_margin -= paid;
+                next.b_margin = sub(next.b_margin, paid)?;
             }
         }
         let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
-        let mut list = vec![Out { key: false, to: h, value: held - tk.amount - paid }];
+        let mut list = vec![Out { key: false, to: h, value: sub(sub(held, tk.amount)?, paid)? }];
         if tk.amount != 0 {
             list.push(Out { key: true, to: *stater_key, value: tk.amount });
         }
         if paid != 0 {
-            let Some(ko) = self.key_of(other) else { return false };
+            let Some(ko) = self.key_of(other) else { return Some(false) };
             list.push(Out { key: true, to: ko, value: paid });
         }
-        Outs::of(&list).is_some_and(|o| o == *outs)
+        Some(Outs::of(&list).is_some_and(|o| o == *outs))
+    }
+
+    /// `KpfBiAnswerWithdraw`'s measures of `side` by the last row `row` (review IR26-1: the script's own arithmetic, in
+    /// its order, each step by the engine's; `None` where one passes 64 bits, which the twin `withdraw_end_fails` finds
+    /// first): A's margin and gain, `side`'s due (A's between nothing and the pot, B's the pot less it), what A's margin
+    /// and gain leave the other side (`cut`), what the side keeps whole as its line counts it (`sx`) and its line. The
+    /// values are `line_at`'s; the arithmetic is the script's, which takes `cut` off what it keeps whole beside the pot.
+    fn withdraw_lines(&self, side: i64, row: &Row) -> Option<WithdrawLines> {
+        use engine::{add, rate_up, sub};
+        let pot = add(self.a_margin, self.b_margin)?;
+        let am = add(self.a_margin, row.gain)?;
+        let due_a = am.clamp(0, pot);
+        let due = if side == SIDE_A { due_a } else { sub(pot, due_a)? };
+        let cut = if side == SIDE_A { sub(sub(0, self.a_margin)?, row.gain)? } else { sub(add(self.a_margin, row.gain)?, pot)? };
+        let (worth, extra) = row.asked(side);
+        let lo = sub(self.t.mmr_bps, self.t.g_bps)?.max(0);
+        let sx = add(add(extra, pot)?, cut)?.min(extra).max(0);
+        let line = add(rate_up(worth, lo)?, sx)?;
+        Some(WithdrawLines { am, due, cut, sx, line, worth })
+    }
+
+    /// The other side's line by the last row `row`, as `KpfBiAnswerWithdraw` counts it of a withdrawal (`withdraw_lines`'
+    /// `cut` taken off what it keeps whole where it is something), by the engine's arithmetic.
+    fn other_line(&self, side: i64, row: &Row, m: &WithdrawLines) -> Option<i64> {
+        use engine::{add, rate_up, sub};
+        let (ow, ox) = row.asked(3 - side);
+        let ox = if m.cut > 0 { sub(ox, m.cut)? } else { ox }.max(0);
+        add(rate_up(ow, sub(self.t.mmr_bps, self.t.g_bps)?.max(0))?, ox)
     }
 
     /// `KpfBiAnswerWithdraw` of a step (kind 3 that names no leg and cuts one; docs/DESIGN-LAYOUT-W3.md, 2.3): whether its
@@ -2316,51 +2382,67 @@ impl Bilateral {
         if self.withdraw_end_fails(KIND_POSITION_LIQUIDATE, tk, held) {
             return false;
         }
-        let Some(last) = tk.rows.last() else { return false };
+        // (Review IR26-1: past the twin, only what the script computes, by the engine's arithmetic.)
+        self.step_end_made(tk, stater_key, outs, held).unwrap_or(false)
+    }
+
+    fn step_end_made(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<bool> {
+        use engine::{add, rate_down, rate_up, sub};
+        let Some(last) = tk.rows.last() else { return Some(false) };
         let (u, k, side) = (tk.cut(), tk.cut_k(), tk.side);
         if (side != SIDE_A && side != SIDE_B) || u == 0 || tk.skip != 0 || k < 1 || k as usize > tk.rows.len() || tk.cut_scale() <= 0 {
-            return false;
+            return Some(false);
         }
-        if last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < self.pot() || self.key_of(3 - side) != Some(*stater_key) {
-            return false;
+        let pot = add(self.a_margin, self.b_margin)?;
+        if last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || self.key_of(3 - side) != Some(*stater_key) {
+            return Some(false);
         }
-        let (due, ws, e) = self.line_parts(side, last);
-        if due >= rate_up(ws, (self.t.mmr_bps - self.t.g_bps).max(0)) + e {
-            return false;
+        let m = self.withdraw_lines(side, last)?;
+        if m.due >= m.line {
+            return Some(false);
         }
-        let (x, sc, wk) = (tk.rows[k as usize - 1].a, tk.cut_scale(), last.wa.max(last.wb));
-        let (Some(wu), Some(wv)) = (worth_checked(u, x, sc), u.checked_sub(1).and_then(|v| worth_checked(v, x, sc))) else { return false };
-        if tk.amount != step_fee(wu, wk, self.t.liq_fee_bps, STEP_FEE_MIN) || !step_restores(due, ws, e, wu, wk, &self.t, STEP_FEE_MIN) || step_restores(due, ws, e, wv, wk, &self.t, STEP_FEE_MIN) {
-            return false;
+        let (x, sc) = (tk.rows[k as usize - 1].a, tk.cut_scale());
+        let (Some(wu), Some(wv)) = (worth_checked(u, x, sc), u.checked_sub(1).and_then(|v| worth_checked(v, x, sc))) else { return Some(false) };
+        // (`step_fee` and `step_restores` as the script computes them: the fee of the piece at u and at u - 1, FEE_MIN at
+        // the least and the whole's at the most; the side's due less it against the maintenance and the tolerance of its
+        // notional less the piece, with what it keeps whole as its line counts it.)
+        let (liq, hi) = (self.t.liq_fee_bps, add(self.t.mmr_bps, self.t.g_bps)?);
+        let whole = rate_down(last.wa.max(last.wb), liq)?;
+        let fee_of = |w: i64| -> Option<i64> { Some(rate_down(w, liq)?.max(STEP_FEE_MIN).min(whole)) };
+        let restores = |w: i64, f: i64| -> Option<bool> { Some(sub(m.due, f)? >= add(rate_up(sub(m.worth, w)?, hi)?, m.sx)?) };
+        let (f1, f0) = (fee_of(wu)?, fee_of(wv)?);
+        if tk.amount != f1 || !restores(wu, f1)? || restores(wv, f0)? {
+            return Some(false);
         }
-        let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
+        let (mut am, mut bm) = (m.am, sub(pot, m.am)?);
         if side == SIDE_A {
-            am -= tk.amount;
+            am = sub(am, tk.amount)?;
         } else {
-            bm -= tk.amount;
+            bm = sub(bm, tk.amount)?;
         }
         if am < 0 || bm < 0 || last.wa <= 0 {
-            return false;
+            return Some(false);
         }
         // (The next state by the last row's second chain, as `take_end_right`: the script has no legs to rebuild.)
         let mut next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() };
         let other = 3 - side;
         (next.a_counter_margin, next.b_counter_margin) = self.cut_asks(last.wa, wu);
-        let f = step_paid(next.margin_of(other), last.wa, wu, am + bm - NOTE_MIN, tk.amount);
+        let f = step_paid(next.margin_of(other), last.wa, wu, sub(sub(pot, tk.amount)?, NOTE_MIN)?, tk.amount);
         let t = step_time(self.stated_t0(other), self.t.late_daa, self.dispute_period);
         if other == SIDE_A {
-            next.a_margin -= f;
+            next.a_margin = sub(next.a_margin, f)?;
             next.a_cooldown = t;
         } else {
-            next.b_margin -= f;
+            next.b_margin = sub(next.b_margin, f)?;
             next.b_cooldown = t;
         }
         let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
-        let mut list = vec![Out { key: false, to: h, value: held - tk.amount - f }];
-        if f + tk.amount != 0 {
-            list.push(Out { key: true, to: *stater_key, value: f + tk.amount });
+        let mut list = vec![Out { key: false, to: h, value: sub(sub(held, tk.amount)?, f)? }];
+        let fp = add(f, tk.amount)?;
+        if fp != 0 {
+            list.push(Out { key: true, to: *stater_key, value: fp });
         }
-        Outs::of(&list).is_some_and(|o| o == *outs)
+        Some(Outs::of(&list).is_some_and(|o| o == *outs))
     }
 
     /// Whether `KpfBiAnswerWithdraw` fails on the end of a withdrawal or a step (`kind` 2 or 3) whatever verdict it is
@@ -2625,13 +2707,56 @@ impl Bilateral {
     /// any leg that restores by two sompi or more makes this one restore.
     pub fn whole_refused(&self, side: i64, rows: &[Row]) -> bool {
         let Some(last) = rows.last() else { return false };
-        let wk = last.wa.max(last.wb);
-        let (w, _) = deepest_step_at(&self.legs, rows);
-        if w <= 0 || rate_down(wk, self.t.liq_fee_bps) <= STEP_FEE_MIN {
-            return false;
+        self.close_lines(side, last).and_then(|c| self.whole_refused_by(rows, &c)).unwrap_or(false)
+    }
+
+    /// `whole_refused` by `KpfBiAnswerClose`'s measures `c` of the side (review IR26-1: the script's arithmetic, each step
+    /// by the engine's, `None` where one passes 64 bits): `wd` the most a leg's deepest step is worth at its row's price;
+    /// where it is something and the whole's fee above FEE_MIN, the side's due less the step's fee (its liquidation rate,
+    /// FEE_MIN at the least and the whole's at the most) against the maintenance and the tolerance of its notional less
+    /// `wd` (nothing at the least), with what it keeps whole.
+    fn whole_refused_by(&self, rows: &[Row], c: &CloseLines) -> Option<bool> {
+        use engine::{add, rate_down, rate_up, sub};
+        let last = rows.last()?;
+        let liq = self.t.liq_fee_bps;
+        let mut wd = 0;
+        for (i, l) in self.legs.iter().take(BILATERAL_LEGS_MAX).enumerate() {
+            if let Some(r) = rows.get(i) {
+                wd = wd.max(engine::worth(sub(l.size, 1)?, r.a, l.scale)?);
+            }
         }
-        let (due, ws, e) = self.line_parts(side, last);
-        due - step_fee(w, wk, self.t.liq_fee_bps, STEP_FEE_MIN) >= rate_up((ws - w).max(0), self.t.mmr_bps + self.t.g_bps) + e
+        let whole = rate_down(last.wa.max(last.wb), liq)?;
+        if wd <= 0 || whole <= STEP_FEE_MIN {
+            return Some(false);
+        }
+        let f1 = rate_down(wd, liq)?.max(STEP_FEE_MIN).min(whole);
+        let w1 = sub(c.ws, wd)?.max(0);
+        Some(sub(c.mine, f1)? >= add(rate_up(w1, add(self.t.mmr_bps, self.t.g_bps)?)?, c.es)?)
+    }
+
+    /// `KpfBiAnswerClose`'s measures of `side` by the last row `row` (review IR26-1: the script's own arithmetic, in its
+    /// order, each step by the engine's; `None` where one passes 64 bits, which the twin `close_end_fails` finds first).
+    fn close_lines(&self, side: i64, row: &Row) -> Option<CloseLines> {
+        use engine::{add, rate_up, sub};
+        let pot = add(self.a_margin, self.b_margin)?;
+        let mut am = add(self.a_margin, row.gain)?;
+        let (mut owed, mut lack) = (0, 0);
+        if am > pot {
+            owed = sub(am, pot)?;
+            am = pot;
+        }
+        if am < 0 {
+            lack = sub(0, am)?;
+            am = 0;
+        }
+        let bm = sub(pot, am)?;
+        let ((ws, es), (wo, eo)) = (row.asked(side), row.asked(3 - side));
+        let (mine, es, eo) = if side == SIDE_A { (am, sub(es, owed)?, sub(eo, lack)?) } else { (bm, sub(es, lack)?, sub(eo, owed)?) };
+        let (es, eo) = (es.max(0), eo.max(0));
+        let rate = sub(self.t.mmr_bps, self.t.g_bps)?.max(0);
+        let lo = add(rate_up(ws, rate)?, es)?;
+        let lo2 = add(rate_up(wo, rate)?, eo)?;
+        Some(CloseLines { pot, am, bm, mine, ws, es, lo, lo2 })
     }
 
     /// The position once a step `tk` stated at `t0` is applied (`self` the position it binds): `step_outs_of`'s first
@@ -2678,12 +2803,14 @@ impl Bilateral {
 
     /// `side`'s due, its notional and what it keeps whole, as a liquidation counts them by this last row (`line_at`):
     /// what it keeps whole less what the pot (where it is A) or A's margin (where it is B) could not pay it.
+    /// (The tool's, of the prices it states. A verdict counts these as its script does, `withdraw_lines` and
+    /// `close_lines`: review IR26-1. In 128 bits here, so that a number a stater wrote never panics.)
     pub fn line_parts(&self, side: i64, last: &Row) -> (i64, i64, i64) {
-        let pot = self.pot();
-        let raw = self.a_margin + last.gain;
+        let pot = self.pot() as i128;
+        let raw = self.a_margin as i128 + last.gain as i128;
         let (w, e) = last.asked(side);
         let unpaid = if side == SIDE_A { raw - pot } else { -raw };
-        let e = if unpaid > 0 { e - unpaid } else { e }.max(0);
+        let e = if unpaid > 0 { e as i128 - unpaid } else { e as i128 }.clamp(0, i64::MAX as i128) as i64;
         (self.due_by(side, last), w, e)
     }
 
@@ -2706,13 +2833,9 @@ impl Bilateral {
 
     /// `side`'s due by this last row and its line (`below_line`): what a liquidation of it compares.
     pub fn line_at(&self, side: i64, last: &Row) -> (i64, i64) {
-        let pot = self.pot();
-        let raw = self.a_margin + last.gain;
-        let (w, e) = last.asked(side);
-        let unpaid = if side == SIDE_A { raw - pot } else { -raw };
-        let e = if unpaid > 0 { e - unpaid } else { e }.max(0);
+        let (due, w, e) = self.line_parts(side, last);
         let rate_lo = (self.t.mmr_bps - self.t.g_bps).max(0);
-        (self.due_by(side, last), rate_up(w, rate_lo) + e)
+        (due, engine::rate_up(w, rate_lo).map_or(i64::MAX, |l| l.saturating_add(e)))
     }
 
     /// What a part of `u` units freed of `side`'s margin on this position, the one after the part (its leg of `n - u`
@@ -2771,33 +2894,25 @@ impl Bilateral {
         if (side != SIDE_A && side != SIDE_B) || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != rows.len() as i64 || skip != named {
             return None;
         }
-        let wk = last.wa.max(last.wb);
         let other = 3 - side;
-        let ((ws, es), (wo, eo)) = (last.asked(side), last.asked(other));
-        let pot = self.pot();
-        let raw = self.a_margin + last.gain;
-        let owed = (raw - pot).max(0);
-        let lack = (-raw).max(0);
-        let mut am = raw.clamp(0, pot);
-        let mut bm = pot - am;
-        let mine = if side == SIDE_A { am } else { bm };
-        let (es, eo) = if side == SIDE_A { ((es - owed).max(0), (eo - lack).max(0)) } else { ((es - lack).max(0), (eo - owed).max(0)) };
-        let rate_lo = (self.t.mmr_bps - self.t.g_bps).max(0);
-        let lo = rate_up(ws, rate_lo) + es;
-        let lo_other = rate_up(wo, rate_lo) + eo;
+        // (Review IR26-1: as `KpfBiAnswerClose` computes it, by the engine's arithmetic (`close_lines`): what the pot cannot
+        // pay A only where A's margin and gain pass it, what A's margin cannot pay B only where they are below nothing. A
+        // number past 64 bits fails the script, and the twin `close_end_fails` first: `None`, no end, never a panic.)
+        let c = self.close_lines(side, last)?;
+        let (pot, mut am, mut bm, mine) = (c.pot, c.am, c.bm, c.mine);
         let fee = match kind {
             KIND_POSITION_LIQUIDATE => {
-                if self.key_of(other) != Some(*stater_key) || mine >= lo {
+                if self.key_of(other) != Some(*stater_key) || mine >= c.lo {
                     return None;
                 }
-                if self.whole_refused(side, rows) {
+                if self.whole_refused_by(rows, &c)? {
                     return None;
                 }
-                rate_down(wk, self.t.liq_fee_bps).min(mine)
+                engine::rate_down(last.wa.max(last.wb), self.t.liq_fee_bps)?.min(mine)
             }
             KIND_POSITION_CLOSE => {
                 // (Any key's: the side's own, or another's through its exit note, which `KpfBiState` alone takes.)
-                if mine < rate_up(ws, self.t.mmr_bps + self.t.g_bps) + es && pot - mine >= lo_other {
+                if mine < engine::add(engine::rate_up(c.ws, engine::add(self.t.mmr_bps, self.t.g_bps)?)?, c.es)? && engine::sub(pot, mine)? >= c.lo2 {
                     return None;
                 }
                 0
@@ -4228,6 +4343,21 @@ pub fn fee_row_after_cut(before: &Row, l: &XLeg, f: Option<&HoldingFee>, a: i64,
     Row { a, gain: before.gain + (d + f.a_gain(l, t0)), wa: before.wa + w, wb: before.wb + w, ea: before.ea, eb: before.eb, tk: 0, g: blake2b(&[&before.g[..], &fee_leg_bytes(l, Some(f))].concat()), h }
 }
 
+/// `fee_row_after_cut` of a row before that a stater wrote (review IR26-1), as `KpfBiAnswerRowHoldingFee` computes it:
+/// each sum the row before's plus the leg's, the cut leg's units `size - u`; `None` where one passes 64 bits, which fails
+/// the script whatever verdict it is given.
+#[allow(clippy::too_many_arguments)]
+pub fn fee_row_after_cut_checked(before: &Row, l: &XLeg, f: Option<&HoldingFee>, a: i64, left_out: bool, u: i64, t0: i64) -> Option<Row> {
+    let Some(f) = f else { return crate::thin::row_after_cut_checked(before, l, a, left_out, u) };
+    let (w, we) = (l.worth(a), l.worth(l.entry));
+    let d = if l.dir == LONG { w - we } else { we - w };
+    let (_, next) = f.paid_to(l, t0);
+    let (gain, wa, wb) = (engine::add(before.gain, d + f.a_gain(l, t0))?, engine::add(before.wa, w)?, engine::add(before.wb, w)?);
+    let left = engine::sub(l.size, u)?;
+    let h = if left_out { before.h } else { blake2b(&[&before.h[..], &fee_leg_bytes(&XLeg { entry: a, size: left, ..*l }, Some(&next))].concat()) };
+    Some(Row { a, gain, wa, wb, ea: before.ea, eb: before.eb, tk: 0, g: blake2b(&[&before.g[..], &fee_leg_bytes(l, Some(f))].concat()), h })
+}
+
 /// `KpfBiAnswerRowHoldingFee`'s verdict of the row `row` of a statement of the time `t0`, opened by the chain `prev` and
 /// the leg `l` with the fee `f`: `None` where they do not open the row's chain (the script takes neither verdict). A
 /// row that carries the seed of every chain is wrong (`KpfStmtAnswerRow` answers it so, with no leg). The row is right
@@ -4249,12 +4379,14 @@ pub fn fee_row_judged_cut(prev: &[u8; 32], l: &XLeg, f: &HoldingFee, before: &Ro
         return None;
     }
     let said = leave.is_none_or(|(head, units)| head == crate::reserve::Head::of(l) && units == crate::reserve::units_of(l));
-    let u = match cut {
-        None => 0,
-        Some((sc, u)) if sc == l.scale && u > 0 && u < l.size => u,
-        Some(_) => return Some(false),
-    };
-    Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && fee_leg_ok(l, f) && said && *row == fee_row_after_cut(before, l, Some(f), row.a, leave.is_some(), u, t0))
+    if !(*prev == before.g && row.a > 0 && row.a <= l.price_max && fee_leg_ok(l, f) && said) {
+        return Some(false);
+    }
+    // (Review IR26-1: in the script's order, the sums and the cut leg's units past 64 bits failing it (`None`), the cut's
+    // bounds judged after them.)
+    let after = fee_row_after_cut_checked(before, l, Some(f), row.a, leave.is_some(), cut.map(|(_, u)| u).unwrap_or(0), t0)?;
+    let cut_ok = cut.is_none_or(|(sc, u)| sc == l.scale && u > 0 && u < l.size);
+    Some(cut_ok && *row == after)
 }
 
 /// The unit's fee a day of a leg whose fee is `k` (hundredths of a basis point of the match's price a unit a day, signed:

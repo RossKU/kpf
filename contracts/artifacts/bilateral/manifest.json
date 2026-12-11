@@ -94,10 +94,10 @@
     },
     "KpfBiState": {
       "artifact": "KpfBiState.json",
-      "artifact_sha256": "afe375d59a214c6af095d0198d654b51a553fd62f26cb061add09471eeb0919c",
-      "script_len": 4068,
+      "artifact_sha256": "2f1d0a278de80b74cb53b960df327b648384b7c34cadbe364977b0f48f0c2ea7",
+      "script_len": 4081,
       "source": "contracts/KpfBiState.sil",
-      "source_sha256": "50b0da5e02fcda1d48bcc018630ffd4a10008bbbace2dabec7439d5da30a9190"
+      "source_sha256": "7e913b47460f35c1ef5c2c1108945f8bf8dec11c5c5101e014f7cf3d3135c97b"
     },
     "KpfOfferPlaceBilateral": {
       "artifact": "KpfOfferPlaceBilateral.json",

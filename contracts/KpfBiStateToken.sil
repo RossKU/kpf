@@ -35,6 +35,9 @@ contract KpfBiStateToken(int init_version) {
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
+    // The most a statement says. Its 116 bytes and a row for each of six
+    // legs, the most a position holds. An end's answer carries it.
+    int constant SAID_MAX = 788;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
     int constant NOTE_TAG = 12;
@@ -190,9 +193,11 @@ contract KpfBiStateToken(int init_version) {
 
         // What is stated. The side, the amount and the leg left out, 8 bytes
         // each, then the leg's market as a leg has it and B's units, then
-        // rows of 112 bytes. The side is 1 or 2. An end cuts nothing.
+        // rows of 112 bytes, six at the most. The side is 1 or 2. An end cuts
+        // nothing.
         require(said.length >= 116);
         require((said.length - 116) % 112 == 0);
+        require(said.length <= SAID_MAX);
         require(said.slice(24, 25) == byte[](0x20));
         require(said.slice(57, 58) == byte[](0x20));
         require(said.slice(90, 91) == byte[](0x08));

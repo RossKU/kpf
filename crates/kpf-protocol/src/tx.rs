@@ -51,6 +51,9 @@ pub const STORAGE_MASS_PARAMETER: u64 = 1_000_000_000_000;
 pub const BLOCK_COMPUTE_LIMIT: u64 = 500_000;
 pub const BLOCK_STORAGE_LIMIT: u64 = 500_000;
 pub const BLOCK_TRANSIENT_LIMIT: u64 = 1_000_000;
+/// The most mass of each kind (compute, transient, storage) a node relays a transaction of (its standard): every
+/// transaction of the project is held under it.
+pub const STANDARD_MASS_MAX: u64 = 100_000;
 /// Smallest plain output whose storage mass alone fits a block (0.02 KAS).
 pub const DUST_OUTPUT_MIN: u64 = 2_000_000;
 /// Script units charged per signature operation.
@@ -407,6 +410,11 @@ pub struct MassReport {
 impl MassReport {
     pub fn within_block_limits(&self) -> bool {
         self.compute <= BLOCK_COMPUTE_LIMIT && self.storage <= BLOCK_STORAGE_LIMIT && self.transient <= BLOCK_TRANSIENT_LIMIT
+    }
+
+    /// Whether a node relays it (`STANDARD_MASS_MAX`): its compute, transient and storage masses each within it.
+    pub fn within_standard(&self) -> bool {
+        self.compute <= STANDARD_MASS_MAX && self.transient <= STANDARD_MASS_MAX && self.storage <= STANDARD_MASS_MAX
     }
 }
 

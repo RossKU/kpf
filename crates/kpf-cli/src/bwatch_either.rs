@@ -698,8 +698,8 @@ pub(super) fn named_reserve(o: &BilateralObj, sids: &HashSet<[u8; 32]>) -> bool 
 
 /// The first point of `st` on `on` that the loop judges wrong (3.3): an end or a row judged exactly; a price only where
 /// it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
-fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
-    super::unpanicked(|| judged_at(w, on, st, tk)).map_err(|x| super::judging_failed(&x)).and_then(|v| v)
+fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, super::Unjudged> {
+    super::unjudged(super::unpanicked(|| judged_at(w, on, st, tk)))
 }
 
 fn judged_at(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
@@ -800,8 +800,23 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Either, st: &Statement
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
     let built = if pt == 0 { end_answer_built(w, node, &lib, &obj, on, tk, coin) } else { row_answer_built(w, node, &lib, &obj, on, tk, pt, coin) };
+    // (Review IR26-5: and within a node's standard masses once signed, as `super::answer_first`: an end's answer that
+    // passes them has the first wrong row disputed instead, where its answer is WRONG within them; else nothing.)
+    let heavy = |b: &kpf_protocol::oracle_build::OBuilt| super::over_standard(w, b);
     let why = match built {
-        Ok((_, false, _)) => return Ok(pt),
+        Ok((b, false, _)) => match heavy(&b) {
+            None => return Ok(pt),
+            Some(x) if pt == 0 => {
+                if let Some(r) = on.wrong_row(st.kind, tk, &st.stater_key, st.t0) {
+                    if matches!(row_answer_built(w, node, &lib, &obj, on, tk, r, coin), Ok((b, false, _)) if heavy(&b).is_none()) {
+                        println!("its end's answer {x}: its row {} is disputed instead, answered WRONG within them", (r + 1) / 2);
+                        return Ok(r);
+                    }
+                }
+                return Err(format!("its end is judged wrong and its answer {x}, and no row of it is answered WRONG within them: not disputed (the loop sends no dispute it cannot answer); a human reads the statement and disputes by hand by DAA {}", st.last_dispute()));
+            }
+            Some(x) => format!("its answer {x}"),
+        },
         Ok(_) => "its answer is RIGHT".to_string(),
         Err(x) => format!("its answer is not built: {x}"),
     };
@@ -853,17 +868,21 @@ fn answer_row(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn row_answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, at: i64, coin: &KeyUtxo) -> R<(kpf_protocol::oracle_build::OBuilt, bool, &'static str)> {
     let i = ((at + 1) / 2) as usize;
-    if at < 1 || at % 2 != 1 || i > on.x.legs.len() || i > tk.rows.len() {
-        return Err(format!("the point {at} is no row of the statement (a row is the point 2i - 1 of a leg i)"));
+    if at < 1 || at % 2 != 1 || i > tk.rows.len() {
+        return Err(format!("the point {at} is no row of the statement (a row is the point 2i - 1 of a row i of its trace)"));
     }
-    if on.x.fee_of(i - 1).is_some() {
+    // (Review IR26-4: a row is opened by the position's chain that hashes to it, whatever its place, as the 183 loop
+    // opens one (`bilateral_cmds::opening_bilateral`): `wrong_row` names the row after a row of another chain, which in a
+    // trace of more rows than legs stands at another place than its leg's.)
+    let g = tk.rows[i - 1].g;
+    let (prev, leg, fee) = crate::bilateral_cmds::opening_bilateral(&on.x, &g).ok_or("the row carries a chain none of the position's: answer the row after it, or the end")?;
+    if fee.is_some() {
         let s = script(w, lib, "KpfBiAnswerRowHoldingFee", node)?;
         let (b, r) = eb::answer_row_fee_behind(lib, obj, on, tk, at, &s, w.funder, payer(w, coin), None).map_err(e)?;
         return Ok((b, r, "KpfBiAnswerRowHoldingFee"));
     }
     let s = script(w, lib, "KpfStmtAnswerRow", node)?;
-    let prev = on.x.chain_before(i - 1);
-    let (b, r) = kpf_protocol::thin_build::answer_row_at(lib, obj, tk, at, &prev, &on.x.legs[i - 1], &s, w.funder, payer(w, coin), None).map_err(e)?;
+    let (b, r) = kpf_protocol::thin_build::answer_row_at(lib, obj, tk, at, &prev, &leg, &s, w.funder, payer(w, coin), None).map_err(e)?;
     Ok((b, r, "KpfStmtAnswerRow"))
 }
 
@@ -1071,6 +1090,16 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                                 println!("a mark by side {} of DAA {} on {}: once applied it moves the leg's entry{} and ends the exit ticket of side {} on this position and any offer or bid bound to its legs (docs/DESIGN-EXIT-ONE.md 2.2); a ticket is renewed by its side's own key (this loop's job exits renews it where it holds that key; a delegate never renews: review IR15-4)", side_word(stater_of(st.kind, tk.side)), st.t0, en.path, if on.x.fee_of(0).is_some() { " and its fee's clock" } else { "" }, mine.join(" and "));
                             }
                         }
+                        // (Review IR26-1: a statement whose judging failed is never applied by the loop.)
+                        Err(x) if x.failed => {
+                            super::failed_kept(&x, &en.path, st, key.clone(), wrong, alarms);
+                            if !state.wrong.iter().any(|(s, _)| *s == key) {
+                                state.wrong.push((key.clone(), x.why.clone()));
+                            }
+                            if now + RETRY_DAA < st.last_dispute() {
+                                retry.push((now + RETRY_DAA) as u64);
+                            }
+                        }
                         Err(x) => {
                             alarms.push(format!("{} on your position with a side behind ({}): {x}", kind_word(st.kind), en.path));
                             if now + RETRY_DAA < st.last_dispute() {
@@ -1205,6 +1234,13 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     }
                     continue;
                 }
+                // (Review IR26-1: a statement whose judging failed has no verdict: none of its ends or rows is answered.)
+                if let Err(x) = &verdict {
+                    if x.failed {
+                        alarms.push(format!("a disputed statement on your position with a side behind ({}): {x}; its point {} is not answered by the loop, and lapses unanswered by DAA {}", en.path, q.point, landed as i64 + q.lapse_age()));
+                        continue;
+                    }
+                }
                 // ---- 2, 3, 4 on a row (review IR1-2 b): judged exactly, answered WRONG where wrong and not the loop's
                 // own, RIGHT where the dispute is not the loop's own and the statement its funder's or right whole
                 // (item 9).
@@ -1242,7 +1278,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     }
                     continue;
                 }
-                let right = on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held);
+                let Ok(right) = super::unpanicked(|| on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held)) else { continue };
                 if allow(right) {
                     if right && !mine {
                         println!("a right end of the other side's is disputed by {} ({}): answered RIGHT (item 9)", if q.disputer == st.stater_key { "its own key, which holds the position off" } else { "another key" }, en.path);
@@ -2495,6 +2531,66 @@ mod tests {
         assert_eq!((right, name), (false, "KpfBiAnswerCloseBehind"));
         let asg = ab.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "point 0 answered WRONG, taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review IR26-4: a row named at another place than its leg's is opened by its own chain. B's close of B on a position
+    /// of one leg behind a reserve, its trace two rows: a row made of a leg of B's own, then the trace's row (the root).
+    /// The chain check names the second row, which the position's chain opens with the seed and leg 1, and which is wrong
+    /// by it (its row before is not that chain's). Before, the loop opened row i by its place, leg i: a row past the legs
+    /// was "no row of the statement", and a dead end's dispute of it went to point 0, which lapsed. Now its answer is built
+    /// WRONG and taken by the engine; the end itself is WRONG at point 0 (its count is not the rows').
+    #[test]
+    fn ir26_4_a_row_is_opened_by_its_chain() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
+        let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, 10 * 100_000_000, P10).expect("a match").position;
+        let id = Hash::from_bytes([0x86; 32]);
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(610), daa: 6_000 };
+        let (right, tk, e) = x.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, p_on.value as i64).expect("a close");
+        let own = kpf_protocol::cross::XLeg { market: [0x77; 32], committee: [0x7b; 32], ..x.x.legs[0] };
+        let made = kpf_protocol::thin::row_after(&kpf_protocol::thin::Row::ZERO, &own, P10, false);
+        let tk = PosWithdraw { rows: vec![made, tk.rows[0]], ..tk };
+        let st = Statement { arg: tk.arg(), ..right };
+        let bt = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), e.note.side, e.note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        let sg = bt.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the close of two rows");
+        let on = x.bound_by(KIND_POSITION_CLOSE, SIDE_B, T0, &xk(&b));
+        assert_eq!(on.wrong_row(KIND_POSITION_CLOSE, &tk, &xk(&b), T0), Some(3), "the chain check names row 2, past the one leg");
+        let dir = std::env::temp_dir().join(format!("kpf-bwatch-either-ir26-4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
+        assert_eq!(pt, 0, "its end WRONG: {why}");
+        for n in ["KpfStmtDisputePoint", "KpfBiAnswerCloseBehind", "KpfStmtAnswerRow"] {
+            w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), script(n)));
+        }
+        let o = &sg.tx.outputs[0];
+        let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: (T0 + 10) as u64 };
+        let (db, q) = tb::bilateral_point(&lib, &stmt, &script("KpfStmtDisputePoint"), xk(&f), 3, payer(xk(&f), &[coin(xk(&f), 4)])).expect("a dispute of row 2");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute is taken");
+        let o = &ds.tx.outputs[0];
+        let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: (T0 + 20) as u64 };
+        let mut node: N = None;
+        let (ab, right, name) = row_answer_built(&w, &mut node, &lib, &obj, &on, &tk, 3, &coin(xk(&f), 5)).expect("row 2's answer built, opened by its chain");
+        assert_eq!((right, name), (false, "KpfStmtAnswerRow"));
+        let asg = ab.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "row 2 answered WRONG, taken");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

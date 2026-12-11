@@ -1234,21 +1234,65 @@ fn readings_at(w: &Watch, legs: &[kpf_protocol::cross::XLeg], k: usize) -> R<Opt
 /// The first point of `st` on `on` that the loop judges wrong (3.3): an end or a row judged exactly; a price only
 /// where it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 /// `Err`: why it cannot judge a price (no log, no reading), where nothing exact is wrong.
-fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
-    unpanicked(|| judged_at(w, on, st, tk)).map_err(|x| judging_failed(&x)).and_then(|v| v)
+fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, Unjudged> {
+    unjudged(unpanicked(|| judged_at(w, on, st, tk)))
+}
+
+/// Why the loop holds no verdict of a statement: its judging failed (`failed`: a panic caught, a number of the stater's
+/// the model does not count), or a price is not judged yet (no log, no reading), nothing exact being wrong before it.
+/// Review IR26-1: a statement whose judging failed is never applied by the loop (it is written among what the round
+/// judged wrong, `wrong`), nor disputed (no verdict, no answer: the loop sends no dispute it cannot answer WRONG); it is
+/// said in an alarm with its last time to dispute by hand.
+#[derive(Clone, Debug)]
+pub(crate) struct Unjudged {
+    pub(crate) why: String,
+    pub(crate) failed: bool,
+}
+
+impl std::fmt::Display for Unjudged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+/// A judging's result under `unpanicked`: a panic is `Unjudged` failed (`judging_failed`), a price not judged yet not.
+pub(crate) fn unjudged<T>(r: Result<Result<T, String>, String>) -> Result<T, Unjudged> {
+    match r {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(why)) => Err(Unjudged { why, failed: false }),
+        Err(x) => Err(Unjudged { why: judging_failed(&x), failed: true }),
+    }
 }
 
 /// What the loop says of a statement whose judging panicked (`unpanicked`).
 pub(crate) fn judging_failed(why: &str) -> String {
-    format!("its judging failed ({why}): it is not disputed this round, and is judged again later")
+    format!("its judging failed ({why}): it is not disputed, and the loop never applies it (review IR26-1); it is judged again later")
+}
+
+/// Review IR26-1: what the round writes of a statement whose judging failed, among what it judged wrong (`wrong`), so
+/// that no keep job applies it; and its alarm, the last time to dispute it by hand.
+pub(crate) fn failed_kept(x: &Unjudged, path: &str, st: &Statement, key: String, wrong: &mut HashMap<String, (String, String)>, alarms: &mut Vec<String>) {
+    alarms.push(format!("{} ({path}): {x}. Read it, and dispute it by hand by DAA {} (`statement dispute`), or apply it by hand where you judge it right (`statement apply`)", kind_word(st.kind), st.last_dispute()));
+    wrong.insert(key, (x.why.clone(), "not disputed: its judging failed, and the loop does not apply it".to_string()));
+}
+
+/// Review IR26-5: where the answer `b` would pass a node's standard masses once signed (`tx::STANDARD_MASS_MAX`: its
+/// compute, transient or storage mass above it), what it weighs; `None` where it is within them. Signed with the loop's
+/// keys and never sent: a padded statement's answer the node would not relay is not disputed for. (Where the loop holds
+/// no key it signs with, nothing is known of its masses here, and its send says why.)
+fn over_standard(w: &Watch, b: &kpf_protocol::oracle_build::OBuilt) -> Option<String> {
+    let sg = b.sign(&w.keys).ok()?;
+    (!sg.mass.within_standard()).then(|| format!("passes a node's standard masses (compute {}, transient {}, storage {} grams, of {} each)", sg.mass.compute, sg.mass.transient, sg.mass.storage, kpf_protocol::tx::STANDARD_MASS_MAX))
 }
 
 /// Reviews IR24-1 and IR25-2: `f`, the model reading what another key wrote, with any panic of it caught (a number of a
 /// peer's the model does not count); `Err` says the panic. A backstop, not a verdict: nothing is disputed, answered or
 /// written of what panicked. What is wrapped, so that no round, no start of the loop and no sync of the Indexer stops
 /// on a peer's object:
-/// - the judging of a statement (`judged`, both forms) and the end checks of a disputed point's duties: the statement
-///   is said in an alarm, not disputed this round, and judged again a retry later;
+/// - the judging of a statement (`judged`, the three forms) and the end checks of a disputed point's duties: the
+///   statement is said in an alarm with its last time to dispute by hand, not disputed, never applied by the loop
+///   (review IR26-1: written among what the round judged wrong, `failed_kept`), and judged again a retry later;
+/// - the token duties (`token::duties`, review IR26-2): an alarm, and the duties after them run;
 /// - the walk of the chain (`made_of` in `read_chain`): the object spent is said in an alarm and moved aside to `spent/`,
 ///   read no more;
 /// - the Indexer's reading of a spent object (`candidates` in `bsync`): what it made is left unread and said, and the
@@ -2372,6 +2416,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             let (pt, why) = match judged(w, on, st, &tk) {
                 Ok(Some(v)) => v,
                 Ok(None) => continue,
+                // (Review IR26-1: a statement whose judging failed is never applied by the loop: written among what the
+                // round judged wrong, and said with its last time to dispute it by hand.)
+                Err(x) if x.failed => {
+                    failed_kept(&x, &en.path, st, to_hex(&st.hash()), &mut wrong, &mut alarms);
+                    later(st, &mut retry);
+                    continue;
+                }
                 Err(x) => {
                     alarms.push(format!("{} on your position ({}): {x}", kind_word(st.kind), en.path));
                     later(st, &mut retry);
@@ -2516,6 +2567,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 }
                 continue;
             }
+            // (Review IR26-1: a statement whose judging failed has no verdict: none of its ends or rows is answered.)
+            if let Err(x) = &verdict {
+                if x.failed && !ours_stated {
+                    alarms.push(format!("a disputed statement on your position ({}): {x}; its point {} is not answered by the loop, and lapses unanswered by DAA {}", en.path, q.point, landed as i64 + q.lapse_age()));
+                    continue;
+                }
+            }
             match wrong_at {
                 // The statement is wrong: the dispute it carries is answered wrong where it names a wrong point the
                 // script answers (3: the loop's own, or anyone's); a right point disputed (a shield, 2) is answered
@@ -2641,7 +2699,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // ---- 1 to 5 on positions with a side behind a reserve, and their notes (`bwatch_either.rs`).
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 1 to 5 on token positions, and their vault notes paid (`bwatch_token.rs`).
-    token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
+    // (Review IR26-2: under `unpanicked` beside the judging inside it: a token object the model does not count never stops
+    // the round, and the duties after it run.)
+    if let Err(x) = unpanicked(|| token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong)) {
+        alarms.push(format!("the token duties stopped on {x}: what they had not done this round is done again a round later"));
+        unfinished.push("the token duties".into());
+    }
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {
         either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
@@ -3121,8 +3184,24 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Bilateral, st: &Statem
     let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, pt, &hint_183(on, st, pt), payer(w, coin)).map_err(e)?;
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
+    // (Review IR26-5: and within a node's standard masses once signed: a statement padded near them has an end whose
+    // answer, which carries what it said and the end's script, the node would not relay. Its first wrong row is disputed
+    // instead, where that row's answer is WRONG within them; else nothing.)
+    let heavy = |b: &kpf_protocol::oracle_build::OBuilt| over_standard(w, b);
     let why = match answer_built(w, node, l, &obj, on, tk, pt, coin) {
-        Ok((_, false, _)) => return Ok(pt),
+        Ok((b, false, _)) => match heavy(&b) {
+            None => return Ok(pt),
+            Some(x) if pt == 0 => {
+                if let Some(r) = on.wrong_row(st.kind, tk, &st.stater_key, st.t0) {
+                    if matches!(answer_built(w, node, l, &obj, on, tk, r, coin), Ok((b, false, _)) if heavy(&b).is_none()) {
+                        println!("its end's answer {x}: its row {} is disputed instead, answered WRONG within them", (r + 1) / 2);
+                        return Ok(r);
+                    }
+                }
+                return Err(format!("its end is judged wrong and its answer {x}, and no row of it is answered WRONG within them: not disputed (the loop sends no dispute it cannot answer); a human reads the statement and disputes by hand by DAA {}", st.last_dispute()));
+            }
+            Some(x) => format!("its answer {x}"),
+        },
         Ok(_) => "its answer is RIGHT".to_string(),
         Err(x) => format!("its answer is not built: {x}"),
     };
@@ -5748,6 +5827,69 @@ mod tests {
         assert!(on.after_of_kind(kpf_protocol::bilateral::KIND_POSITION_CLOSE, &tk, T0).is_none(), "no position after: past 64 bits");
         let caught: Result<(), String> = unpanicked(|| panic!("a number past 64 bits"));
         assert!(caught.is_err_and(|x| x.contains("a panic: a number past 64 bits")), "a panic in reading is said");
+    }
+
+    /// Review IR26-1: B's close of B on P whose row 2 says a gain of -(2^63 - 1), its one entry the pot to B, watched for
+    /// A. Before, its judging panicked in the model (what the pot cannot pay A, counted whatever A's margin and gain were):
+    /// `unpanicked` caught it, the statement was never disputed, and the loop's keep job applied it. Now it is judged
+    /// without a panic, at its row 2. And a statement whose judging fails is written among what the round judged wrong
+    /// (`failed_kept`), which the keep job never applies, with its last time to dispute it by hand.
+    #[test]
+    fn ir26_1_a_gain_past_the_pot_is_judged_and_a_failed_judging_never_applied() {
+        let (a, b, f, _keys, _lib, _scripts, x) = ir25_world();
+        let held = x.pot();
+        let (cl, ctk, _) = x.leave(kpf_protocol::cross::SIDE_B, &[P10, 2 * P10], T0, held).expect("B's close");
+        let mut rows = ctk.rows.clone();
+        rows[1].gain = -i64::MAX;
+        let tk = PosWithdraw { rows, ..ctk };
+        let st = Statement { arg: tk.arg(), outs: Outs::of(&[kpf_protocol::thin::Out { key: true, to: xk(&b), value: held }]).expect("the pot to B"), ..cl };
+        let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_CLOSE, kpf_protocol::cross::SIDE_B, T0, &xk(&b));
+        let dir = tmp("ir26-1");
+        let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
+        assert_eq!(pt, 3, "its row 2: {why}");
+        let failed = unjudged::<()>(unpanicked(|| -> Result<(), String> { panic!("a number the model does not count") })).expect_err("its judging failed");
+        assert!(failed.failed && failed.why.contains("never applies it"), "{failed}");
+        let (mut wrong, mut alarms) = (HashMap::new(), vec![]);
+        failed_kept(&failed, "a file", &st, to_hex(&st.hash()), &mut wrong, &mut alarms);
+        assert!(wrong.get(&to_hex(&st.hash())).is_some_and(|(_, done)| done.contains("does not apply it")), "among what the round judged wrong: never applied");
+        assert!(alarms[0].contains(&st.last_dispute().to_string()), "its last time to dispute by hand said: {}", alarms[0]);
+        let waits = unjudged::<()>(Ok(Err("no reading yet".into()))).expect_err("a price not judged yet");
+        assert!(!waits.failed, "a price not judged yet is no failed judging");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review IR26-5: B's liquidation of A on P, its trace padded with 176 rows of the seed before its two, as a library
+    /// written before took it: its end is WRONG (the count is not the rows'), and its answer, which carries what it said,
+    /// passes a node's standard masses. The loop disputes its first wrong row instead (the last row of the seed), whose
+    /// answer is WRONG within them. Padded to six rows only, its end.
+    #[test]
+    fn ir26_5_an_end_answer_past_the_standard_masses_is_disputed_at_a_row() {
+        let (a, b, f, _keys, lib, scripts, x) = ir25_world();
+        let held = x.pot();
+        let (lq, ltk, _) = x.liq(kpf_protocol::cross::SIDE_A, &[P10 * 7 / 10, 2 * P10], T0, held).expect("B's liquidation of A");
+        let on = x.bound_by(KIND_POSITION_LIQUIDATE, kpf_protocol::cross::SIDE_A, T0, &xk(&b));
+        let dir = tmp("ir26-5");
+        let mut fk = KeySet::new();
+        fk.add_keypair(f);
+        let w = Watch { keys: fk, me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        for n in ["KpfStmtDisputePoint", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
+            let c = scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+            w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), c));
+        }
+        let c = coin(xk(&f), 1);
+        let mut node: N = None;
+        for (k, want) in [(176usize, 2 * 176 - 1), (4, 0)] {
+            let seed = kpf_protocol::thin::Row { a: P10, ..kpf_protocol::thin::Row::ZERO };
+            let rows: Vec<kpf_protocol::thin::Row> = std::iter::repeat_n(seed, k).chain(ltk.rows.iter().copied()).collect();
+            let tk = PosWithdraw { rows, ..ltk.clone() };
+            let st = Statement { arg: tk.arg(), ..lq };
+            let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
+            assert_eq!(pt, 0, "{k} rows of the seed: its end WRONG: {why}");
+            let l = ir25_loaded(lib, &on, &st, &tk, op(700 + k as u32));
+            assert_eq!(answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 0, 6_520, false, &c), Ok(want as i64), "{k} rows of the seed: the point disputed");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A node that answers the walk's calls from a table: its chain answers by the block asked from (any other block:

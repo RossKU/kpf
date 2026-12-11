@@ -883,11 +883,18 @@ pub fn answer_row_fee_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, 
     let q = &obj.s;
     let c = &q.st;
     let i = ((at + 1) / 2) as usize;
-    if at < 1 || at % 2 != 1 || i > on.x.legs.len() || i > tk.rows.len() {
+    if at < 1 || at % 2 != 1 || i > tk.rows.len() {
         return invalid("a row is the point 2i - 1, of a leg and a row of the trace");
     }
-    let (l, f) = (on.x.legs[i - 1], on.x.fee_of(i - 1).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
-    let prev = on.x.chain_before(i - 1);
+    // (Review IR26-4: opened by the position's chain that hashes to the row's, whatever its place, as
+    // `bilateral_cmds::opening_bilateral`; the leg of its place where none does.)
+    let g = tk.rows[i - 1].g;
+    let k = (0..on.x.legs.len()).find(|k| on.x.chain_before(k + 1) == g).unwrap_or(i - 1);
+    if k >= on.x.legs.len() {
+        return invalid("a row is the point 2i - 1, of a leg and a row of the trace");
+    }
+    let (l, f) = (on.x.legs[k], on.x.fee_of(k).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
+    let prev = on.x.chain_before(k);
     let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
     let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
     let right = match (force, crate::bilateral::fee_row_judged_cut(&prev, &l, &f, &before, &tk.rows[i - 1], leave, tk.cut_at(i - 1), c.t0)) {

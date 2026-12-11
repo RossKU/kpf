@@ -1530,10 +1530,13 @@ pub fn bilateral_answer_row_fee(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilat
         return invalid("a row is the point 2i - 1");
     }
     let i = ((at + 1) / 2) as usize;
-    if i > on.legs.len() || i > tk.rows.len() {
+    // (Review IR26-4: the leg is the one after the chain `prev` shown, the row opened by its own chain whatever its place;
+    // the leg of its place where `prev` is no chain of the position's.)
+    let k = (0..on.legs.len()).find(|k| on.chain_before(*k) == *prev).unwrap_or(i.wrapping_sub(1));
+    if k >= on.legs.len() || i > tk.rows.len() {
         return invalid("the point is beyond the legs or the trace: KpfStmtAnswerRow answers it, with no leg");
     }
-    let (l, f) = (on.legs[i - 1], on.fee_of(i - 1).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
+    let (l, f) = (on.legs[k], on.fee_of(k).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
     let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
     let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
     let right = match (force, crate::bilateral::fee_row_judged_cut(prev, &l, &f, &before, &tk.rows[i - 1], leave, tk.cut_at(i - 1), c.t0)) {

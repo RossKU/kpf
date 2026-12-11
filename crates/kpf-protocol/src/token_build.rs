@@ -239,6 +239,16 @@ pub fn row_leg(on: &TokenPosition, i: usize) -> Option<(Vec<u8>, [u8; 32])> {
     }
 }
 
+/// The leg and the chain before row `i` (from 1) as its point `at` is answered (review IR26-3): of a row's point (odd), a
+/// row that carries the root is the token row whatever its place, opened by the chain of the other legs and the token
+/// leg; else the leg of its place (`row_leg`).
+pub fn row_opened(on: &TokenPosition, tk: &PosWithdraw, at: i64, i: usize) -> Option<(Vec<u8>, [u8; 32])> {
+    if at % 2 == 1 && tk.rows.get(i.wrapping_sub(1)).is_some_and(|r| r.g == on.legs_root()) {
+        return Some((on.tl.bytes(), on.x.legs_root()));
+    }
+    row_leg(on, i)
+}
+
 /// The model's verdict of the point `at` (1 to 2n) of a statement on `on` saying `tk` by `stater_key`, of a price by the
 /// band `band` of the note cited (`None` where no citation is shown): a futures row's price by `thin::price_verdict`,
 /// the token's price by `TokenPosition::token_price_verdict` or 0's rule, the token row by `token_row_right`. `None` where
@@ -247,8 +257,8 @@ pub fn point_verdict(on: &TokenPosition, tk: &PosWithdraw, kind: i64, stater_key
     let i = ((at + 1) / 2) as usize;
     let row = *tk.rows.get(i.checked_sub(1)?)?;
     let before = if i >= 2 { tk.rows[i - 2] } else { Row::ZERO };
-    let (_, prev) = row_leg(on, i)?;
-    let token = i == on.x.legs.len() + 1;
+    let (leg, prev) = row_opened(on, tk, at, i)?;
+    let token = leg.len() == crate::token::TOKEN_LEG_LEN;
     if prev != before.g || row.a < 0 {
         return Some(false);
     }
@@ -282,8 +292,8 @@ pub fn token_answer_point(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositi
     if at < 1 || i > tk.rows.len() {
         return invalid("the point is beyond the trace, or 0");
     }
-    let (leg, prev) = row_leg(on, i).ok_or_else(|| Error::Invalid("the row is beyond the legs".into()))?;
-    if at % 2 == 1 && i != on.x.legs.len() + 1 {
+    let (leg, prev) = row_opened(on, tk, at, i).ok_or_else(|| Error::Invalid("the row is beyond the legs".into()))?;
+    if at % 2 == 1 && leg.len() != crate::token::TOKEN_LEG_LEN {
         return invalid("a futures row (2i - 1) is KpfStmtAnswerRow's: this script answers the token row's");
     }
     let band = cite.map(|(_, k)| (k.note.lo, k.note.hi, k.note.spread_bps));

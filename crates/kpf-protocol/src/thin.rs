@@ -1650,6 +1650,18 @@ pub fn row_after_cut(before: &Row, l: &crate::cross::XLeg, a: i64, left_out: boo
     Row { a, gain: before.gain + d, wa: before.wa + ua, wb: before.wb + ub, ea: before.ea + xa, eb: before.eb + xb, tk: 0, g: blake2b(&[&before.g[..], &leg_bytes(l)].concat()), h }
 }
 
+/// `row_after_cut` of a row before that a stater wrote (review IR26-1), as `KpfStmtAnswerRow` computes it: each sum the
+/// row before's plus what the leg adds at the price (within the leg's limit), the cut leg's units `size - u`; `None`
+/// where one passes 64 bits, which fails the script whatever verdict it is given.
+pub fn row_after_cut_checked(before: &Row, l: &crate::cross::XLeg, a: i64, left_out: bool, u: i64) -> Option<Row> {
+    use crate::bilateral::engine::{add, sub};
+    let [d, ua, ub, xa, xb] = leg_adds(l, a);
+    let (gain, wa, wb, ea, eb) = (add(before.gain, d)?, add(before.wa, ua)?, add(before.wb, ub)?, add(before.ea, xa)?, add(before.eb, xb)?);
+    let left = sub(l.size, u)?;
+    let h = if left_out { before.h } else { blake2b(&[&before.h[..], &leg_bytes(&crate::cross::XLeg { entry: a, size: left, ..*l })].concat()) };
+    Some(Row { a, gain, wa, wb, ea, eb, tk: 0, g: blake2b(&[&before.g[..], &leg_bytes(l)].concat()), h })
+}
+
 /// `KpfStmtAnswerRow`: a row is opened by a chain `prev` and a leg that hash to the row's chain (`None` where they do
 /// not: the script then takes neither verdict). The row is wrong where `prev` is not the chain of the row before
 /// it, and else right exactly when it follows from that row and the leg.
@@ -1690,12 +1702,16 @@ pub fn row_judged_cut(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before
     }
     let _ = kind;
     let said = leave.is_none_or(|(head, units)| head == crate::reserve::Head::of(l) && units == crate::reserve::units_of(l) && holder_of(l).is_none_or(|h| h == side));
-    let u = match cut {
-        None => 0,
-        Some((sc, u)) if sc == l.scale && u > 0 && u < l.size => u,
-        Some(_) => return Some(false),
-    };
-    Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && said && *row == row_after_cut(before, l, row.a, leave.is_some(), u))
+    if !(*prev == before.g && row.a > 0 && row.a <= l.price_max && said) {
+        return Some(false);
+    }
+    // (Review IR26-1: in the script's order. The sums are the row before's plus the leg's, then the cut leg's units
+    // `size - u`, each past 64 bits failing the script whatever verdict it is given (`None`: no verdict); the cut's
+    // bounds are judged after them.)
+    let u = cut.map(|(_, u)| u).unwrap_or(0);
+    let after = row_after_cut_checked(before, l, row.a, leave.is_some(), u)?;
+    let cut_ok = cut.is_none_or(|(sc, u)| sc == l.scale && u > 0 && u < l.size);
+    Some(cut_ok && *row == after)
 }
 
 /// As `row_judged`, opened by the chain of the row before (what an honest trace is opened by).
@@ -1830,6 +1846,13 @@ pub fn leg_read(b: &[u8]) -> Option<crate::cross::XLeg> {
     let int = |i: usize| crate::state::int8(&b[i..i + 8]);
     Some(crate::cross::XLeg { market: b[1..33].try_into().ok()?, committee: b[34..66].try_into().ok()?, scale: int(67), price_max: int(76), size: int(85), dir: int(94), entry: int(103) })
 }
+
+/// The most a statement of the live forms says (review IR26-5): the 116 bytes of the side, the amount and the leg, and a
+/// row of 112 bytes for each of six legs, the most a position of them holds (`bilateral::BILATERAL_LEGS_MAX`,
+/// `either::LEGS_MAX`; a token position's five others and its token leg). `KpfBiState`, `KpfBiStateBehind`,
+/// `KpfBiStateLegsBehind` and `KpfBiStateToken` refuse a longer one, so that an end's answer, which carries `said`, stays
+/// under the standard masses whatever the trace a stater pads.
+pub const SAID_MAX: usize = 116 + 112 * 6;
 
 /// What a withdrawal on a position states, or a partial liquidation, or a leg that leaves: the side, the amount (the
 /// liquidator's fee), the trace of the prices stated, the leg that leaves the position (0: none, a withdrawal), and of that

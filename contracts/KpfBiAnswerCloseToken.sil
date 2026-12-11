@@ -238,13 +238,17 @@ contract KpfBiAnswerCloseToken(int init_version) {
         // The last row, the token row. Its chain is the root, its price the
         // token's, and its sums are those of all the other legs at the prices
         // stated. The trace has a row a leg, the token row among them, and
-        // names no leg. A cut is wrong.
+        // names no leg. A cut is wrong. The last row is read only where its
+        // chain is the root, and is zeros otherwise. So no number of a trace
+        // not the position's is read, its end is answered wrong whatever the
+        // trace says, and no row of it is left that only its stater opens.
         int ok = 1;
         if (n < 2) { ok = 0; }
         if (iAt(said, 108) != 0) { ok = 0; }
         byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         if (n >= 1) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (byte[32](last.slice(48, 80)) == root) { row = last; }
         }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (iAt(mv, 157) % MARK != n) { ok = 0; }

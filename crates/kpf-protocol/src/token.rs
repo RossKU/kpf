@@ -12,7 +12,7 @@
 //! writes a vault note that anyone pays later.
 
 use crate::backed::TokenOf;
-use crate::bilateral::{rate_down, rate_up, stater_of, two_bond, worth, Bilateral, PAY_MIN, MARK};
+use crate::bilateral::{stater_of, two_bond, worth, Bilateral, PAY_MIN, MARK};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -328,44 +328,54 @@ impl TokenPosition {
     /// so (`None` only where the arithmetic passes 64 bits, which the script fails on too). Its `u` is the one the script
     /// asks to be shown whatever the verdict.
     pub fn core(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<(TokenEnd, bool)> {
+        // (Review IR26-2: every number as the script computes it, by the engine's arithmetic (`None` where one passes 64
+        // bits: the script fails whatever verdict it is given, and the end is answered at a row, `end_judged` and
+        // `wrong_row`), never a panic on a number a stater wrote. The last row is read only where its chain is the root,
+        // zeros otherwise, as the five ends of review IR25-1 read it.)
+        use crate::bilateral::engine::{add, rate_down, rate_up, sub};
         let x = &self.x;
         let tl = &self.tl;
-        let last = rows.last().copied().unwrap_or(Row::ZERO);
+        let last = rows.last().copied().filter(|r| r.g == self.legs_root()).unwrap_or(Row::ZERO);
         let mut ok = !((side != SIDE_A && side != SIDE_B) || rows.len() < 2 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.count() % MARK != rows.len() as i64 || skip != 0);
         let (mut worth_s, mut extra, mut worth_o, mut extra2) = (last.wa, last.ea, last.wb, last.eb);
         if side != SIDE_A {
             (worth_s, extra, worth_o, extra2) = (last.wb, last.eb, last.wa, last.ea);
         }
         let wk = worth_s.max(worth_o);
-        let pot = x.pot();
-        let raw = x.a_margin.checked_add(last.gain)?;
-        let owed = (raw - pot).max(0);
-        let mut am = raw.min(pot);
-        let lack = (-am).max(0);
-        am = am.max(0);
-        let mut bm = pot - am;
+        let pot = add(x.a_margin, x.b_margin)?;
+        let mut am = add(x.a_margin, last.gain)?;
+        let (mut owed, mut lack) = (0, 0);
+        if am > pot {
+            owed = sub(am, pot)?;
+            am = pot;
+        }
+        if am < 0 {
+            lack = sub(0, am)?;
+            am = 0;
+        }
+        let mut bm = sub(pot, am)?;
         let mine = if side == SIDE_A { am } else { bm };
         if side == SIDE_A {
-            extra -= owed;
-            extra2 -= lack;
+            extra = sub(extra, owed)?;
+            extra2 = sub(extra2, lack)?;
         } else {
-            extra -= lack;
-            extra2 -= owed;
+            extra = sub(extra, lack)?;
+            extra2 = sub(extra2, owed)?;
         }
         let (extra, extra2) = (extra.max(0), extra2.max(0));
         let a = last.a;
         let p = tl.p_star(a);
         let tk = tl.counts(tl.amount, p);
         let tlack = if tl.side == SIDE_A { lack } else { owed };
-        let (mut sm, mut so) = (mine, pot - mine);
+        let (mut sm, mut so) = (mine, sub(pot, mine)?);
         if side == tl.side {
-            sm = sm + tk - tlack;
+            sm = sub(add(sm, tk)?, tlack)?;
         } else {
-            so = so + tk - tlack;
+            so = sub(add(so, tk)?, tlack)?;
         }
-        let rate_lo = (x.t.mmr_bps - x.t.g_bps).max(0);
-        let lo = rate_up(worth_s, rate_lo) + extra;
-        let lo2 = rate_up(worth_o, rate_lo) + extra2;
+        let rate_lo = sub(x.t.mmr_bps, x.t.g_bps)?.max(0);
+        let lo = add(rate_up(worth_s, rate_lo)?, extra)?;
+        let lo2 = add(rate_up(worth_o, rate_lo)?, extra2)?;
         let zero = if a == 0 && kind == KIND_POSITION_CLOSE {
             if *stater_key == self.owner() {
                 1
@@ -383,11 +393,11 @@ impl TokenPosition {
                 if other != *stater_key || sm >= lo {
                     ok = false;
                 }
-                let has = mine + if side == tl.side { tk } else { 0 };
-                rate_down(wk, x.t.liq_fee_bps).min(has)
+                let has = if side == tl.side { add(mine, tk)? } else { mine };
+                rate_down(wk, x.t.liq_fee_bps)?.min(has)
             }
             KIND_POSITION_CLOSE => {
-                if sm < rate_up(worth_s, x.t.mmr_bps + x.t.g_bps) + extra && so >= lo2 && !(zero == 1 && tlack > 0) {
+                if sm < add(rate_up(worth_s, add(x.t.mmr_bps, x.t.g_bps)?)?, extra)? && so >= lo2 && !(zero == 1 && tlack > 0) {
                     ok = false;
                 }
                 0
@@ -400,7 +410,9 @@ impl TokenPosition {
         } else {
             bm -= fc;
         }
-        let r = if zero == 2 { 0 } else { tlack + fee - fc };
+        // (The script counts what is owed beyond the coins whatever the stater: `zero` 2 then asks none.)
+        let need = sub(add(tlack, fee)?, fc)?;
+        let r = if zero == 2 { 0 } else { need };
         let u = tl.units_for(r, p);
         if am < PAY_MIN {
             bm += am;
@@ -482,6 +494,94 @@ impl TokenPosition {
         plain == *outs
     }
 
+    /// The end's verdict of a statement of `kind` saying `tk` on this position as it binds it (review IR26-2, as
+    /// `Bilateral::end_judged` of the 183 form): `None` where `KpfBiAnswerCloseToken` fails whatever verdict it is given
+    /// (its arithmetic past 64 bits on the numbers of a last row that carries the root, `core`): no answer of point 0
+    /// stands there, and the statement, wrong, is answered at a row (`wrong_row`).
+    pub fn end_judged(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<bool> {
+        self.core(kind, tk.side, tk.skip, &tk.rows, stater_key)?;
+        Some(self.end_right(kind, tk, stater_key, outs, held))
+    }
+
+    /// The chains a statement's rows carry, counted from the seed (32 zero bytes): after each futures leg, then the root
+    /// (the token leg's).
+    pub fn chains(&self) -> Vec<[u8; 32]> {
+        let mut chain = vec![[0u8; 32]];
+        for i in 0..self.x.legs.len() {
+            chain.push(blake2b(&[&chain[i][..], &self.x.leg_bytes_at(i)].concat()));
+        }
+        chain.push(self.legs_root());
+        chain
+    }
+
+    /// The opening of a row's chain `g` among this position's (review IR26-3, as `bilateral_cmds::opening_bilateral`):
+    /// the chain before it and its leg's bytes (a futures leg's 111, the token leg's 144), or the seed's (`Some(None)`:
+    /// a row that carries the seed is wrong with no leg shown); `None` where none of the position's chains is `g`.
+    pub fn opening(&self, g: &[u8; 32]) -> Option<Option<([u8; 32], usize)>> {
+        if *g == [0; 32] {
+            return Some(None);
+        }
+        let chain = self.chains();
+        (1..chain.len()).find(|k| chain[*k] == *g).map(|k| Some((chain[k - 1], k)))
+    }
+
+    /// What row `i` (from 1) is shown of a leg the statement says leaves (16..24 names it), as `KpfStmtAnswerRow` reads it:
+    /// a token position's end names none, and a row so named is held to what is said of its leg.
+    fn left_at(tk: &PosWithdraw, i: usize) -> Option<(crate::reserve::Head, i64)> {
+        (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)))
+    }
+
+    /// The verdict of row `i` (from 1) of `tk` opened by its own chain (review IR26-3): a futures leg's by
+    /// `KpfStmtAnswerRow`'s rule, the token leg's by `KpfBiAnswerPriceToken`'s (`token_row_right`), a row of the seed's
+    /// wrong; `None` where no chain of the position opens it, or the script fails on it.
+    pub fn row_by_chain(&self, tk: &PosWithdraw, i: usize) -> Option<bool> {
+        let row = *tk.rows.get(i.checked_sub(1)?)?;
+        let before = if i >= 2 { tk.rows[i - 2] } else { Row::ZERO };
+        match self.opening(&row.g)? {
+            None => Some(false),
+            Some((_, k)) if k == self.x.legs.len() + 1 => Some(self.token_row_right(&before, &row)),
+            Some((prev, k)) => crate::thin::row_judged_cut(KIND_POSITION_CLOSE, &prev, &self.x.legs[k - 1], &before, &row, Self::left_at(tk, i), tk.side, tk.cut_at(i - 1)),
+        }
+    }
+
+    /// The first row of `tk`'s trace that is wrong (review IR26-2 and IR26-3, as `thin::Position::rows_wrong_point_priced`
+    /// over this position's chains, the token leg the last): counted from the end, the last row that does not carry its
+    /// own chain names the row after it, which the position's own chain opens (or itself where it carries the seed);
+    /// then each row in order, a futures row by `KpfStmtAnswerRow`'s rule, the token row by `token_row_right`. `None`:
+    /// every row is right, or the last row carries neither the root nor the seed (no row is one the position's chains
+    /// open: the end is answered WRONG of such a trace, reading no number of it).
+    pub fn wrong_row(&self, tk: &PosWithdraw) -> Option<i64> {
+        let rows = &tk.rows;
+        if rows.last().is_none_or(|r| r.g != self.legs_root() && r.g != [0; 32]) {
+            return None;
+        }
+        if let Some(p) = self.chain_wrong(rows) {
+            return Some(p);
+        }
+        let m = self.x.legs.len() + 1;
+        for i in 0..m {
+            let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
+            let before = if i == 0 { Row::ZERO } else { rows[i - 1] };
+            let right = if i < self.x.legs.len() { crate::thin::row_judged_cut(KIND_POSITION_CLOSE, &before.g, &self.x.legs[i], &before, row, Self::left_at(tk, i + 1), tk.side, tk.cut_at(i)) == Some(true) } else { self.token_row_right(&before, row) };
+            if !right {
+                return Some(2 * i as i64 + 1);
+            }
+        }
+        None
+    }
+
+    /// The chain check of `wrong_row` alone (`thin::Position::rows_wrong_point_priced`'s first stage): counted from the
+    /// end, row k of n stands against the position's chain of its leg (the last row against the root); the last row that
+    /// does not names the row after it, which the position's own chain opens and which is wrong by it (or itself, where
+    /// it carries the seed or is the last). `None`: every row carries its chain, and each row is then judged in order.
+    pub fn chain_wrong(&self, rows: &[Row]) -> Option<i64> {
+        let chain = self.chains();
+        let (n, m) = (rows.len(), chain.len() - 1);
+        let own = |k: usize| -> Option<[u8; 32]> { (k + m >= n + 1).then(|| chain[k + m - n]) };
+        let k = (1..=n).rev().find(|k| own(*k) != Some(rows[k - 1].g) || rows[k - 1].g == [0; 32])?;
+        Some(if rows[k - 1].g == [0; 32] || k == n { 2 * k as i64 - 1 } else { 2 * k as i64 + 1 })
+    }
+
     /// Why `KpfBiStateToken` refuses a statement (`None`: it takes it, the signature aside): kinds 3 and 4, the time of
     /// the grid and come, `said` of the form and cutting nothing, the stater's key (an exit's aside: `exit`), the entries
     /// payments and the vault note of `u` (at most the amount) at its place, summing to no more than `held`.
@@ -497,8 +597,8 @@ impl TokenPosition {
         if !(0..LATE_AGAIN).contains(&x.t.late_daa) {
             return Some("the max delay is out of range");
         }
-        if said.len() < 116 || (said.len() - 116) % 112 != 0 || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
-            return Some("what is said is not of the length and form of an end");
+        if said.len() < 116 || (said.len() - 116) % 112 != 0 || said.len() > crate::thin::SAID_MAX || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+            return Some("what is said is not of the length and form of an end (a row a leg, six at the most: review IR26-5)");
         }
         let side = int8(&said[..8]);
         if side != SIDE_A && side != SIDE_B {
