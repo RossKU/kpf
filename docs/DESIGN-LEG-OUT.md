@@ -1107,3 +1107,162 @@ Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR25_
 Totals, on this branch's last code: `kpf-protocol` 932 tests in 103 targets (its unit tests and doc tests among them),
 all passing, `legout_w3` the longest at about 28 minutes; `kpf-cli` 330 in 57, all passing; `kpf-artifacts check`:
 "pinned artifacts match a fresh compile"; the comments of every script of `contracts/` as `contracts/COMMENTS.md` asks.
+
+### The corrections of review IR26 (11 December 2026)
+
+`docs/audit/REVIEW-IR26-dead-ends.md` found the fixes of review IR25 right, and three High outside them (one reached
+through review IR24-1's backstop, two on the token form, which the merge brought in without the treatment reviews IR24
+and IR25 gave the other forms), two Medium and two notes. IR26-1 to IR26-5 are fixed here at every level, the scripts
+now (the pins move anyway), each with a "Fixed" line there; IR26-7's tests are added; IR26-6 is left as the review
+leaves it (no duty is blocked).
+
+- **IR26-1 (high): a close's end past 64 bits, applied unjudged.** `Bilateral::ended` computed what the pot cannot pay A
+  (`raw - pot`) whatever A's margin and gain were; `KpfBiAnswerClose` computes it only where they pass the pot. B's close
+  whose row 2 says a gain of -(2^63 - 1), taken by `KpfBiState`, panicked the model; `unpanicked` caught it, so the
+  statement was never disputed, and the loop's own keep job applied it: the whole pot to B. Fixed:
+  - **The model: every verdict function past its twin mirrors its script.** An audit of every verdict function a twin
+    lets through, of every form, for the same class (a sum, a difference, a product or a quotient the script does not
+    make, or makes otherwise). Each verdict now computes what its script computes, in its order, each step by the
+    engine's arithmetic (`None` or WRONG where one passes 64 bits, which the twin finds first), so that no number of a
+    stater's panics it and its verdict is the script's wherever the script does not fail:
+    - the 183 form: `ended` and the whole's refusal by `close_lines` and `whole_refused_by` (`KpfBiAnswerClose`'s
+      `owed` and `lack`, each leg's deepest step by `engine::worth`; `whole_refused` took the line from
+      `line_parts`, which computed `raw - pot` too, beyond the review's list); `take_end_right` and `step_end_right`
+      by `withdraw_lines` and `other_line` (`KpfBiAnswerWithdraw`'s `cut` and `sx`), no longer through `line_at`;
+      `line_parts`, `line_at` and `due_by`, the tool's, in 128 bits;
+    - the row verdicts of every form (`thin::row_judged_cut`, `bilateral::fee_row_judged_cut`) in the row answers'
+      order: the row before's sums plus the leg's and the cut leg's `size - u` by the engine's arithmetic, no verdict
+      where one passes 64 bits (the row answers fail there; before, the model's row judge panicked, outside
+      `unpanicked` where the loop answers a disputed row or a shield), the cut's bounds after them;
+    - the 249 form: `Either::mark_end_script` (`KpfBiAnswerWithdrawBehind`: a mark, a part, a leg out and a step, of one
+      leg or several) and `Either::close_end_script` (`KpfBiAnswerCloseBehind` of one leg, `KpfBiAnswerCloseLegsBehind`
+      of several) make the script's checks and arithmetic line by line, on `said` as the statement shows it, by the
+      engine's arithmetic: `None` where the script fails whatever verdict it is given, else its verdict. `end_judged`,
+      `end_right`, `mark_end_right`, `step_end_right`, `mark_end_fails` and `close_end_fails` are these, the twin and
+      the verdict one (`legs_mark_end_right` and `legs_step_end_right` go). What diverged, beside the plain 64 bits
+      after the twins: the one leg's whole refusal counted the leg's own units and scale where the script reads those
+      said, so that such a liquidation was called WRONG at point 0 where the script answers it RIGHT; a mark or a step
+      was held to its leg's size and its piece to the leg's own scale, which the end does not hold (row 1's answer
+      does); the twins made the outputs' arithmetic where the script does not. `step_restores` and `whole_refused`, the
+      tool's, make no panic;
+    - the token form: IR26-2.
+  - **The loop.** `judged` (all three forms) says why it holds no verdict (`Unjudged`): its judging failed (a panic
+    caught), or a price is not judged yet. A statement whose judging failed is written among what the round judged wrong
+    ("not disputed: its judging failed, and the loop does not apply it"), kept across rounds as any, so that no keep job
+    applies it; an alarm says its last time to dispute by hand (`failed_kept`). It is not disputed at point 0: with no
+    verdict the loop does not know that point's answer, and it sends no dispute it cannot answer WRONG. A disputed
+    statement whose judging failed has none of its ends or rows answered (a price still by the committee's note); the 249
+    duty's end check after such a judging, outside `unpanicked`, is under it now.
+- **IR26-2 (high): the token loop's judging panicked.** `TokenPosition::core` computed in plain 64 bits on the token
+  row's numbers, outside `unpanicked`: a statement on a watched token position ended the loop's process at every round.
+  Fixed: `KpfBiAnswerCloseToken` reads the last row only where its chain is the root (as the five ends of review
+  IR25-1); `core` by the engine's arithmetic, `None` where the script fails; the token form's dead-end verdict
+  (`end_judged`, `chain_wrong`, `wrong_row`); the token loop's judging under `unpanicked` with IR26-1's rule, and
+  `token::duties` under it in the round (`docs/DESIGN-TOKEN-LIVE.md`, "The corrections of review IR26 on the token
+  form").
+- **IR26-3 (high): a token row named by its place.** The token loop judged row i by leg i and disputed it before
+  building its answer, so that a row made of a leg of the stater's own was disputed by the loop, could not be answered
+  by it, and was answered RIGHT by the stater: the loop's bond lost, the coin pot and all of A's tokens to B. Fixed: the
+  chain check first (the row after the last row of another chain, which the position's own chain opens), each row
+  opened by its chain (the token row by the chain of the other legs and the token leg, whatever its place), the answer
+  built before the dispute (`answer_first`).
+- **IR26-4 (medium): a 249 row opened by its place.** `row_answer_built` opened row i with leg i; the chain check names
+  the row after a row of another chain, at another place where the trace has more rows than legs, so that the loop
+  disputed point 0 of a dead end instead, which lapsed. Fixed: a row opened by the position's chain that hashes to it
+  (`opening_bilateral`), the holding fee's row answers too (`either_build::answer_row_fee_behind`,
+  `bilateral_build::bilateral_answer_row_fee`: the leg the chain names); `KpfBiAnswerCloseLegsBehind` holds the count
+  before it reads its legs, so that such a trace is WRONG at point 0 (5,200 to 5,193 bytes), and the model's
+  `Either::close_end_script` the same.
+- **IR26-5 (medium): an end's answer past the standard masses.** A statement padded with rows near the standard masses
+  had an end whose answer, about 100 bytes longer, no node relays. Fixed: the four state scripts hold `said` to
+  `SAID_MAX`, six rows, 788 bytes (13 bytes each), and their twins; `answer_first` holds the answer it builds to the
+  standard masses (signed, not sent) and disputes the first wrong row where an end's answer passes them. The arithmetic,
+  in the review's "Fixed" line: at the cap the largest end's answer is about 9,000 bytes at the most, a transient mass
+  near 36,000 of 100,000; measured, the 183 form's six legs 6,966 bytes (transient 27,864), the 249 form's 7,691
+  (30,764), the token form's 8,175 (32,700).
+- **IR26-6 (note).** Not changed: a spent 249 statement whose spender's output is not rebuilt stays in the folder with
+  an alarm, as the review says (what a mark's apply makes hangs on its reserve, which may be learnt later; no duty is
+  blocked).
+- **IR26-7 (note): the tests.** `auditIR26_dead` sweeps closes and liquidations that say no cut at the edges on the 183
+  form and on the token form, each held to the engine; the 249 form's in `auditIR26_behind`; the loop's tests run the
+  token loop's judging and a row of another chain, the 249 loop's row opened by its chain, and an answer held to the
+  masses.
+- **The token form, re-audited for review IR24-1's class** (a scale, a cut or a price a stater writes past 64 bits at
+  its state script or its ends): `KpfBiStateToken` reads no piece (it holds 108..116 to nothing and reads neither 91..99
+  nor 100..108); the one number it multiplies, a ticket's row price times `BPS` at its trigger, refuses the statement
+  where it passes 64 bits, never an end. `KpfBiAnswerCloseToken` reads the price held to the cap, the units and the
+  scale of the token leg (held by the deposit), the units shown (held to the amount) and an exit's fee (at most what
+  the position holds): only the last row's sums can pass 64 bits, and those are answered at a row (IR26-2).
+  `KpfBiAnswerPriceToken` multiplies only prices held to the leg's limit (the token's cap, at most 10^14).
+  `KpfBiPayVaultNote` reads the note's units, held to the amount by `KpfBiStateToken`. No other finding.
+
+**Bytes and stacks** (m: `kpf-artifacts`'s compile; the deepest by the padding of section 4.4, unchanged in each):
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfBiState` | 4,068 | 4,081 | 138 | 138 |
+| `KpfBiStateBehind` | 4,546 | 4,559 | 123 | 123 |
+| `KpfBiStateLegsBehind` | 4,789 | 4,802 | 129 | 129 |
+| `KpfBiStateToken` | 3,103 | 3,116 | 158 | 158 |
+| `KpfBiAnswerCloseToken` | 5,689 | 5,705 | 208 | 208 |
+| `KpfBiAnswerCloseLegsBehind` | 5,200 | 5,193 | 129 | 129 |
+| **Total** | | **+61** | | |
+
+The cap is one `require` (13 bytes); the token end's last row is read into a variable of a block and taken where its
+chain is the root, as `KpfBiAnswerClose`'s (16 bytes); moving the count check before the legs saved 7. Every statement
+carries 13 bytes more (2,600 sompi at the relay floor). The deepest of all is still the token end's 208, the fee
+merge's 202 the deepest of the 183 and 249 forms, within the budget of 230.
+
+**Pins, old to new** (each from a fresh compile: `kpf-artifacts write`, then `kpf-artifacts check`, "pinned artifacts
+match a fresh compile"):
+
+| What | Before | Now | Where |
+|---|---|---|---|
+| The 183 manifest | `b4d3f623` | `437f60e9` | `either_engine` |
+| The 249 manifest | `eb9cab1e` | `21daeac9` | `either_engine` |
+| The default manifest | `aaa9af8a` | unchanged | `either_engine` |
+| The live library, first 28 (`KpfBiState` among them) | `dd254fdb` | `84f00a62` | `either_engine` |
+| The live library, all 62 | `a513da05` | `53b0f129` | `either_engine` |
+| Its genesis at 11 KAS a copy (72 outputs, 6,443 bytes, 258,159 grams: no name more) | `ca0d2e17` | `8a1da745` | `either_engine` |
+| Its registry of four anchors | `eec09776` | `063ae4fb` | `either_engine` |
+| The least copy, and the genesis at it | 7 KAS (6.40), 405,695 grams | unchanged | `either_engine` |
+| A library written before: first 93 and all 119 | `ba594caf`, `d6257957` | `497968f3`, `c65c53f9` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `e928da3f`, `efecc8f3` | `9952503e`, `74d51290` | `either_engine` |
+
+The scripts' sizes are pinned where they were (`auditIR16_part`, `auditIR19_part_behind`, `auditL_layout`,
+`auditM1_mark`, `auditM2_fee_mark`, `auditM3_both_behind`, `auditP2_part_behind`, `auditSTEP_step`, `auditTK1_token`,
+`bilateral_fee`, `bilateral_legs`, `bilateral_step2`, `either_engine`, `legout_w3`, `legs_w3`, `steplegs_w3`).
+`bilateral_step2`'s rounds at the relay floor carry the statement's 13 bytes more: 2,600 sompi more each.
+
+**Tests.** `crates/kpf-protocol/tests/auditIR26_dead.rs`, 7 tests:
+
+- `ir26_1_a_gain_past_the_pot_183`: the review's close of B and liquidation of A whose row 2 says a gain of -(2^63 - 1),
+  taken by `KpfBiState`: judged without a panic, their end RIGHT on its last row, row 2 named; at the engine point 0
+  RIGHT taken and WRONG refused, row 2 WRONG taken.
+- `ir26_1_the_sweep_of_ends_with_no_cut_183`: 448 ends (every value of the edges at every field of a close and of a whole
+  liquidation that says no cut, on the root's chain, both sides, of two legs and of one), the model's verdicts made
+  without a panic and each held to the engine: 127 RIGHT, 36 answered by neither verdict, the rest WRONG.
+- `ir26_2_a_token_end_past_64_bits` and `ir26_2_the_sweep_of_token_ends` (256 token ends, each held to the engine: 95
+  RIGHT, 12 answered by neither verdict, the rest WRONG); `ir26_3_a_token_row_of_another_chain`.
+- `ir26_4_a_trace_of_more_rows_than_legs_249`: the review's liquidation of three rows, WRONG at point 0 in the model and
+  at the engine; row 2 opened by its own chain and answered WRONG.
+- `ir26_5_said_capped_and_the_answers_masses`: seven rows refused and six taken by the state scripts and the model; the
+  padded liquidation's end answer past the standard masses, its row's within them; every end's answer at the cap within
+  them.
+
+`crates/kpf-protocol/tests/auditIR26_behind.rs`, 4 tests: `ir26_1_the_249_ends_mirror_their_scripts` and
+`ir26_1_the_249_marks_and_steps_mirror_their_script` (closes and whole liquidations that say no cut, marks, parts and
+steps, of one leg and of two, every edge in every place a stater writes: judged without a panic and point 0 answered at
+the engine as the model says: 576 ends, 302 RIGHT and 33 answered by neither verdict; 552 marks and steps, 234 RIGHT
+and 105 answered by neither verdict; the rest WRONG), `ir26_1_the_one_legs_whole_refusal_reads_the_units_said`,
+`ir26_4_a_trace_of_more_rows_than_legs_is_wrong_at_point_0`. `kpf-cli`:
+`bwatch::tests::ir26_1_a_gain_past_the_pot_is_judged_and_a_failed_judging_never_applied`,
+`bwatch::tests::ir26_5_an_end_answer_past_the_standard_masses_is_disputed_at_a_row`,
+`bwatch::either::tests::ir26_4_a_row_is_opened_by_its_chain`,
+`bwatch::token::tests::ir26_2_and_3_a_token_statement_is_judged_without_a_panic_and_by_its_chain`.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR26_dead`.
+
+Totals, on this branch's last code: `kpf-protocol` 944 tests in 105 targets (its unit tests and doc tests among them),
+all passing, `legout_w3` the longest at about 39 minutes; `kpf-cli` 342 in 58, all passing; `kpf-artifacts check`:
+"pinned artifacts match a fresh compile"; the comments of every script of `contracts/` as `contracts/COMMENTS.md` asks.

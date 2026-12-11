@@ -149,6 +149,18 @@ for both verdicts (`KpfBiAnswerWithdraw`'s piece at `u - 1`), and the counterpar
 said that is not the leg's, or a cut past its size, stays row k's to answer WRONG. 16 bytes; the deepest stack is
 unchanged: **4,068 bytes**, 138 deep.
 
+## What is said, six rows at the most (review IR26-5)
+
+`said` is held to `SAID_MAX`, 788 bytes: its 116 and a row of 112 for each of six legs, the most a position holds
+(`require(said.length <= SAID_MAX)`). An end's answer carries what was said and the end's script with its arguments,
+about 100 bytes more than the statement: a trace padded near the standard masses (each of compute, transient and
+storage at most 100,000 grams, the transient four a byte) left an end whose answer no node relays, so that its dispute
+lapsed and the position was held at no cost. At the cap every end's answer of every form stays under each mass, the
+largest measured 8,175 bytes (`KpfBiAnswerCloseToken`, transient 32,700): the arithmetic is in
+`docs/audit/REVIEW-IR26-dead-ends.md`, IR26-5's "Fixed". A fixed cap, not a row a leg of the count: a trace of another
+count stays WRONG at point 0, and no honest statement is refused. 13 bytes; the deepest stack is unchanged: **4,081
+bytes**, 138 deep. `KpfBiStateBehind`, `KpfBiStateLegsBehind` and `KpfBiStateToken` hold the same.
+
 ## What the script is, and its entries
 
 The script's header says this in short and points here.

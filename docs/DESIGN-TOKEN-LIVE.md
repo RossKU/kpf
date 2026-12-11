@@ -701,3 +701,34 @@ token holdings beside the bilateral ones, and does on them what it does on any s
   (an end disputed answered RIGHT, a token price disputed said unanswered without the committee's price, a lapse after
   the period); `bwatch::token::tests::token_objects_are_rebuilt_from_their_spenders` (each spender rebuilt, no node). Not
   run on a node.
+
+### The corrections of review IR26 on the token form (11 December 2026)
+
+`docs/audit/REVIEW-IR26-dead-ends.md` found the token form without the treatment reviews IR24 and IR25 gave the other
+forms (IR26-2, IR26-3); `docs/DESIGN-LEG-OUT.md`, "The corrections of review IR26", has the whole, here what changed of
+this form.
+
+- **`KpfBiAnswerCloseToken`** reads the last row only where its chain is the root, zeros otherwise, as the five ends of
+  review IR25-1: a trace whose last row is not the position's is WRONG at point 0 whatever it says (5,689 to 5,705
+  bytes). **`KpfBiStateToken`** holds `said` to six rows (`SAID_MAX`, 788 bytes: review IR26-5; 3,103 to 3,116 bytes).
+- **The model.** `TokenPosition::core` counts as the script does, by the engine's arithmetic: `None` where a number
+  passes 64 bits (the script then fails whatever verdict it is given), never a panic on what a stater wrote (a gain of
+  -(2^63 - 1) in the token row panicked it, outside the loop's `unpanicked`, so that the loop's process ended at every
+  round). `end_judged` is the dead-end verdict (no verdict there); `chain_wrong` and `wrong_row` name the row after the
+  last row of another chain, then each row in order, a row the position's own chains open; `opening` and `row_by_chain`
+  open a row by its own chain whatever its place, the token row by the chain of the other legs and the token leg
+  (`token_build::row_opened`, which `token_answer_point` and `point_verdict` use).
+- **The loop** (`bwatch_token.rs`). Its judging runs under `unpanicked`, and a statement whose judging failed is never
+  applied by it (review IR26-1's rule); the end first (point 0, or of an end no verdict answers its first wrong row,
+  point 0 where none is), then the chain check, then each row and its price in order. The answer of an end or a row is
+  built before its dispute (`answer_first`): disputed only where it is WRONG within a node's standard masses, an end's
+  answer past them disputed at its first wrong row instead; a row opened by its chain (a futures leg's by
+  `KpfStmtAnswerRow`, the root's by `KpfBiAnswerPriceToken`, the seed's with no leg). `token::duties` runs under
+  `unpanicked` in the round.
+- **Not built**: a dispute of point 0 of a dead token end by another key is not answered at its row here (the bilateral
+  loop answers it so): it lapses, both bonds back.
+- **Tests**: `crates/kpf-protocol/tests/auditIR26_dead.rs` (`ir26_2_a_token_end_past_64_bits`,
+  `ir26_3_a_token_row_of_another_chain`, and the token form's answer at the cap in
+  `ir26_5_said_capped_and_the_answers_masses`);
+  `bwatch::token::tests::ir26_2_and_3_a_token_statement_is_judged_without_a_panic_and_by_its_chain`.
+  Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR26_dead`.

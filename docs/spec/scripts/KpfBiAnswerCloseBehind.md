@@ -54,3 +54,8 @@ and the scale said only so too (`v` times `ok`): a liquidation naming leg 2 of o
 taken by `KpfBiStateBehind` (which holds them only in a mark or a step) and no row holds them, so that its whole refusal
 failed both verdicts before; it is WRONG at point 0 now. `KpfBiAnswerCloseBehind` 3,823 bytes (3,819 before),
 `KpfBiAnswerCloseLegsBehind` 5,200 (5,204 before); the deepest stacks 122 and 129 as before.
+
+**The count before the legs** (review IR26-4). `KpfBiAnswerCloseLegsBehind` holds the position's count, less its mark,
+to the number of rows before it reads the legs' deepest step, as `KpfBiAnswerClose` does: `ok` holds the count there,
+so that row i of a trace of more rows than legs (a row of the stater's own put first) is never read as leg i's, and
+such a trace is WRONG at point 0, not answered by neither verdict. 5,200 to 5,193 bytes; the deepest stack unchanged.

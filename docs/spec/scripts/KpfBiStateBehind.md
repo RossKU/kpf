@@ -75,6 +75,12 @@ to above nothing (`require(u > 0)`; a leg out's units are their size already), a
 Before, a step of a scale and a cut of 10^18 was taken, and its end answered by neither verdict. `KpfBiStateBehind`
 4,531 to 4,546 bytes, `KpfBiStateLegsBehind` 4,773 to 4,789; the deepest stacks unchanged, 123 and 129.
 
+**What is said, six rows at the most (review IR26-5).** Both scripts hold `said` to `SAID_MAX`, 788 bytes, as
+`KpfBiState` does (`docs/spec/scripts/KpfBiState.md`, "What is said, six rows at the most"), so that an end's answer,
+which carries it, stays under the standard masses: at the cap the answer of a whole of two legs padded to six rows is
+7,691 bytes (transient 30,764). `KpfBiStateBehind` 4,546 to 4,559 bytes, `KpfBiStateLegsBehind` 4,789 to 4,802; the
+deepest stacks unchanged.
+
 ## What the script is, and its entries
 
 The scripts' headers say this in short and point here.

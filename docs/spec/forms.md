@@ -287,15 +287,22 @@ withdrawal but a leg out, which names its leg k; for an end 1 where the position
 has several), 8 bytes each; the market of
 the leg that closes as a leg has it (84 bytes) and side B's units in it (8), all zero for a withdrawal and an end of
 several, but that a part's (a withdrawal's) or a step's (a liquidation's that names no leg) bytes 91..99 are the scale
-of the leg it cuts, 100..108 that leg's place k (1 to 6) and 108..116 the cut u; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
-(8), the notional each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
+of the leg it cuts, 100..108 that leg's place k (1 to 6) and 108..116 the cut u; then the rows, one a leg, six at the
+most: every state script (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`, `KpfBiStateToken`) holds `said` to
+`SAID_MAX`, 788 bytes (review IR26-5), so that an end's answer, which carries it, stays under the standard masses.
+A row is the price stated (8), A's gain over the legs up to it (8), the notional each side is asked the maintenance
+of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation). Every end (point 0, both forms) reads the
 last row only where its chain is the position's root, and 112 zero bytes otherwise, and a piece, the legs' deepest step,
 a mark's amount and a whole's units only of a trace found right so far (review IR25-1, IR25-3): a trace whose last row
 carries another chain (one made of a leg of the stater's own, which the stater alone opens) is WRONG at point 0
 whatever it says; one whose last row is the position's and whose numbers fail an end is answered at a row the
-position's chain opens.
+position's chain opens. `KpfBiAnswerCloseToken` reads its last row so too (review IR26-2), and
+`KpfBiAnswerCloseLegsBehind` holds the count to the rows before it reads the legs (review IR26-4). A row is answered
+opened by the position's chain that hashes to it, whatever its place (the row after the last row of another chain stands
+at another place than its leg's in a trace of more rows than legs: review IR26-4; a token position's token row by the
+chain of the other legs and the token leg: review IR26-3).
 
 `outs` is one to four entries of 41 bytes: a flag (0 the position as it goes on, 1 a payment), 32 bytes (a state's
 hash, or a key) and the value. An end pays, in this order, A's due, B's due and the liquidator's fee, each where it is

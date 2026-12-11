@@ -29,7 +29,10 @@ push(root))` from their arguments open it by no root. The same holds on the 249 
 As `KpfBiAnswerClose`, with these changes:
 
 - The trace's last row is the token row: its chain is the root, its price the token's, its sums the other legs' (the
-  token row's own point says so). The position has a row a leg, two at the least, and names no leg.
+  token row's own point says so). The position has a row a leg, two at the least, and names no leg. The last row is
+  read only where its chain is the root, and is zeros otherwise (review IR26-2, as the five ends of review IR25-1): a
+  trace whose last row is not the position's is WRONG at point 0 whatever it says, and one whose last row is and whose
+  numbers fail the end is answered at a row the position's chain opens. 5,689 to 5,705 bytes.
 - `tlack` is what the token side owes beyond its coins (`lack` where it is A, `owed` where it is B). The token side's
   standing is its coins, TK, less `tlack`; the other side's is its coins.
 - A liquidation's fee is the liquidation rate of the notional that leaves, the side's coins and TK at the most; its
