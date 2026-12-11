@@ -98,3 +98,36 @@ An earlier lie on the token's price stood: the loop ran a build without the toke
 binary of the run's old settings) and read past it. Given its file afterwards, the right build judged it WRONG from the
 log but neither disputed it (past its last time) nor applied it (a statement judged wrong is not the loop's to apply);
 side A applied it and its note paid the 10 units back.
+
+## The loop's last token duties: a void, a liquidation, a shield
+
+The build of `d5a920d` (the loop's shield, void and liquidation of a token position), then `9da04ca`. Side B's loop
+ran `--jobs keep,watch,liquidate` with both logs, the members as before.
+
+| duty | what ran | the end |
+|---|---|---|
+| a late statement voided | side A's close of a grid time built offline and sent after its time and max delay (the command refuses to send one late), landed 557 DAA after its time | the loop voided it in its next round: the token position again, side A's bond cut |
+| a liquidation by the loop | a new position, the long entered 10 % above the feed, 10 units in side A's margin; the loop given side B's `--key` | at the grid time 646558500, sent 56 DAA after it and landed 72 after: side A owed 3.67 KAS beyond its coins; applied by the loop after the dispute period, and its note paid by the loop: 10 units to side B |
+| a shield | side A's lie at the token's cap, and a dispute of its own end (point 0, right) by side A or by another key | not seen on the node: the loop disputed the lie 8.5 s after it landed, before a shield sent by the command line (about 20 s) could; where the loop started after the shield it answered point 0 RIGHT at once, and its dispute of point 4, chained on it, came after the last time to dispute (the loop started 36 s after the shield) |
+
+| transaction | fee (KAS) | bytes |
+|---|---|---|
+| the void (KpfStmtVoid), the other side's statement | 0.016558, 0.01652 | 2,949 |
+| the void of the loop's own statement | 0.005898 | 2,949 |
+| the liquidation (KpfBiStateToken) | 0.01046, 0.0107 | 5,230, 5,350 |
+| its application, its note paid | 0.005613, 0.01134 | 2,693, 5,670 |
+| the answer of the shield (point 0 RIGHT) | 0.051629 | 7,713 |
+
+What the duties found:
+
+1. `executor run --keys` names whose positions are watched; the loop signs with `--key`. With job liquidate and no
+   `--key`, it liquidated nothing and said nothing. Fixed in `9da04ca`: refused at the start.
+2. The loop's first liquidation was priced 15 DAA before its time and max delay (the loop's first round took 9.6 s)
+   and landed 7 DAA after it: the loop voided its own statement in the next round (side B's 0.1 KAS and part of its
+   bond). Fixed in `9da04ca`: no statement is sent with under 30 DAA left; it is stated at the next grid time.
+3. A round after a liquidation was sent, the loop tried it again and said that the position is not at the node (its
+   spender not read yet). It is the next round's to see; the alarm is harmless.
+4. The shield's case on the node needs a lie and its shield landing within about 8 s of each other; the tests carry
+   it (`the_loop_counters_a_shield_of_a_wrong_token_statement`).
+5. A fifth lie (the token at the cap, 0.5 KAS) was disputed and answered WRONG from three of the four members' posts
+   (0.31076743 KAS): dispute 0.008354, note 0.013126 (6,563 bytes), answer 0.028711 (8,602 bytes).
