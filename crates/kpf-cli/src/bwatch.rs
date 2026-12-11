@@ -95,19 +95,21 @@ const CURSOR: &str = "watch-cursor.json";
 /// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
 /// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
 /// (`KpfBackedDeposit`), forty-four (one book a market: one match of a side behind, one take, one cancel,
-/// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
-/// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
-/// watched. Forty-nine, one `getUtxosByAddresses` of fifty at the most.
-const WALKED: [&str; 49] = [
+/// docs/DESIGN-ONE-BOOK.md); and the eight of token collateral (a token position's statement, its answers, its vault note
+/// paid, and the deposit that makes one: step T1; the statement, the end's answer and the deposit of the 249 form: step
+/// T2). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Fifty-two: two calls of
+/// `getUtxosByAddresses` (`node::ADDRESS_CHUNK`, fifty an answer).
+const WALKED: [&str; 52] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
+    "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind",
 ];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
-const WALKED_FIRST: [&str; 5] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfStmtDisputePoint"];
+const WALKED_FIRST: [&str; 6] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfStmtDisputePoint"];
 /// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
 /// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
 /// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.

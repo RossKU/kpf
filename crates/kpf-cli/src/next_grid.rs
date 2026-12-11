@@ -218,8 +218,8 @@ enum Form {
     Both,
     /// A side behind a reserve (249 bytes); whether both are.
     Behind { both: bool },
-    /// Of token collateral (step T1).
-    Token,
+    /// Of token collateral (step T1); of the 249 form (step T2) where `behind`.
+    Token { behind: bool },
 }
 
 /// The legs of the position of `path`: its form, its markets in the order its legs first name them, and each leg's
@@ -234,7 +234,7 @@ fn legs_of(path: &str, net: Network) -> R<Legs> {
     let v = read_json(path)?;
     let (form, legs) = if let Some(h) = v.get("token").and_then(Value::as_str) {
         match kpf_protocol::token::TokenObj::decode(&from_hex(h).map_err(|x| format!("{path}: {x}"))?).map_err(|x| format!("{path}: {x}"))? {
-            kpf_protocol::token::TokenObj::Position(t) => (Form::Token, t.x.legs.clone()),
+            kpf_protocol::token::TokenObj::Position(t) => (Form::Token { behind: t.on_249() }, t.x.legs.clone()),
             o => return Err(format!("--position is a {}, not a position", o.kind())),
         }
     } else {
@@ -285,7 +285,8 @@ fn reads_of(a: &Args, legs: &Legs, net: Network) -> R<Vec<(String, String)>> {
     if !a.has("script") {
         names.push(match legs.form {
             Form::Both => "KpfBiState",
-            Form::Token => "KpfBiStateToken",
+            Form::Token { behind: false } => "KpfBiStateToken",
+            Form::Token { behind: true } => "KpfBiStateTokenBehind",
             Form::Behind { .. } if legs.of_leg.len() >= 2 => "KpfBiStateLegsBehind",
             Form::Behind { .. } => "KpfBiStateBehind",
         });
@@ -362,7 +363,7 @@ pub(crate) fn run(a: &Args) -> R<()> {
         return Err("--next-grid FEED-LOG[,FEED-LOG...]: the log of a feed (`tools/feed --tick`), one a market".into());
     }
     let legs = legs_of(a.need("position")?, net)?;
-    if legs.markets.len() > 1 && legs.form == Form::Token {
+    if legs.markets.len() > 1 && matches!(legs.form, Form::Token { .. }) {
         return Err("REFUSED: a token position of several markets is not closed at the command line in T1 (one --price). Nothing is sent".into());
     }
     if logs.len() != 1 && logs.len() != legs.markets.len() || logs.len() == 1 && legs.markets.len() > 1 {
@@ -370,7 +371,7 @@ pub(crate) fn run(a: &Args) -> R<()> {
     }
     // (T0, docs/DESIGN-TOKEN-LIVE.md, "As built, T0": a token position's `--token-feed` is waited for too, its reading of
     // the same time as the markets'; the statement reads it there.)
-    let token_log = if legs.form == Form::Token { a.get("token-feed").map(String::from) } else { None };
+    let token_log = if matches!(legs.form, Form::Token { .. }) { a.get("token-feed").map(String::from) } else { None };
     // (Each log read now: one that is not there is said before anything is opened.)
     logs.iter().map(|l| Tail::open(l)).collect::<R<Vec<_>>>()?;
     if let Some(t) = &token_log {
