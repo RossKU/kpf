@@ -674,7 +674,9 @@ pub(super) fn watched(w: &Watch, o: &EitherObj) -> bool {
     let called = |s: &[u8; 32]| CALLED.with(|c| c.borrow().contains(s));
     match o {
         EitherObj::Reserve { r, .. } => w.me.contains(&r.owner) || NAMED.with(|n| n.borrow().contains(&r.sid)),
-        EitherObj::Note { n, .. } => w.me.contains(&n.key) || (!n.is_claim() && called(&n.sid)),
+        // (Live run 39: a note into a watched key's own reserve is applied by duty 5, so its spender is read too: else
+        // the loop tries it again each round, refused as spent.)
+        EitherObj::Note { n, .. } => w.me.contains(&n.key) || (!n.is_claim() && called(&n.sid)) || OWN.with(|o| o.borrow().contains(&n.sid)),
         EitherObj::Order(o) => w.me.contains(&o.owner),
         o => o.position().is_some_and(|p| ours(w, &p.x) || called(&p.sid_a) || called(&p.sid_b)),
     }
@@ -945,6 +947,12 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     // (Review IR1-2: a statement the loop's funder stated is the loop's own, a delegate's anyone's close among them.)
     let ours_stated = |st: &Statement| w.me.contains(&st.stater_key) || st.stater_key == w.funder;
     let theirs = |on: &Either, st: &Statement| ours(w, &on.x) || ours_stated(st) || called_of(on);
+    OWN.with(|o| {
+        *o.borrow_mut() = all.iter().filter_map(|en| match &en.l.obj {
+            BilateralObj::Either(EitherObj::Reserve { r, .. }) if w.me.contains(&r.owner) => Some(r.sid),
+            _ => None,
+        }).collect()
+    });
     NAMED.with(|n| *n.borrow_mut() = sids);
     CALLED.with(|c| *c.borrow_mut() = called_named.clone());
     let salt = kpf_protocol::error::hex32(&state.salt).unwrap_or([0; 32]);
@@ -1223,6 +1231,17 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     send(w, node, "reserve apply-note", b, None, &ren.l.lib, &made).map(|_| ())
                 });
                 if let Err(x) = r {
+                    // (Live run 39: a note applied before the loop's reading of the chain began is refused as spent
+                    // each round. Where the node no longer lists it, it is put away, not tried again.)
+                    let gone = (x.contains("orphan") || x.contains("is not at the node"))
+                        && crate::files::read_json(&en.path).ok().and_then(|v| v.get("address")?.as_str().map(String::from)).and_then(|a| node.as_mut()?.utxos(&[a]).ok()).is_some_and(|us| !us.iter().any(|u| u.op == en.l.f.op));
+                    if gone {
+                        println!("the note {} is spent (the node lists it no more; its spender was not read): put away in spent/", en.path);
+                        if let Some(name) = Path::new(&en.path).file_name() {
+                            let _ = std::fs::rename(&en.path, w.dir.join("spent").join(name));
+                        }
+                        continue;
+                    }
                     alarms.push(format!("the note {} was not applied: {x}", en.path));
                     unfinished.push(format!("the note {}", en.path));
                 }
@@ -1514,6 +1533,8 @@ thread_local! {
     /// Those of them that are called (review IR1-4): their other positions, statements and notes are watched and learnt
     /// too (`duties` sets it, `watched` reads it).
     static CALLED: std::cell::RefCell<HashSet<[u8; 32]>> = std::cell::RefCell::new(HashSet::new());
+    /// The watched keys' own reserves: a note into one is watched (`duties` sets it, `watched` reads it).
+    static OWN: std::cell::RefCell<HashSet<[u8; 32]>> = std::cell::RefCell::new(HashSet::new());
 }
 
 /// Duty 6's test, and items 6 and 14's (a disputed point lapsed at once where it is due): where the participant's own
