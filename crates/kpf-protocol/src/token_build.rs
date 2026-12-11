@@ -1,16 +1,21 @@
-//! The builders of token collateral on the form of both margins in the position, step T1 (docs/DESIGN-TOKEN-LIVE.md, 3
-//! and "As built, T1"): a token leg deposited by both sides' signatures (its vault born), the end of a token position
-//! stated (a close, a liquidation, a close through the side's exit note), its point 0 answered, each point of a row of it
-//! answered (a futures price, the token's price, the token row), and a vault note paid by anyone. Each builds one
-//! transaction for the engine; the statement's apply is `bilateral_build::bilateral_apply`, which writes the vault note
-//! (an entry of flag 2) under the registry's id, and its dispute `bilateral_build::bilateral_point`. And the tokens a run
-//! takes: a token of KOB's reference program born whole to one key (`token_create`), and a holding split (`token_send`).
+//! The builders of token collateral on the live forms (docs/DESIGN-TOKEN-LIVE.md, 3, 4, "As built, T1" and "As built,
+//! T2"): a token leg deposited by both sides' signatures (its vault born), the end of a token position stated (a close, a
+//! liquidation, a close through the side's exit note on the form of both margins; on the 249 form a close of the side
+//! behind by anyone where its reserve is called, and a side's own end showing the reserve its note asks), its point 0
+//! answered, each point of a row of it answered (a futures price, the token's price, the token row), and a vault note
+//! paid by anyone. Each builds one transaction for the engine; the statement's apply is
+//! `bilateral_build::bilateral_apply`, which writes the vault note (an entry of flag 2) under the registry's id, and on
+//! the 249 form the note of the side behind at the statement's place (flag 0), which the reserve's payer applies
+//! (`either_build::apply_behind`), and its dispute `bilateral_build::bilateral_point`. And the tokens a run takes: a
+//! token of KOB's reference program born whole to one key (`token_create`), and a holding split (`token_send`).
 
 use kaspa_consensus_core::Hash;
 use silverscript_abi::ArtifactValue;
 
 use crate::backed::TokenOf;
 use crate::bilateral::Bilateral;
+use crate::either::Either;
+use crate::reserve::Reserve;
 use crate::bilateral_build::{copy_in, head, keep_out, point_args, point_ends, slot_in};
 use crate::committee::blake2b;
 use crate::error::{invalid, Error, Result};
@@ -20,7 +25,7 @@ use crate::state::sm8;
 use crate::thin::{Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
 use crate::thin_artifacts as pinned;
 use crate::thin_build::{hash_spk, token_in, Cited, LibScript, Payer};
-use crate::token::{deposited, token_leg, TokenEnd, TokenPosition, VaultLive, VaultNoteLive, VAULT_VALUE};
+use crate::token::{deposited, deposited_behind, token_leg, TokenEnd, TokenPosition, VaultLive, VaultNoteLive, VAULT_VALUE};
 use crate::tx::{Arg, FeeMode};
 
 fn iv(v: i64) -> Arg {
@@ -97,6 +102,65 @@ pub fn token_deposit(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibSc
     Ok((d.finish()?, Deposited { position: next, vault, custody }))
 }
 
+/// `KpfBiDepositTokenBehind.deposit` (T2, 4.1): `amount` of the tokens `tokens` of the side in the position (input 0, a
+/// position of 249 bytes whose other side is behind its reserve) enter its margin, of the scale `scale`, the cap `cap`
+/// and the haircut `h`, priced by `committee` (the first leg's where none is given). The places of `token_deposit`; no
+/// reserve is spent. Both keys sign (the side behind's is its reserve owner's), and the tokens' owner signs their leave.
+#[allow(clippy::too_many_arguments)]
+pub fn token_deposit_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, tokens: &OLive<TokenState>, amount: i64, scale: i64, cap: i64, h: i64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, Deposited)> {
+    let e = &position.s;
+    if e.nb() != 1 {
+        return invalid("a token leg on the 249 form enters a position of one side behind its reserve: a position of both sides behind takes none (docs/DESIGN-TOKEN-LIVE.md 2.1)");
+    }
+    let side = if e.behind(crate::cross::SIDE_A) { crate::cross::SIDE_B } else { crate::cross::SIDE_A };
+    let x = &e.x;
+    let rid = position.id.ok_or_else(|| Error::Invalid("the position carries no covenant id".into()))?;
+    let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
+    let Some(coin) = p.funds.first() else { return invalid("tokens enter with a coin of the funder's: it gives birth to the vault") };
+    let owner = x.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
+    if amount <= 0 || amount > tokens.s.amount || tokens.s.scheme != crate::kob::SCHEME_P2PK || tokens.s.owner != owner {
+        return invalid("the tokens are the side in the position's own (owned by its key), and no fewer than enter");
+    }
+    let token = TokenOf::reference(tid.as_bytes(), tokens.s.ext.as_bytes());
+    let vault = VaultLive { rid: rid.as_bytes(), token, amount };
+    let born = kaspa_consensus_core::tx::TransactionOutput { value: VAULT_VALUE as u64, script_public_key: hash_spk(lib, &vault.hash()), covenant: None };
+    let vid = kaspa_consensus_core::hashing::covenant_id::covenant_id(coin.outpoint, std::iter::once((2u32, &born)));
+    let committee = committee.or_else(|| x.legs.first().map(|l| l.committee)).ok_or_else(|| Error::Invalid("the position has no leg".into()))?;
+    let tl = token_leg(&token, committee, side, amount, scale, cap, h, vid.as_bytes());
+    let (f, f_landed) = if coin.daa as i64 >= x.cooldown {
+        (3, coin.daa as i64)
+    } else if position.daa as i64 >= x.cooldown {
+        (0, position.daa as i64)
+    } else {
+        return invalid("the position says a time before which nothing is added to it: fund with a coin that landed at or after it");
+    };
+    let next = deposited_behind(e, tl, position.daa as i64, f_landed)?;
+    let custody = TokenState::covid(amount, vid, tokens.s.ext);
+    let change = (tokens.s.amount > amount).then(|| TokenState::p2pk(tokens.s.amount - amount, tokens.s.owner, tokens.s.ext));
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &e.hash(), 1, 0, "position", 0)?;
+    let mut args = head(0);
+    args.extend([
+        bv(x.terms()), bv(x.legs_root().to_vec()), bv(e.moving()), bv(tl.bytes()), bv(token.id.to_vec()), bv(token.tpl.to_vec()), iv(token.pre), iv(token.suf), bv(token.ext.to_vec()),
+        iv(2), iv(2), iv(3), iv(f), iv(3), Arg::Sig(x.a_key), Arg::Sig(x.b_key),
+    ]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDepositTokenBehind", "deposit", args)?;
+    let states: Vec<TokenState> = std::iter::once(custody.clone()).chain(change.clone()).collect();
+    let (ti, _) = token_in(&mut d, tokens, &states, Some(tokens.s.owner))?;
+    d.out(position.value + VAULT_VALUE as u64, hash_spk(lib, &next.hash()), Some((0, id)), "token position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    let vo = d.genesis_script(hash_spk(lib, &vault.hash()), VAULT_VALUE as u64, 3, false, "vault");
+    let co = d.out(VAULT_VALUE as u64, custody.spk(), Some((ti as u16, tid)), "the vault's tokens", None);
+    if let Some(c) = &change {
+        d.out(tokens.value.max(VAULT_VALUE as u64), c.spk(), Some((ti as u16, tid)), "the token side's tokens", None);
+    }
+    if (ti, vo, co) != (2, 2, 3) {
+        return invalid("the places of the tokens, the vault and its tokens are not the ones the script is told");
+    }
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, Deposited { position: next, vault, custody }))
+}
+
 /// The payload of a token statement: its legs as its fixed part commits to them, the token leg last
 /// (`post::Legs`, where the members read the market of a disputed price).
 pub fn legs_token(a: &TokenPosition) -> crate::post::Legs {
@@ -113,6 +177,12 @@ pub fn token_state(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &Lib
         return invalid("what is shown as stated is not what the statement's argument is the hash of");
     }
     let a = &position.s;
+    if a.on_249() {
+        // (The note's side and what it asks, of the end the statement says.)
+        let tk = PosWithdraw::read(said).ok_or_else(|| Error::Invalid("what is stated is not an end's".into()))?;
+        let n = a.note_of(st.kind, &tk, st.t0, &st.stater_key).ok_or_else(|| Error::Invalid("no end the rule writes: give the note's side and ask (`token_state_behind`)".into()))?;
+        return token_state_behind(lib, position, script, st, said, n.side, n.asked, u, None, p);
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
     let mut args = head(0);
@@ -124,6 +194,64 @@ pub fn token_state(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &Lib
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
+}
+
+/// `KpfBiStateTokenBehind.state` (T2, 4.1): the statement `st` (saying `said`, its note of the side `ns` asking `asked`,
+/// its vault note of `u` units) on the token position of 249 bytes (input 0); its stater signs. Where `shown` is given
+/// (a stranger's close of the side behind: its called reserve; a side's own statement: the reserve its note asks), it is
+/// input 2, named at places 1 and 2, and written again as it is at output 2. Output 0 the statement, holding the
+/// position's coins and the bond; output 1 the copy. Locked to `t0`. Nothing is checked here.
+#[allow(clippy::too_many_arguments)]
+pub fn token_state_behind(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, u: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<OBuilt> {
+    if blake2b(said) != st.arg {
+        return invalid("what is shown as stated is not what the statement's argument is the hash of");
+    }
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    if shown.is_some() {
+        args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    }
+    let (rf, rm) = match shown {
+        Some(r) => (r.s.fixed_hash().to_vec(), r.s.moving()),
+        None => (vec![0; 32], vec![0; 171]),
+    };
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), iv(ns), iv(asked), bv(rf), bv(rm), iv(u), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateTokenBehind", "state", args)?;
+    if let Some(r) = shown {
+        slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "the reserve shown", 0)?;
+    }
+    d.lock(st.t0 as u64);
+    d.payload = legs_token(a).payload();
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "token statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    if let Some(r) = shown {
+        d.out(r.value, hash_spk(lib, &r.s.hash()), Some((0, id)), "the reserve shown, as it is", None);
+    }
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// An end on the 249 form by a side's own key (a close, or a liquidation of the side in the position by the side
+/// behind's), showing `reserve`, the reserve its note asks (IR5-3: a note that asks it more than the position holds;
+/// `TokenPosition::end_shows`).
+#[allow(clippy::too_many_arguments)]
+pub fn token_end_shown(lib: &[u8; 32], position: &OLive<TokenPosition>, reserve: &OLive<Reserve>, script: &LibScript, kind: i64, side: i64, a: &[i64], p_tok: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, TokenEnd)> {
+    let x = &position.s;
+    let key = x.x.key_of(crate::bilateral::stater_of(kind, side)).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
+    let (st, tk, e) = x.end_by_shown(kind, side, a, p_tok, t0, position.value as i64, key, Some(&reserve.s))?;
+    let (n, _) = e.note.ok_or_else(|| Error::Invalid("an end of the 249 form writes a note".into()))?;
+    Ok((token_state_behind(lib, position, script, &st, &tk.said(), n.side, n.asked, e.u, Some(reserve), p)?, st, tk, e))
+}
+
+/// Anyone's close on the 249 form of the side behind, its reserve `reserve` called (4.3, "Under a call"), at the prices
+/// `a` and `p_tok` of `t0`, stated by `stater`.
+#[allow(clippy::too_many_arguments)]
+pub fn token_close_by_anyone(lib: &[u8; 32], position: &OLive<TokenPosition>, reserve: &OLive<Reserve>, script: &LibScript, a: &[i64], p_tok: i64, t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, TokenEnd)> {
+    let (st, tk, e) = position.s.closed_by_anyone(a, p_tok, t0, position.value as i64, stater, &reserve.s)?;
+    let (n, _) = e.note.ok_or_else(|| Error::Invalid("an end of the 249 form writes a note".into()))?;
+    Ok((token_state_behind(lib, position, script, &st, &tk.said(), n.side, n.asked, e.u, Some(reserve), p)?, st, tk, e))
 }
 
 /// `KpfBiStateToken.state` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3; docs/DESIGN-TOKEN-LIVE.md, 5): the close `st` of a
@@ -239,9 +367,28 @@ pub fn token_answer_close_u(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosi
     args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     args.extend([bv(c.outs.bytes()), bv(on.x.legs_root().to_vec()), bv(on.tl.bytes()), iv(u)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerCloseToken", "answer", args)?;
+    // (The 249 form's twin takes the same arguments: T2.)
+    let (_, lid) = copy_in(&mut d, lib, script, close_answer_of(on), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
+}
+
+/// The script that answers the end of a statement on `on`: `KpfBiAnswerCloseToken`, or its twin of the 249 form.
+pub fn close_answer_of(on: &TokenPosition) -> &'static str {
+    if on.on_249() {
+        "KpfBiAnswerCloseTokenBehind"
+    } else {
+        "KpfBiAnswerCloseToken"
+    }
+}
+
+/// The script that states an end on `on`: `KpfBiStateToken`, or its twin of the 249 form.
+pub fn state_of(on: &TokenPosition) -> &'static str {
+    if on.on_249() {
+        "KpfBiStateTokenBehind"
+    } else {
+        "KpfBiStateToken"
+    }
 }
 
 /// The leg of row `i` (from 1) of a statement on `on`, and the chain before it: a futures leg, or the token leg last.
@@ -374,21 +521,32 @@ pub fn token_pay_vault(lib: &[u8; 32], vault: &OLive<VaultLive>, note: &OLive<Va
 }
 
 /// `KpfBiDeposit.deposit` on a token position (2.5: an addition takes it, its fixed part unopened): anyone adds `delta`
-/// to `side`'s margin, the cheaper way for the token side to close (7). Output 0 the position, holding `delta` more.
+/// to `side`'s margin, the cheaper way for the token side to close (7). Output 0 the position, holding `delta` more. On
+/// the 249 form `KpfBiDepositBehind`'s, of the side in the position alone.
 pub fn token_add(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, TokenPosition)> {
     let a = &position.s;
     let f = crate::bilateral_build::landed_at_or_after(a.x.cooldown, position.daa, p.funds, 2)?;
     let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
-    let next = TokenPosition { x: a.x.added(side, delta, position.daa as i64, f_landed as i64)?, tl: a.tl };
+    let x = if a.on_249() { a.either().deposited(side, delta, position.daa as i64, f_landed as i64)?.x } else { a.x.added(side, delta, position.daa as i64, f_landed as i64)? };
+    let next = TokenPosition { x, ..a.clone() };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDeposit", "deposit", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, add_of(a), "deposit", args)?;
     d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "token position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next))
+}
+
+/// The script that adds coins to `on`: `KpfBiDeposit`, or `KpfBiDepositBehind` on the 249 form.
+pub fn add_of(on: &TokenPosition) -> &'static str {
+    if on.on_249() {
+        "KpfBiDepositBehind"
+    } else {
+        "KpfBiDeposit"
+    }
 }
 
 /// The built `KpfBiState.state` of the statement `st` on a token position (input 0), shown the fixed part, the moving
@@ -401,6 +559,24 @@ pub fn built_state_on(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), bv(vec![]), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiState", "state", args)?;
+    d.lock(st.t0 as u64);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// The built `KpfBiStateBehind.state` or `KpfBiStateLegsBehind.state` (`name`) of the statement `st` on a token position
+/// of 249 bytes (input 0), shown its fixed part, its moving part and `form` as given, its note `ns` asking `asked`: what
+/// a test runs to see a built statement of the 249 form refuse a token position whatever form it is shown (2.5, S8).
+#[allow(clippy::too_many_arguments)]
+pub fn built_state_behind_on(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, name: &'static str, st: &Statement, said: &[u8], form: Vec<u8>, ns: i64, asked: i64, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(vec![0; 32]), bv(vec![0; 171]), bv(vec![]), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, name, "state", args)?;
     d.lock(st.t0 as u64);
     d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
     keep_out(&mut d, script, 1, lid)?;
@@ -431,6 +607,17 @@ pub fn built_close_both_on(lib: &[u8; 32], position: &OLive<TokenPosition>, scri
 /// outputs at `token_deposit`'s places.
 #[allow(clippy::too_many_arguments)]
 pub fn token_deposit_as<T>(lib: &[u8; 32], position: &OLive<T>, h_in: [u8; 32], shown: (Vec<u8>, [u8; 32], Vec<u8>), script: &LibScript, tokens: &OLive<TokenState>, tl: &crate::token::TokenLeg, token: &TokenOf, vault: &VaultLive, states: &[TokenState], next_hash: [u8; 32], out_value: u64, f: i64, signers: [[u8; 32]; 2], p: Payer) -> Result<OBuilt> {
+    deposit_as("KpfBiDepositToken", lib, position, h_in, shown, script, tokens, tl, token, vault, states, next_hash, out_value, f, signers, p)
+}
+
+/// `token_deposit_as` of `KpfBiDepositTokenBehind` (T2): the moving part shown of 249 bytes.
+#[allow(clippy::too_many_arguments)]
+pub fn token_deposit_behind_as<T>(lib: &[u8; 32], position: &OLive<T>, h_in: [u8; 32], shown: (Vec<u8>, [u8; 32], Vec<u8>), script: &LibScript, tokens: &OLive<TokenState>, tl: &crate::token::TokenLeg, token: &TokenOf, vault: &VaultLive, states: &[TokenState], next_hash: [u8; 32], out_value: u64, f: i64, signers: [[u8; 32]; 2], p: Payer) -> Result<OBuilt> {
+    deposit_as("KpfBiDepositTokenBehind", lib, position, h_in, shown, script, tokens, tl, token, vault, states, next_hash, out_value, f, signers, p)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deposit_as<T>(name: &'static str, lib: &[u8; 32], position: &OLive<T>, h_in: [u8; 32], shown: (Vec<u8>, [u8; 32], Vec<u8>), script: &LibScript, tokens: &OLive<TokenState>, tl: &crate::token::TokenLeg, token: &TokenOf, vault: &VaultLive, states: &[TokenState], next_hash: [u8; 32], out_value: u64, f: i64, signers: [[u8; 32]; 2], p: Payer) -> Result<OBuilt> {
     let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &h_in, 1, 0, "bilateral position", 0)?;
@@ -439,7 +626,7 @@ pub fn token_deposit_as<T>(lib: &[u8; 32], position: &OLive<T>, h_in: [u8; 32], 
         bv(shown.0), bv(shown.1.to_vec()), bv(shown.2), bv(tl.bytes()), bv(token.id.to_vec()), bv(token.tpl.to_vec()), iv(token.pre), iv(token.suf), bv(token.ext.to_vec()),
         iv(2), iv(2), iv(3), iv(f), iv(3), Arg::Sig(signers[0]), Arg::Sig(signers[1]),
     ]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDepositToken", "deposit", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, name, "deposit", args)?;
     let (ti, _) = token_in(&mut d, tokens, states, Some(tokens.s.owner))?;
     d.out(out_value, hash_spk(lib, &next_hash), Some((0, id)), "token position", None);
     keep_out(&mut d, script, 1, lid)?;

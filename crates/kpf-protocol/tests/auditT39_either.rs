@@ -600,7 +600,7 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 61, "56 and the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\")");
+    assert_eq!(names.len(), 64, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (\"As built, T2\")");
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let before = tb::bilateral_lib_names_before();

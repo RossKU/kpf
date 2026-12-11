@@ -337,11 +337,11 @@ fn the_deposit_and_its_refusals() {
         let states = states.unwrap_or_else(|| vec![TokenState::covid(tl.amount, vid, ext()), TokenState::p2pk(150 - tl.amount, xk(&w.a), ext())]);
         let b = match on {
             None => {
-                let next = TokenPosition { x: Bilateral { cooldown: 6_100, ..x.clone() }, tl };
+                let next = TokenPosition { x: Bilateral { cooldown: 6_100, ..x.clone() }, tl, sids: NO_SIDS };
                 tkb::token_deposit_as(&w.lib, &pos, x.hash(), (x.terms(), x.legs_root(), x.moving()), &script, &mine, &tl, &tok, &vault, &states, next.hash(), pos.value + VAULT_VALUE as u64, 3, signers, w.payer(&w.f, &fw))
             }
             Some((t,)) => {
-                let next = TokenPosition { x: t.s.x.clone(), tl };
+                let next = TokenPosition { x: t.s.x.clone(), tl, sids: NO_SIDS };
                 tkb::token_deposit_as(&w.lib, t, t.s.hash(), (t.s.terms(), t.s.legs_root(), t.s.moving()), &script, &mine, &tl, &tok, &vault, &states, next.hash(), t.value + VAULT_VALUE as u64, 3, signers, w.payer(&w.f, &fw))
             }
         }
@@ -744,7 +744,7 @@ fn random_books() {
         let side = 1 + rnd(2) as i64;
         let tl = TokenLeg { amount, cap, h, side, ..base.tl };
         let x = Bilateral { a_margin: am, b_margin: bm, ..base.x.clone() };
-        let pos = TokenPosition { x, tl };
+        let pos = TokenPosition { x, tl, sids: NO_SIDS };
         let held = pos.pot() + VAULT_VALUE;
         let fx = 400_000_000 + rnd(1_200_000_000) as i64;
         let p = rnd(cap as u64 + 1) as i64;

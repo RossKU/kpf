@@ -215,7 +215,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("61 scripts"), "{out}");
+        assert!(out.contains("64 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (Then the three `library copy` transactions of the exit's scripts, which `library create` runs itself:
         // docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers".)

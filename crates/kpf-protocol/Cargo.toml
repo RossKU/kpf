@@ -642,3 +642,7 @@ path = "tests/auditIR1311_price_band.rs"
 [[test]]
 name = "auditTK1_token"
 path = "tests/auditTK1_token.rs"
+
+[[test]]
+name = "auditTK2_token"
+path = "tests/auditTK2_token.rs"

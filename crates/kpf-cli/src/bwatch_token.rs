@@ -995,7 +995,7 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                 let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
                 for side in [SIDE_A, SIDE_B] {
                     if let Ok(y) = t.x.added(side, delta, en.l.f.daa.unwrap_or(0) as i64, i64::MAX) {
-                        cands.push(TokenObj::Position(TokenPosition { x: y, tl: t.tl }));
+                        cands.push(TokenObj::Position(TokenPosition { x: y, ..t.clone() }));
                     }
                 }
             }

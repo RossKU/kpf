@@ -1,8 +1,10 @@
-//! Token collateral on the form of both margins in the position, step T1 (docs/DESIGN-TOKEN-LIVE.md, 2, 3, 5, 6 and "As
-//! built, T1"): the model of a token leg, of a position of 183 bytes that holds one as one side's margin, of its vault
-//! and its vault note, and of the end of such a position (`KpfBiDepositToken`, `KpfBiStateToken`,
-//! `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken`, `KpfBiPayVaultNote`). Every amount a script checks is computed here
-//! with the scripts' integer arithmetic, so that a test can hold the two to each other.
+//! Token collateral on the live forms (docs/DESIGN-TOKEN-LIVE.md, 2 to 6, "As built, T1" and "As built, T2"): the model
+//! of a token leg, of a position that holds one as one side's margin, of its vault and its vault note, and of the end of
+//! such a position. Step T1, a position of 183 bytes, both margins in it (`KpfBiDepositToken`, `KpfBiStateToken`,
+//! `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken`, `KpfBiPayVaultNote`); step T2, a position of 249 bytes whose token is
+//! the margin of its side in the position, the other side behind its reserve (`KpfBiDepositTokenBehind`,
+//! `KpfBiStateTokenBehind`, `KpfBiAnswerCloseTokenBehind`, and T1's price answer and payment). Every amount a script
+//! checks is computed here with the scripts' integer arithmetic, so that a test can hold the two to each other.
 //!
 //! The rule (2.1): a token leg is margin of one side. It counts as coins worth `TK = worth(amount, p*) (10,000 - h) /
 //! 10,000` (rounded down at each step as the scripts round), `p* = min(the stated price, the cap)`, in its side's standing
@@ -15,6 +17,8 @@ use crate::backed::TokenOf;
 use crate::bilateral::{rate_down, rate_up, stater_of, two_bond, worth, Bilateral, PAY_MIN, MARK};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
+use crate::either::{Either, EitherNote, BEHIND_LEAST, NONE};
+use crate::reserve::Reserve;
 use crate::error::{Error, Result};
 use crate::state::{int8, sm8, BPS, LOCK_TIME_THRESHOLD, SCALE_MAX};
 use crate::thin::{Out, Outs, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, LATE_AGAIN};
@@ -214,15 +218,26 @@ pub struct TokenEnd {
     pub tk: i64,
     pub u: i64,
     pub to_applier: i64,
+    /// On the 249 form (T2): the note of the side behind (its first entry, flag 0) and what it holds; its `pay_a` or
+    /// `pay_b` is the due of the side in the position, the other nothing.
+    pub note: Option<(EitherNote, i64)>,
 }
 
-/// A position of both margins in it with a token leg (2.2): `x`, the position of its other legs as `Bilateral` has one
-/// (its `count` theirs, without the token leg), and the token leg, the last. The moving part counts one leg more.
+/// A position with a token leg (2.2): `x`, the position of its other legs as `Bilateral` has one (its `count` theirs,
+/// without the token leg), the token leg, the last, and the reserve behind each side. Both none: a position of both
+/// margins in it (183 bytes, T1). One: the 249 form (T2, 4), the token's side in the position and the other behind its
+/// reserve (`x` then as `Either` has it, its count with the bits of the sides behind). The moving part counts one leg
+/// more.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenPosition {
     pub x: Bilateral,
     pub tl: TokenLeg,
+    /// The reserve behind side A and side B (`either::NONE`: in the position).
+    pub sids: [[u8; 32]; 2],
 }
+
+/// No reserve behind either side: a token position of 183 bytes.
+pub const NO_SIDS: [[u8; 32]; 2] = [NONE, NONE];
 
 impl TokenPosition {
     /// A token position of `x` and `tl`: `x` a position of one to five legs and no holding fee, `tl` a leg of a side.
@@ -234,7 +249,47 @@ impl TokenPosition {
         if let Some(why) = tl.refusal(&x.t) {
             return no(why);
         }
-        Ok(TokenPosition { x, tl })
+        Ok(TokenPosition { x, tl, sids: NO_SIDS })
+    }
+
+    /// A token position of 249 bytes (T2): `e` a position of one to five legs, one side behind its reserve and no holding
+    /// fee, `tl` a leg of the side in the position (a reserve holds no token: 2.1, 4.3).
+    pub fn of_behind(e: Either, tl: TokenLeg) -> Result<TokenPosition> {
+        e.check()?;
+        if e.x.legs.is_empty() || e.x.legs.len() > 5 || e.x.has_fee() || e.flagged() {
+            return no("a token leg enters a position of one to five legs and no holding fee");
+        }
+        if e.nb() != 1 || e.behind(tl.side) {
+            return no("a token leg on the 249 form is the margin of its side in the position, the other side behind its reserve: a reserve holds no token, and a position of both sides behind takes none (docs/DESIGN-TOKEN-LIVE.md 2.1, 4.3)");
+        }
+        if let Some(why) = tl.refusal(&e.x.t) {
+            return no(why);
+        }
+        Ok(TokenPosition { x: e.x, tl, sids: [e.sid_a, e.sid_b] })
+    }
+
+    /// Whether it is of the 249 form: a side behind its reserve (T2).
+    pub fn on_249(&self) -> bool {
+        self.sids != NO_SIDS
+    }
+
+    /// Whether `side` is behind its reserve.
+    pub fn behind(&self, side: i64) -> bool {
+        (side == SIDE_A || side == SIDE_B) && self.sids[(side - 1) as usize] != NONE
+    }
+
+    /// The reserve behind `side` (`NONE`: in the position).
+    pub fn sid_of(&self, side: i64) -> [u8; 32] {
+        if side == SIDE_B {
+            self.sids[1]
+        } else {
+            self.sids[0]
+        }
+    }
+
+    /// The position of its other legs as `Either` has it (the 249 form): `x` and the reserves.
+    pub fn either(&self) -> Either {
+        Either { x: self.x.clone(), sid_a: self.sids[0], sid_b: self.sids[1] }
     }
 
     /// The count of legs the moving part says: the other legs, the token leg, and the mark.
@@ -242,9 +297,14 @@ impl TokenPosition {
         self.x.count + 1
     }
 
-    /// The 183 bytes: `x`'s with the count one more.
+    /// The 183 bytes: `x`'s with the count one more; on the 249 form, each side's reserve pushed after them.
     pub fn moving(&self) -> Vec<u8> {
-        Bilateral { count: self.count(), ..self.x.clone() }.moving()
+        let m = Bilateral { count: self.count(), ..self.x.clone() }.moving();
+        if self.on_249() {
+            [m, p33(&self.sids[0]), p33(&self.sids[1])].concat()
+        } else {
+            m
+        }
     }
 
     pub fn terms(&self) -> Vec<u8> {
@@ -266,7 +326,8 @@ impl TokenPosition {
     }
 
     /// What `KpfStmtVoid` is shown of this position: the push of its marked fixed part and its 183 bytes, whose hash is its
-    /// state (216 bytes: the script reads it as any position of both margins).
+    /// state (216 bytes: the script reads it as any position of both margins); of the 249 form, 282 bytes (as any
+    /// position of a side behind).
     pub fn shown(&self) -> Vec<u8> {
         [p33(&self.fixed_hash()), self.moving()].concat()
     }
@@ -276,6 +337,21 @@ impl TokenPosition {
     /// margin raised by a quarter of the rest of the stake; else as it is. The token leg stays.
     pub fn voided(&self, st: &Statement, landed: u64) -> TokenPosition {
         let mut x = self.x.clone();
+        if self.on_249() {
+            // (As `Either::voided`: the quarter into the margin of the side that did not state, where it is in the
+            // position; burned where it is behind.)
+            let shown = self.shown();
+            if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral && !st.void_burns(landed, &shown) {
+                if let (Some((_, _, credit)), Some(at)) = (st.void_split_shown(landed, &shown), crate::thin::void_credit_at(&shown, &st.stater_key)) {
+                    if at == crate::thin::SHOWN_A_MARGIN_AT {
+                        x.a_margin += credit;
+                    } else {
+                        x.b_margin += credit;
+                    }
+                }
+            }
+            return self.with(x);
+        }
         if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral {
             if let Some((_, _, credit)) = st.void_split_shown(landed, &self.shown()) {
                 if st.stater_key == self.x.a_key {
@@ -293,9 +369,9 @@ impl TokenPosition {
         [self.terms(), self.x.legs_root().to_vec(), self.tl.bytes()].concat()
     }
 
-    /// The pot: the two margins.
+    /// The pot: the two margins, and on the 249 form the least the position holds for its side behind.
     pub fn pot(&self) -> i64 {
-        self.x.pot()
+        self.x.pot() + if self.on_249() { BEHIND_LEAST } else { 0 }
     }
 
     /// The token side's key, and the other side's.
@@ -309,17 +385,35 @@ impl TokenPosition {
 
     /// The bond of a statement on this position whose bond side is `who` (the stater's side by the rule: the side for a
     /// close, the other for a liquidation): `KpfBiState`'s, and a fifth of what the token counts at its cap (S9).
+    /// On the 249 form, the bond with no ask of a reserve counted (`bond_of_end`'s least).
     pub fn bond_of(&self, who: i64) -> i64 {
         two_bond(self.x.a_margin, self.x.b_margin, self.x.counter_margin_of(who), self.x.bond_bps) + self.tl.tk_cap() / BOND_PART
     }
 
-    /// This position with `x` replaced (a time written).
-    fn with(&self, x: Bilateral) -> TokenPosition {
-        TokenPosition { x, tl: self.tl }
+    /// The bond of an end on the 249 form (`KpfBiStateTokenBehind`): `KpfBiStateLegsBehind`'s, of `kind` on `side` by
+    /// `stater_key`, its note of the side `ns` asking `asked` (counted where that reserve is not the stater's own, no
+    /// further than `rh`, what it holds where the statement shows it: `Either::bond_of_end_shown`), and a fifth of what
+    /// the token counts at its cap (S9). `i64::MAX` beyond what is counted.
+    pub fn bond_of_end(&self, kind: i64, side: i64, ns: i64, asked: i64, stater_key: &[u8; 32], rh: Option<i64>) -> i64 {
+        let b = self.either().bond_of_end_shown(kind, side, ns, asked, stater_key, rh);
+        if b == i64::MAX {
+            return b;
+        }
+        b.saturating_add(self.tl.tk_cap() / BOND_PART)
     }
 
-    /// The position a statement of `kind` on `side` of `t0` by `stater_key` binds (`Bilateral::bound_by`).
+    /// This position with `x` replaced (a time written).
+    fn with(&self, x: Bilateral) -> TokenPosition {
+        TokenPosition { x, ..self.clone() }
+    }
+
+    /// The position a statement of `kind` on `side` of `t0` by `stater_key` binds (`Bilateral::bound_by`). On the 249
+    /// form as `KpfBiStateTokenBehind` writes it (`Either::bound_stated` with no exit note): the stater's time where it
+    /// is the stating side's key, none for any other key (a stranger's close of a side behind a called reserve).
     pub fn bound_by(&self, kind: i64, side: i64, t0: i64, stater_key: &[u8; 32]) -> TokenPosition {
+        if self.on_249() {
+            return self.with(self.either().bound_stated(kind, side, t0, stater_key, false).x);
+        }
         self.with(self.x.bound_by(kind, side, t0, stater_key))
     }
 
@@ -351,6 +445,9 @@ impl TokenPosition {
     /// so (`None` only where the arithmetic passes 64 bits, which the script fails on too). Its `u` is the one the script
     /// asks to be shown whatever the verdict.
     pub fn core(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<(TokenEnd, bool)> {
+        if self.on_249() {
+            return self.core_behind(kind, side, skip, rows, stater_key);
+        }
         let x = &self.x;
         let tl = &self.tl;
         let last = rows.last().copied().unwrap_or(Row::ZERO);
@@ -434,7 +531,91 @@ impl TokenPosition {
             bm = 0;
         }
         let (pay_a, pay_b, fee_paid) = (if am >= PAY_MIN { am } else { 0 }, if bm >= PAY_MIN { bm } else { 0 }, if fc >= PAY_MIN { fc } else { 0 });
-        Some((TokenEnd { pay_a, pay_b, fee, fee_coins: fc, r, tk, u, to_applier: pot - pay_a - pay_b - fee_paid }, ok))
+        Some((TokenEnd { pay_a, pay_b, fee, fee_coins: fc, r, tk, u, to_applier: pot - pay_a - pay_b - fee_paid, note: None }, ok))
+    }
+
+    /// `KpfBiAnswerCloseTokenBehind`'s arithmetic of an end on the 249 form (4.2), right or not: `p`, the token's side, is
+    /// in the position and `q` behind its reserve. `p` is measured with its whole gain and TK; liquidated by `q`'s key
+    /// below its maintenance less the tolerance, for the liquidation rate of the greater notional or what it has, its
+    /// coins and TK, where less; it closes by its own key at any time, for that fee below its maintenance and the
+    /// tolerance more. `q` closes whoever states it (its own key, or anyone's where its reserve is called), for nothing,
+    /// and is never liquidated. Its note (`q`'s, flag 0) holds a least and what `p`'s coins pay (its loss as far as its
+    /// margin goes and the fee's coins), asking `p`'s gain where it won; `p`'s due to its key where it is 0.1 KAS or more
+    /// (else in the note); what `p` owes beyond its coins (its loss beyond its margin and the fee beyond its coins, R)
+    /// paid in units at the same count to `q`'s key; a token price of 0 in a close by `q`'s key asks none (2.3).
+    fn core_behind(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<(TokenEnd, bool)> {
+        let x = &self.x;
+        let tl = &self.tl;
+        let last = rows.last().copied().unwrap_or(Row::ZERO);
+        let mut ok = !(rows.len() < 2 || skip != 0 || last.g != self.legs_root() || self.count() % MARK != rows.len() as i64 || last.wa < 0 || last.wb < 0);
+        let side = if side == SIDE_A || side == SIDE_B {
+            side
+        } else {
+            ok = false;
+            SIDE_B
+        };
+        let p = tl.side;
+        let q = 3 - p;
+        if self.behind(p) || !self.behind(q) {
+            ok = false;
+        }
+        let g = last.gain;
+        let gp = if p == SIDE_A { g } else { g.checked_neg()? };
+        let mp = x.margin_of(p);
+        let avail = mp.checked_add(gp.min(0))?.max(0);
+        let a = last.a;
+        let pr = tl.p_star(a);
+        let tk = tl.counts(tl.amount, pr);
+        let zero = if a == 0 && kind == KIND_POSITION_CLOSE {
+            if *stater_key == self.other() {
+                2
+            } else if *stater_key == self.owner() {
+                1
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        let t = &x.t;
+        let wk = last.wa.max(last.wb);
+        let f0 = rate_down(wk, t.liq_fee_bps).min(avail.checked_add(tk)?);
+        let (ws, es) = last.asked(side);
+        let mine = mp.checked_add(gp)?.checked_add(tk)?;
+        let lo = rate_up(ws, (t.mmr_bps - t.g_bps).max(0)).checked_add(es)?;
+        let line = rate_up(ws, t.mmr_bps + t.g_bps).checked_add(es)?;
+        let fee = match kind {
+            KIND_POSITION_LIQUIDATE => {
+                if x.key_of(3 - side) != Some(*stater_key) || side != p || mine >= lo {
+                    ok = false;
+                }
+                f0
+            }
+            KIND_POSITION_CLOSE => {
+                if side == p && mine < line {
+                    if x.key_of(p) != Some(*stater_key) {
+                        ok = false;
+                    }
+                    f0
+                } else {
+                    0
+                }
+            }
+            _ => return None,
+        };
+        let fc = fee.min(avail);
+        let mut c = gp.checked_neg()?.max(0).min(mp) + fc;
+        let mut due = mp - c;
+        if due < PAY_MIN {
+            c += due;
+            due = 0;
+        }
+        let asked = gp.max(0);
+        let r = if zero == 2 { 0 } else { gp.checked_neg()?.checked_sub(mp)?.max(0).checked_add(fee - fc)? };
+        let u = tl.units_for(r, pr);
+        let note = EitherNote { sid: self.sid_of(q), root: x.legs_root(), side: q, payee: NONE, key: self.owner(), asked };
+        let (pay_a, pay_b) = if p == SIDE_A { (due, 0) } else { (0, due) };
+        Some((TokenEnd { pay_a, pay_b, fee, fee_coins: fc, r, tk, u, to_applier: 0, note: Some((note, BEHIND_LEAST + c)) }, ok))
     }
 
     /// The units `KpfBiAnswerCloseToken` is shown at `u` of a statement of `kind` saying `tk` by `stater_key`: the script's
@@ -449,8 +630,20 @@ impl TokenPosition {
     }
 
     /// The entries an end writes, in their order: A's due, B's due and the fee's coins to the stater (each 0.1 KAS or
-    /// more), then the vault note (`None`: no payment comes first, and the end is not stated).
+    /// more), then the vault note (`None`: no payment comes first, and the end is not stated). On the 249 form: the note
+    /// of the side behind (flag 0), the due of the side in the position where it is 0.1 KAS or more, the vault note.
     pub fn end_outs(&self, e: &TokenEnd, stater_key: &[u8; 32]) -> Option<Outs> {
+        if self.on_249() {
+            let (note, nv) = e.note?;
+            let p = self.tl.side;
+            let due = if p == SIDE_A { e.pay_a } else { e.pay_b };
+            let mut v: Vec<(Out, bool)> = vec![(Out { key: false, to: note.hash(), value: nv }, false)];
+            if due >= PAY_MIN {
+                v.push((Out { key: true, to: self.owner(), value: due }, false));
+            }
+            v.push((Out { key: false, to: self.vault_note(e.u).hash(), value: VAULT_VALUE }, true));
+            return Outs::with_notes(&v);
+        }
         self.end_outs_exit(e, stater_key, None)
     }
 
@@ -497,6 +690,10 @@ impl TokenPosition {
             return false;
         }
         let Some(plain) = self.end_outs(&e, stater_key) else { return false };
+        // (No exit of a token position on the 249 form: its outputs are the end's alone.)
+        if self.on_249() {
+            return plain == *outs;
+        }
         let o = outs.list();
         if kind == KIND_POSITION_CLOSE && o.len() == plain.list().len() + 1 {
             let fee = o[o.len() - 1].value;
@@ -568,10 +765,101 @@ impl TokenPosition {
         None
     }
 
+    /// Why `KpfBiStateTokenBehind` refuses a statement on the 249 form (`None`: it takes it, the signature aside): kinds
+    /// 3 and 4, the time of the grid and come, `said` of the form and cutting nothing; the token's side in the position
+    /// and `ns` the other, behind, asking nothing or more; the stater the side's key (a liquidation of the side in the
+    /// position by the other's), or anyone's close of the side behind showing its called reserve; a reserve shown the
+    /// note's, of a bilateral registry (a side's own statement whose note asks another's reserve more than the position
+    /// holds and more than its bond counts shows it, IR5-3); the entries the note rebuilt (flag 0), a payment to the side
+    /// in the position, the vault note of `u` last, each 0.1 KAS or more, summing to no more than `held`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn state_refusal_behind(&self, kind: i64, t0: i64, said: &[u8], outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, u: i64, shown: Option<&Reserve>) -> Option<&'static str> {
+        let x = &self.x;
+        if kind != KIND_POSITION_LIQUIDATE && kind != KIND_POSITION_CLOSE {
+            return Some("a statement on a token position is a liquidation (3) or a close (4): its marks and parts are not built (T3)");
+        }
+        if !(0..LOCK_TIME_THRESHOLD).contains(&t0) || t0 % crate::thin::GRID != 0 {
+            return Some("a time off the members' grid (a multiple of 100 DAA) or out of range");
+        }
+        if !(0..LATE_AGAIN).contains(&x.t.late_daa) {
+            return Some("the max delay is out of range");
+        }
+        if said.len() < 116 || (said.len() - 116) % 112 != 0 || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+            return Some("what is said is not of the length and form of an end");
+        }
+        let side = int8(&said[..8]);
+        if side != SIDE_A && side != SIDE_B {
+            return Some("the side said is not 1 or 2");
+        }
+        if int8(&said[108..116]) != 0 {
+            return Some("an end of a token position cuts nothing: a token position is liquidated whole");
+        }
+        let ts = self.tl.side;
+        if ns != 3 - ts || self.behind(ts) || !self.behind(ns) || asked < 0 {
+            return Some("the note is of the side behind, the token's side in the position, asking nothing or more");
+        }
+        if kind == KIND_POSITION_LIQUIDATE && side != ts {
+            return Some("a side behind is never liquidated in the position");
+        }
+        let who2 = stater_of(kind, side);
+        if t0 < x.time_of(who2).unwrap_or(i64::MAX) {
+            return Some("the stater's time has not come");
+        }
+        let st = x.key_of(who2) != Some(*stater_key);
+        if st && (kind != KIND_POSITION_CLOSE || side != ns || shown.is_none()) {
+            return Some("a close is the side's own key, a liquidation the other side's; a stranger's close is of the side behind, its called reserve shown");
+        }
+        if let Some(r) = shown {
+            if r.sid != self.sid_of(ns) || r.dispute_period != 0 || (st && r.called == 0) {
+                return Some("the reserve shown is the side behind's, of a bilateral registry, and called where a stranger closes");
+            }
+        }
+        let o = outs.list();
+        if o.len() < 2 || o.len() > 3 {
+            return Some("the outputs are the note, a payment to the side in the position where there is one, and the vault note");
+        }
+        let note = EitherNote { sid: self.sid_of(ns), root: x.legs_root(), side: ns, payee: NONE, key: self.owner(), asked };
+        if o[0].key || outs.is_note(0) || o[0].to != note.hash() {
+            return Some("the first entry is the note rebuilt from the position (flag 0), its root the chain of the other legs");
+        }
+        if o.len() == 3 && (!o[1].key || o[1].to != self.owner()) {
+            return Some("the second entry pays the side in the position");
+        }
+        if !(0..=self.tl.amount).contains(&u) {
+            return Some("the vault note pays the side behind 0 units to the amount");
+        }
+        let lv = o.len() - 1;
+        if !outs.is_note(lv) || o[lv].to != self.vault_note(u).hash() || o[lv].value != VAULT_VALUE {
+            return Some("the vault note is the last entry, of the token leg, the two keys at their places and u, holding 1 KAS");
+        }
+        if o.iter().any(|e| e.value < PAY_MIN) || o.iter().map(|e| e.value as i128).sum::<i128>() > held as i128 {
+            return Some("the entries pay 0.1 KAS or more each and no more than the position holds");
+        }
+        // (IR5-3, as `KpfBiStateLegsBehind`: an ask of another's reserve that would raise the bond beyond what the
+        // position holds shows that reserve.)
+        if x.key_of(ns) != Some(*stater_key) {
+            let base = x.a_margin.min(x.b_margin).max(x.counter_margin_of(who2));
+            let ak = match shown {
+                Some(r) => asked.min(r.held),
+                None => asked,
+            };
+            if ak > base && shown.is_none() && !st && ak > held {
+                return Some("a side's own statement whose note asks the other side's reserve more than the position holds shows that reserve (review IR5-3): give it");
+            }
+        }
+        None
+    }
+
     /// The statement of `kind` on `side` saying `tk`, of `t0`, by `stater_key`, with the outputs `outs` and the vault
     /// note's `u`: refused where `KpfBiStateToken` refuses it or its end would be answered wrong.
     #[allow(clippy::too_many_arguments)]
     pub fn statement(&self, kind: i64, tk: &PosWithdraw, outs: &Outs, t0: i64, held: i64, stater_key: [u8; 32], u: i64, exit: bool) -> Result<Statement> {
+        if self.on_249() {
+            if exit {
+                return no("no exit of a token position on the 249 form (docs/DESIGN-TOKEN-LIVE.md, \"As built, T2\")");
+            }
+            return self.statement_behind(kind, tk, outs, t0, held, stater_key, u, None);
+        }
         if let Some(why) = self.state_refusal(kind, t0, &tk.said(), outs, &stater_key, held, u, exit) {
             return no(format!("KpfBiStateToken refuses it: {why}"));
         }
@@ -582,10 +870,92 @@ impl TokenPosition {
         Ok(Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: self.bond_of(stater_of(kind, tk.side)), stater_key, held })
     }
 
+    /// The statement on the 249 form of `kind` on `side` saying `tk`, of `t0`, by `stater_key`, its outputs `outs`, the
+    /// vault note's `u` and the reserve `shown` (a stranger's close of the side behind: its called reserve; a side's own
+    /// statement: the reserve its note asks, where given): refused where `KpfBiStateTokenBehind` refuses it or its end
+    /// would be answered wrong. Its bond `bond_of_end`'s, the ask counted no further than the reserve shown holds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn statement_behind(&self, kind: i64, tk: &PosWithdraw, outs: &Outs, t0: i64, held: i64, stater_key: [u8; 32], u: i64, shown: Option<&Reserve>) -> Result<Statement> {
+        let first = outs.list().first().copied().ok_or_else(|| Error::Invalid("an end has entries".into()))?;
+        let b = self.bound_by(kind, tk.side, t0, &stater_key);
+        let e = b.ended(kind, tk.side, tk.skip, &tk.rows, &stater_key);
+        let (ns, asked) = match e.and_then(|e| e.note) {
+            Some((n, _)) if n.hash() == first.to => (n.side, n.asked),
+            _ => (3 - self.tl.side, -1),
+        };
+        if let Some(why) = self.state_refusal_behind(kind, t0, &tk.said(), outs, ns, asked, &stater_key, held, u, shown) {
+            return no(format!("KpfBiStateTokenBehind refuses it: {why}"));
+        }
+        if !b.end_right(kind, tk, &stater_key, outs, held) {
+            return no("its end would be answered wrong at the prices it states");
+        }
+        let bond = self.bond_of_end(kind, tk.side, ns, asked, &stater_key, shown.map(|r| r.held));
+        if bond == i64::MAX {
+            return no("its bond is beyond what is counted: what the note asks is too large");
+        }
+        Ok(Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond, stater_key, held })
+    }
+
+    /// The note an end of the 249 form writes (its side and what it asks), of a statement saying `tk` by `stater_key`
+    /// (`None`: no end the rule writes).
+    pub fn note_of(&self, kind: i64, tk: &PosWithdraw, t0: i64, stater_key: &[u8; 32]) -> Option<EitherNote> {
+        self.bound_by(kind, tk.side, t0, stater_key).ended(kind, tk.side, tk.skip, &tk.rows, stater_key).and_then(|e| e.note).map(|(n, _)| n)
+    }
+
+    /// An end on the 249 form of `kind` on `side` at the prices `a` of the other legs and `p` of the token, of `t0`, stated
+    /// by `stater_key`, showing `shown` where given (`statement_behind`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn end_by_shown(&self, kind: i64, side: i64, a: &[i64], p: i64, t0: i64, held: i64, stater_key: [u8; 32], shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, TokenEnd)> {
+        if !self.on_249() {
+            return no("a reserve is shown by a statement on the 249 form alone");
+        }
+        if a.len() != self.x.legs.len() {
+            return no("a price for each of the other legs");
+        }
+        let rows = self.trace_at(a, p, t0);
+        let b = self.bound_by(kind, side, t0, &stater_key);
+        let e = b.ended(kind, side, 0, &rows, &stater_key).ok_or_else(|| {
+            Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "a side behind is never liquidated, and the side in the position only below its maintenance less the tolerance, its whole gain and its token counted".into() } else { "no close: the stater is not the side's key, nor anyone's of the side behind a called reserve shown".into() })
+        })?;
+        let outs = b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("an end's entries".into()))?;
+        let tk = PosWithdraw { side, amount: e.fee, rows, skip: 0, leave: None };
+        let st = self.statement_behind(kind, &tk, &outs, t0, held, stater_key, e.u, shown)?;
+        Ok((st, tk, e))
+    }
+
+    /// Whether a side's own end on the 249 form at the prices `a` and `p` of `t0` (the position holding `held`) shows the
+    /// reserve behind (IR5-3): its note asks that reserve more than the position holds and more than the bond counts
+    /// without it.
+    pub fn end_shows(&self, kind: i64, side: i64, a: &[i64], p: i64, t0: i64, held: i64) -> bool {
+        let Some(key) = self.x.key_of(stater_of(kind, side)) else { return false };
+        if !self.on_249() || a.len() != self.x.legs.len() {
+            return false;
+        }
+        let rows = self.trace_at(a, p, t0);
+        let Some(e) = self.bound_by(kind, side, t0, &key).ended(kind, side, 0, &rows, &key) else { return false };
+        let Some((n, _)) = e.note else { return false };
+        let who2 = stater_of(kind, side);
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(who2));
+        self.x.key_of(n.side) != Some(key) && n.asked > base && n.asked > held
+    }
+
+    /// The close on the 249 form of the side behind (`3 - tl.side`), whose reserve `r` is called, at the prices `a` and `p`
+    /// of `t0`, stated by `stater_key`, not that side's key: anyone (4.3, "Under a call"), the reserve shown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn closed_by_anyone(&self, a: &[i64], p: i64, t0: i64, held: i64, stater_key: [u8; 32], r: &Reserve) -> Result<(Statement, PosWithdraw, TokenEnd)> {
+        self.end_by_shown(KIND_POSITION_CLOSE, 3 - self.tl.side, a, p, t0, held, stater_key, Some(r))
+    }
+
     /// An end of `kind` on `side` at the prices `a` of the other legs and `p` of the token, of `t0`, stated by
-    /// `stater_key` (its exit's fee `exit_fee` where it closes through the side's exit note).
+    /// `stater_key` (its exit's fee `exit_fee` where it closes through the side's exit note; not on the 249 form).
     #[allow(clippy::too_many_arguments)]
     pub fn end_by(&self, kind: i64, side: i64, a: &[i64], p: i64, t0: i64, held: i64, stater_key: [u8; 32], exit_fee: Option<i64>) -> Result<(Statement, PosWithdraw, TokenEnd)> {
+        if self.on_249() {
+            if exit_fee.is_some() {
+                return no("no exit of a token position on the 249 form (docs/DESIGN-TOKEN-LIVE.md, \"As built, T2\")");
+            }
+            return self.end_by_shown(kind, side, a, p, t0, held, stater_key, None);
+        }
         if a.len() != self.x.legs.len() {
             return no("a price for each of the other legs");
         }
@@ -661,16 +1031,21 @@ impl TokenPosition {
     }
 
     /// A token position read back from its terms (90 bytes), its other legs, its token leg and its 183 bytes (the count
-    /// one more than the other legs').
+    /// one more than the other legs'), or its 249 (T2).
     pub fn from_parts(terms: &[u8], legs: Vec<XLeg>, tl: TokenLeg, moving: &[u8]) -> Result<TokenPosition> {
-        if moving.len() != 183 {
-            return Err(Error::Decode("not a token position: its moving part is 183 bytes".into()));
+        if moving.len() != 183 && moving.len() != crate::either::EITHER_MOVING_LEN {
+            return Err(Error::Decode("not a token position: its moving part is 183 or 249 bytes".into()));
         }
         let count = int8(&moving[157..165]);
         let mut m = moving.to_vec();
         m[157..165].copy_from_slice(&sm8(count - 1));
-        let x = Bilateral::from_parts(terms, legs, &m)?;
-        let t = TokenPosition::of(x, tl)?;
+        let t = if moving.len() == 183 {
+            TokenPosition::of(Bilateral::from_parts(terms, legs, &m)?, tl)?
+        } else {
+            // (A position of 249 bytes is read as `Either` reads its file: the terms, the legs and the moving part.)
+            let lb: Vec<u8> = legs.iter().flat_map(crate::thin::leg_bytes).collect();
+            TokenPosition::of_behind(Either::from_file_bytes(&[terms, &lb[..], &m[..]].concat())?, tl)?
+        };
         if t.moving() != moving {
             return Err(Error::Decode("not a token position: its bytes".into()));
         }
@@ -688,6 +1063,19 @@ pub fn deposited(x: &Bilateral, tl: TokenLeg, landed: i64, f_landed: i64) -> Res
     let mut next = x.clone();
     next.cooldown = x.cooldown.max(landed.checked_add(x.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
     TokenPosition::of(next, tl)
+}
+
+/// The deposit of `KpfBiDepositTokenBehind` (4.1): the token leg `tl` enters the position `e` of 249 bytes as the margin
+/// of its side in the position, the other behind its reserve, the vault born, the position cooldown written as
+/// `KpfBiDepositBehind` writes it (`landed` the position's input's landing, `f_landed` the input shown's, at or after the
+/// position cooldown). No reserve is spent.
+pub fn deposited_behind(e: &Either, tl: TokenLeg, landed: i64, f_landed: i64) -> Result<TokenPosition> {
+    if f_landed < e.x.cooldown {
+        return no(format!("the position cooldown is DAA {}: show an input that landed at or after it", e.x.cooldown));
+    }
+    let mut next = e.clone();
+    next.x.cooldown = e.x.cooldown.max(landed.checked_add(e.x.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+    TokenPosition::of_behind(next, tl)
 }
 
 /// The token leg of a deposit: `amount` of `token` as `side`'s margin, of the position's committee `committee`, at the
@@ -711,15 +1099,17 @@ pub enum TokenObj {
     Note(VaultNoteLive),
 }
 
-/// A token position's bytes in a file: its 90 bytes of terms, the count of its other legs, 111 bytes each, the token
-/// leg's 144 and the 183 bytes.
+/// A token position's bytes in a file: its 90 bytes of terms, the count of its other legs (its high bit set on the 249
+/// form), 111 bytes each, the token leg's 144 and the 183 bytes (249 on the 249 form).
 fn token_position_bytes(t: &TokenPosition) -> Vec<u8> {
-    [t.terms(), vec![t.x.legs.len() as u8], (0..t.x.legs.len()).flat_map(|i| t.x.leg_bytes_at(i)).collect(), t.tl.bytes(), t.moving()].concat()
+    [t.terms(), vec![t.x.legs.len() as u8 | if t.on_249() { 0x80 } else { 0 }], (0..t.x.legs.len()).flat_map(|i| t.x.leg_bytes_at(i)).collect(), t.tl.bytes(), t.moving()].concat()
 }
 
 fn token_position_read(b: &[u8]) -> Result<(TokenPosition, usize)> {
     let bad = |why: &str| Error::Decode(format!("not the state of a token object: {why}"));
-    let k = *b.get(90).ok_or_else(|| bad("a position's length"))? as usize;
+    let kb = *b.get(90).ok_or_else(|| bad("a position's length"))?;
+    let k = (kb & 0x7f) as usize;
+    let len = if kb & 0x80 != 0 { crate::either::EITHER_MOVING_LEN } else { 183 };
     let mut at = 91;
     let mut legs = vec![];
     for _ in 0..k {
@@ -728,8 +1118,8 @@ fn token_position_read(b: &[u8]) -> Result<(TokenPosition, usize)> {
     }
     let tl = b.get(at..at + TOKEN_LEG_LEN).and_then(TokenLeg::read).ok_or_else(|| bad("the token leg"))?;
     at += TOKEN_LEG_LEN;
-    let moving = b.get(at..at + 183).ok_or_else(|| bad("a position's length"))?;
-    Ok((TokenPosition::from_parts(&b[..90], legs, tl, moving)?, at + 183))
+    let moving = b.get(at..at + len).ok_or_else(|| bad("a position's length"))?;
+    Ok((TokenPosition::from_parts(&b[..90], legs, tl, moving)?, at + len))
 }
 
 impl TokenObj {

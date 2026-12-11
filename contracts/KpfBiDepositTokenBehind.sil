@@ -1,0 +1,264 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiDepositTokenBehind lets tokens enter a position of 249 bytes as the
+// margin of its side in the position, the other side behind its reserve. It
+// makes no statement: more margin is safe at once. Both keys sign, the other
+// side's being its reserve owner's, for the token, the amount, the cap, the
+// haircut and the committee. No reserve is spent. The position goes on with a
+// token leg last and its fixed part marked, and a vault is born here that
+// owns the tokens.
+//
+// Entries:
+//   deposit(who, ageb, slotLen, terms, root, moving, leg, token, tpl, pre,
+//           suf, ext, ti, vo, co, f, ga, s1, s2)
+//       Side A (s1) and side B (s2) sign. `leg` is the token leg, 144
+//       bytes, its side the side in the position. `ti` is a token input,
+//       `vo` the vault's output and `co` the tokens' output. `f` is an input
+//       that landed at or after the position cooldown, and `ga` the input
+//       the vault's id is of.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a position of 249 bytes, one side behind, with no token leg and no
+// holding fee. Its fixed part closes its terms and the root of its legs, and
+// the mark of several legs where it has more than one. Layouts:
+// docs/spec/forms.md. Its fixed part after is
+// blake2b(push8(35) + terms + push(root)), the token leg last in the root.
+// The vault's state is KpfBiDepositToken's.
+// Design: docs/DESIGN-TOKEN-LIVE.md, 2 and 4.
+// Rationale: docs/spec/scripts/KpfBiDepositToken.md.
+contract KpfBiDepositTokenBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The mark of the fixed part of a position with a token leg, the tag of
+    // a token's market's name and the tag of a vault's state.
+    int constant TOKEN_TAG = 35;
+    int constant SPOT_TAG = 18;
+    int constant VAULT_TAG = 37;
+    // The mark of the fixed part of a position of several legs.
+    int constant LEGS_TAG = 34;
+    // The directions of a token leg: side A's margin, side B's.
+    int constant DIR_A = 71;
+    int constant DIR_B = 72;
+    int constant BPS = 10000;
+    int constant SCALE_MAX = 1000000000;
+    // The most a unit of the scale counts at: a million KAS.
+    int constant CAP_MAX = 100000000000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    // What the vault and its tokens' output hold each, and what the
+    // position holds more for its vault note.
+    int constant VAULT_VALUE = 100000000;
+    // The mark in the count of legs, the flag of a holding fee above it, and
+    // what the count adds where side A's order took a side behind.
+    int constant MARK = 1000;
+    int constant FEE_FLAG = 2;
+    int constant K_A = 10000;
+    // Where the moving part has the position cooldown, the max delay and
+    // the count of legs, and where the terms hold g and the liquidation rate.
+    int constant WILL_AT = 85;
+    int constant LATE_AT = 94;
+    int constant COUNT_AT = 157;
+    int constant G_AT = 19;
+    int constant LIQFEE_AT = 28;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry deposit(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, byte[144] leg, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, int ti, int vo, int co, int f, int ga, sig s1, sig s2) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places of `who` name the same input, the
+        // position. Its fixed part opens unmarked by a token: it has no token
+        // leg yet. Of several legs it carries their mark.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] lg = byte[](leg);
+        int count = iAt(mv, COUNT_AT);
+        byte[] fx = tb + p33(root);
+        if (count % MARK >= 2) { fx = fx + i9(LEGS_TAG); }
+        require(blake2b(p33(blake2b(fx)) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+
+        // The count. One to five legs, and no flag of a holding fee: the
+        // token leg is a leg more, six at the most.
+        require(count % MARK >= 1);
+        require(count % MARK < 6);
+        require((count % K_A) / MARK < FEE_FLAG);
+
+        // The leg. A token leg is written as a leg is, with the vault's id
+        // pushed after it.
+        require(lg.slice(0, 1) == byte[](0x20));
+        require(lg.slice(33, 34) == byte[](0x20));
+        require(lg.slice(66, 67) == byte[](0x08));
+        require(lg.slice(75, 76) == byte[](0x08));
+        require(lg.slice(84, 85) == byte[](0x08));
+        require(lg.slice(93, 94) == byte[](0x08));
+        require(lg.slice(102, 103) == byte[](0x08));
+        require(lg.slice(111, 112) == byte[](0x20));
+
+        // The leg's numbers. Its direction is side A's or side B's margin.
+        // Its scale, its cap and its amount are positive. What the amount
+        // is worth at the cap is computed and held to MARGIN_MAX, so that no
+        // sum an end counts passes 64 bits.
+        int scale = iAt(lg, 67);
+        int cap = iAt(lg, 76);
+        int amount = iAt(lg, 85);
+        int dir = iAt(lg, 94);
+        require(dir == DIR_A || dir == DIR_B);
+        require(scale > 0);
+        require(scale <= SCALE_MAX);
+        require(cap > 0);
+        require(cap <= CAP_MAX);
+        require(amount > 0);
+        int m = amount % scale;
+        int wmax = (amount / scale) * cap + m * (cap / scale) + (m * (cap % scale)) / scale;
+        require(wmax >= 0);
+        require(wmax <= MARGIN_MAX);
+
+        // The sides. The token's side is in the position, its reserve's id
+        // 32 zero bytes, and the other side is behind its reserve. A reserve
+        // holds no token.
+        int ts = dir - 70;
+        require(mv.slice(151 + 33 * ts, 183 + 33 * ts) == z32);
+        require(mv.slice(250 - 33 * ts, 282 - 33 * ts) != z32);
+
+        // The haircut, in the entry's place. It is at least the liquidation
+        // rate and the tolerance twice, and below the whole.
+        int h = iAt(lg, 103);
+        require(h >= iAt(tb, LIQFEE_AT) + iAt(tb, G_AT) + iAt(tb, G_AT));
+        require(h < BPS);
+
+        // The market. Its name is the hash of the token, its template and its
+        // extension, so that no token is priced as another.
+        require(lg.slice(1, 33) == byte[](blake2b(i9(SPOT_TAG) + p33(token) + p33(tpl) + p33(ext))));
+
+        // The vault. The leg names the id of output `vo`, born here. A
+        // covenant's counts do not see an output that is born, so the id is
+        // recomputed as the consensus derives it, of the outpoint of input
+        // `ga` and of this one output: it is the id of nothing else.
+        byte[32] rid = OpInputCovenantId(j);
+        byte[32] vid = OpOutputCovenantId(vo);
+        require(lg.slice(112, 144) == byte[](vid));
+        require(ga >= 0);
+        require(ga < tx.inputs.length);
+        byte[] vspk = tx.outputs[vo].scriptPubKey;
+        require(vspk.length == 37);
+        require(byte[](vid) == byte[](blake2bWithKey(byte[](OpOutpointTxId(ga)) + byte[](OpOutpointIndex(ga) as byte[4]) + byte[](1 as byte[8]) + byte[](vo as byte[4]) + byte[](tx.outputs[vo].value as byte[8]) + vspk.slice(0, 2) + byte[](35 as byte[8]) + vspk.slice(2, 37), byte[]("CovenantID"))));
+
+        // The token's program. Input `ti` is of the token, and its redeem
+        // script ends its signature script. The program is held to the
+        // template's hash.
+        require(OpInputCovenantId(ti) == token);
+        require(pre >= 0);
+        require(pre <= 64);
+        require(suf >= 0);
+        require(suf <= 20000);
+        int size = pre + 112 + suf;
+        int tl = OpTxInputScriptSigLen(ti);
+        require(tl >= size);
+        byte[] trs = OpTxInputScriptSigSubstr(ti, tl - size, tl);
+        require(tx.inputs[ti].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs)));
+        require(blake3(byte[](pre as byte[8]) + trs.slice(0, pre) + byte[](suf as byte[8]) + trs.slice(pre + 112, size)) == tpl);
+
+        // The vault's output. It has the position's object script with the
+        // vault's state, and it holds VAULT_VALUE.
+        require(tx.outputs[vo].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + i9(VAULT_TAG) + p33(rid) + p33(token) + p33(tpl) + i9(pre) + i9(suf) + p33(ext) + i9(amount))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[vo].value >= VAULT_VALUE);
+
+        // The tokens. Output `co` is the token's. It holds the amount, owned
+        // by the vault's id (scheme 4), with borrowing off, and VAULT_VALUE.
+        require(OpOutputCovenantId(co) == token);
+        require(tx.outputs[co].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[](amount as byte[8]) + byte[](0x20) + byte[](vid) + byte[](0x01040100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+        require(tx.outputs[co].value >= VAULT_VALUE);
+
+        // The time, as KpfBiDepositBehind writes it. Input f landed at or
+        // after the position cooldown. The time written is the later of that
+        // cooldown and the landing of the position's input and the max delay.
+        byte[] wt = mv.slice(WILL_AT, WILL_AT + 8);
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        require(OpTxInputDaaScore(f) >= int(byte[8](wt)));
+        int w = OpTxInputDaaScore(j) + iAt(mv, LATE_AT);
+        if (w > int(byte[8](wt))) { wt = byte[](w as byte[8]); }
+
+        // The position goes on. One object stays under its id, no reserve
+        // among them, its fixed part marked with the token leg last in its
+        // root, a leg more counted and the time written. It holds
+        // VAULT_VALUE more, which its vault note holds at the end.
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 1);
+        int c = OpCovOutputIdx(rid, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(i9(TOKEN_TAG) + tb + p33(blake2b(byte[](root) + lg)))) + mv.slice(0, WILL_AT) + wt + mv.slice(WILL_AT + 8, COUNT_AT) + byte[]((count + 1) as byte[8]) + mv.slice(COUNT_AT + 8, 249))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value + VAULT_VALUE);
+
+        // Who signs. Side A and side B sign: the side behind by its
+        // reserve owner's key, which the position names.
+        require(checkSig(s1, pubkey(byte[32](mv.slice(1, 33)))));
+        require(checkSig(s2, pubkey(byte[32](mv.slice(34, 66)))));
+
+        // The copy. It goes on and gains the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -275,9 +275,10 @@ pub fn dispute_payload(ask: &Ask, legs: &Legs) -> Vec<u8> {
 }
 
 /// The scripts whose entry `state` writes a statement on a position of either live form, and on a position with a token
-/// leg (`KpfBiStateToken`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1": its `form` shows the token leg after the root of
-/// the other legs, and the token's price is the last leg's).
-pub const STATE_SCRIPTS: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken"];
+/// leg (`KpfBiStateToken`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1", and its twin of the 249 form,
+/// `KpfBiStateTokenBehind`, "As built, T2": its `form` shows the token leg after the root of the other legs, and the
+/// token's price is the last leg's).
+pub const STATE_SCRIPTS: [&str; 5] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind"];
 
 /// An entry of a script of a library with bilateral positions as a signature script calls it: the script, the entry, and
 /// its arguments by name (the pushes before the entry's tag and the code, held to the entry's count of parameters).
@@ -340,8 +341,8 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
     // (A token statement's form: the terms, the root of the other legs and the token leg, whose root is that root with
     // the token leg folded in; every other statement's: the terms and the root.)
     let root: [u8; 32] = match (script, form.len()) {
-        ("KpfBiStateToken", n) if n == crate::token::TOKEN_FORM_LEN => crate::committee::blake2b(&form[90..]),
-        ("KpfBiStateToken", _) => return None,
+        ("KpfBiStateToken" | "KpfBiStateTokenBehind", n) if n == crate::token::TOKEN_FORM_LEN => crate::committee::blake2b(&form[90..]),
+        ("KpfBiStateToken" | "KpfBiStateTokenBehind", _) => return None,
         (_, 122) => form[90..].try_into().ok()?,
         _ => return None,
     };

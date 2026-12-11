@@ -8,6 +8,13 @@
       "source": "contracts/KpfBiAnswerCloseToken.sil",
       "source_sha256": "c5cd2a527f8f6a9c3f1012b0acbf237505066d525a2dba3e7015921c2c0591e9"
     },
+    "KpfBiAnswerCloseTokenBehind": {
+      "artifact": "KpfBiAnswerCloseTokenBehind.json",
+      "artifact_sha256": "1355c63e1c96807ce0bd771134208a4a85f42c7b91d148865bd614b18be65f4e",
+      "script_len": 5351,
+      "source": "contracts/KpfBiAnswerCloseTokenBehind.sil",
+      "source_sha256": "9c2e94e7b4794f8407520d62d03bcd2bc9505bbd8cf97804a974f5b9379ccfd9"
+    },
     "KpfBiAnswerPriceToken": {
       "artifact": "KpfBiAnswerPriceToken.json",
       "artifact_sha256": "861c6beba9b1b12054290a041e2d0b47c795ae681f8d0b0289fb850b26c0376c",
@@ -22,6 +29,13 @@
       "source": "contracts/KpfBiDepositToken.sil",
       "source_sha256": "102ecb4c7e49ad372021416a4707d03b49b89c1da9e265510e69db544b828448"
     },
+    "KpfBiDepositTokenBehind": {
+      "artifact": "KpfBiDepositTokenBehind.json",
+      "artifact_sha256": "25270dfa457ca9dc5dd958c950631929f79290052e96c0b7aeb57cea7a1eeca8",
+      "script_len": 1753,
+      "source": "contracts/KpfBiDepositTokenBehind.sil",
+      "source_sha256": "fe8c781dca0f5de73fb882ee1f27db72b934dea4bc75a35146f695ac04a2eb83"
+    },
     "KpfBiPayVaultNote": {
       "artifact": "KpfBiPayVaultNote.json",
       "artifact_sha256": "ad99023c378319bc4f7a4fbcbe4dfa6c128b6c4db19f66a16bbf3584d83153bf",
@@ -35,6 +49,13 @@
       "script_len": 3103,
       "source": "contracts/KpfBiStateToken.sil",
       "source_sha256": "b7546e0347ec1a0576e68654bf957c35809bbaca9d57144193e24d154c2cc95d"
+    },
+    "KpfBiStateTokenBehind": {
+      "artifact": "KpfBiStateTokenBehind.json",
+      "artifact_sha256": "020e991173066fb78c74ef9ea8e05f6f84b4ea4ecda31502bc46ad0b40cbbe86",
+      "script_len": 2519,
+      "source": "contracts/KpfBiStateTokenBehind.sil",
+      "source_sha256": "06be94f824c689e9a45adb45820980afb5178e620724a63720263afda387d0b6"
     }
   },
   "format": "kpf-artifacts/token-1",

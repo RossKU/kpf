@@ -1,5 +1,5 @@
 //! One book a market at the command line (docs/DESIGN-ONE-BOOK.md), offline, on files (`--funding FILE` in place of the
-//! node, the files' `daa` set as a node would say it). A library of the live forms (61 scripts) and a bilateral registry;
+//! node, the files' `daa` set as a node would say it). A library of the live forms (64 scripts) and a bilateral registry;
 //! a committee and its market.
 //!
 //! Every order carries its own fee number (`--fee-bps`, 0 by default): orders of different numbers cross. The order whose
@@ -205,7 +205,7 @@ impl World {
             std::fs::write(&market, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         }
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6"]);
-        assert!(out.contains("61 scripts") && out.contains("7 KAS a copy"), "{out}");
+        assert!(out.contains("64 scripts") && out.contains("7 KAS a copy"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

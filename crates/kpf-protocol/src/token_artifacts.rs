@@ -1,11 +1,13 @@
-//! The pinned compiled scripts of token collateral on the form of both margins in the position, step T1
-//! (`contracts/artifacts/token/`, written and checked by `kpf-artifacts`; docs/DESIGN-TOKEN-LIVE.md, 3 and "As built,
-//! T1"): a list of their own, so that the built lists' pinned bytes do not move.
+//! The pinned compiled scripts of token collateral (`contracts/artifacts/token/`, written and checked by
+//! `kpf-artifacts`): the five of the form of both margins in the position, step T1 (docs/DESIGN-TOKEN-LIVE.md, 3 and
+//! "As built, T1"), and the three of the 249 form, step T2 (4 and "As built, T2"). A list of their own, so that the
+//! built lists' pinned bytes do not move.
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/token/manifest.json: `KpfBiDepositToken`
 //! 1,656, `KpfBiStateToken` 3,103, `KpfBiAnswerCloseToken` 5,689, `KpfBiAnswerPriceToken` 2,045, `KpfBiPayVaultNote`
-//! 1,154 (13,647 in all; the paper's estimate 11,790, 19,098 at four times the new part). `token_engine.rs` holds
-//! them to these numbers.
+//! 1,154 (13,647 in all; the paper's estimate 11,790, 19,098 at four times the new part); `KpfBiDepositTokenBehind`
+//! 1,753, `KpfBiStateTokenBehind` 2,519, `KpfBiAnswerCloseTokenBehind` 5,351 (9,623; the paper's 8,190, 12,930 at four
+//! times). `auditTK1_token.rs` and `auditTK2_token.rs` hold them to these numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -17,20 +19,28 @@ use silverscript_abi::SilAbiArtifact;
 /// A library written before them has none: no position in it takes a token leg.
 pub const TOKEN: [&str; 5] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote"];
 
+/// The three of the 249 form (step T2), after the five in a library's genesis: the deposit of a side in the position
+/// facing a side behind, the end's statement and its answer. A library written before them (T1's, of 61) has none: no
+/// position of 249 bytes in it takes a token leg.
+pub const TOKEN_BEHIND: [&str; 3] = ["KpfBiDepositTokenBehind", "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind"];
+
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/token/manifest.json");
-const TEXTS: [(&str, &str); 5] = [
+const TEXTS: [(&str, &str); 8] = [
     ("KpfBiDepositToken", include_str!("../../../contracts/artifacts/token/KpfBiDepositToken.json")),
     ("KpfBiStateToken", include_str!("../../../contracts/artifacts/token/KpfBiStateToken.json")),
     ("KpfBiAnswerCloseToken", include_str!("../../../contracts/artifacts/token/KpfBiAnswerCloseToken.json")),
     ("KpfBiAnswerPriceToken", include_str!("../../../contracts/artifacts/token/KpfBiAnswerPriceToken.json")),
     ("KpfBiPayVaultNote", include_str!("../../../contracts/artifacts/token/KpfBiPayVaultNote.json")),
+    ("KpfBiDepositTokenBehind", include_str!("../../../contracts/artifacts/token/KpfBiDepositTokenBehind.json")),
+    ("KpfBiStateTokenBehind", include_str!("../../../contracts/artifacts/token/KpfBiStateTokenBehind.json")),
+    ("KpfBiAnswerCloseTokenBehind", include_str!("../../../contracts/artifacts/token/KpfBiAnswerCloseTokenBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the five.
+/// (name, the artifact's text) of the eight.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }
@@ -40,7 +50,7 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
     A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/token/{n}.json: {e}")))).collect())
 }
 
-/// The pinned artifact of one of the five (its ABI encodes the signature script of an entry).
+/// The pinned artifact of one of the eight (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     bases().get(name)
 }
@@ -50,12 +60,12 @@ fn codes() -> &'static BTreeMap<&'static str, Vec<u8>> {
     C.get_or_init(|| bases().iter().map(|(n, a)| (*n, a.contracts.values().next().expect("one contract").compiled.bytecode.clone())).collect())
 }
 
-/// The bytes of one of the five.
+/// The bytes of one of the eight.
 pub fn script(name: &str) -> Option<&'static [u8]> {
     codes().get(name).map(|v| v.as_slice())
 }
 
-/// The name of one of the five, as `&'static str`.
+/// The name of one of the eight, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
-    TOKEN.into_iter().find(|n| *n == name)
+    TOKEN.into_iter().chain(TOKEN_BEHIND).find(|n| *n == name)
 }

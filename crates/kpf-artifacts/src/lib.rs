@@ -292,12 +292,14 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The five scripts of token collateral on the form of both margins in the position, step T1
-/// (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1"): the deposit, the end's statement and its two answers, and the
-/// vault note's payment, pinned under `contracts/artifacts/token/` with a manifest and `SHA256SUMS` of their own, so
-/// that no built script's pinned bytes move. Each is compiled as a library holds it (version 1);
-/// `KpfBiAnswerPriceToken` with the address of the default library's `KpfPriceCite`, as `KpfBiAnswerPrice` is.
-pub const TOKEN: [&str; 5] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote"];
+/// The eight scripts of token collateral: the five of the form of both margins in the position, step T1
+/// (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1": the deposit, the end's statement and its two answers, and the
+/// vault note's payment), then the three of the 249 form, step T2 (4 and "As built, T2": its deposit, its end's
+/// statement and the end's answer; T1's price answer and payment serve both forms), pinned under
+/// `contracts/artifacts/token/` with a manifest and `SHA256SUMS` of their own, so that no built script's pinned bytes
+/// move. Each is compiled as a library holds it (version 1); `KpfBiAnswerPriceToken` with the address of the default
+/// library's `KpfPriceCite`, as `KpfBiAnswerPrice` is.
+pub const TOKEN: [&str; 8] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositTokenBehind", "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind"];
 
 fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = TOKEN.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
