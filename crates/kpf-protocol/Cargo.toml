@@ -652,6 +652,10 @@ name = "auditIR25_dead"
 path = "tests/auditIR25_dead.rs"
 
 [[test]]
+name = "auditIR26_behind"
+path = "tests/auditIR26_behind.rs"
+
+[[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
 

@@ -21,7 +21,7 @@
 use crate::bilateral::{deepest_step_at, is_step, least_of, part_paid, rate_down, rate_up, step_fee, step_time, worth, HoldingFee, MARK, PAY_MIN};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, SIDE_A, SIDE_B};
-use crate::either::{floor_bps, mark_given_back_by, mark_move, net_part, units_as, Either, EitherEnd, MarkApplied, Marked, FEE_HELD_DAYS, LEGS_TAG, SETTLE_LEAST, STEP_FEE_MIN_BEHIND};
+use crate::either::{floor_bps, mark_given_back_by, mark_move, net_part, units_as, Either, EitherEnd, MarkApplied, Marked, FEE_HELD_DAYS, LEGS_TAG, STEP_FEE_MIN_BEHIND};
 use crate::error::{Error, Result};
 use crate::reserve::{Reserve, ReserveRow, RowHead, RESERVE_ROWS};
 use crate::state::{BPS, LONG, SHORT};
@@ -296,53 +296,6 @@ impl Either {
             return Some("a side's own statement whose note asks the other side's reserve more than the position holds shows that reserve (review IR5-3): give it");
         }
         None
-    }
-
-    /// `KpfBiAnswerWithdrawBehind`: whether the end of a mark of several legs is right on this position as the statement
-    /// binds it (`self`, the stater's time written), holding `held` when stated, one side behind.
-    pub(crate) fn legs_mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
-        let n = self.x.legs.len();
-        let side = tk.side;
-        if tk.rows.len() != n || self.x.count % MARK != n as i64 || tk.skip < 0 || tk.skip > n as i64 || (side != SIDE_A && side != SIDE_B) {
-            return false;
-        }
-        let Some((p, q)) = self.mark_sides() else { return false };
-        let last = tk.rows[n - 1];
-        // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, of two rows or more, its units said.)
-        let (k, u, sc) = tk.piece();
-        if tk.skip > 0 && (n < 2 || u == 0) {
-            return false;
-        }
-        let ticket = self.x.key_of(side) != Some(*stater_key);
-        if last.g != self.x.legs_root() || last.wa < 0 || last.wb < 0 || held < self.pot() || (ticket && u == 0) {
-            return false;
-        }
-        let t = &self.x.t;
-        let gp = if p == SIDE_A { last.gain } else { -last.gain };
-        let due = self.margin_of(p) + gp;
-        let mp = due - if side == p { tk.amount } else { 0 };
-        if mp < 0 || (tk.amount != 0 && tk.amount < PAY_MIN) || (side == q && tk.amount != 0 && !ticket) {
-            return false;
-        }
-        if u != 0 && (k < 1 || k > n as i64) {
-            return false;
-        }
-        let mine = if side == q { -gp } else { gp };
-        if tk.amount == 0 && u == 0 && mine < rate_up(last.wa.max(last.wb), t.g_bps).max(SETTLE_LEAST) {
-            return false;
-        }
-        let Some(w) = (if u != 0 { crate::bilateral::worth_checked(u, tk.rows[k as usize - 1].a, sc) } else { Some(0) }) else { return false };
-        if side == p {
-            // (Review IR16-1: a stater in the position below its own line on the whole is the other side's to
-            // liquidate: its mark, a part above all, is wrong.)
-            if due < self.mark_line(p, &last) || due - tk.amount < self.legs_mark_floor(p, &last, w).min(due) {
-                return false;
-            }
-        } else if mp < self.mark_line(p, &last) {
-            return false;
-        }
-        let Some(m) = self.legs_mark_next_scripted(tk, held, self.x.stated_t0(side)) else { return false };
-        *outs == self.legs_mark_outs(&m, &last.h)
     }
 
     /// The mark of several legs by `side`, taking out `amount` (nothing: it settles only) and cutting leg `k` by `u`
@@ -641,42 +594,6 @@ impl Either {
         None
     }
 
-    /// `KpfBiAnswerWithdrawBehind` of a step of several legs: whether its end is right on this position as it binds it,
-    /// holding `held` when stated (docs/DESIGN-LAYOUT-W3.md, 2.3 and "STEP-LEGS", SL.1): the stater the side behind's
-    /// key, the side in the position below its line on the whole, u the least of leg k (at u it restores, at u - 1 not),
-    /// the fee its amount, and the outputs.
-    pub(crate) fn legs_step_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
-        let n = self.x.legs.len();
-        let side = tk.side;
-        let Some((p, q)) = self.mark_sides() else { return false };
-        if tk.rows.len() != n || self.x.count % MARK != n as i64 || tk.skip != 0 || side != p || self.x.key_of(q) != Some(*stater_key) {
-            return false;
-        }
-        let last = tk.rows[n - 1];
-        let (u, k) = (tk.cut(), tk.cut_k());
-        if last.g != self.x.legs_root() || last.wa < 0 || last.wb < 0 || held < self.pot() || u == 0 || k < 1 || k > n as i64 {
-            return false;
-        }
-        let l = self.x.legs[k as usize - 1];
-        if u < 0 || u >= l.size {
-            return false;
-        }
-        let Some(due) = self.legs_due(p, &last) else { return false };
-        if due >= self.mark_line(p, &last) || due - tk.amount < 0 {
-            return false;
-        }
-        let (x, sc) = (tk.rows[k as usize - 1].a, tk.cut_scale());
-        if sc <= 0 {
-            return false;
-        }
-        let (Some(wu), Some(wv)) = (crate::bilateral::worth_checked(u, x, sc), u.checked_sub(1).and_then(|v| crate::bilateral::worth_checked(v, x, sc))) else { return false };
-        if tk.amount != step_fee(wu, last.wa.max(last.wb), self.x.t.liq_fee_bps, STEP_FEE_MIN_BEHIND) || !self.legs_restores(p, due, &last, wu) || self.legs_restores(p, due, &last, wv) {
-            return false;
-        }
-        let Some(m) = self.legs_step_next(tk, held, self.x.stated_t0(q)) else { return false };
-        *outs == self.legs_mark_outs(&m, &last.h)
-    }
-
     /// A step of several legs (docs/DESIGN-LAYOUT-W3.md, 2 and "STEP-LEGS"): the liquidation of `side`, in the position,
     /// at the prices `a` (one a leg) of `t0` by the key of the side behind, cutting leg `k` by the least that leaves it at
     /// its floor on what stays after the fee (`legs_least_step`); the fee its amount, paid to the stater at the apply
@@ -693,7 +610,7 @@ impl Either {
         let rows = self.x.trace_without_at(a, 0, t0);
         let u = self.legs_least_step(side, k, &rows).ok_or_else(|| Error::Invalid("the side is not below its line in the position with the other side behind, or no cut of this leg leaves it at its floor on what stays: no step of this leg".into()))?;
         let (st, tk, m) = self.legs_step_stated(side, k, u, a, t0, held, shown)?;
-        if !self.bound_by(KIND_POSITION_LIQUIDATE, side, t0, &st.stater_key).legs_step_end_right(&tk, &st.stater_key, &st.outs, held) {
+        if !self.bound_by(KIND_POSITION_LIQUIDATE, side, t0, &st.stater_key).step_end_right(&tk, &st.stater_key, &st.outs, held) {
             return no("its end would be answered wrong at the prices it states");
         }
         Ok((st, tk, m))
