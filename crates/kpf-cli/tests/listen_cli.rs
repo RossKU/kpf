@@ -71,11 +71,20 @@ struct Mini {
     ahead: Option<(u64, u64)>,
     /// The method of the last request.
     last: String,
+    /// A transaction sent that spends what a transaction of the chain or one waiting spent is refused, as a node refuses
+    /// it (its input is no longer an output: an orphan).
+    strict: bool,
 }
 
 impl Mini {
     fn new(first: &str, daa: u64, base: BTreeMap<String, Vec<Value>>) -> Mini {
-        Mini { chain: vec![(first.to_string(), daa, vec![])], side: vec![], side_base: 0, waiting: vec![], base, reorgs: vec![], sends: vec![], cap: 0, made: 0, asked: vec![], spk: false, empty: vec![], between: None, ahead: None, last: String::new() }
+        Mini { chain: vec![(first.to_string(), daa, vec![])], side: vec![], side_base: 0, waiting: vec![], base, reorgs: vec![], sends: vec![], cap: 0, made: 0, asked: vec![], spk: false, empty: vec![], between: None, ahead: None, last: String::new(), strict: false }
+    }
+
+    /// The transaction of the chain or waiting, other than `t`, that spends an output `t` spends.
+    fn spent_before(&self, t: &Transaction) -> Option<String> {
+        let ins: BTreeSet<(String, u32)> = t.inputs.iter().map(|i| (i.previous_outpoint.transaction_id.to_string(), i.previous_outpoint.index)).collect();
+        self.chain.iter().flat_map(|(_, _, b)| b.iter()).chain(self.waiting.iter()).find(|x| x.id() != t.id() && x.inputs.iter().any(|i| ins.contains(&(i.previous_outpoint.transaction_id.to_string(), i.previous_outpoint.index)))).map(|x| x.id().to_string())
     }
 
     /// The chain blocks the chain answers show at the score `now` (`ahead`).
@@ -241,10 +250,15 @@ impl Wire for FakeNode {
                 "submitTransaction" => {
                     let t = kpf_protocol::tx::tx_from_rpc_json(&p["transaction"]).unwrap();
                     let id = t.id().to_string();
-                    if !m.waiting.iter().any(|w| w.id() == t.id()) && !m.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
-                        m.waiting.push(t);
+                    match m.spent_before(&t).filter(|_| m.strict) {
+                        Some(by) => Some(Err(format!("node rejected the request: transaction {id} is an orphan where orphan is disallowed (its input was spent by {by})"))),
+                        None => {
+                            if !m.waiting.iter().any(|w| w.id() == t.id()) && !m.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
+                                m.waiting.push(t);
+                            }
+                            Some(Ok(json!({"transactionId": id})))
+                        }
                     }
-                    Some(Ok(json!({"transactionId": id})))
                 }
                 _ => None,
             };
@@ -777,6 +791,174 @@ fn a_reorganization_that_drops_the_lie_leaves_the_position_and_the_disputes_coin
     assert!(coins.iter().any(|e| e["outpoint"]["transactionId"] == format!("{:064x}", 0x5151u64)), "the dispute's coin stands again: {coins:?}");
     drop(s);
     drop(m.h);
+}
+
+/// The sequence of live run W3 (side B's loop, a token statement), on a node of a chain that refuses a transaction whose
+/// input another spent. The lie lands at 31,010 in a block of its own; the loop reads it and disputes it in that round
+/// (31,010). At `at` the node sets the lie's block and the dispute's aside and accepts both again in one block: at 31,011
+/// before any round read the dispute's block (the run's case), at 31,060 after the dispute was read too. The round of
+/// `at` undoes what the folder did of them (the lie's statement to `undone/`, the position back from `spent/`) and walks
+/// the lie and the dispute together. What the lie made, its statement, is spent by the dispute read in that same round:
+/// it is followed to it at once (to `spent/`, the dispute's object written with the new block's landing), never disputed
+/// a second time, and the rounds after owe nothing. Before: the statement was written again and left standing, its
+/// spender behind the cursor where no walk goes again; it was disputed a second time (refused: its output spent) and
+/// every round after alarmed and was not finished.
+fn the_lie_and_the_dispute_read_again_in_one_round(m: &Made, lie: &Transaction, args: Vec<String>, stmt: &str, disputed: &str, at: u64) {
+    let (table, _) = outputs(m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.cap = 9;
+    mini.strict = true;
+    mini.sends.push((31_010, lie.clone()));
+    mini.reorgs.push((at, 2, Box::new(|_: &Transaction| true)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_200, mini: Some(mini), ..Default::default() }));
+    run_args(args, st.clone()).unwrap();
+    let id = lie.id();
+    let mut disputes: Vec<(u64, String)> = subs_of(&st).iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id && i.previous_outpoint.index == 0)).map(|(d, t)| (*d, t.id().to_string())).collect();
+    disputes.dedup_by(|a, b| a.1 == b.1);
+    assert_eq!(disputes.iter().map(|(d, _)| *d).collect::<Vec<_>>(), vec![31_010], "one dispute, sent in the round that read the lie (and sent again as it is while the node holds it not)");
+    let live: Vec<String> = names(&m.w, stmt).into_iter().filter(|n| !n.ends_with(disputed)).collect();
+    assert!(live.is_empty(), "the lie's statement read again does not stand: {live:?}");
+    let s = st.borrow();
+    let m2 = s.mini.as_ref().unwrap();
+    assert!(m2.chain.iter().any(|(h, d, txs)| h.starts_with('x') && *d == at && txs.len() == 2), "the lie and the dispute accepted again in one block: {:?}", m2.chain.iter().map(|(h, d, t)| (h, d, t.len())).collect::<Vec<_>>());
+    // (A round that finds a watched object spent asks the node for the transactions waiting at its address; one whose
+    // spender it does not read asks it every round.)
+    let asked: Vec<u64> = s.sent.iter().zip(&s.sent_at).filter(|(v, d)| v["method"] == "getMempoolEntriesByAddresses" && **d > at).map(|(_, d)| *d).collect();
+    assert!(asked.is_empty(), "the rounds after owe nothing: a watched object spent and unread at {asked:?}");
+    drop(s);
+    let landing = |f: String| ObjFile::load(&f).unwrap().daa;
+    let spent: Vec<String> = names(&format!("{}/spent", m.w), stmt).into_iter().filter(|n| !n.ends_with(disputed)).collect();
+    assert_eq!(spent.len(), 1, "the lie's statement, spent by the dispute: {spent:?}");
+    assert_eq!(landing(format!("{}/spent/{}", m.w, spent[0])), Some(at), "read again at the new block");
+    let undone: Vec<String> = names(&format!("{}/undone", m.w), stmt).into_iter().filter(|n| !n.ends_with(disputed)).collect();
+    assert_eq!(undone.len(), 1, "the lie's first reading, undone: {undone:?}");
+    let pointed = names(&m.w, disputed);
+    assert_eq!(pointed.len(), 1, "the loop's dispute stands: {pointed:?}");
+    assert_eq!(landing(format!("{}/{}", m.w, pointed[0])), Some(at), "with the new block's landing");
+}
+
+/// `the_lie_and_the_dispute_read_again_in_one_round`, of the 183 form's statement (`made`'s world, the delegate of A).
+#[test]
+fn a_reorganization_that_accepts_the_lie_and_the_loops_dispute_again_reads_both_in_one_round() {
+    let mut m = made("reorg-both");
+    let (lie, _) = the_lie(&mut m);
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    the_lie_and_the_dispute_read_again_in_one_round(&m, &lie, args, "-bilateral-statement.json", "-disputed-bilateral-statement.json", 31_011);
+    drop(m.h);
+}
+
+/// As the test before, the two blocks set aside at 31,060, after the loop read the dispute (its act undone first, the
+/// dispute's object to `undone/`, the statement back from `spent/` and then to `undone/`).
+#[test]
+fn a_reorganization_of_the_lie_and_the_loops_dispute_read_reads_both_again_in_one_round() {
+    let mut m = made("reorg-both-read");
+    let (lie, _) = the_lie(&mut m);
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    the_lie_and_the_dispute_read_again_in_one_round(&m, &lie, args, "-bilateral-statement.json", "-disputed-bilateral-statement.json", 31_060);
+    assert_eq!(names(&format!("{}/undone", m.w), "-disputed-bilateral-statement.json").len(), 1, "the dispute's first reading, undone");
+    drop(m.h);
+}
+
+/// `the_lie_and_the_dispute_read_again_in_one_round`, of a token statement, as live run W3 had it: B's liquidation of A
+/// stating A's tokens at 0.1 KAS where their log reads 0.5, judged and disputed by A's loop (`--keys`, `--jobs
+/// keep,watch`) at its token price (point 4).
+#[test]
+fn a_reorganization_that_accepts_a_token_lie_and_the_loops_dispute_again_reads_both_in_one_round() {
+    let (mut m, tm, tfeed) = token_made("reorg-both-token");
+    let st = m.h.obj(&m.lib, "script-KpfBiStateToken", 30_050);
+    let funder = m.h.p("funder.key.json");
+    let (dd, out) = m.h.build_at(&funder, 31_000, &["position", "liquidate", "--position", &m.position, "--side", "a", "--price", "6", "--token-price", "0.1", "--t0", "31000", "--key", &m.b, "--script", &st]);
+    assert!(out.contains("the token counts 7 KAS"), "{out}");
+    let lie = tx_in(&dd);
+    let (fm, ft) = (format!("{}={}", m.market, m.feed), format!("{tm}={tfeed}"));
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--keys", &m.a, "--jobs", "keep,watch", "--listen", "--node", "ws://fake:1", "--feed-log", &fm, "--feed-log", &ft, "--bond-max", "1000", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    the_lie_and_the_dispute_read_again_in_one_round(&m, &lie, args, "-token-statement.json", "-disputed-token-statement.json", 31_011);
+    drop(m.h);
+}
+
+/// As the test before, but the block that takes the two blocks' place accepts the lie alone: the loop's dispute, sent at
+/// 31,010 and never read, is dropped (in no block, and not waiting at the node). The round of 31,011 reads the lie again;
+/// nothing spends its statement. The loop's dispute is not lost: what it spends stands again, so it is sent again as it
+/// is (the same transaction), lands, and is read as the statement's spender in the round its landing wakes; the
+/// statement is disputed by no other transaction, and nothing is owed after.
+#[test]
+fn a_reorganization_that_drops_the_loops_dispute_alone_sends_it_again() {
+    let (mut m, tm, tfeed) = token_made("reorg-drop-dispute");
+    let st = m.h.obj(&m.lib, "script-KpfBiStateToken", 30_050);
+    let funder = m.h.p("funder.key.json");
+    let (dd, _) = m.h.build_at(&funder, 31_000, &["position", "liquidate", "--position", &m.position, "--side", "a", "--price", "6", "--token-price", "0.1", "--t0", "31000", "--key", &m.b, "--script", &st]);
+    let lie = tx_in(&dd);
+    let (fm, ft) = (format!("{}={}", m.market, m.feed), format!("{tm}={tfeed}"));
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--keys", &m.a, "--jobs", "keep,watch", "--listen", "--node", "ws://fake:1", "--feed-log", &fm, "--feed-log", &ft, "--bond-max", "1000", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    let (table, _) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.cap = 9;
+    mini.strict = true;
+    mini.sends.push((31_010, lie.clone()));
+    let id = lie.id();
+    mini.reorgs.push((31_011, 2, Box::new(move |t: &Transaction| t.id() == id)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_200, mini: Some(mini), ..Default::default() }));
+    run_args(args, st.clone()).unwrap();
+    let mut disputes: Vec<String> = subs_of(&st).iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id && i.previous_outpoint.index == 0)).map(|(_, t)| t.id().to_string()).collect();
+    disputes.dedup();
+    assert_eq!(disputes.len(), 1, "one dispute, sent again as it is: {disputes:?}");
+    let s = st.borrow();
+    let m2 = s.mini.as_ref().unwrap();
+    let landed: Vec<u64> = m2.chain.iter().filter(|(_, _, txs)| txs.iter().any(|t| t.id().to_string() == disputes[0])).map(|(_, d, _)| *d).collect();
+    assert!(landed.len() == 1 && landed[0] > 31_011, "the dispute lands after the reorganization: {landed:?}");
+    let asked: Vec<u64> = s.sent.iter().zip(&s.sent_at).filter(|(v, d)| v["method"] == "getMempoolEntriesByAddresses" && **d > landed[0] + 1).map(|(_, d)| *d).collect();
+    assert!(asked.is_empty(), "nothing owed once its landing was read: {asked:?}");
+    drop(s);
+    let (stmt, disputed) = ("-token-statement.json", "-disputed-token-statement.json");
+    assert!(names(&m.w, stmt).iter().all(|n| n.ends_with(disputed)), "the statement does not stand: {:?}", names(&m.w, stmt));
+    let pointed = names(&m.w, disputed);
+    assert_eq!(pointed.len(), 1, "the dispute stands: {pointed:?}");
+    assert_eq!(ObjFile::load(&format!("{}/{}", m.w, pointed[0])).unwrap().daa, Some(landed[0]), "with its landing");
+    drop(m.h);
+}
+
+/// A position of A (long 10 at 10) and B, margins of 20 KAS and a dispute period of 600 (`token_loop_cli.rs`'s world),
+/// with 100 of A's tokens in A's margin (a cap of 0.5 KAS, a haircut of 30 %): the token position in the watch's folder
+/// (`position`), the market's log reading 6 at 31,000 (`feed`), the funder C's. Also the token's market and its log,
+/// reading 0.5 at 31,000.
+fn token_made(tag: &str) -> (Made, String, String) {
+    let mut h = H::new(tag);
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &genesis]);
+    let market = h.market("1", FEED, &genesis, &[]);
+    let lib = h.lib(&funder, 4);
+    let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
+    let (d, _) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let long = h.obj(&d, "bilateral-order", 30_100);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
+    let (d, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let short = h.obj(&d, "bilateral-order", 30_200);
+    let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &mat, "--daa", "30500"]);
+    let pos = h.obj(&d, "bilateral-position", 30_600);
+    // (A's tokens: an output of KOB's reference program, 150 units to A's key.)
+    let k = kpf_cli::keys::load(std::path::Path::new(&a)).unwrap();
+    let tokens = h.p("tokens.json");
+    let f = ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([0x7d; 32]), index: 0 }, amount: KAS, daa: Some(30_000), covenant_id: kaspa_consensus_core::Hash::from_bytes([0x7c; 32]), redeem: kpf_protocol::kob::TokenState::p2pk(150, k.public, kaspa_consensus_core::Hash::from_bytes([0; 32])).redeem() };
+    std::fs::write(&tokens, serde_json::to_string_pretty(&f.to_json(Network::Testnet10)).unwrap()).unwrap();
+    let s = h.obj(&lib.dir, "script-KpfBiDepositToken", 30_050);
+    let (d, _) = h.build(&funder, &["position", "deposit-token", "--position", &pos, "--tokens", &tokens, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--key", &b, "--script", &s]);
+    let tp = h.obj(&d, "token-position", 30_700);
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&tp).unwrap()).unwrap();
+    let kpf_protocol::token::TokenObj::Position(t) = kpf_protocol::token::TokenObj::decode(&kpf_protocol::error::from_hex(v["token"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a token position") };
+    let tm = kpf_protocol::error::to_hex(&t.tl.market);
+    let w = h.p("watch");
+    std::fs::create_dir_all(&w).unwrap();
+    let position = format!("{w}/token-position.json");
+    std::fs::copy(&tp, &position).unwrap();
+    let feed = h.p("feed.log");
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 6}))).unwrap();
+    let tfeed = h.p("token.log");
+    std::fs::write(&tfeed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 0.5}))).unwrap();
+    (Made { h, w, a, b, c, market, feed, lib: lib.dir, genesis: lib.genesis, registry: lib.registry, position }, tm, tfeed)
 }
 
 /// docs/LIVE-36.md, "The chain followed as the reference follows it", the third point. A registry's folder kept on the

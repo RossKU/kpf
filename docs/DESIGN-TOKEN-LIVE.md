@@ -683,3 +683,40 @@ price, and the dispute lapsed.
   `w3_a_token_statements_disputed_token_price_is_answered_from_the_posts` (A's token at its cap of 0.5 KAS where the
   members sign the token's market at 0.3, the point 4: answered WRONG from the posts). Both failed before the
   correction, the first with the run's alarm. Not run on a node.
+
+## As built, a statement and its dispute read in one round (11 December 2026)
+
+Run W3 on testnet-10, side B's loop: A's token statement landed, the loop judged it wrong and disputed it. In the next
+round a reorganization took the statement's block out (its act undone: the statement's file to `undone/`, the token
+position back from `spent/`), and the new chain accepted the statement and the dispute again. The loop read the
+statement again, judged it wrong again and tried a second dispute (not sent, then refused as late); it answered its
+first dispute correctly; and every round after it alarmed that the statement was spent and its spender not read, and
+was not finished, the pause doubling.
+
+- **Cause**: a round applies a spender only to an object of the folder that was gone when the round began. The round
+  of the reorganization walked the statement and the dispute together (both copies stood where none had stood); the
+  token position, gone at the round's start, was followed to the statement and its file written again, but the
+  dispute, read in the same walk, spent an object that was not in the folder at the round's start, and was passed
+  over. The round then applied everything it read: the cursor at the newest block, the place at the copies that stand,
+  the dispute's copy among them. No later walk goes back past them, so the statement's file stood with its output
+  spent, and its spender was never read.
+- **Corrected**: what a spender read in a round made, where another transaction the round read spends it (walked
+  from the chain, or waiting at the node), is followed to that one in the same round, to the end of the chain of spends
+  (`bwatch::read_chain`, `Spent`), for the token forms and the bilateral ones alike: the statement goes to `spent/`, the
+  dispute's object is written with its landing, and what was done is kept under the block that accepted it, so that a
+  later reorganization undoes it as any other. The statement does not stand when that round's duties run, so no second
+  dispute is tried. Where the reorganization drops the loop's dispute alone (the statement accepted again, the dispute in no
+  block and not waiting), the dispute's inputs stand again and it is sent again as it is, then read when it lands.
+- **A folder stuck before the correction** is not mended by it: its cursor stands past the dispute. Move the
+  statement's file (the one the alarm names, spent by the loop's dispute) to `spent/` by hand.
+- **Tests**: `crates/kpf-cli/tests/listen_cli.rs`, on the test's node of a chain, which now refuses a transaction whose
+  input another spent (`Mini::strict`): `a_reorganization_that_accepts_a_token_lie_and_the_loops_dispute_again_reads_both_in_one_round`
+  (B's liquidation of A stating A's tokens at 0.1 KAS where their log reads 0.5, landed at 31,010 and disputed by A's
+  loop in that round; at 31,011 both blocks set aside and both accepted again in one block: one dispute only, the
+  statement in `spent/` at the new landing and none standing, its first reading in `undone/`, the dispute's object at
+  the new landing, and no round after finds a watched object spent and unread),
+  `a_reorganization_that_accepts_the_lie_and_the_loops_dispute_again_reads_both_in_one_round` (the same of a
+  statement on a position of the 183 form), `a_reorganization_of_the_lie_and_the_loops_dispute_read_reads_both_again_in_one_round`
+  (the two blocks set aside at 31,060, after the dispute was read: both acts undone, both read again in one round) and
+  `a_reorganization_that_drops_the_loops_dispute_alone_sends_it_again`. The first three failed before the correction,
+  the first with the run's alarm. Not run on a node.

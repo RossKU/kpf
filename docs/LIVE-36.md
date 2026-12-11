@@ -389,7 +389,12 @@ landings within the dispute period:
    `a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again`,
    `a_reorganization_that_drops_the_lie_leaves_the_position_and_the_disputes_coin_standing`. A file the loop wrote when
    it sent a transaction (its dispute's object) is undone with it: what a transaction did is the files it wrote or
-   wrote again (`follow::Shot` keeps each file's time and length).
+   wrote again (`follow::Shot` keeps each file's time and length). Where the statement's block is removed before any
+   round read the dispute, and the new chain accepts both (live run W3), the round that undoes the statement's act
+   walks the two together: the statement read again is followed at once to the dispute in that round (to `spent/`, the
+   dispute's object written with its landing), never left standing behind the cursor nor disputed a second time
+   (`docs/DESIGN-TOKEN-LIVE.md`, "As built, a statement and its dispute read in one round"). Where the new chain drops
+   the dispute alone, it is sent again as it is, its inputs standing again.
 4. **`watch-state.json`.** `unwaited` (the loop's own statements and disputes sent): looked at each round against the
    node (landed, gone, or waiting and sent again, T37-6); a removed one is waiting again, or gone. `wrong` and `voided`
    are kept by the statement's hash while its file is in the folder: a statement undone and not accepted again drops

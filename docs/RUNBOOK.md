@@ -259,8 +259,10 @@ reads on (5 DAA, the pause doubling to 40 while it owes). The registry's folder 
 at the most, after your own duties; a folder far behind is read on a round every 5 DAA until it is at the present. The
 loop's own reading of the chain (`DIR/watch-cursor.json`) is followed as `registry sync`'s: what a reorganization takes
 out is undone to `DIR/undone/` and read again from the new chain, with its new landing (every time the loop waits for is
-counted from it again); a lie is disputed as soon as it is read, settled or not; a dispute of yours that a
-reorganization removes and the new chain does not take is sent again on its coin, which stands again. `--from-now`
+counted from it again); what one round reads is applied to the end of each chain of spends (a statement read again
+and your dispute of it read with it: the statement to `DIR/spent/` in that round); a lie is disputed as soon as it is
+read, settled or not; a dispute of yours that a reorganization removes and the new chain does not take is sent again on
+its coin, which stands again. `--from-now`
 begins the loop's reading at the present (a stopped reading says so every round). What it asked and heard is the line in
 `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see them land,
 or kill them past their time; so its disputes past the last time to dispute.

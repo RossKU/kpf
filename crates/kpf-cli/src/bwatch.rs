@@ -4067,8 +4067,10 @@ fn is_watched(w: &Watch, o: &BilateralObj) -> bool {
 /// node's waiting transactions, else the copies of the library's scripts walked back from where they stand to where
 /// they stood, newest first (`walk_with`). What that made is rebuilt and its files written, the object moved to
 /// `spent/`, and what was done kept under the chain block that accepted it, to be undone if a reorganization takes that
-/// block out. What is not rebuilt is an alarm that names the outpoint and, where it was read, its spender. `seen`: the
-/// node's DAA score this round.
+/// block out. What it made that another transaction read this round spends is followed to that one in the same round,
+/// to the end of the chain of spends (live run W3: a statement read again after a reorganization, and the loop's own
+/// dispute of it read in the same walk). What is not rebuilt is an alarm that names the outpoint and, where it was read,
+/// its spender. `seen`: the node's DAA score this round.
 fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<String>, seen: u64) -> R<Chain> {
     let n = node.as_mut().ok_or("no node")?;
     let path = w.dir.join(CURSOR);
@@ -4253,46 +4255,117 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             whole = false;
         }
     }
-    let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     let walked: Vec<(TransactionId, u64)> = spenders.iter().filter_map(|(at, t)| at.as_ref().map(|(d, _)| (t.id(), *d))).collect();
+    let mut rd = Spent { w, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms, whole: true, made: vec![] };
+    let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in gone {
-        let op = en.l.f.op;
+        rd.bilateral(en, &others)?;
+    }
+    // (The token objects gone, each followed to its spender as the others: `token::made_of`.)
+    for en in tgone {
+        rd.token(en)?;
+    }
+    // (Live run W3: what a spender read this round made may itself be spent by another read this round: a statement and
+    // its dispute accepted between two rounds, or read again together after a reorganization took the statement out. Each
+    // object made is followed to its spender in the same round, to the end of the chain of spends: past this round the
+    // cursor and the place stand beyond that spender, and no walk reads it again.)
+    for _ in 0..=spenders.len() {
+        let next: HashSet<TransactionOutpoint> = std::mem::take(&mut rd.made).into_iter().filter(|o| spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == *o))).collect();
+        if next.is_empty() {
+            break;
+        }
+        let (all, _) = folder(w);
+        let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
+        for en in all.iter().filter(|en| next.contains(&en.l.f.op) && is_watched(w, &en.l.obj)) {
+            rd.bilateral(en, &others)?;
+        }
+        for en in token::folder(w).0.iter().filter(|en| next.contains(&en.l.f.op)) {
+            rd.token(en)?;
+        }
+    }
+    whole &= rd.whole;
+    st.set_ops("stood", &stood);
+    st.set_ops("top", &top);
+    st.set_ops("left", &left.iter().copied().collect::<HashSet<_>>());
+    st.set_ops("left-first", &left_first.iter().copied().collect::<HashSet<_>>());
+    st.save()?;
+    Ok(if whole { Chain::Whole } else { Chain::Unfinished })
+}
+
+/// What a round's reading applies of the objects gone (`read_chain`): each followed to its spender (waiting at the node,
+/// or read from the chain with its landing and the block that accepted it), what that made written with the chain's
+/// landing, the object moved to `spent/`, and what was done kept under that block. `made`: the outputs of what was
+/// written, which a spender read this round may spend in turn.
+struct Spent<'a> {
+    w: &'a Watch,
+    spenders: &'a [(Option<(u64, String)>, Transaction)],
+    walked: &'a [(TransactionId, u64)],
+    place: &'a follow::Place,
+    cut: bool,
+    st: &'a mut Store,
+    alarms: &'a mut Vec<String>,
+    whole: bool,
+    made: Vec<TransactionOutpoint>,
+}
+
+impl<'a> Spent<'a> {
+    /// The spender of `op` this round read: `None` where none is (said), or one waiting at the node (said).
+    fn of(&mut self, path: &str, op: TransactionOutpoint, unread: impl FnOnce(&follow::Place, bool) -> String) -> Option<(u64, String, &'a Transaction)> {
+        let spenders = self.spenders;
         let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
-            whole = false;
-            if let Some(s) = place.ahead_said() {
-                alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: {s}", en.path, op.transaction_id, op.index));
-            } else if cut {
-                alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: the walk of the chain goes on in a round soon (review IR3-5)", en.path, op.transaction_id, op.index));
-            } else {
-                alarms.push(format!("{} is spent (its output {}:{} at {}) and its spender was not found, neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given. A human finds what spent that output (an explorer of the chain, or the counterparty's files) and disputes it by hand by its last time (`statement dispute --statement FILE`)", en.path, op.transaction_id, op.index, p2sh_address(&en.l.f.redeem, w.net)));
-            }
-            continue;
+            self.whole = false;
+            self.alarms.push(unread(self.place, self.cut));
+            return None;
         };
         let Some((daa, acc)) = at else {
-            println!("seen waiting at the node: a transaction that spends {} ({}): read again in a round soon", en.path, spender_of(t, &op).map(|c| c.0).unwrap_or("?"));
-            whole = false;
-            continue;
+            println!("seen waiting at the node: a transaction that spends {path} ({}): read again in a round soon", spender_of(t, &op).map(|c| c.0).unwrap_or("?"));
+            self.whole = false;
+            return None;
         };
+        Some((*daa, acc.clone(), t))
+    }
+
+    /// The object of `path` moved to `spent/`, and what `t` did to the folder since `before` kept under `acc`.
+    fn done(&mut self, path: &str, before: &follow::Shot, t: &Transaction, daa: u64, acc: &str) {
+        let p = Path::new(path);
+        if let Some(name) = p.file_name() {
+            let _ = std::fs::rename(p, self.w.dir.join("spent").join(name));
+        }
+        self.st.record(acc, follow::act_since(&self.w.dir, before, t, daa));
+    }
+
+    /// A bilateral object gone.
+    fn bilateral(&mut self, en: &Entry, others: &[&Loaded]) -> R<()> {
+        let w = self.w;
+        let op = en.l.f.op;
+        let unread = |place: &follow::Place, cut: bool| {
+            if let Some(s) = place.ahead_said() {
+                format!("{} is spent (its output {}:{}) and its spender is not read yet: {s}", en.path, op.transaction_id, op.index)
+            } else if cut {
+                format!("{} is spent (its output {}:{}) and its spender is not read yet: the walk of the chain goes on in a round soon (review IR3-5)", en.path, op.transaction_id, op.index)
+            } else {
+                format!("{} is spent (its output {}:{} at {}) and its spender was not found, neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given. A human finds what spent that output (an explorer of the chain, or the counterparty's files) and disputes it by hand by its last time (`statement dispute --statement FILE`)", en.path, op.transaction_id, op.index, p2sh_address(&en.l.f.redeem, w.net))
+            }
+        };
+        let Some((daa, acc, t)) = self.of(&en.path, op, unread) else { return Ok(()) };
+        let id = t.id();
         // (Tokens deposited: the position goes on as a token position, written as `token_cmds` writes one.)
         if let Some(made) = token::deposited_of(t, &en.l) {
             let before = follow::Shot::of(&w.dir);
             let paths = crate::token_cmds::write_made(t, &[crate::token_cmds::Made::Obj(made.0, made.1)], &en.l.lib, w.net, &w.dir)?;
-            token::landed_at(&paths, *daa)?;
-            let p = Path::new(&en.path);
-            if let Some(name) = p.file_name() {
-                let _ = std::fs::rename(p, w.dir.join("spent").join(name));
-            }
-            st.record(acc, follow::act_since(&w.dir, &before, t, *daa));
-            println!("read: {} spent by {} (KpfBiDepositToken, landed at DAA {daa}): a token position made", en.path, &t.id().to_string()[..8]);
-            continue;
+            token::landed_at(&paths, daa)?;
+            self.done(&en.path, &before, t, daa, &acc);
+            self.made.push(TransactionOutpoint { transaction_id: id, index: made.0 as u32 });
+            println!("read: {} spent by {} (KpfBiDepositToken, landed at DAA {daa}): a token position made", en.path, &id.to_string()[..8]);
+            return Ok(());
         }
-        match made_of(t, &en.l, &others, &walked) {
+        match made_of(t, &en.l, others, self.walked) {
             Ok(made) => {
                 let before = follow::Shot::of(&w.dir);
                 let m: Vec<Made2> = made.iter().map(|(i, o)| Made2::Obj(*i, o.clone(), None)).collect();
                 write_bilateral(t, &m, &en.l.lib, w.net, &w.dir)?;
                 // (The files just written: the landing is the chain's.)
-                let tag: String = t.id().to_string().chars().take(8).collect();
+                let tag: String = id.to_string().chars().take(8).collect();
                 for (i, o) in &made {
                     let p = w.dir.join(format!("{tag}-out{i}-{}.json", o.kind().replace(' ', "-")));
                     if let Ok(mut v) = read_json(&p.display().to_string()) {
@@ -4300,51 +4373,36 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
                         write_json(&p, &v)?;
                     }
                 }
-                let p = Path::new(&en.path);
-                if let Some(name) = p.file_name() {
-                    let _ = std::fs::rename(p, w.dir.join("spent").join(name));
-                }
-                st.record(acc, follow::act_since(&w.dir, &before, t, *daa));
-                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &t.id().to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
+                self.done(&en.path, &before, t, daa, &acc);
+                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }));
+                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
             }
-            Err(x) => alarms.push(format!("{} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index, t.id())),
+            Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
         }
+        Ok(())
     }
-    // (The token objects gone, each followed to its spender as the others: `token::made_of`.)
-    for en in tgone {
+
+    /// A token object gone (`token::made_of`).
+    fn token(&mut self, en: &token::TEntry) -> R<()> {
+        let w = self.w;
         let op = en.l.f.op;
-        let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
-            whole = false;
-            alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: {}", en.path, op.transaction_id, op.index, place.ahead_said().unwrap_or_else(|| if cut { "the walk of the chain goes on in a round soon (review IR3-5)".to_string() } else { "it was found neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given".to_string() })));
-            continue;
-        };
-        let Some((daa, acc)) = at else {
-            println!("seen waiting at the node: a transaction that spends {} ({}): read again in a round soon", en.path, spender_of(t, &op).map(|c| c.0).unwrap_or("?"));
-            whole = false;
-            continue;
-        };
+        let unread = |place: &follow::Place, cut: bool| format!("{} is spent (its output {}:{}) and its spender is not read yet: {}", en.path, op.transaction_id, op.index, place.ahead_said().unwrap_or_else(|| if cut { "the walk of the chain goes on in a round soon (review IR3-5)".to_string() } else { "it was found neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given".to_string() }));
+        let Some((daa, acc, t)) = self.of(&en.path, op, unread) else { return Ok(()) };
+        let id = t.id();
         match token::made_of(t, en) {
             Ok(made) => {
                 let before = follow::Shot::of(&w.dir);
                 let m: Vec<crate::token_cmds::Made> = made.iter().map(|(i, o)| crate::token_cmds::Made::Obj(*i, o.clone())).collect();
                 let paths = crate::token_cmds::write_made(t, &m, &en.l.lib, w.net, &w.dir)?;
-                token::landed_at(&paths, *daa)?;
-                let p = Path::new(&en.path);
-                if let Some(name) = p.file_name() {
-                    let _ = std::fs::rename(p, w.dir.join("spent").join(name));
-                }
-                st.record(acc, follow::act_since(&w.dir, &before, t, *daa));
-                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &t.id().to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
+                token::landed_at(&paths, daa)?;
+                self.done(&en.path, &before, t, daa, &acc);
+                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }));
+                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
             }
-            Err(x) => alarms.push(format!("{} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index, t.id())),
+            Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
         }
+        Ok(())
     }
-    st.set_ops("stood", &stood);
-    st.set_ops("top", &top);
-    st.set_ops("left", &left.iter().copied().collect::<HashSet<_>>());
-    st.set_ops("left-first", &left_first.iter().copied().collect::<HashSet<_>>());
-    st.save()?;
-    Ok(if whole { Chain::Whole } else { Chain::Unfinished })
 }
 
 /// The most outpoints one round's walk of the chain reads once every watched object's spender was read (review T35-3):
