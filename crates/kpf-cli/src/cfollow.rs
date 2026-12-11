@@ -6,13 +6,20 @@
 //!
 //! Each round: the newest output known (kept in the reader's folder, `committee-ID16.json`; else the newest of the files
 //! given: a committee's, or the roll an epoch table's file names) is listed at its address. Standing, nothing more is
-//! read. Spent: the rolls of it are looked for at their addresses (one listing; a roll is the step of every epoch), the
-//! roll found read from its transaction for the key its tables name; where none stands, the reader's log of the chain is
-//! read for the committee's transactions (`committee_read::step`: the committee each spent, shown in its signature
-//! script, and the one it wrote, replayed and held to its output's script), the newest taken. Every roll read gives its
-//! epoch tables. What the node is asked, stated and bounded: one listing a round while nothing changes; after a change,
-//! one listing of at most `ROLLS_MAX` addresses, and the blocks of the transactions read; where those find nothing, the
-//! bodies of the blocks of the log not read before (at most `KEEP_DAA` of the chain, once).
+//! read. Spent: the rolls of it are looked for at their addresses (a roll is the step of every epoch: its rolls by every
+//! number of epochs up to the present's, the newest first), the roll found read from its transaction for the key its
+//! tables name, where those tables may still serve; where none stands, the reader's log of the chain is read for the
+//! committee's transactions (`committee_read::step`: the committee each spent, shown in its signature script, and the one
+//! it wrote, replayed and held to its output's script), the newest taken. Every roll read gives its epoch tables. What
+//! the node is asked, stated and bounded: one listing a round while nothing changes; after a change, listings of at most
+//! `ROLLS_MAX` addresses each for at most `ROLLS_LOOKED` epochs, and the blocks of the transactions read; where those find
+//! nothing, the bodies of the newest `SCAN_MAX` chain blocks of the log not read before (those after the last round the
+//! output stood, where the log still holds that round).
+//!
+//! Live run W3: members were given a committee file 182 epochs older than the committee's newest roll. Its rolls were
+//! looked for in the first 64 epochs alone, and every block of the log (1,766 chain blocks) was read for it instead: 27
+//! minutes a round over a remote link, longer than the log keeps, so every round read them all again; a price disputed
+//! meanwhile was never seen by any member, and no table was rolled.
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +38,16 @@ use crate::node::{Node, Transport};
 use crate::posts::{body_at, Bodies, ChainLog};
 
 /// The most rolls of the newest output looked for at their addresses in one listing.
-const ROLLS_MAX: i64 = 64;
+const ROLLS_MAX: i64 = 256;
+/// The most epochs back from the present's whose rolls of the newest output are looked for (a week of the testnet's
+/// five-minute epochs): eight listings at the most.
+const ROLLS_LOOKED: i64 = 2_048;
+/// The most chain blocks of the log read for the committee in one round, the newest (at the testnet's ten blocks a
+/// second, about fifteen seconds of its chain; a minute and a half over the slowest link live run W3 measured).
+pub(crate) const SCAN_MAX: usize = 100;
+/// How many chain blocks before the log's newest the reader marks read where the output stands (a transaction of those
+/// last blocks may not be in the node's listing yet).
+const STAND_MARGIN: usize = 8;
 /// The most steps of the lineage followed in one round.
 const STEPS_MAX: usize = 32;
 
@@ -98,6 +114,44 @@ fn tables_of(s: &Step, tx: &Transaction, id: &[u8; 32], daa: u64) -> Vec<OLive<E
     s.table.iter().flat_map(|(t, outs)| outs.first().map(|&k| OLive { s: *t, value: tx.outputs[k as usize].value, id: Some(h), op: TransactionOutpoint { transaction_id: tx.id(), index: k }, daa })).collect()
 }
 
+/// Whether the tables of the window of `t` are still kept at `now` (those retired long since are forgotten, and the
+/// transaction that wrote them is not looked for).
+fn kept(t: &EpochTable, now: u64) -> bool {
+    t.retire_from() + t.until - t.from > now as i64
+}
+
+/// The newest roll of the committee `k` that stands at the node, with the table it wrote (no payee named) and its output:
+/// its rolls by every number of epochs up to the present's looked for at their addresses (a roll is the step of every
+/// epoch, and a roller of each epoch spends the roll before: only the newest stands, at the address of `k` rolled by all
+/// those epochs at once), the newest epochs first, `ROLLS_MAX` addresses a listing, at most `ROLLS_LOOKED` epochs. `None`:
+/// none stands.
+pub(crate) fn roll_standing<T: Transport>(n: &mut Node<T>, k: &Committee, id: &[u8; 32], now: u64, net: Network) -> R<Option<(Committee, EpochTable, crate::files::ListedUtxo)>> {
+    let most = k.roll_steps(now as i64).unwrap_or(0);
+    let least = (most - ROLLS_LOOKED + 1).max(1);
+    let mut hi = most;
+    while hi >= least {
+        let lo = (hi - ROLLS_MAX + 1).max(least);
+        let rolled: Vec<(Committee, EpochTable, String, kaspa_consensus_core::tx::ScriptPublicKey)> = (lo..=hi)
+            .rev()
+            .filter_map(|m| k.roll(m, k.from + m * k.p.epoch, i64::MAX).ok())
+            .map(|(r, t)| {
+                let o = CObj::Committee(r);
+                (r, t, p2sh_address(&o.redeem(), net), o.spk())
+            })
+            .collect();
+        if !rolled.is_empty() {
+            let addrs: Vec<String> = rolled.iter().map(|(_, _, a, _)| a.clone()).collect();
+            let found = n.utxos(&addrs)?;
+            let best = found.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*id)).filter_map(|u| rolled.iter().find(|(_, _, _, s)| u.spk.as_ref() == Some(s)).map(|(r, t, _, _)| (*r, *t, u.clone()))).max_by_key(|(r, _, u)| (r.from, u.daa));
+            if best.is_some() {
+                return Ok(best);
+            }
+        }
+        hi = lo - 1;
+    }
+    Ok(None)
+}
+
 fn learn(f: &mut Followed, more: Vec<OLive<EpochTable>>) {
     for t in more {
         if !f.tables.iter().any(|x| x.s == t.s) {
@@ -113,10 +167,12 @@ fn learn(f: &mut Followed, more: Vec<OLive<EpochTable>>) {
 pub(crate) fn follow<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, dir: &Path, id: &[u8; 32], anchors: &[OLive<Committee>], given: &[OLive<EpochTable>], now: u64) -> Followed {
     let (mut f, mut scanned) = load(dir, id);
     let mut c = Bodies::default();
-    // (The newest output known: the record's, a file's, or the committee a given table's roll wrote.)
+    // (The newest output known: the record's, a file's, or the committee a given table's roll wrote. A table long
+    // retired is not looked for, and one whose file holds no DAA only in the log: a walk back to an unknown DAA reads
+    // the chain from its start.)
     let mut known: Vec<OLive<Committee>> = f.c.iter().cloned().chain(anchors.iter().filter(|a| a.id.map(|h| h.as_bytes()) == Some(*id)).cloned()).collect();
-    for t in given.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*id)) {
-        if let Ok(Some((tx, daa))) = body_at(n, log, &t.op.transaction_id.to_string(), Some(t.daa), &mut c) {
+    for t in given.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*id) && kept(&t.s, now)) {
+        if let Ok(Some((tx, daa))) = body_at(n, log, &t.op.transaction_id.to_string(), (t.daa > 0).then_some(t.daa), &mut c) {
             if let Some(s) = step(&tx, id) {
                 learn(&mut f, tables_of(&s, &tx, id, daa));
                 known.push(OLive { s: s.after, value: s.value, id: t.id, op: TransactionOutpoint { transaction_id: tx.id(), index: s.index }, daa });
@@ -130,7 +186,11 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network
         steps += 1;
         let Some(k) = cur.clone() else { break };
         match stands(n, &k, net) {
-            Ok(true) => break,
+            Ok(true) => {
+                // (Standing: a change of it is newer than the log's last blocks, which a later round need not read for it.)
+                scanned = log.behind(STAND_MARGIN).or(scanned);
+                break;
+            }
             Ok(false) => {}
             Err(x) => {
                 f.said.push(format!("the committee's output was not listed: {x}"));
@@ -138,23 +198,31 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network
             }
         }
         // (Spent. The rolls of it, at their addresses: the step of every epoch.)
-        let most = k.s.roll_steps(now as i64).unwrap_or(0).min(ROLLS_MAX);
-        let rolled: Vec<(i64, Committee)> = (1..=most).filter_map(|m| k.s.roll(m, k.s.from + m * k.s.p.epoch, i64::MAX).ok().map(|(r, _)| (m, r))).collect();
-        let addrs: Vec<String> = rolled.iter().map(|(_, r)| p2sh_address(&CObj::Committee(*r).redeem(), net)).collect();
-        let found = if addrs.is_empty() { vec![] } else { n.utxos(&addrs).unwrap_or_default() };
-        if let Some(u) = found.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*id)).max_by_key(|u| u.daa) {
-            let Some(&(_, r)) = rolled.iter().find(|(_, r)| u.spk.as_ref() == Some(&CObj::Committee(*r).spk())) else { break };
-            // (Its tables name the key the roller chose: read from the roll's own transaction.)
-            match body_at(n, log, &u.op.transaction_id.to_string(), Some(u.daa), &mut c) {
-                Ok(Some((tx, daa))) => {
-                    if let Some(s) = step(&tx, id) {
-                        learn(&mut f, tables_of(&s, &tx, id, daa));
+        match roll_standing(n, &k.s, id, now, net) {
+            Ok(Some((r, t, u))) => {
+                // (Its tables name the key the roller chose: read from the roll's own transaction, where they may still
+                // serve.)
+                if kept(&t, now) {
+                    match body_at(n, log, &u.op.transaction_id.to_string(), (u.daa > 0).then_some(u.daa), &mut c) {
+                        Ok(Some((tx, daa))) => {
+                            if let Some(s) = step(&tx, id) {
+                                learn(&mut f, tables_of(&s, &tx, id, daa));
+                            }
+                        }
+                        _ => f.said.push(format!("the roll of the committee to DAA {} was not read (its transaction {} is older than this reader's log): its tables are not known here", r.from, &u.op.transaction_id.to_string()[..16])),
                     }
                 }
-                _ => f.said.push(format!("the roll of the committee to DAA {} was not read (its transaction {} is older than this reader's log): its tables are not known here", r.from, &u.op.transaction_id.to_string()[..16])),
+                if r.from - k.s.from > k.s.p.epoch {
+                    f.said.push(format!("the committee's output {}:{} was spent; followed on chain by its id to its roll to DAA {} ({}:{}), found at that roll's address", &k.op.transaction_id.to_string()[..16], k.op.index, r.from, &u.op.transaction_id.to_string()[..16], u.op.index));
+                }
+                cur = Some(OLive { s: r, value: u.amount, id: k.id, op: u.op, daa: u.daa });
+                continue;
             }
-            cur = Some(OLive { s: r, value: u.amount, id: k.id, op: u.op, daa: u.daa });
-            continue;
+            Ok(None) => {}
+            Err(x) => {
+                f.said.push(format!("the rolls of the committee were not listed: {x}"));
+                break;
+            }
         }
         // (Another step: the newest transaction of the committee in the blocks of the log not read before.)
         let (next, last) = scan(n, log, id, scanned.as_deref(), &mut f, &mut c);
@@ -165,7 +233,7 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network
                 cur = Some(OLive { s: next.s, value: next.value, id: k.id, op: next.op, daa: next.daa });
             }
             _ => {
-                f.said.push(format!("the committee's output {}:{} was spent, and the transaction that spent it is not in this reader's log of the chain yet: it is not followed this round", &k.op.transaction_id.to_string()[..16], k.op.index));
+                f.said.push(format!("the committee's output {}:{} was spent, no roll of it stands, and the blocks of this reader's log read show no transaction that spent it: it is not followed this round (a change older than the log is followed from the committee's newest file, --committee FILE)", &k.op.transaction_id.to_string()[..16], k.op.index));
                 break;
             }
         }
@@ -178,7 +246,7 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network
     }
     f.c = cur;
     // (A table long retired is forgotten.)
-    f.tables.retain(|t| t.s.retire_from() + t.s.until - t.s.from > now as i64);
+    f.tables.retain(|t| kept(&t.s, now));
     save(dir, id, &f, scanned.as_deref());
     f
 }
@@ -192,14 +260,20 @@ struct Newest {
     entry: String,
 }
 
-/// The newest step of the committee among the transactions of the log's blocks after `after` (all of them where it is
-/// not among them), and the newest block read (none: none to read). Every roll read gives its tables to `f`.
+/// The newest step of the committee among the transactions of the newest `SCAN_MAX` chain blocks of the log after
+/// `after` (of all of them where it is not among them), and the newest block read (none: none to read); those older
+/// left unread are said in `f`. Every roll read gives its tables to `f`.
 fn scan<T: Transport>(n: &mut Node<T>, log: &ChainLog, id: &[u8; 32], after: Option<&str>, f: &mut Followed, c: &mut Bodies) -> (Option<Newest>, Option<String>) {
-    let blocks = log.blocks_after(after);
-    let last = blocks.last().cloned();
+    let all = log.blocks_after(after);
+    let last = all.last().cloned();
+    // (Live run W3: every block of the log was read, 27 minutes a round over a remote link.)
+    let skipped = all.len().saturating_sub(SCAN_MAX);
+    if skipped > 0 {
+        f.said.push(format!("{skipped} chain block(s) of this reader's log, older than the newest {SCAN_MAX} not read before, were not read for the committee (at most {SCAN_MAX} a round)"));
+    }
     let mut newest: Option<Newest> = None;
     let map = log.map();
-    for h in &blocks {
+    for h in &all[skipped..] {
         let Ok(txs) = crate::posts::block_txs(n, h, c) else { continue };
         for (tx, daa) in txs {
             // (A transaction this chain block accepted, of the committee's id.)

@@ -41,6 +41,8 @@ pub(crate) const DAY_DAA: u64 = 864_000;
 /// The most selected parents a new log walks back, to the chain block `KEEP_DAA` behind the present (review IR13,
 /// IR13-1: it began thirty blocks back, and a reader begun after the posts landed read none of them).
 pub(crate) const BEGIN_STEPS_MAX: usize = 20_000;
+/// The most coins of its own key a member's roll spends (`roll_duty`).
+const ROLL_COINS_MAX: usize = 16;
 /// The most transactions read and kept in a process (IR13-8: a transaction read once is read for good).
 const READ_KEPT: usize = 8_192;
 /// The most chain answers one reading takes.
@@ -90,6 +92,12 @@ impl ChainLog {
         let target = present.saturating_sub(KEEP_DAA);
         let h = back_to(n, &sink, target);
         Ok(ChainLog { path: path.to_path_buf(), tip: h, at, blocks: vec![] })
+    }
+
+    /// The chain block `k` blocks before the newest of the log; none where it holds `k` or fewer.
+    pub(crate) fn behind(&self, k: usize) -> Option<String> {
+        let i = self.blocks.len().checked_sub(k + 1)?;
+        Some(self.blocks[i].0.clone())
     }
 
     /// The chain blocks of the log after `after` (all of them where it is none of them), the oldest first.
@@ -722,14 +730,9 @@ pub(crate) fn committee_live(path: &str, node: &mut crate::tcmds::N, net: Networ
     let c0 = crate::ccmds::committee_of(&b, "committee", &mut None, net)?;
     let id = c0.id.ok_or("the committee's file carries no covenant id")?;
     let n = node.as_mut().expect("a node");
-    let most = c0.s.roll_steps(now).unwrap_or(0).min(64);
-    for m in 1..=most {
-        let nf = c0.s.from + m * c0.s.p.epoch;
-        let Ok((r, _)) = c0.s.roll(m, nf, c0.value as i64) else { continue };
-        let at = p2sh_address(&CObj::Committee(r).redeem(), net);
-        if let Some(u) = n.utxos(&[at])?.iter().find(|u| u.covenant_id == Some(id)) {
-            return Ok(OLive { s: r, value: u.amount, id: Some(id), op: u.op, daa: u.daa });
-        }
+    // (Its rolls by every number of epochs up to the present's, in few listings: live run W3, a file 182 epochs old.)
+    if let Some((r, _, u)) = crate::cfollow::roll_standing(n, &c0.s, &id.as_bytes(), now.max(0) as u64, net)? {
+        return Ok(OLive { s: r, value: u.amount, id: Some(id), op: u.op, daa: u.daa });
     }
     Err(format!("{path}: the committee is not at the node as this file says, nor as a roll of it wrote it: its members changed since; give its newest file"))
 }
@@ -1116,12 +1119,18 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
         };
         let n = node.as_mut().expect("a node");
         let need = live.s.p.epoch_tables * live.s.p.epoch_table_value + 10_000_000;
+        // (Live run W3: four coins at the most, and members whose coins were of 1 KAS each could not pay four tables of
+        // 1 KAS and the fee.)
         let mut coins = vec![];
         for c in mb.coins(n, &HashSet::new())? {
-            if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount as i64).sum::<i64>() >= need || coins.len() >= 4 {
+            if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount as i64).sum::<i64>() >= need || coins.len() >= ROLL_COINS_MAX {
                 break;
             }
             coins.push(c);
+        }
+        let have: i64 = coins.iter().map(|x| x.amount as i64).sum();
+        if have < need {
+            return Err(format!("the member's key holds {} KAS in its {} largest coins at the node, and the roll's {} epoch tables and fee need {} KAS: fund the key {}", crate::args::fmt_kas(have as i128), coins.len(), live.s.p.epoch_tables, crate::args::fmt_kas(need as i128), p2pk_address(&mb.key, mb.net)));
         }
         let (b, r2, t) = kpf_protocol::committee_build::roll(&live, m, &coins, &mb.key, mb.rate()).map_err(crate::cmds::e)?;
         println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to the epoch [{}, {}), its {} epoch tables (serving [{}, {})) paid by this member's key", r2.from, r2.from + r2.p.epoch, live.s.p.epoch_tables, t.from, t.until);

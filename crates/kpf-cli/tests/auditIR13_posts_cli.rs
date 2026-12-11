@@ -43,6 +43,8 @@ struct Fake {
     base: Vec<Value>,
     submitted: Vec<Transaction>,
     k: usize,
+    /// The blocks asked for (`getBlock`), headers and bodies.
+    blocks_asked: usize,
 }
 
 impl Fake {
@@ -175,6 +177,7 @@ impl Fake {
                 }))
             }
             "getBlock" => {
+                self.blocks_asked += 1;
                 let h = p["hash"].as_str().unwrap_or("");
                 if let Some(c) = h.strip_prefix("m-") {
                     let (_, _, txs) = self.chain.iter().find(|(x, _, _)| x == c).ok_or("block not found")?;
@@ -374,7 +377,8 @@ struct W {
     stmt_tx: Transaction,
     t0: u64,
     coins: String,
-    /// With `topped`: the committee and the epoch table the roll to 36,000 wrote.
+    /// With `topped`: the committee and the epoch table the roll to 36,000 wrote. With `far`: those of the roll by many
+    /// epochs.
     newer: Option<(String, String)>,
 }
 
@@ -383,6 +387,13 @@ fn world(tag: &str, price: &str, t0: u64) -> W {
 }
 
 fn world_with(tag: &str, price: &str, t0: u64, topped: bool) -> W {
+    world_all(tag, price, t0, topped, None)
+}
+
+/// `world_with`, and with `far` (not with `topped`): the committee of the roll to 33,000 rolled again, at once, to the
+/// epoch that holds the DAA `far` (seventy epochs and more later), in a block at `far` after the position's; the files
+/// the members and the loops are given stay those of the roll to 33,000.
+fn world_all(tag: &str, price: &str, t0: u64, topped: bool, far: Option<u64>) -> W {
     let mut h = H::new(tag);
     let (funder, a, b, stranger) = (h.key("funder"), h.key("a"), h.key("b"), h.key("stranger"));
     let members: Vec<String> = (0..3).map(|i| h.key(&format!("member{i}"))).collect();
@@ -411,6 +422,11 @@ fn world_with(tag: &str, price: &str, t0: u64, topped: bool) -> W {
         let (d, _) = h.build(&funder, &["committee", "roll", "--committee", &c2, "--daa", "36000"]);
         later.push((36_000, tx_in(&d)));
         Some((h.obj(&d, "committee", 36_000), h.obj(&d, "epoch table", 36_000)))
+    } else if let Some(far) = far {
+        let at = far.to_string();
+        let (d, _) = h.build(&funder, &["committee", "roll", "--committee", &committee, "--daa", &at]);
+        later.push((far, tx_in(&d)));
+        Some((h.obj(&d, "committee", far), h.obj(&d, "epoch table", far)))
     } else {
         None
     };
@@ -781,4 +797,81 @@ fn ir13_4_a_hint_alone_makes_no_member_post() {
     let fee: u64 = j.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["fee"].as_u64()).sum();
     println!("a post of one record: {fee} sompi; the default budget pays {} a day a market", KAS / fee);
     assert!(fee > 0 && KAS / fee >= 250, "{fee}");
+}
+
+// ---------------------------------------------------------------- live run W3: members that never saw a dispute
+
+/// The coins of `key` at the node become `n` coins of 1 KAS (live run W3: the members' keys held some fifty coins of 1 KAS
+/// each).
+fn small_coins(w: &W, key: &str, n: u32) {
+    let k = kpf_cli::keys::party(key, Network::Testnet10).unwrap();
+    let spk = kpf_protocol::tx::p2pk_spk(&k);
+    let at = spk_address(&spk, Network::Testnet10).unwrap();
+    let mut f = w.node.lock().unwrap();
+    f.base.retain(|e| e["address"].as_str() != Some(at.as_str()));
+    for i in 0..n {
+        f.base.push(json!({"address": at, "outpoint": {"transactionId": format!("{:064x}", 0x5_0000 + i as u64), "index": 0}, "utxoEntry": {"amount": KAS, "blockDaaScore": 30_000, "scriptPublicKey": kpf_protocol::tx::spk_hex(&spk)}}));
+    }
+}
+
+fn blocks_asked(w: &W) -> usize {
+    w.node.lock().unwrap().blocks_asked
+}
+
+/// Live run W3, corrected: the members were given a committee file 182 epochs older than the committee's newest roll,
+/// whose tables had long expired. Its rolls were looked for in the first 64 epochs alone; every block of the log was read
+/// for it instead (27 minutes a round over a remote link), and no table was rolled: a token position's price disputed
+/// meanwhile was never seen by any member. Here the committee of the roll to 33,000 (the file every member is given) was
+/// rolled at once by seventy epochs to 243,000, long before the log; nothing covers the present, 249,540. Member 0's key
+/// holds eight coins of 1 KAS (four tables of 1 KAS and the fee need five). Its loop follows the committee to the roll to
+/// 243,000 by that roll's address, rolls it by two epochs (spending it, with five coins), and says the disputed time has
+/// no table at the node yet; once its roll lands, it follows the committee to its own roll, takes that roll's tables and
+/// posts its kept signature.
+#[test]
+fn w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers() {
+    let mut w = world_all("w3far", "7", 249_500, false, Some(243_000));
+    let far_dir = PathBuf::from(&w.newer.as_ref().unwrap().0).parent().unwrap().display().to_string();
+    let far_roll = tx_in(&far_dir);
+    let stranger = w.stranger.clone();
+    w.disputed(&stranger);
+    let m0 = w.members[0].clone();
+    small_coins(&w, &m0, 8);
+    w.sign(&m0, 249_520);
+    let out = w.answer(&m0, 249_540, &["--committee", &w.committee]);
+    assert!(out.contains("followed on chain by its id to its roll to DAA 243000"), "THE CORRECTION: {out}");
+    assert!(out.contains("roll: no epoch table covers the present DAA 249540: the committee rolled by 2 epoch(s) to the epoch [249000, 252000)"), "THE CORRECTION: {out}");
+    assert!(!out.contains("NOT ROLLED") && !out.contains("is not followed this round"), "{out}");
+    assert!(out.contains("read from the statement's legs"), "the dispute is read: {out}");
+    let roll = w.submitted().into_iter().find(|t| t.inputs.first().is_some_and(|i| i.previous_outpoint.transaction_id == far_roll.id())).expect("the roll spends the newest roll's output");
+    assert!(roll.inputs.len() >= 6, "the committee and five coins of 1 KAS: {}", roll.inputs.len());
+    w.mine(249_545);
+    let out = w.answer(&m0, 249_550, &["--committee", &w.committee]);
+    assert!(out.contains("price post: 1 record(s), DAA 249500") && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
+    assert!(!out.contains("NOT ROLLED") && !out.contains("roll: no epoch table"), "{out}");
+}
+
+/// Live run W3, corrected: where the committee's output was spent and no roll of it stands (here a top-up by a stranger
+/// and a roll after it, both older than the log), a member's round reads at most the newest `SCAN_MAX` (100) chain blocks
+/// of its log for the committee, and says how many it left; the next round reads only the blocks after those. Before,
+/// it read every block of the log each round (two requests a block).
+#[test]
+fn w3_a_lost_committee_costs_a_round_a_bounded_reading() {
+    let w = world_with("w3lost", "10", 36_100, true);
+    let m0 = w.members[0].clone();
+    // (A first round begins the loop's log, before the 300 blocks: the test's node has no headers of higher levels, and a
+    // log begun after them walks back one header a request.)
+    let out = w.answer(&m0, 39_650, &["--committee", &w.committee]);
+    assert!(out.contains("is not followed this round"), "{out}");
+    empty_blocks(&w, 39_700, 300);
+    let before = blocks_asked(&w);
+    let out = w.answer(&m0, 40_000, &["--committee", &w.committee]);
+    let asked = blocks_asked(&w) - before;
+    assert!(out.contains("is not followed this round") && out.contains("chain block(s) of this reader's log, older than the newest 100 not read before, were not read for the committee"), "{out}");
+    assert!(asked <= 260, "THE CORRECTION: {asked} blocks asked in a round (300 blocks in the log, two requests each before)");
+    empty_blocks(&w, 40_001, 5);
+    let before = blocks_asked(&w);
+    let out = w.answer(&m0, 40_010, &["--committee", &w.committee]);
+    let asked = blocks_asked(&w) - before;
+    assert!(!out.contains("were not read for the committee"), "{out}");
+    assert!(asked <= 40, "the next round reads the blocks after those read: {asked} blocks asked");
 }

@@ -834,20 +834,37 @@ it under the committee's id; for a roll, the epoch table it wrote, with the key 
 the id was written by the committee's lineage, and the replay must reach that output's script. `crates/kpf-cli/src/
 cfollow.rs` keeps, in the reader's folder (`committee-ID16.json`), the newest output known and the tables of the rolls
 read. Each round: that output listed at its address; standing, nothing more. Spent: its rolls looked for at their
-addresses (one listing of at most 64 addresses), and the roll found read from its own transaction for its tables; none
-standing, the log's blocks not read before are read for the committee's transactions, the newest taken. Anchors: the
+addresses (its rolls by every number of epochs up to the present's, the newest first, listings of 256 addresses, at most
+2,048 epochs), and the roll found read from its own transaction for its tables where those may still serve; none
+standing, the newest 100 of the log's chain blocks not read before are read for the committee's transactions, the newest
+taken (those older are said, and left). Anchors: the
 member's `--committee` file, the loops' `--committee` files, and every `--epoch-table` file (its outpoint names the roll
 that wrote it, whose input shows the committee it spent). With none, the log alone: the market file's genesis facts give
 the committee's id, which is all the log needs (they name the input that authorized the genesis, not its transaction, so
 the genesis itself is no anchor; and a lineage read from its genesis would read every block since). The member's roll, a forfeit and the
 tables a post or a note is held to are the followed committee's.
 
-**Node load.** A round where nothing changed: one listing of the committee's address. After a change: one listing of at
-most 64 addresses and the blocks of the transactions read (one roll an epoch: about three `getBlock`); where those find
-nothing (a top-up, a join, a leave), the bodies of the log's blocks not read before, once (at most `KEEP_DAA` of the
-chain). A reader that knows nothing of the committee (no file, no record, no transaction of it in its log yet) reads the
-bodies of its log's new blocks each round until one shows the committee: once an epoch at the latest, where members
-roll each epoch. A new log: at most 20,000 headers, once a folder.
+**Node load.** A round where nothing changed: one listing of the committee's address (and the log's newest blocks but
+the last eight marked read for it). After a change: a listing of at most 256 addresses (eight where the output known is
+2,048 epochs old) and the blocks of the transactions read (one roll an epoch: about three `getBlock`); where those find
+nothing (a top-up, a join, a leave), the bodies of the newest 100 chain blocks of the log not read before (those after
+the last round the output stood, where the log still holds it). A reader that knows nothing of the committee (no file,
+no record, no transaction of it in its log yet) reads the bodies of its log's newest 100 new blocks each round until one
+shows the committee: once an epoch at the latest, where members roll each epoch. A new log: at most 20,000 headers, once
+a folder.
+
+**As built, live run W3.** The members were given a committee file 182 epochs older than the committee's newest roll,
+whose tables had long expired: its rolls were looked for in the first 64 epochs alone, and every chain block of the log
+(1,766, two or three requests each) was read for it instead, 27 minutes a round over a remote link and a loaded machine.
+That is longer than the log keeps (`KEEP_DAA`), so each round began a new log and read it all again; a token position's
+price disputed meanwhile landed and passed out of the window before any round reached the disputes, and no member said a
+word of it. The roll was not made either: a member's roll took four of its coins at the most, and the members' keys held
+coins of 1 KAS (four tables of 1 KAS and the fee need 4.1). Now the rolls are looked for over every epoch up to the
+present's (the roll found at once, by its address), at most 100 blocks are read a round, a roll takes up to sixteen coins
+and says what it lacks (`auditIR13_posts_cli.rs`, `w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers`
+and `w3_a_lost_committee_costs_a_round_a_bounded_reading`). A dry member with the same files on testnet-10 found the
+newest roll in its first round, and, over a log reaching back to the dispute, read the dispute's market from the token
+statement's legs.
 
 ### 11.4 The legs (IR13-3)
 
@@ -990,6 +1007,8 @@ The review's seven tests, turned to hold the corrected behaviour (their assertio
 | `ir13_4_a_hint_alone_makes_no_member_post` | Y's member posts nothing for a dispute of X hinting Y; X's member posts for X; a statement whose own transaction carries no legs, disputed with a hint of its own market and time: nobody posts, on a hint alone |
 | `auditIR13_roll_back` `ir13_5_a_quorum_bought_after_a_dispute_prices_no_time_of_the_epoch_before` | the review's D: the roll to 12,000 after its join serves `[12,000, 15,000)`; D's note of 11,800 refused; the members' note beside the last roll's table taken; the next roll reaches back again; a jump serves an epoch nobody rolled where the table did not change, not after anyone's top-up |
 | `ir13_6_a_retire_pays_the_roller_whoever_sends_it` | the roll's tables name F; S's retire pays F the table's 1 KAS and S only its fee; a retire that pays S, or one a DAA early, refused |
+| `auditIR13_posts_cli` `w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers` | live run W3: the committee of the file given rolled at once by seventy epochs, long before the log; member 0, its key holding eight coins of 1 KAS, follows it to that roll by the roll's address, rolls it by two epochs (spending it, with five coins), reads the dispute; once its roll lands, takes its tables and posts |
+| `w3_a_lost_committee_costs_a_round_a_bounded_reading` | live run W3: a committee followed nowhere (a top-up and a roll older than the log) costs a member's round at most the newest 100 chain blocks of 300 new in its log, said; the next round reads only the five after them |
 
 New: `committee_read::tests::a_top_up_and_a_roll_are_read_back_from_their_transactions` (the lineage reader on a roll
 and a top-up by anyone). Changed for the new behaviour, not their meaning: `posts_cli` (the griefed close is answered from
