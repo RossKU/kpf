@@ -220,12 +220,16 @@ pub fn check_cmd(a: &Args) -> R<()> {
 
 fn obj_json(sg: &OSigned, i: usize, obj: &OObj, net: Network) -> Value {
     let o = &sg.tx.outputs[i];
-    let redeem = obj.redeem();
-    let f = ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, amount: o.value, daa: None, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem: redeem.clone() };
+    let f = ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, amount: o.value, daa: None, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem: obj.redeem() };
+    obj_file_json(&f, obj, net)
+}
+
+/// The file of the object `obj` standing at the output `f` names, as the commands write it.
+pub(crate) fn obj_file_json(f: &ObjFile, obj: &OObj, net: Network) -> Value {
     let mut v = f.to_json(net);
     v["kind"] = json!(obj.kind());
     v["state"] = json!(format!("{obj:?}"));
-    v["address"] = json!(p2sh_address(&redeem, net));
+    v["address"] = json!(p2sh_address(&f.redeem, net));
     // (A day note's script holds the hash of its fields alone: its file holds them, `day_note_of` reads them back.)
     if let OObj::C(kpf_protocol::committee_build::CObj::DayNote(n)) = obj {
         v["dayNote"] = crate::ccmds::day_note_json(n);
