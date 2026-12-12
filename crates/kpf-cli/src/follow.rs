@@ -645,7 +645,7 @@ fn undo(dir: &Path, a: &Act, stood: &mut HashSet<TransactionOutpoint>, by_op: &m
 }
 
 /// `dir/name`, or where that is taken, `dir/STEM-N.json` for the first N free: nothing in `undone/` is replaced.
-fn free_name(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     if !p.exists() {
         return p;

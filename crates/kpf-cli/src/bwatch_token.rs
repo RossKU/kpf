@@ -375,7 +375,9 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
     };
-    crate::token_cmds::sent(&sa, title, &sg, w.net, node, lib, made)?;
+    if let Err(x) = crate::token_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
+        return Err(super::refused_aside(w, node, &sg.tx, x));
+    }
     if sa.has("submit") && node.is_some() {
         crate::token_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
     }

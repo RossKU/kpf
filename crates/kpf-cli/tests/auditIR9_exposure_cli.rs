@@ -367,6 +367,11 @@ fn ir9_6_one_budget_the_resend_and_the_close() {
     assert!(out.contains("the match sent at DAA 31600 waits to land") && !out.contains("took: "), "{out}");
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &wt, "31620", &[]);
     assert!(out.contains("took: "), "sent again once the reserve's quiet passed: {out}");
+    // (The reserve the match shows and writes again lands with it: its file is the folder's reserve from then on. Live
+    // run 45: the match's position says its transaction spent R's output, so the loop moves R's old file to spent/.)
+    for f in h.objs_if(&format!("{wt}/dry-run"), "either-reserve") {
+        into(&wt, &f, 31_630);
+    }
     let taken = sent(&h, &wt, "either-position", 31_630);
     assert_eq!(taken.len(), 1, "{out}");
     // (The match landed: B's order is spent.)
