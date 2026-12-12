@@ -1311,6 +1311,58 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
     lands (no DAA) and confirmed by the next round's finding. Once (`done`). The alarm of decision 31 stands where none
     is written.
 
+**After live run 45** (its three findings in the loop; `bwatch.rs`: `spent_by_folder`, `stands_at`, `refused_aside`,
+`unlanded_aside`, `Spent::order`; `bwatch_option.rs`: `bound_spends`, `landings`, `series_orders`), as the reference
+holds it (`vendor/kob`: outputs followed by their outpoint, the node's list of outputs the truth); no script changed:
+
+41. **An object a file of the folder spent goes to `spent/`** (the first finding: a holder's withdrawal sent by hand,
+    `position withdraw --line exercised`, spent the position about 1,300 DAA before the loops began, which begin their
+    reading of the chain at the node's present; its files were copied into the folder, read and applied, and the
+    position stayed in the folder as live). Every object file the tool writes says what its transaction spent
+    (`spends`: the outpoints of its inputs, `tcmds::file_of`). An object file of the folder (a bilateral object of
+    either form, a series' order, a token object, an option object) goes to `spent/` where a file of the folder whose
+    landing is known (its DAA, or the node lists it) or a file of `spent/` (it stood, so what wrote it landed) says its
+    transaction spent that object's output. An option statement whose file says nothing of it (written before, as the
+    run's) spent the option position of its covenant id whose amount it holds and which, bound by its kind, side, time
+    and stater, is the position it binds; a disputed statement, the statement of its id it disputes
+    (`opt::bound_spends`). An output the node lists is never moved. With a node, after the round's reading of the chain
+    (what the reading follows it moves itself, what it did kept under the block that accepted it); with none, each
+    round. A move by a file given by hand is kept under no block: a reorganization that takes its spender out brings the
+    object back only where the reading read that spender (its act, docs/LIVE-36.md "Undone means"); else by hand.
+42. **What stands no more and whose spender is not found goes to `gone/`, said once** (the same finding: at the day
+    both loops closed that position every round, 255 refusals "an orphan where orphan is disallowed", tried again 5 to
+    40 DAA apart until killed). Where an output is, `bwatch::Stands`: the node's list; else whether the transaction that
+    writes it waits there, whether a waiting transaction spends it, and the list again (a transaction taken in a block
+    between the questions). (a) At the loop's first reading of the chain that reaches the present, of each process (one
+    that begins at the present knows nothing before it; one of a folder read before, nothing older than the chain it
+    keeps): an object the node does not list whose spender is found neither waiting nor in the chain read (the walk not
+    cut, nothing ahead), and that no file of the folder spent (41), goes to `gone/`; so does an object of no landing
+    that the node does not list, whose transaction does not wait there and that nothing waiting spends (spent before,
+    or never landed). At the later readings such an object is said every round, as before (review T36-1: a lie's
+    spender is read whatever it costs). (b) A send of the loop refused by the node as spending what is not there
+    (`refused_input`: an orphan, an output already spent): each of its inputs that is a folder object's output is
+    looked for at the node, and one of `Stands::No` goes to `gone/`, said in the send's error (the round's one alarm of
+    it); one a waiting transaction spends stays, its spender read when it lands. To `gone/`, not `spent/`: the place
+    the registry's reader keeps for what stood and stands no more with no spender read (docs/LIVE-36.md), not undone by
+    a reorganization (there, difference 8). The alarm names the output, and says: where it was a position of the
+    participant's or a statement on one, find what spent it and dispute it by hand by its last time, or give the folder
+    the files of what spent it; a file of `gone/` comes back by hand.
+43. **A watched option file of no landing confirmed at the node, each round** (the second finding: a statement copied
+    in with `daa` null alarmed "an option statement on your position has no landing in its file: give --node, or its
+    DAA" every round, 473 times, though the loop had a node). With a node, before the duties on option objects, each
+    such file that is not of a send of the loop's waiting to land (`landings`): listed, its landing written into it,
+    as decision 31 confirms a day note's file, and read this round; its transaction or a spender waiting at the node,
+    said; neither, to `gone/`, said once (42). The alarm "give --node" is said with no node alone.
+44. **A series' order followed on the chain** (the third finding: the owner's loop cancelled its order at the expiry,
+    the cancel landed and the order's file stayed in the folder; the other side's loop said twice "not refunded: no
+    coin of the funder landed ..." of an order the cancel was ending). The reading of the chain lists the folder's
+    orders of a series' book with the watched objects, of any owner (and a loop that listens watches their addresses):
+    an order's landing is written as the node lists it, and one that stands no more is followed to its spender (a cancel and a refund spend a copy of `KpfOrderCancel`,
+    which the walk reads) and moved to `spent/`, what was done kept under the block that accepted it; one whose spender
+    is not found (a match: the copies of `KpfOrderMatchOption` are not walked) goes to `spent/` as well, said. Decision
+    35's look at the node now comes before what was sent lately: an order a waiting transaction spends is ended by it,
+    nothing sent and nothing said as failed; one not listed goes to `spent/` where it landed, else to `gone/`.
+
 **The page's (c) numbers at the scripts**: 2.6's withdrawal floor (P183-O's writer at 9 withdraws 9.75, R a sompi, W 5.25;
 9.76 answered wrong), 3.3's step at 11.1 (above, in base units) and its whole liquidation refused there (a step
 restores) and taken at 11.45 (none does), the close at the day at 11 paying A 10.2 and B 5 and its price answered by the
@@ -1336,13 +1388,30 @@ worthless at 9.5 (exercised, 9.7 KAS) and judged right by B's loop, nothing at 1
 said at 11, not written; 0.2 KAS added to A's margin (exercised, no margin beside the premium) at 11 within T before
 D - T, nothing before that window or on the worthless line.
 
+**Live run 45's findings** (`live45_loop_cli.rs`, the loop run in the process on a node of a chain, every transaction a
+command's dry run; each fails at the build before decisions 41 to 44): B's withdrawal landed before the loop's reading
+began and its file given with no landing and no `spends`: the node confirms its landing and the position goes to
+`spent/` by what the statement binds, nothing sent on it; not given, at the day with a day note: the position goes to
+`gone/` at the first reading, no close sent (before: a close each round, refused); spent while the loop runs by a
+transaction it does not read: the close at the day refused once, the position to `gone/`, no close again (before: seven
+in 300 DAA). The withdrawal given with no landing, applied before the reading: with the file of the apply's position,
+to `spent/`; without, to `gone/` (before: in the folder, said every round). A's series' order at its expiry in A's
+folder and B's: A's loop cancels it, B's sends nothing while the cancel waits (before: a refund, refused), and once the
+cancel landed both read it from the chain and move the order to `spent/` (before: it stayed in both). Three tests of
+before leaned on what the decisions end: `posts_cli` and `auditIR13_posts_cli` wrote a disputed statement's file whose
+outpoint was not its transaction's (the id written under a key the file is not read by; the loop acted on an output its
+node did not list): corrected; `auditIR9_exposure_cli`'s close of a taken position gave the folder the match's position
+and not the reserve the match wrote again, so the old reserve's file, which the match spent, now goes to `spent/`: the
+reserve's new file given too.
+
 **Not verified**: anything on a node (the roll with a day table, a note's writing, a series matched, an end answered
 beside a companion of 21,779 bytes at the floor fee: about 28.5 kB, above the paper's 10; the loop's statements and its
 reading of option objects on the chain; a member's post for a disputed option price; decision 33's choice of a grid
 time and its wait for a lock); a companion of several legs; the loop's finding of a day note on chain (decision 31:
 shown against a node answered from a table in `day_notes_are_found_on_chain_from_the_day_table`, not run on testnet-10);
 the loop's roll and note (decisions 39 and 40: their transactions built against such a node, signed, not run in the
-engine nor on testnet-10); decisions 35 to 38 run in the engine from files, not on a node.
+engine nor on testnet-10); decisions 35 to 38 run in the engine from files, not on a node; decisions 41 to 44 on a
+node run in the process, not on testnet-10.
 
 **For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
 joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within

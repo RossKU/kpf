@@ -40,6 +40,10 @@
 //! 8. With job days (8.1, 2 to 4; decisions 35, 39 and 40): the series' orders of the folder ended at their expiry; the
 //!    committee rolled in a day's epoch where nobody has written that day's table by its middle; a day note not found
 //!    on chain written by the loop where the members' posts reach the quorum.
+//! 9. With a node, before 1 to 3 (decision 43, live run 45): an option file of no landing confirmed at the node (its
+//!    landing written), else said, or moved to `gone/` where the node shows neither it nor its transaction nor a
+//!    spender. What a file of the folder spent goes to `spent/` (decision 41: `bound_spends` for a statement's file that
+//!    does not say it), and a series' order is followed on the chain (decision 44): `bwatch.rs`.
 //!
 //! What the loop reads of an option object on the chain is `read_chain`'s, as of any object (`made_of`): a statement,
 //! an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a lapse and a
@@ -507,6 +511,92 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
     writes
 }
 
+// ---------------------------------------------------------------- what stands no more (live run 45)
+
+/// Decision 43 (live run 45): each round with a node, the watched option files of no landing (a statement given by
+/// hand, written before its transaction landed) confirmed at the node, as decision 31 confirms a day note's: listed,
+/// its landing written into the file and read this round; its transaction waiting there, or a waiting transaction
+/// spending it, said; neither (spent before it was given, or never landed), moved to `gone/` and said once (the run's
+/// statement given by hand alarmed "no landing" 473 times). The loop's own sends not yet seen landed are not looked at:
+/// their landing is the reading's.
+fn landings(w: &Watch, node: &mut N, alarms: &mut Vec<String>) {
+    let Some(n) = node.as_mut() else { return };
+    let mine: HashSet<kaspa_consensus_core::tx::TransactionId> = w.rt.sent.borrow().iter().map(|t| t.id()).collect();
+    for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj) && en.l.f.daa.is_none() && !mine.contains(&en.l.f.op.transaction_id)) {
+        match super::stands_at(n, &p2sh_address(&en.l.f.redeem, w.net), &en.l.f.op) {
+            Ok(Stands::Listed(d)) => {
+                let written = read_json(&en.path).and_then(|mut v| {
+                    v["daa"] = json!(d);
+                    write_json(Path::new(&en.path), &v)
+                });
+                match written {
+                    Ok(()) => println!("{} said no landing: the node lists its output {}:{} landed at DAA {d}, written into the file", en.path, en.l.f.op.transaction_id, en.l.f.op.index),
+                    Err(x) => alarms.push(format!("{} says no landing and the node's ({d}) was not written into it: {x}", en.path)),
+                }
+            }
+            Ok(Stands::Comes) => println!("{} says no landing: its transaction waits at the node, and it is read once it lands", en.path),
+            Ok(Stands::Spending) => println!("{} says no landing and a transaction waiting at the node spends it: read once that lands", en.path),
+            Ok(Stands::No) => {
+                if super::moved_to(w, &en.path, "gone") {
+                    alarms.push(super::gone_said(&en.path, &en.l.f.op, "says no landing and is not at the node: its output is not listed, its transaction does not wait there and nothing waiting spends it (spent before its file was given to the folder, or never landed)"));
+                }
+            }
+            Err(x) => alarms.push(format!("{} says no landing and was not looked for at the node: {x}", en.path)),
+        }
+    }
+}
+
+/// Decision 41: what the option statements and the disputed ones of the folder spent, known by what they bind where
+/// their files do not say it (`spends`: a file written before live run 45, as the run's statement given by hand). A
+/// statement spent the option position of its covenant id whose amount it holds and which, bound by the statement's
+/// kind, side, time and stater, is the position it binds; a disputed statement spent the statement of its id it
+/// disputes. Only a spender whose landing is known (its DAA, or the node lists it: `live`), or one in `spent/` (it
+/// stood). Each output so spent, with the spender's path.
+pub(super) fn bound_spends(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) -> Vec<(TransactionOutpoint, String)> {
+    let (here, _) = folder(w);
+    let mut by: Vec<(String, OLoaded)> = vec![];
+    for en in folder(w).0 {
+        if en.l.v.get("spends").is_none() && (en.l.f.daa.is_some() || live.is_some_and(|l| l.contains_key(&en.l.f.op))) {
+            by.push((en.path, en.l));
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(w.dir.join("spent")) {
+        let mut paths: Vec<String> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
+        paths.sort();
+        for p in paths {
+            if read_json(&p).is_ok_and(|v| v.get("option").is_some() && v.get("spends").is_none()) {
+                if let Ok(l) = crate::option_cmds::oload(&p, &mut None, w.net) {
+                    by.push((p, l));
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    for (path, s) in &by {
+        match &s.obj {
+            OptionObj::Statement { on, st, said } => {
+                let Some(tk) = PosWithdraw::read(said) else { continue };
+                for en in &here {
+                    let OptionObj::Position(p) = &en.l.obj else { continue };
+                    if en.l.f.covenant_id == s.f.covenant_id && en.l.f.amount as i64 == st.held && p.bound_by(st.kind, tk.side, st.t0, &st.stater_key).hash() == on.hash() {
+                        out.push((en.l.f.op, path.clone()));
+                    }
+                }
+            }
+            OptionObj::Pointed { on, q, .. } => {
+                for en in &here {
+                    let OptionObj::Statement { on: o2, st, .. } = &en.l.obj else { continue };
+                    if en.l.f.covenant_id == s.f.covenant_id && st.hash() == q.st.hash() && o2.hash() == on.hash() {
+                        out.push((en.l.f.op, path.clone()));
+                    }
+                }
+            }
+            OptionObj::Position(_) => {}
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------- judging (1)
 
 /// The exact verdict of the point `at` of `st` saying `tk` on `on` (the position as it binds it): an end by the
@@ -627,7 +717,9 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
     };
-    crate::option_cmds::sent(&sa, title, &sg, w.net, node, lib, made)?;
+    if let Err(x) = crate::option_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
+        return Err(super::refused_aside(w, node, &sg.tx, x));
+    }
     if sa.has("submit") && node.is_some() {
         crate::option_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
     }
@@ -907,6 +999,7 @@ fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
 /// The loop's duties on the folder's option objects (the module's 1 to 3), after the bilateral positions'.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, others: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
+    landings(w, node, alarms);
     let (all, unread) = folder(w);
     for u in &unread {
         alarms.push(format!("an option file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1)"));
@@ -955,8 +1048,11 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 continue;
             }
             let Some(tk) = PosWithdraw::read(said) else { continue };
+            // (With a node, `landings` has confirmed it or said why not: decision 43.)
             let Some(landed) = en.l.f.daa else {
-                alarms.push(format!("an option statement on your position has no landing in its file ({}): give --node, or its DAA", en.path));
+                if node.is_none() {
+                    alarms.push(format!("an option statement on your position has no landing in its file ({}): give --node, or its DAA", en.path));
+                }
                 continue;
             };
             if !st.in_time(landed) || disputing.contains(&en.l.f.op) {
@@ -1543,7 +1639,8 @@ pub(super) fn days_duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut
 /// expiry has come, ended by `KpfOrderCancel` as `order cancel` and `order refund` end it (decision 34): the loop's own
 /// (its owner's key held) cancelled, all it holds back to it; another's refunded, its owner paid all but one min fill's
 /// share of its tip, which is the funder's, on a coin of the funder that landed at or after the expiry (the script reads
-/// one). With a node, one no longer at its address (matched, cancelled or refunded) goes to `spent/`.
+/// one). With a node, looked at there first (decision 44): one a waiting transaction spends is left to it, one no longer
+/// at its address (matched, cancelled or refunded) goes to `spent/` where it landed, else to `gone/`.
 #[allow(clippy::too_many_arguments)]
 fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
     let (all, _) = super::folder(w);
@@ -1557,19 +1654,32 @@ fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyU
             continue;
         }
         let what = format!("order:{}", to_hex(&o.hash()));
-        if done_lately(state, &what, now, node.is_some()) {
-            continue;
-        }
+        // (Decision 44, live run 45: the node first, whatever was sent lately. An order a waiting transaction spends (its
+        // owner's cancel, another loop's refund, a match) is ended by it: nothing is sent, nothing said as failed (the
+        // run's other loop alarmed that it could not refund an order its owner's cancel was ending). One that stands no
+        // more goes to `spent/` where it landed, else to `gone/`; the reading of the chain reads its cancel or refund
+        // first where it can.)
         if let Some(n) = node.as_mut() {
             let at = p2sh_address(&en.l.f.redeem, w.net);
-            match n.utxos(std::slice::from_ref(&at)) {
-                Ok(list) if list.iter().any(|u| u.op == en.l.f.op) => {}
-                Ok(_) => {
-                    if en.l.f.daa.is_some() {
-                        if let Some(name) = Path::new(&en.path).file_name() {
-                            let _ = std::fs::rename(&en.path, w.dir.join("spent").join(name));
-                        }
-                        println!("the series' order {} stands at its address no more (matched, cancelled or refunded): moved to spent/", en.path);
+            let busy = |n: &mut crate::node::Node<crate::node::WsTransport>| n.waiting_spends(std::slice::from_ref(&at)).map(|s| s.contains(&format!("{}:{}", en.l.f.op.transaction_id, en.l.f.op.index)));
+            match super::stands_at(n, &at, &en.l.f.op) {
+                Ok(Stands::Listed(_)) if matches!(busy(n), Ok(true)) => {
+                    println!("the series' order {} expired at DAA {}: a transaction waiting at the node spends it (a cancel, a refund or a match): ended by it, nothing sent", en.path, o.expiry);
+                    continue;
+                }
+                Ok(Stands::Listed(_)) => {}
+                Ok(Stands::Spending) => {
+                    println!("the series' order {} expired at DAA {}: a transaction waiting at the node spends it (a cancel, a refund or a match): ended by it, nothing sent", en.path, o.expiry);
+                    continue;
+                }
+                Ok(Stands::Comes) => {
+                    println!("the series' order {} expired at DAA {}: its own transaction waits at the node: ended once it lands", en.path, o.expiry);
+                    continue;
+                }
+                Ok(Stands::No) => {
+                    let to = if en.l.f.daa.is_some() { "spent" } else { "gone" };
+                    if super::moved_to(w, &en.path, to) {
+                        println!("the series' order {} stands at its address no more (matched, cancelled or refunded{}): moved to {to}/", en.path, if to == "gone" { "; its file said no landing, and its transaction does not wait at the node" } else { "" });
                     }
                     continue;
                 }
@@ -1578,6 +1688,9 @@ fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyU
                     continue;
                 }
             }
+        }
+        if done_lately(state, &what, now, node.is_some()) {
+            continue;
         }
         let own = w.keys.has(&o.owner);
         let lib = en.l.lib;

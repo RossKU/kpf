@@ -317,7 +317,10 @@ the tool.
   it made is not. A file a later round rewrote (a landing) goes with it. The transaction that the new chain accepts again is read again by the reader's walk, from
   the new block, with that block's landing; one it does not accept stays undone. What is not undone: the terms and
   templates a folder learnt (`terms/`, `templates/`: facts of a template, true whoever matched), the copies' files
-  (`scripts/`, rewritten from each listing), and an object moved to `gone/` (see "What is left").
+  (`scripts/`, rewritten from each listing), and an object moved to `gone/` (see "What is left"; the watch moves one
+  there since live run 45: docs/DESIGN-OPTIONS.md decision 42). An object the watch moved to `spent/` because a file of
+  the folder says its transaction spent it (decision 41: a statement given by hand) is kept under no block: it comes
+  back by the rule above where the reading read that spender and kept its act, else by hand.
 - **The failure policy of the reference**, as a command-line tool with folders holds it:
   - a transport error, a timeout, `consensus is currently in a transitional ibd state`, and an answer that removes
     and adds nothing: nothing moves; the reader says so and tries again (the loop's retry rounds, T37-2: 5 DAA,

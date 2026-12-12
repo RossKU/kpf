@@ -134,7 +134,11 @@ pub(crate) enum Made {
 
 pub(crate) fn file_of(id: kaspa_consensus_core::tx::TransactionId, daa: Option<u64>, tx: &Transaction, i: usize, redeem: Vec<u8>, net: Network) -> Value {
     let o = &tx.outputs[i];
-    ObjFile { op: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem }.to_json(net)
+    let mut v = ObjFile { op: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem }.to_json(net);
+    // (Live run 45: the outputs its transaction spent, so that a folder that holds the file knows what that transaction
+    // spent, wherever the file came from: `bwatch::spent_by_folder`, docs/DESIGN-OPTIONS.md decision 41.)
+    v["spends"] = Value::from(tx.inputs.iter().map(|x| crate::files::outpoint_json(&x.previous_outpoint)).collect::<Vec<_>>());
+    v
 }
 
 /// The files of what `tx` made, in `dir`.

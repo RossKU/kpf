@@ -510,7 +510,9 @@ impl W {
         self.block(self.t0 + 30, vec![t.clone()]);
         let f = self.h.obj(&d, "either-pointed", self.t0 + 30);
         let mut v = read(&f);
-        v["outpoint"]["transactionId"] = json!(t.id().to_string());
+        // (The file's outpoint is the transaction's as it landed, its payload changed: `txid`, the key a file's outpoint
+        // is read by. Live run 45: a loop's first reading puts an object the node does not list in `gone/`.)
+        v["outpoint"]["txid"] = json!(t.id().to_string());
         std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         (t, f)
     }

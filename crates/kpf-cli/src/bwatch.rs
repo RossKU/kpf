@@ -352,6 +352,10 @@ struct Runtime {
     bound_said: std::cell::Cell<Option<i64>>,
     /// The other side's marks on watched positions whose line on the tickets was said (review IR15-4): once each.
     marks_told: RefCell<HashSet<[u8; 32]>>,
+    /// Whether a reading of the chain of this process reached the node's present and looked at what of the folder
+    /// stands no more (docs/DESIGN-OPTIONS.md decision 42: at the first, an object whose spender is not found goes to
+    /// `gone/`).
+    looked: std::cell::Cell<bool>,
 }
 
 impl Watch {
@@ -619,6 +623,10 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
     let mut watch = BTreeSet::new();
     let mut positions = false;
     for en in &all {
+        // (Decision 44: a series' order is followed on the chain, so a change of its output wakes a round that reads it.)
+        if is_series_order(en) {
+            watch.insert(p2sh_address(&en.l.f.redeem, w.net));
+        }
         // (Review IR3-1: every object the loop watches, of either form; of the 249 form its reserves and notes too.)
         if !is_watched(w, &en.l.obj) {
             continue;
@@ -946,7 +954,9 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
     };
-    sent(&sa, title, &sg, w.net, node, lib, made)?;
+    if let Err(x) = sent(&sa, title, &sg, w.net, node, lib, made) {
+        return Err(refused_aside(w, node, &sg.tx, x));
+    }
     if sa.has("submit") && node.is_some() {
         write_bilateral(&sg.tx, made, lib, w.net, &w.dir)?;
     }
@@ -1864,6 +1874,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             }
         }
         chain_read = true;
+    }
+    // (Decision 41: with no node, an object a file of the folder says its landed transaction spent goes to `spent/`;
+    // with a node the reading of the chain looks first, and keeps what it read under its block.)
+    if node.is_none() {
+        spent_by_folder(w, None);
     }
     // (Listening, the score notified after the reading; polling, the one asked before it: one request a round.)
     let now = if wake.is_some() { present(w, node)? } else { before };
@@ -4105,6 +4120,168 @@ pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known
     None
 }
 
+// ---------------------------------------------------------------- what stands no more (live run 45)
+
+/// Where an object's output is at the node (docs/DESIGN-OPTIONS.md decisions 41 to 44; live run 45), as the reference
+/// takes it: the node's list of outputs is the truth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stands {
+    /// Listed, landed at this DAA score.
+    Listed(u64),
+    /// Not listed: the transaction that writes it waits at the node.
+    Comes,
+    /// Not listed: a transaction waiting at the node spends it.
+    Spending,
+    /// Not listed, its transaction not waiting, nothing waiting spends it: spent, or never landed.
+    No,
+}
+
+/// `Stands` of the output `op` at the address `at`: the node's list, then whether its transaction waits there, then
+/// whether a waiting transaction spends it, then the list again (a transaction taken in a block between the first list
+/// and the questions of waiting is listed then).
+pub(crate) fn stands_at<T: crate::node::Transport>(n: &mut crate::node::Node<T>, at: &str, op: &TransactionOutpoint) -> R<Stands> {
+    let at = [at.to_string()];
+    let listed = |n: &mut crate::node::Node<T>| -> R<Option<u64>> { Ok(n.utxos(&at)?.into_iter().find(|u| u.op == *op).map(|u| u.daa)) };
+    if let Some(d) = listed(n)? {
+        return Ok(Stands::Listed(d));
+    }
+    if n.waiting(&op.transaction_id.to_string())? {
+        return Ok(Stands::Comes);
+    }
+    if n.waiting_spends(&at)?.contains(&format!("{}:{}", op.transaction_id, op.index)) {
+        return Ok(Stands::Spending);
+    }
+    Ok(match listed(n)? {
+        Some(d) => Stands::Listed(d),
+        None => Stands::No,
+    })
+}
+
+/// An object file of the folder the loop acts on: its path, its output, its script, its landing.
+struct Obj {
+    path: String,
+    op: TransactionOutpoint,
+    redeem: Vec<u8>,
+    daa: Option<u64>,
+}
+
+/// The object files of the folder the loop acts on: a bilateral object of either form (a position, what stands on one,
+/// an order, a series' order, an offer), a token object, an option object.
+fn objects(w: &Watch) -> Vec<Obj> {
+    let mut v: Vec<Obj> = folder(w).0.into_iter().map(|en| Obj { path: en.path, op: en.l.f.op, redeem: en.l.f.redeem, daa: en.l.f.daa }).collect();
+    v.extend(token::folder(w).0.into_iter().map(|en| Obj { path: en.path, op: en.l.f.op, redeem: en.l.f.redeem, daa: en.l.f.daa }));
+    v.extend(opt::folder(w).0.into_iter().map(|en| Obj { path: en.path, op: en.l.f.op, redeem: en.l.f.redeem, daa: en.l.f.daa }));
+    v
+}
+
+/// The file `path` moved into `DIR/sub/` (`spent/` or `gone/`); a name already there is kept and the new one numbered,
+/// as in `undone/`. Whether it moved.
+fn moved_to(w: &Watch, path: &str, sub: &str) -> bool {
+    let p = Path::new(path);
+    let Some(name) = p.file_name().and_then(|x| x.to_str()) else { return false };
+    let d = w.dir.join(sub);
+    std::fs::create_dir_all(&d).is_ok() && std::fs::rename(p, follow::free_name(&d, name)).is_ok()
+}
+
+/// The alarm of an object moved to `gone/` (decision 42): said once, since the loop acts on it no more.
+fn gone_said(path: &str, op: &TransactionOutpoint, why: &str) -> String {
+    format!("{path} (its output {}:{}) {why}: moved to gone/, and the loop acts on it no more (docs/DESIGN-OPTIONS.md decision 42; live run 45: a position spent before the loop began was closed every round, and the node refused each). Where it was a position of yours or a statement on one, find what spent it (an explorer of the chain, the counterparty's files) and dispute it by hand by its last time, or give the folder the files of what spent it; a file of gone/ comes back by hand", op.transaction_id, op.index)
+}
+
+/// Decision 41 (live run 45): the object files of the folder whose output a transaction of the folder spent go to
+/// `spent/`, whether their spender's file came from the chain's reading or was given by hand. A file says what its
+/// transaction spent (`spends`, written by every command and by the loop since live run 45) where its object landed (its
+/// DAA, or the node lists it: `live`) or where it is in `spent/` (what made it landed); an option statement or a
+/// disputed one says it by what it binds, where its file says nothing of it (`opt::bound_spends`). An output the node
+/// lists (`live`) is never moved. The count moved.
+fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) -> usize {
+    let mut by: HashMap<TransactionOutpoint, String> = HashMap::new();
+    for (d, top) in [(w.dir.clone(), true), (w.dir.join("spent"), false)] {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for p in rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")) {
+            let path = p.display().to_string();
+            let Ok(v) = read_json(&path) else { continue };
+            let (Some(spends), Some(op)) = (v.get("spends").and_then(Value::as_array), v.get("outpoint").and_then(|o| crate::files::outpoint_from(o).ok())) else { continue };
+            if top && v.get("daa").and_then(Value::as_u64).is_none() && !live.is_some_and(|l| l.contains_key(&op)) {
+                continue;
+            }
+            for s in spends {
+                if let Ok(o) = crate::files::outpoint_from(s) {
+                    by.entry(o).or_insert_with(|| path.clone());
+                }
+            }
+        }
+    }
+    for (o, p) in opt::bound_spends(w, live) {
+        by.entry(o).or_insert(p);
+    }
+    let mut moved = 0;
+    for ob in objects(w) {
+        let Some(spender) = by.get(&ob.op) else { continue };
+        if live.is_some_and(|l| l.contains_key(&ob.op)) || *spender == ob.path {
+            continue;
+        }
+        if moved_to(w, &ob.path, "spent") {
+            moved += 1;
+            println!("{} (its output {}:{}) is spent by the transaction of the folder's file {spender}: moved to spent/ (docs/DESIGN-OPTIONS.md decision 41)", ob.path, ob.op.transaction_id, ob.op.index);
+        }
+    }
+    moved
+}
+
+/// Decision 42 (live run 45): a send of the loop that the node refused as spending what is not there (an orphan, or an
+/// output already spent). Each input of it that is a folder object's output is looked for at the node (`stands_at`);
+/// one that is not listed, whose transaction does not wait there and that nothing waiting spends, goes to `gone/`, and
+/// that is said in the error returned, which the round alarms once: no later round builds on it again (the run's
+/// position spent before the loop began was closed every round, 255 refusals). An output a waiting transaction spends
+/// stays: its spender is read when it lands.
+fn refused_aside(w: &Watch, node: &mut N, tx: &Transaction, x: String) -> String {
+    if !refused_input(&x) {
+        return x;
+    }
+    let Some(n) = node.as_mut() else { return x };
+    let ins: HashSet<TransactionOutpoint> = tx.inputs.iter().map(|i| i.previous_outpoint).collect();
+    let mut said = vec![];
+    for ob in objects(w).into_iter().filter(|ob| ins.contains(&ob.op)) {
+        if matches!(stands_at(n, &p2sh_address(&ob.redeem, w.net), &ob.op), Ok(Stands::No)) && moved_to(w, &ob.path, "gone") {
+            said.push(gone_said(&ob.path, &ob.op, "is not at the node: a transaction built on it was refused, its output is not listed, its transaction does not wait there and nothing waiting spends it"));
+        }
+    }
+    if said.is_empty() {
+        x
+    } else {
+        format!("{x}. {}", said.join(". "))
+    }
+}
+
+/// Decision 42 at the loop's first reading of the chain (`read_chain`): the folder's objects of no landing (`daa`
+/// null: written before their transaction landed, or given by hand) that the node does not list (`live`) are looked for
+/// at it (`stands_at`): one whose transaction or spender waits stays; one listed meanwhile has its landing written; any
+/// other goes to `gone/`, said once. The count moved.
+fn unlanded_aside<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, live: &HashMap<TransactionOutpoint, u64>, alarms: &mut Vec<String>) -> usize {
+    let mut moved = 0;
+    for ob in objects(w).into_iter().filter(|ob| ob.daa.is_none() && !live.contains_key(&ob.op)) {
+        match stands_at(n, &p2sh_address(&ob.redeem, w.net), &ob.op) {
+            Ok(Stands::Listed(d)) => {
+                if let Ok(mut v) = read_json(&ob.path) {
+                    v["daa"] = json!(d);
+                    let _ = write_json(Path::new(&ob.path), &v);
+                }
+            }
+            Ok(Stands::Comes) => println!("{} says no landing and its transaction waits at the node: read once it lands", ob.path),
+            Ok(Stands::Spending) => println!("{} says no landing and a transaction waiting at the node spends it: read once that lands", ob.path),
+            Ok(Stands::No) => {
+                if moved_to(w, &ob.path, "gone") {
+                    moved += 1;
+                    alarms.push(gone_said(&ob.path, &ob.op, "says no landing and is not at the node at the loop's first reading of the chain: its output is not listed, its transaction does not wait there and nothing waiting spends it (spent before the reading began, or never landed)"));
+                }
+            }
+            Err(x) => println!("{} says no landing and was not looked for at the node: {x}", ob.path),
+        }
+    }
+    moved
+}
+
 /// What a round's reading of the chain came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Chain {
@@ -4115,6 +4292,11 @@ pub(crate) enum Chain {
     Unfinished,
     /// The reading is stopped (a gap): said every round, and not tried again until the folder is begun again.
     Stopped,
+}
+
+/// Whether a file of the folder is an order of a series' book (its file keeps the series: docs/DESIGN-OPTIONS.md 2.2).
+fn is_series_order(en: &Entry) -> bool {
+    matches!(en.l.obj, BilateralObj::Order(_)) && en.l.v.get("series").is_some()
 }
 
 /// Whether an object of the folder is the watched keys': a position of theirs, a statement on one, a note of theirs.
@@ -4148,7 +4330,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         let (all, _) = folder(w);
         let tall = token::folder(w).0;
         let oall = opt::folder(w).0;
-        all.iter().find(|en| is_watched(w, &en.l.obj)).map(|en| en.l.lib).or_else(|| tall.first().map(|en| en.l.lib)).or_else(|| oall.first().map(|en| en.l.lib)).or_else(|| kept.as_ref().and_then(|s| s.rest.get("lib").and_then(Value::as_str)).and_then(|h| kpf_protocol::error::hex32(h).ok()))
+        all.iter().find(|en| is_watched(w, &en.l.obj) || is_series_order(en)).map(|en| en.l.lib).or_else(|| tall.first().map(|en| en.l.lib)).or_else(|| oall.first().map(|en| en.l.lib)).or_else(|| kept.as_ref().and_then(|s| s.rest.get("lib").and_then(Value::as_str)).and_then(|h| kpf_protocol::error::hex32(h).ok()))
     };
     // (A folder that watches nothing, and never did, reads nothing.)
     let Some(lib) = lib else { return Ok(Chain::Whole) };
@@ -4217,13 +4399,17 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     }
     // (The folder's token objects, every one of them (a vault and its note too): followed as the others, `token::made_of`.)
     let tall = token::folder(w).0;
-    let mut addrs: Vec<String> = watched.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tall.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).chain(oall.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
+    // (The series' orders of the folder, any owner's: listed and followed as the watched objects, so that an order's
+    // landing is written and its cancel or refund read from the chain (live run 45: an order the owner's loop cancelled
+    // stayed in the folder; docs/DESIGN-OPTIONS.md decision 44).)
+    let sall: Vec<&Entry> = all.iter().filter(|en| is_series_order(en)).collect();
+    let mut addrs: Vec<String> = watched.iter().chain(sall.iter()).map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tall.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).chain(oall.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
     addrs.sort();
     addrs.dedup();
     let list = if addrs.is_empty() { vec![] } else { n.utxos(&addrs)? };
     let live: HashMap<TransactionOutpoint, u64> = list.iter().map(|u| (u.op, u.daa)).collect();
     // (A file of an object that landed: its DAA written, the chain's as the node lists it now.)
-    let landed_now: Vec<(&str, Option<u64>, TransactionOutpoint, [u8; 32])> = watched.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash())).chain(tall.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash()))).chain(oall.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash()))).collect();
+    let landed_now: Vec<(&str, Option<u64>, TransactionOutpoint, [u8; 32])> = watched.iter().chain(sall.iter()).map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash())).chain(tall.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash()))).chain(oall.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash()))).collect();
     for (path, daa, op, h) in landed_now {
         if let Some(d) = live.get(&op) {
             if daa != Some(*d) {
@@ -4242,10 +4428,11 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let gone: Vec<&&Entry> = watched.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
     let tgone: Vec<&token::TEntry> = tall.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
     let ogone: Vec<&opt::OEntry> = oall.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
+    let sgone: Vec<&&Entry> = sall.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
     // Their spenders: waiting at the node, else in the chain (the landing and the block that accepted it).
     let mut spenders: Vec<(Option<(u64, String)>, Transaction)> = vec![];
-    if !gone.is_empty() || !tgone.is_empty() || !ogone.is_empty() {
-        let gone_addrs: Vec<String> = gone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tgone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).chain(ogone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
+    if !gone.is_empty() || !tgone.is_empty() || !ogone.is_empty() || !sgone.is_empty() {
+        let gone_addrs: Vec<String> = gone.iter().chain(sgone.iter()).map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tgone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).chain(ogone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
         if let Ok(p) = n.raw("getMempoolEntriesByAddresses", json!({ "addresses": gone_addrs, "includeOrphanPool": false, "filterTransactionPool": false })) {
             for en in p.get("entries").and_then(Value::as_array).into_iter().flatten() {
                 for s in en.get("sending").and_then(Value::as_array).into_iter().flatten() {
@@ -4256,7 +4443,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             }
         }
     }
-    let missing: Vec<TransactionOutpoint> = gone.iter().map(|en| en.l.f.op).chain(tgone.iter().map(|en| en.l.f.op)).chain(ogone.iter().map(|en| en.l.f.op)).filter(|op| !spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == *op))).collect();
+    let missing: Vec<TransactionOutpoint> = gone.iter().chain(sgone.iter()).map(|en| en.l.f.op).chain(tgone.iter().map(|en| en.l.f.op)).chain(ogone.iter().map(|en| en.l.f.op)).filter(|op| !spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == *op))).collect();
     // 3. A spender unread: the chain read on past the round's budget (review T36-1: a lie is read whatever it costs).
     if !missing.is_empty() && !r.reached && r.stop.is_none() {
         let more = follow::read(n, &mut st, &w.dir, &follow::MISSING, &mut stood, seen);
@@ -4332,10 +4519,14 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         }
     }
     let walked: Vec<(TransactionId, u64)> = spenders.iter().filter_map(|(at, t)| at.as_ref().map(|(d, _)| (t.id(), *d))).collect();
-    let mut rd = Spent { w, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms, whole: true, made: vec![] };
+    let mut rd = Spent { w, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![] };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in gone {
         rd.bilateral(en, &others)?;
+    }
+    // (The series' orders gone: each followed to its spender, a cancel, a refund or a match, and moved to `spent/`.)
+    for en in sgone {
+        rd.order(en);
     }
     // (The token objects gone, each followed to its spender as the others: `token::made_of`.)
     for en in tgone {
@@ -4366,7 +4557,30 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             rd.option(en)?;
         }
     }
-    whole &= rd.whole;
+    // (Decisions 41 and 42, live run 45. An object whose spender the walk did not find, neither waiting nor in the chain
+    // read (not cut, nothing ahead): where a file of the folder says its transaction spent it, to `spent/`; at the loop's
+    // first reading (one that began at the present knows nothing before it, and one of a folder read before nothing
+    // older than its stored chain), to `gone/`, said once; else said, every round, as before. Then, at the first
+    // reading, an object of no landing that the node does not show goes to `gone/` too.)
+    let unfound = std::mem::take(&mut rd.unfound);
+    let mut whole_spent = rd.whole;
+    spent_by_folder(w, Some(&live));
+    let first_look = !w.rt.looked.replace(true);
+    for (path, op, said) in unfound {
+        if !Path::new(&path).is_file() {
+            continue;
+        }
+        if first_look && moved_to(w, &path, "gone") {
+            alarms.push(gone_said(&path, &op, "stood no more at the loop's first reading of the chain and its spender was found neither waiting at the node nor in the chain read (spent before the reading began, or older than the chain it keeps)"));
+        } else {
+            whole_spent = false;
+            alarms.push(said);
+        }
+    }
+    if first_look {
+        unlanded_aside(w, n, &live, alarms);
+    }
+    whole &= whole_spent;
     st.set_ops("stood", &stood);
     st.set_ops("top", &top);
     st.set_ops("left", &left.iter().copied().collect::<HashSet<_>>());
@@ -4389,15 +4603,25 @@ struct Spent<'a> {
     alarms: &'a mut Vec<String>,
     whole: bool,
     made: Vec<TransactionOutpoint>,
+    /// The objects whose spender was found neither waiting nor in the chain read, the walk not cut and nothing ahead:
+    /// each path, its output and what is said of it where it stays (decisions 41 and 42: `read_chain` moves it, or says
+    /// it).
+    unfound: Vec<(String, TransactionOutpoint, String)>,
 }
 
 impl<'a> Spent<'a> {
-    /// The spender of `op` this round read: `None` where none is (said), or one waiting at the node (said).
+    /// The spender of `op` this round read: `None` where none is (said, or kept in `unfound`), or one waiting at the node
+    /// (said).
     fn of(&mut self, path: &str, op: TransactionOutpoint, unread: impl FnOnce(&follow::Place, bool) -> String) -> Option<(u64, String, &'a Transaction)> {
         let spenders = self.spenders;
         let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
-            self.whole = false;
-            self.alarms.push(unread(self.place, self.cut));
+            let said = unread(self.place, self.cut);
+            if !self.cut && self.place.ahead_said().is_none() {
+                self.unfound.push((path.to_string(), op, said));
+            } else {
+                self.whole = false;
+                self.alarms.push(said);
+            }
             return None;
         };
         let Some((daa, acc)) = at else {
@@ -4463,6 +4687,36 @@ impl<'a> Spent<'a> {
             Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
         }
         Ok(())
+    }
+
+    /// A series' order gone (docs/DESIGN-OPTIONS.md decision 44): followed to its spender as any object, and moved to
+    /// `spent/`, what was done kept under the block that accepted it (a cancel or a refund makes nothing the folder
+    /// follows; a match's position is the file its command writes). One whose spender is not found (a match: the copies
+    /// of its script are not walked; or a spend before the reading) goes to `spent/` too, said: an order that landed and
+    /// stands no more has ended, and no duty of the loop goes with it.
+    fn order(&mut self, en: &Entry) {
+        let op = en.l.f.op;
+        let spenders = self.spenders;
+        match spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) {
+            Some((Some((daa, acc)), t)) => {
+                let before = follow::Shot::of(&self.w.dir);
+                self.done(&en.path, &before, t, *daa, acc);
+                println!("read: the series' order {} spent by {} ({}, landed at DAA {daa}): moved to spent/", en.path, &t.id().to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"));
+            }
+            Some((None, _)) => {
+                self.whole = false;
+                println!("seen waiting at the node: a transaction that spends the series' order {}: read in a round soon", en.path);
+            }
+            None if self.cut || self.place.ahead_said().is_some() => {
+                self.whole = false;
+                println!("the series' order {} stands no more and its spender is not read yet: read in a round soon", en.path);
+            }
+            None => {
+                if moved_to(self.w, &en.path, "spent") {
+                    println!("the series' order {} landed and stands no more, its spender not read (a match of the series' book, whose script's copies the loop does not walk, or a spend before its reading began): moved to spent/", en.path);
+                }
+            }
+        }
     }
 
     /// A token object gone (`token::made_of`).
