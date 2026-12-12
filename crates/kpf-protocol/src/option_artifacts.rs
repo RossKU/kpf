@@ -5,6 +5,12 @@
 //! (`KpfBiRiskOption`) and the two ends that read it (`KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption`). A list of
 //! its own, so that the built lists' pinned bytes do not move; a library of the live forms holds them after the token
 //! scripts (`bilateral_build::bilateral_lib_names`).
+//!
+//! Step O2 (docs/DESIGN-OPTIONS.md 3.4, "As built, O2"): the merge of positions of options with each other and with
+//! futures positions (`KpfBiMergeOption`), the companion of several legs (`KpfBiRiskOptionLegs`) and the two ends that
+//! read it (`KpfBiAnswerCloseOptionLegs`; `KpfBiAnswerWithdrawOptionLegs`, compiled from `KpfBiAnswerWithdrawOption`'s
+//! source with the address of the companion of several legs), pinned under `contracts/artifacts/option2/`: a library
+//! holds them after the seven (`OPTION_LEGS`).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -14,7 +20,25 @@ use silverscript_abi::SilAbiArtifact;
 /// The seven scripts of options, in the order a library's genesis writes them.
 pub const OPTION: [&str; 7] = ["KpfOrderMatchOption", "KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiRiskOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption"];
 
+/// The four of step O2, in the order a library's genesis writes them, after the seven.
+pub const OPTION_LEGS: [&str; 4] = ["KpfBiMergeOption", "KpfBiRiskOptionLegs", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
+
+/// The most legs a position of options holds: what the companion of several legs takes (`LEGS_MAX` of
+/// `KpfBiRiskOptionLegs` and of `KpfBiMergeOption`; decision 58 of docs/DESIGN-OPTIONS.md).
+pub const OPTION_LEGS_MAX: usize = 5;
+
+/// The source each of the four is compiled from: its own, but the withdrawal's end, which is
+/// `KpfBiAnswerWithdrawOption`'s with the address of the companion of several legs.
+pub fn source_of(name: &str) -> &str {
+    if name == "KpfBiAnswerWithdrawOptionLegs" {
+        "KpfBiAnswerWithdrawOption"
+    } else {
+        name
+    }
+}
+
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/option/manifest.json");
+const MANIFEST2_JSON: &str = include_str!("../../../contracts/artifacts/option2/manifest.json");
 const TEXTS: [(&str, &str); 7] = [
     ("KpfOrderMatchOption", include_str!("../../../contracts/artifacts/option/KpfOrderMatchOption.json")),
     ("KpfBiStateOption", include_str!("../../../contracts/artifacts/option/KpfBiStateOption.json")),
@@ -24,19 +48,35 @@ const TEXTS: [(&str, &str); 7] = [
     ("KpfBiAnswerCloseOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerCloseOption.json")),
     ("KpfBiAnswerWithdrawOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerWithdrawOption.json")),
 ];
+const TEXTS2: [(&str, &str); 4] = [
+    ("KpfBiMergeOption", include_str!("../../../contracts/artifacts/option2/KpfBiMergeOption.json")),
+    ("KpfBiRiskOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiRiskOptionLegs.json")),
+    ("KpfBiAnswerCloseOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiAnswerCloseOptionLegs.json")),
+    ("KpfBiAnswerWithdrawOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiAnswerWithdrawOptionLegs.json")),
+];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of each.
+/// The manifest of the four of O2.
+pub fn manifest2_text() -> &'static str {
+    MANIFEST2_JSON
+}
+
+/// (name, the artifact's text) of each of the seven.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }
 
+/// (name, the artifact's text) of each of the four of O2.
+pub fn artifact2_texts() -> &'static [(&'static str, &'static str)] {
+    &TEXTS2
+}
+
 fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
     static A: OnceLock<BTreeMap<&'static str, SilAbiArtifact>> = OnceLock::new();
-    A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/option/{n}.json: {e}")))).collect())
+    A.get_or_init(|| TEXTS.iter().chain(TEXTS2.iter()).map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/option/{n}.json: {e}")))).collect())
 }
 
 /// The pinned artifact of one of them (its ABI encodes the signature script of an entry).
@@ -56,5 +96,5 @@ pub fn script(name: &str) -> Option<&'static [u8]> {
 
 /// The name of one of them, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
-    OPTION.into_iter().find(|n| *n == name)
+    OPTION.into_iter().chain(OPTION_LEGS).find(|n| *n == name)
 }

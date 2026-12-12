@@ -126,7 +126,7 @@ const WALKED_TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswe
 /// an end's answer beside one of them), listed with `WALKED` only where the folder holds an option object: the list is
 /// then fifty-four or more, two calls of `getUtxosByAddresses` a round (docs/DESIGN-OPTIONS.md, "As built, O1"). A copy
 /// of them a walked transaction spent is followed whatever the list.
-const WALKED_OPTION: [&str; 5] = ["KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption"];
+const WALKED_OPTION: [&str; 7] = ["KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.

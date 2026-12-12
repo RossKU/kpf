@@ -517,6 +517,45 @@ fn the_loop_adds_coins_before_the_day_less_t() {
     assert!(ok && !out.contains("coins before the day"), "on the worthless line\n{out}");
 }
 
+/// Step O2, decision 59 (8.1, 5): a position of options merged with futures (B, the writer of the call, long 10 futures at
+/// 10 beside it: a covered call) is not closed at its option's day, its futures leg going on. B's loop settles the ended
+/// call at its day note's price by a withdrawal of no amount (two rows, answered by the ends of several legs); once the
+/// call's entry is the note's price, nothing more. Its end at the day is judged by A's loop beside the companion of
+/// several legs.
+#[test]
+fn the_loop_settles_a_merged_positions_options_at_their_day() {
+    let mut w = world("o2-loop-settle");
+    let d = w.day;
+    let b = w.b.clone();
+    let p = position(&w);
+    let call = p.legs[0];
+    let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, 10 * call.scale, false, 10 * KAS).with_limit(call.price_max);
+    let mut x = p.x.clone();
+    (x.a_margin, x.b_margin, x.count) = (x.a_margin + 10 * KAS, x.b_margin + 10 * KAS, x.count + 1);
+    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base };
+    let pos = write_option(&w.pos, &OptionObj::Position(merged.clone()), merged.pot(), 30_700, &w.h.p("merged.json"));
+    let note = day_note(&w, 11 * KAS, &w.h.p("day-note-11.json"));
+    let mlog = log(&w.h, "m-day.jsonl", &[(d, "11")]);
+    let fm = format!("{}={mlog}", w.market);
+    let dir = folder(&w.h, "wb", &[&pos, &note]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, d + 10, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("settled at the day: the ended options of") && out.contains("by side B's withdrawal of no amount") && out.contains("== position withdraw (the loop's, settling ended options)") && !out.contains("== position close"), "{out}");
+    let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the settlement's file")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).expect("its words");
+    assert_eq!((st.kind, tk.amount, tk.rows.len(), tk.rows[0].a), (KIND_WITHDRAW, 0, 2, 11 * KAS), "a withdrawal of nothing, the call at the note's 11");
+    let (end, risk) = kpf_protocol::option_build::end_names(st.kind, &tk);
+    assert_eq!((end, risk), ("KpfBiAnswerWithdrawOptionLegs", "KpfBiRiskOptionLegs"));
+    assert!(os::end_right(&on, st.kind, st.t0, &tk, &st.stater_key, &st.outs, st.held, None), "its end is RIGHT");
+    // Settled: the call entered again at the note's price, nothing more.
+    let mut done = merged.clone();
+    done.legs[0].entry = 11 * KAS;
+    let pos2 = write_option(&w.pos, &OptionObj::Position(done), merged.pot(), 30_700, &w.h.p("settled.json"));
+    let dir = folder(&w.h, "wb2", &[&pos2, &note]);
+    let (ok, out, _) = looped(&mut w, &b, &dir, d + 10, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);
+    assert!(ok && !out.contains("settled at the day") && !out.contains("== position"), "{out}");
+}
+
 fn read(f: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
 }
@@ -565,7 +604,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("74 scripts"), "{out}");
+        assert!(out.contains("78 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

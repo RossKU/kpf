@@ -97,6 +97,7 @@ pub mod exit;
 pub mod token;
 pub mod token_artifacts;
 pub mod option_artifacts;
+pub mod option_legs;
 pub mod option_build;
 pub mod token_build;
 pub mod options;

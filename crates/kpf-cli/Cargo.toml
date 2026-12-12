@@ -334,3 +334,7 @@ path = "tests/live45_loop_cli.rs"
 [[test]]
 name = "options_indexer_cli"
 path = "tests/options_indexer_cli.rs"
+
+[[test]]
+name = "options_merge_cli"
+path = "tests/options_merge_cli.rs"

@@ -272,13 +272,36 @@ fn point_ends_with(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script:
 pub fn risk_args(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8], hd: &crate::option_stmt::RiskHead) -> Vec<Arg> {
     let mut v = vec![bv(crate::option_stmt::head_hash(&on.hash(), kind, t0, said).to_vec())];
     v.extend(hd.nums().iter().map(|x| bv(sm8(*x).to_vec())));
-    v.extend([iv(on.base), bv(on.terms()), bv(on.legs_bytes()), bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec())]);
+    v.extend([iv(on.base), bv(on.terms()), bv(on.legs_bytes())]);
+    if several(said) {
+        v.push(iv(on.shape()));
+    }
+    v.extend([bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec())]);
     v
+}
+
+/// Whether a statement saying `said` shows two rows or more: its end is answered beside the companion of several legs
+/// (`KpfBiRiskOptionLegs`, step O2), by `KpfBiAnswerCloseOptionLegs` or `KpfBiAnswerWithdrawOptionLegs`.
+pub fn several(said: &[u8]) -> bool {
+    said.len() > 228
+}
+
+/// The names of the end and the companion that answer point 0 of a statement of `kind` saying `tk`: those of one leg,
+/// or of several (step O2).
+pub fn end_names(kind: i64, tk: &PosWithdraw) -> (&'static str, &'static str) {
+    let close = !(kind == crate::option_stmt::KIND_WITHDRAW || crate::option_stmt::is_step(kind, tk));
+    match (close, several(&tk.said())) {
+        (true, false) => ("KpfBiAnswerCloseOption", "KpfBiRiskOption"),
+        (false, false) => ("KpfBiAnswerWithdrawOption", "KpfBiRiskOption"),
+        (true, true) => ("KpfBiAnswerCloseOptionLegs", "KpfBiRiskOptionLegs"),
+        (false, true) => ("KpfBiAnswerWithdrawOptionLegs", "KpfBiRiskOptionLegs"),
+    }
 }
 
 /// The answer of point 0 of a disputed statement on `on` (as it binds it), beside a copy of `KpfBiRiskOption` (`risk`,
 /// input 2, its head the model's `risk_head`, or `hd` as given): a withdrawal or a step by `KpfBiAnswerWithdrawOption`,
-/// a whole liquidation or a close by `KpfBiAnswerCloseOption` (`script` a copy of the one it is). The verdict is the
+/// a whole liquidation or a close by `KpfBiAnswerCloseOption` (`script` a copy of the one it is). A statement of two
+/// rows or more is answered by the ends of several legs beside `KpfBiRiskOptionLegs` (`end_names`). The verdict is the
 /// model's (`option_stmt::end_right`), or `force`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, risk: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>, hd: Option<crate::option_stmt::RiskHead>) -> Result<(OBuilt, bool)> {
@@ -293,9 +316,10 @@ pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilate
     }
     let hd = match hd {
         Some(h) => h,
-        None => crate::option_stmt::risk_head(on, c.kind, c.t0, &said).ok_or_else(|| Error::Invalid("the companion takes a position of one leg (O1)".into()))?,
+        None => crate::option_stmt::risk_head(on, c.kind, c.t0, &said).ok_or_else(|| Error::Invalid("no companion takes the position: one leg, or two to five (decision 58 of docs/DESIGN-OPTIONS.md)".into()))?,
     };
     let close = !(c.kind == crate::option_stmt::KIND_WITHDRAW || crate::option_stmt::is_step(c.kind, tk));
+    let (end_name, risk_name) = end_names(c.kind, tk);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
     let mut args = head(0);
@@ -305,8 +329,8 @@ pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilate
     if close {
         args.push(bv(c.outs.bytes()));
     }
-    let (_, lid) = copy_in(&mut d, lib, script, if close { "KpfBiAnswerCloseOption" } else { "KpfBiAnswerWithdrawOption" }, "answer", args)?;
-    let (rat, _) = copy_in(&mut d, lib, risk, "KpfBiRiskOption", "risk", risk_args(on, c.kind, c.t0, &said, &hd))?;
+    let (_, lid) = copy_in(&mut d, lib, script, end_name, "answer", args)?;
+    let (rat, _) = copy_in(&mut d, lib, risk, risk_name, "risk", risk_args(on, c.kind, c.t0, &said, &hd))?;
     point_ends_with(&mut d, lib, obj, script, id, lid, right, rkey, |d| keep_out(d, risk, rat, lid), p)?;
     Ok((d.finish()?, right))
 }
@@ -338,4 +362,70 @@ pub fn option_deposit(lib: &[u8; 32], position: &OLive<OptionBilateral>, script:
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next))
+}
+
+// ---------------------------------------------------------------- merges (O2)
+
+/// What a merge is shown of a position: one of options, or a futures position of both margins (`OptionBilateral::
+/// of_futures`, its hash the built one).
+pub struct Merged<'a> {
+    pub live: &'a OLive<OptionBilateral>,
+    pub marked: bool,
+}
+
+impl Merged<'_> {
+    fn hash(&self) -> [u8; 32] {
+        if self.marked {
+            self.live.s.hash()
+        } else {
+            self.live.s.plain_hash()
+        }
+    }
+    fn shown(&self) -> crate::option_legs::MergeIn<'_> {
+        crate::option_legs::MergeIn { pos: &self.live.s, marked: self.marked, held: self.live.value as i64, landed: self.live.daa as i64 }
+    }
+}
+
+/// The earliest DAA the input a merge by `by` shows may have landed at, as `bilateral_build::merge_coin_time` counts it.
+pub fn option_merge_coin_time(x1: &OLive<OptionBilateral>, x2: &OLive<OptionBilateral>, by: crate::bilateral::By) -> i64 {
+    let t = [x1.s.x.cooldown, x2.s.x.cooldown, x1.s.x.a_cooldown, x1.s.x.b_cooldown, x2.s.x.a_cooldown, x2.s.x.b_cooldown].into_iter().max().unwrap_or(0);
+    if by == crate::bilateral::By::Both {
+        return t;
+    }
+    let late2 = x1.s.x.t.late_daa.saturating_mul(2);
+    [x1, x2].iter().filter(|x| x.s.x.cooldown != 0).fold(t, |t, x| t.max((x.daa as i64).saturating_add(late2)))
+}
+
+/// `KpfBiMergeOption.merge`: the positions `x1` (input 0) and `x2` (input 1) made one position of options (the model's
+/// `option_legs::option_merge`, which refuses what the script refuses), the script at input 2, the payer's coins after
+/// it. Output 0 the one position at the first's object, holding what both held; then the change and the copy. `by`: who
+/// signs. Returns the transaction and the position.
+pub fn option_merge_tx(lib: &[u8; 32], x1: &Merged, x2: &Merged, script: &LibScript, by: impl Into<crate::bilateral::By>, p: Payer) -> Result<(OBuilt, OptionBilateral)> {
+    let by = by.into();
+    let time = option_merge_coin_time(x1.live, x2.live, by);
+    let (f, f_landed) = crate::bilateral_build::landed_from(time, &[(0, x1.live.daa), (1, x2.live.daa)], p.funds, 3)?;
+    let out = crate::option_legs::option_merge(&x1.shown(), &x2.shown(), f_landed, by)?;
+    let b = option_merge_as(lib, x1, x2, script, &out, x1.live.value + x2.live.value, f, by, p)?;
+    Ok((b, out))
+}
+
+/// The same with the position written and its value as given (a test's forgeries): nothing is checked here.
+#[allow(clippy::too_many_arguments)]
+pub fn option_merge_as(lib: &[u8; 32], x1: &Merged, x2: &Merged, script: &LibScript, out: &OptionBilateral, value: u64, f: i64, by: impl Into<crate::bilateral::By>, p: Payer) -> Result<OBuilt> {
+    let by = by.into();
+    let (a, b) = (&x1.live.s, &x2.live.s);
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, x1.live, &x1.hash(), 2, 0, "first position", 0)?;
+    slot_in(&mut d, lib, x2.live, &x2.hash(), 2, 1, "second position", 0)?;
+    let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
+    let marks = i64::from(x1.marked) + 2 * i64::from(x2.marked);
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), iv(marks)];
+    args.extend([iv(a.base), bv(a.legs_bytes()), iv(a.shape()), bv(a.moving()), iv(b.base), bv(b.legs_bytes()), iv(b.shape()), bv(b.moving()), iv(f)]);
+    args.extend(crate::bilateral_build::sig_args(&a.x, by));
+    let (at, lid) = copy_in(&mut d, lib, script, "KpfBiMergeOption", "merge", args)?;
+    debug_assert_eq!(at, 2);
+    d.out(value, hash_spk(lib, &out.hash()), Some((0, id)), "option position", None);
+    d.fund(p.funds, &p.change_to);
+    keep_out(&mut d, script, 2, lid)?;
+    d.finish()
 }

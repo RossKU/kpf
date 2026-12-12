@@ -292,6 +292,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_either(&r, &cite));
     files.extend(generate_token(&r, &cite));
     files.extend(generate_option(&r, &cite, &note));
+    files.extend(generate_option2(&r));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -410,6 +411,64 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
     let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/option/{n}.json"), j)).collect();
     files.push(("artifacts/option/manifest.json".into(), manifest_text));
     files.push(("artifacts/option/SHA256SUMS".into(), sums));
+    files
+}
+
+/// The four scripts of options of step O2 (docs/DESIGN-OPTIONS.md 3.4, "As built, O2": `option_artifacts::OPTION_LEGS`),
+/// pinned under `contracts/artifacts/option2/` with a manifest and `SHA256SUMS` of their own, so that none of the seven's
+/// pinned bytes move. Each is compiled as a library holds it (version 1): the companion of several legs first, then the
+/// two ends with its address; the withdrawal's end from `KpfBiAnswerWithdrawOption`'s source.
+fn generate_option2(r: &Path) -> Vec<(String, String)> {
+    let names = kpf_protocol::option_artifacts::OPTION_LEGS;
+    let src_of = |n: &str| format!("{}.sil", kpf_protocol::option_artifacts::source_of(n));
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(src_of(n)))).collect();
+    let spk_of = |code: &[u8]| {
+        let spk = kpf_protocol::tx::p2sh_spk(code);
+        ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
+    };
+    let ri = names.iter().position(|m| *m == "KpfBiRiskOptionLegs").expect("the companion");
+    let risk = compile(names[ri], &srcs[ri], &[ArtifactValue::Int(1)]);
+    let risk_code = risk.contracts.values().next().expect("one contract").compiled.bytecode.clone();
+    let arts: Vec<SilAbiArtifact> = names
+        .iter()
+        .zip(&srcs)
+        .map(|(n, s)| match *n {
+            "KpfBiRiskOptionLegs" => risk.clone(),
+            "KpfBiAnswerCloseOptionLegs" | "KpfBiAnswerWithdrawOptionLegs" => compile(n, s, &[spk_of(&risk_code), ArtifactValue::Int(1)]),
+            _ => compile(n, s, &[ArtifactValue::Int(1)]),
+        })
+        .collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", src_of(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/option2-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), src_of(n)));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/option2/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/option2/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/option2/{n}.json"), j)).collect();
+    files.push(("artifacts/option2/manifest.json".into(), manifest_text));
+    files.push(("artifacts/option2/SHA256SUMS".into(), sums));
     files
 }
 

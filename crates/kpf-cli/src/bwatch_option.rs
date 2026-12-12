@@ -842,11 +842,12 @@ fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, o
     let q = obj.s;
     let at = q.point;
     if at == 0 {
-        let name = if q.st.kind == KIND_WITHDRAW || os::is_step(q.st.kind, tk) { "KpfBiAnswerWithdrawOption" } else { "KpfBiAnswerCloseOption" };
+        // (Of two rows or more, the ends of several legs beside their companion: step O2.)
+        let (name, risk_name) = ob::end_names(q.st.kind, tk);
         let s = script(w, lib, name, node)?;
-        let risk = script(w, lib, "KpfBiRiskOption", node)?;
+        let risk = script(w, lib, risk_name, node)?;
         let (b, r) = ob::option_answer_end(lib, obj, on, tk, &s, &risk, w.funder, payer(w, coin), None, None).map_err(e)?;
-        return Ok((b, r, vec![OMade::Script(1, name), OMade::Script(2, "KpfBiRiskOption")]));
+        return Ok((b, r, vec![OMade::Script(1, name), OMade::Script(2, risk_name)]));
     }
     if at % 2 == 1 {
         let i = ((at + 1) / 2) as usize;
@@ -1406,13 +1407,15 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             retry.push((t0 + g + 1) as u64);
             continue;
         }
+        // (Step O2, decision 59: a position that holds a futures leg beside its options is not closed at their day: the
+        // futures leg goes on. Its ended options are settled at their day note's price by a withdrawal of no amount.)
+        if p.legs.iter().any(|l| !l.is_option()) {
+            settle(w, node, state, pool, en, p, mine, d, now, alarms, unfinished, retry);
+            continue;
+        }
         let mut prices = vec![];
         let mut missing: Option<String> = None;
         for l in &p.legs {
-            if !l.is_option() {
-                missing = Some("a futures leg beside an option is not closed at the day by the loop (no position of O1 holds one): `position close --price` by hand".into());
-                break;
-            }
             match day_notes(w, l).first() {
                 Some((_, n)) => prices.push(n.s.price),
                 None => {
@@ -1453,6 +1456,66 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
 }
 
+
+/// Decision 59 (8.1, 5; step O2): a position of options that holds a futures leg, at or after the day `d` of its last
+/// option, by the side's own key. Where an ended option's entry is not its day note's price, a withdrawal of no amount at
+/// the newest grid reading of the market (moved against the side, as the loop's own withdrawals): every ended option at
+/// its day note's price, so that its payoff moves between the margins and it adds nothing after; the futures legs
+/// entered again at the reading. The option stays in the position (dropping it is not built). Where the side's own
+/// withdrawal would be answered wrong (below its line), said.
+#[allow(clippy::too_many_arguments)]
+fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, mine: i64, d: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let mut notes = vec![];
+    for l in p.legs.iter().filter(|l| l.is_option()) {
+        match day_notes(w, l).first() {
+            Some((_, n)) => notes.push((l.day, n.s.price)),
+            None => {
+                let line = format!("the ended options of {} are not settled at their day DAA {d}: {}", en.path, no_note_said(l));
+                if now > d + NOTE_LATE {
+                    alarms.push(line);
+                } else {
+                    println!("{line}");
+                }
+                retry.push((next_grid(now) + 1) as u64);
+                return;
+            }
+        }
+    }
+    let price_of = |l: &Leg| notes.iter().find(|(day, _)| *day == l.day).map(|(_, x)| *x).unwrap_or(0);
+    if p.legs.iter().filter(|l| l.is_option()).all(|l| l.entry == price_of(l)) {
+        return;
+    }
+    let Some(first) = p.legs.iter().find(|l| !l.is_option()).copied() else { return };
+    let (t0, px) = match reading_for(w, p, &first, mine, now) {
+        Ok(v) => v,
+        Err((why, at)) => {
+            if let Some(at) = at {
+                retry.push(at as u64);
+            }
+            println!("the ended options of {} are not settled this round: {why}", en.path);
+            return;
+        }
+    };
+    let prices: Vec<i64> = p.legs.iter().map(|l| if l.is_option() && l.ended(t0) { price_of(l) } else { px }).collect();
+    let s = match p.take(mine, 0, &prices, t0, en.l.f.amount as i64, (0, 0), None) {
+        Ok(s) => s,
+        Err(x) => {
+            alarms.push(format!("the ended options of {} are not settled by side {}'s withdrawal of no amount: {x}", en.path, side_word(mine)));
+            return;
+        }
+    };
+    if s.st.bond > w.bond_max.get() {
+        alarms.push(format!("the ended options of {} are not settled: the bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128)));
+        return;
+    }
+    let key = p.key_of(mine).expect("a side");
+    println!("settled at the day: the ended options of {} at their day note's price, by side {}'s withdrawal of no amount at DAA {t0}, the futures at {} KAS; the position goes on (docs/DESIGN-OPTIONS.md, decision 59)", en.path, side_word(mine), fmt_kas(px as i128));
+    let on = p.bound_by(KIND_WITHDRAW, mine, t0, &key);
+    if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position withdraw (the loop's, settling ended options)") {
+        alarms.push(format!("the settlement at the day of {} was not sent: {x}", en.path));
+        unfinished.push(format!("the settlement at the day of {}", en.path));
+    }
+}
 
 // ---------------------------------------------------------------- before the day (8.1, 1; job keep)
 
