@@ -239,7 +239,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("74 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), and the five of token collateral") && out.contains("KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (KpfBiDepositTokenBehind, KpfBiStateTokenBehind, KpfBiAnswerCloseTokenBehind: \"As built, T2\"); 7 KAS a copy"), "{out}");
+        assert!(out.contains("74 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), and the five of token collateral") && out.contains("KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (KpfBiDepositTokenBehind, KpfBiStateTokenBehind, KpfBiAnswerCloseTokenBehind: \"As built, T2\"), the three of T3 and the seven of options") && out.contains("KpfBiRiskOption") && out.contains("; 8 KAS a copy"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);

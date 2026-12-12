@@ -150,7 +150,7 @@ fn ir10_7_library_copy_serves_the_live_library() {
         assert_eq!(h.objs(&lib.dir, &format!("script-{name}"), 30_050).len(), 2, "two copies of {name} at the genesis");
     }
     let (d, out) = h.build(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfOrderMatchBehind", "--count", "2", "--scripts", &lib.dir]);
-    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 7 KAS"), "{out}");
+    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 8 KAS"), "{out}");
     assert_eq!(h.objs(&d, "script-KpfOrderMatchBehind", 31_000).len(), 3, "the copy written again and two more: {out}");
     let err = h.refused(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfFeeSweep", "--scripts", &lib.dir]);
     assert!(err.contains("not copied"), "{err}");
