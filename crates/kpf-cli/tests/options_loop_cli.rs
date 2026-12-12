@@ -46,9 +46,16 @@ struct World {
     market: String,
     pos: String,
     day: i64,
+    series: String,
+    last: i64,
 }
 
 fn world(tag: &str) -> World {
+    world_with(tag, "5.2")
+}
+
+/// The world with the holder's margin `a_margin` in its order (the premium, 5 KAS, and what it keeps beside it).
+fn world_with(tag: &str, a_margin: &str) -> World {
     let mut h = H::new(tag);
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let genesis = h.p("committee.json");
@@ -63,16 +70,16 @@ fn world(tag: &str) -> World {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", a_margin, "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
     let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "series order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);
     let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &m]);
-    assert!(out.contains("A (the holder) 0.2 KAS, B (the writer) 15 KAS"), "{out}");
+    assert!(a_margin != "5.2" || out.contains("A (the holder) 0.2 KAS, B (the writer) 15 KAS"), "{out}");
     let pos = h.obj(&d, "option position", 30_600);
-    World { h, funder, a, b, lib, market, pos, day }
+    World { h, funder, a, b, lib, market, pos, day, series: sf, last: day - 2_500 }
 }
 
 fn option_of(f: &str) -> OptionObj {
@@ -156,7 +163,12 @@ fn folder(h: &H, name: &str, files: &[&str]) -> String {
 /// One round of the loop of the key `key` over `dir` at `daa`. Every transaction it built ran in the script engine: none
 /// is refused there.
 fn looped(w: &mut World, key: &str, dir: &str, daa: i64, more: &[&str]) -> (bool, String, String) {
-    let coins = w.h.funding_at(1_000, 30_000);
+    looped_funded(w, key, dir, daa, 30_000, more)
+}
+
+/// `looped` with the funder's coin landed at `fund_daa`.
+fn looped_funded(w: &mut World, key: &str, dir: &str, daa: i64, fund_daa: i64, more: &[&str]) -> (bool, String, String) {
+    let coins = w.h.funding_at(1_000, fund_daa as u64);
     let d = daa.to_string();
     let mut args: Vec<&str> = vec!["executor", "run", "--dir", dir, "--keys", key, "--scripts", &w.lib.dir, "--daa", &d, "--rounds", "1", "--funder", &w.funder, "--funding", &coins, "--out-dir", dir];
     args.extend_from_slice(more);
@@ -372,6 +384,137 @@ fn the_loop_closes_at_the_day_and_answers_its_price_by_the_day_note() {
     let (ok, out, err) = looped(&mut w, &a, &dir, d + 100, &["--feed-log", &fm, "--jobs", "watch"]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("answer: the day's price of") && out.contains("by the day note") && out.contains("WRONG: the option position again") && out.contains("== statement answer"), "{out}");
+}
+
+/// Decision 35 (8.1, 2; job days): a series' order of A's in the folder, expiring at the day less a statement's life.
+/// Before its expiry nothing; from it A's loop (A's key held) cancels it, all it holds back to A; B's loop, holding no key
+/// of it, refunds it on a coin of its funder that landed at or after the expiry, and with none says so.
+#[test]
+fn the_loop_ends_a_series_order_at_its_expiry() {
+    let mut w = world("o1-loop-orders");
+    let (a, b, series, market, anchor, registry) = (w.a.clone(), w.b.clone(), w.series.clone(), w.market.clone(), w.lib.anchors[2].clone(), w.lib.registry.clone());
+    let place = w.h.obj(&w.lib.dir, "script-KpfOrderPlace", 30_050);
+    let last_d = w.last;
+    let last = last_d.to_string();
+    let (d, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--units", "2", "--price", "0.4", "--margin", "1", "--expiry", &last, "--anchor", &anchor, "--registry", &registry, "--script", &place]);
+    let order = w.h.obj(&d, "series order", 30_100);
+    let dir = folder(&w.h, "wa0", &[&order]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, last_d - 100, &["--jobs", "days", "--key", &a]);
+    assert!(ok && !out.contains("== order"), "before its expiry: nothing\n{err}\n{out}");
+    let dir = folder(&w.h, "wa", &[&order]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, last_d + 10, &["--jobs", "days", "--key", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("cancelled by its owner's key, all it holds") && out.contains("== order cancel (the loop's, a series' order at its expiry)"), "{out}");
+    // The next round does not send it again.
+    let (ok, out, _) = looped(&mut w, &a, &dir, last_d + 20, &["--jobs", "days", "--key", &a]);
+    assert!(ok && !out.contains("== order"), "{out}");
+    // B's loop: no key of it; refunded on a coin that landed after the expiry.
+    let dir = folder(&w.h, "wb", &[&order]);
+    let (ok, out, err) = looped_funded(&mut w, &b, &dir, last_d + 10, last_d + 5, &["--jobs", "days"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("is not this loop's: refunded") && out.contains("== order refund (the loop's, a series' order expired)"), "{out}");
+    let dir = folder(&w.h, "wb2", &[&order]);
+    let (ok, out, _) = looped(&mut w, &b, &dir, last_d + 10, &["--jobs", "days"]);
+    assert!(ok && out.contains("ALARM: the series' order") && out.contains("no coin of the funder landed at or after its expiry") && !out.contains("== order"), "{out}");
+}
+
+/// Decision 36 (8.1, 1; job keep, `--withdraw-surplus`): B, the writer, at the market's 9: without the switch nothing;
+/// with it B's loop withdraws all above its floor at 9 moved against it by the spread (9.75 KAS: W, 5.25, holds), which
+/// A's loop judges right; late in the grid time (under 50 DAA of the max delay left) it waits for the next.
+#[test]
+fn the_loop_withdraws_the_writers_surplus() {
+    let mut w = world("o1-loop-surplus");
+    let b = w.b.clone();
+    let a = w.a.clone();
+    let fm = format!("{}={}", w.market, log(&w.h, "m9.jsonl", &[(31_000, "9")]));
+    let dir = folder(&w.h, "wb0", &[&w.pos.clone()]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_030, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);
+    assert!(ok && !out.contains("the writer's surplus") && !out.contains("== position withdraw"), "without --withdraw-surplus\n{err}\n{out}");
+    let dir = folder(&w.h, "wb", &[&w.pos.clone()]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_030, &["--jobs", "keep", "--key", &b, "--feed-log", &fm, "--withdraw-surplus"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("the writer's surplus: side B of") && out.contains("== position withdraw (the loop's, the writer's surplus)"), "{out}");
+    let OptionObj::Statement { st, said, .. } = option_of(&made(&dir, "option statement").expect("the withdrawal's file")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).unwrap();
+    assert!((st.kind, st.t0, st.stater_key) == (KIND_WITHDRAW, 31_000, position(&w).x.b_key) && tk.amount == 975_000_000 && tk.rows[0].a > 9 * KAS, "{} at {}", tk.amount, st.t0);
+    let stmt = w.h.obj(&format!("{dir}/dry-run"), "option statement", 31_040);
+    let dir = folder(&w.h, "wa", &[&stmt]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_060, &["--jobs", "watch", "--feed-log", &fm]);
+    assert!(ok && !out.contains("WRONG") && out.contains("no alarm"), "A's loop judges it right\n{err}\n{out}");
+    let dir = folder(&w.h, "wb1", &[&w.pos.clone()]);
+    let (ok, out, _) = looped(&mut w, &b, &dir, 31_060, &["--jobs", "keep", "--key", &b, "--feed-log", &fm, "--withdraw-surplus"]);
+    assert!(ok && !out.contains("== position withdraw") && out.contains("leaves less than 50 DAA of the max delay"), "{out}");
+}
+
+/// Decision 37 (8.1, 1; 2.6): A holds the call on the exercised line, 9.7 KAS of margin beside it. At the market's 9.5
+/// (out of the money) A stands below its line at the line's rate (the units' move and how far out of the money, 10.33
+/// KAS) and not at the liquidation's (9.38), while the worthless line asks a sompi: A's loop writes its line worthless by
+/// a withdrawal of no amount, which B's loop judges right. At 11 the exercised line asks less: nothing. With no margin
+/// beside its premium, on the worthless line at 11, A is below its line at the liquidation's rate by a sompi: the end
+/// reads R of the line as it stands, so the loop says it and writes nothing.
+#[test]
+fn the_loop_sets_the_holders_line() {
+    let mut w = world("o1-loop-line");
+    let (a, b) = (w.a.clone(), w.b.clone());
+    let mut p = position(&w);
+    p.legs[0].line = 1;
+    p.x.a_margin = 970_000_000;
+    let pos = write_option(&w.pos, &OptionObj::Position(p.clone()), p.pot(), 30_600, &w.h.p("exercised.json"));
+    let fm = format!("{}={}", w.market, log(&w.h, "m95.jsonl", &[(31_000, "9.5")]));
+    let dir = folder(&w.h, "wa", &[&pos]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("the holder's line: side A of") && out.contains("on the exercised line its leg 1 says") && out.contains("the line written worthless") && out.contains("== position withdraw (the loop's, the holder's line)"), "{out}");
+    let OptionObj::Statement { on, st, said } = option_of(&made(&dir, "option statement").expect("the withdrawal's file")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).unwrap();
+    assert_eq!((st.kind, tk.amount, tk.side), (KIND_WITHDRAW, 0, 1));
+    assert_eq!(os::line_written(&on, st.kind, &tk, &st.stater_key, st.t0), Some((1, 0)), "the line written worthless");
+    let stmt = w.h.obj(&format!("{dir}/dry-run"), "option statement", 31_040);
+    let dir = folder(&w.h, "wb", &[&stmt]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_060, &["--jobs", "watch", "--feed-log", &fm]);
+    assert!(ok && !out.contains("WRONG") && out.contains("no alarm"), "B's loop judges it right\n{err}\n{out}");
+    let fm = format!("{}={}", w.market, log(&w.h, "m11.jsonl", &[(31_000, "11")]));
+    let dir = folder(&w.h, "wa2", &[&pos]);
+    let (ok, out, _) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok && !out.contains("the holder's line") && !out.contains("== position withdraw"), "{out}");
+    let mut w = world_with("o1-loop-line0", "5");
+    assert_eq!(position(&w).x.a_margin, 0);
+    let a = w.a.clone();
+    let fm = format!("{}={}", w.market, log(&w.h, "m11.jsonl", &[(31_000, "11")]));
+    let dir = folder(&w.h, "wa", &[&w.pos.clone()]);
+    let (ok, out, _) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok && out.contains("ALARM: the holder's line of") && out.contains("below its line at the liquidation's rate") && !out.contains("== position withdraw"), "{out}");
+}
+
+/// Decision 38 (8.1, 1; review R1, L6): A holds the call on the exercised line with no margin beside its premium. Within
+/// T before D - T (T 2,500 DAA here), at the market's 11, its due would stand below its line counted on the worthless
+/// line at D - T: A's loop adds a note's least, 0.2 KAS, to its margin (`KpfBiDeposit` of the marked position). Before
+/// that window, or on the worthless line, nothing.
+#[test]
+fn the_loop_adds_coins_before_the_day_less_t() {
+    let mut w = world_with("o1-loop-coins", "5");
+    let a = w.a.clone();
+    let mut p = position(&w);
+    p.legs[0].line = 1;
+    let pos = write_option(&w.pos, &OptionObj::Position(p.clone()), p.pot(), 30_600, &w.h.p("exercised.json"));
+    let t = 2_500;
+    let now = w.day - t - 500;
+    let g = now - now.rem_euclid(100);
+    let fm = format!("{}={}", w.market, log(&w.h, "m11.jsonl", &[(g, "11")]));
+    let dir = folder(&w.h, "wa", &[&pos]);
+    let (ok, out, err) = looped_funded(&mut w, &a, &dir, now, now - 100, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("coins before the day: side A of") && out.contains("0.2 KAS added to its margin") && out.contains("== position deposit (the loop's, before the day less T)"), "{out}");
+    let OptionObj::Position(after) = option_of(&made(&dir, "option position").expect("the position the addition leaves")) else { panic!("a position") };
+    assert_eq!((after.x.a_margin, after.legs[0].line), (20_000_000, 1));
+    let early = w.day - 2 * t - 100;
+    let fm2 = format!("{}={}", w.market, log(&w.h, "m11e.jsonl", &[(early - early.rem_euclid(100), "11")]));
+    let dir = folder(&w.h, "wa1", &[&pos]);
+    let (ok, out, _) = looped_funded(&mut w, &a, &dir, early, early - 100, &["--jobs", "keep", "--key", &a, "--feed-log", &fm2]);
+    assert!(ok && !out.contains("coins before the day"), "{out}");
+    let dir = folder(&w.h, "wa2", &[&w.pos.clone()]);
+    let (ok, out, _) = looped_funded(&mut w, &a, &dir, now, now - 100, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok && !out.contains("coins before the day"), "on the worthless line\n{out}");
 }
 
 fn read(f: &str) -> Value {

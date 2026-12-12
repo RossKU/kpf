@@ -32,7 +32,14 @@
 //! 6. With a node, before 1 to 5: the day notes the folder lacks of the watched option legs whose day has come, found on
 //!    chain from the day table of that day (the notes its attests wrote, each rebuilt from its attest and held to the
 //!    hash its script carries, standing under the committee's id) and written into the folder as `day write` writes
-//!    them (live run 44: a member keeps its note's file in its own folder). The loop writes no note.
+//!    them (live run 44: a member keeps its note's file in its own folder).
+//! 7. With job keep, the side's own key, before the day (8.1, 1; decisions 36 to 38): coins added within T before
+//!    D - T where a held option's exercised line lapses there and would leave the side below its line; the holder's
+//!    line written by a withdrawal of no amount where the side stands below its line at the line's rate and the other
+//!    line asks less; with `--withdraw-surplus`, a writer's margin above its floor withdrawn.
+//! 8. With job days (8.1, 2 to 4; decisions 35, 39 and 40): the series' orders of the folder ended at their expiry; the
+//!    committee rolled in a day's epoch where nobody has written that day's table by its middle; a day note not found
+//!    on chain written by the loop where the members' posts reach the quorum.
 //!
 //! What the loop reads of an option object on the chain is `read_chain`'s, as of any object (`made_of`): a statement,
 //! an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a lapse and a
@@ -158,6 +165,22 @@ fn next_grid(now: i64) -> i64 {
 /// grid's next time wakes the loop).
 pub(super) fn plan(w: &Watch, daa: Option<u64>, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) -> bool {
     let mut positions = false;
+    // (Job days: a series' order's expiry, and the middle of an option's day's epoch, of the committee of --committee.)
+    if w.jobs.contains(&"days") {
+        for en in super::folder(w).0.iter().filter(|en| en.l.v.get("series").is_some()) {
+            if let BilateralObj::Order(o) = &en.l.obj {
+                at(o.expiry);
+            }
+        }
+        let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
+        for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
+            for l in position_of(&en.l.obj).legs.iter().filter(|l| l.is_option()) {
+                if let Some(a) = anchors.iter().find(|c| c.id.map(|h| h.as_bytes()) == Some(l.committee)) {
+                    at(roll_window(&a.s, l.day).0);
+                }
+            }
+        }
+    }
     for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
         watch.insert(p2sh_address(&en.l.f.redeem, w.net));
         let landed = en.l.f.daa.map(|d| d as i64);
@@ -186,6 +209,30 @@ pub(super) fn plan(w: &Watch, daa: Option<u64>, at: &mut dyn FnMut(i64), watch: 
                         if w.jobs.contains(&"keep") && own_side(w, p).is_some() {
                             at(next_grid(now) + 1);
                         }
+                    }
+                }
+                // (Before the day, job keep, the side's own key: the held option's credit at D - 2T and D - T, and each
+                // next grid time a reading comes where the holder's line or the writer's surplus is looked at.)
+                if let (true, Some(mine)) = (w.jobs.contains(&"keep"), own_side(w, p)) {
+                    let life = p.position().t.life();
+                    for l in p.legs.iter().filter(|l| l.is_option() && l.holder() == mine) {
+                        at(l.day - life - add_lead(p));
+                        at(l.day - life);
+                    }
+                    // (A held option's line matters only beside another leg or on the exercised line (decision 37): a
+                    // holder of one option on the worthless line is not woken each grid time for it.)
+                    let holds = p.legs.iter().any(|l| l.is_option() && l.holder() == mine && (l.line == kpf_protocol::options::EXERCISED || p.legs.len() > 1));
+                    let surplus = w.a.has("withdraw-surplus") && p.legs.iter().any(|l| l.is_option() && l.holder() != mine);
+                    if let Some(now) = daa.map(|x| x as i64).filter(|now| last_day(p).is_some_and(|d| *now < d)) {
+                        if holds || surplus {
+                            at(next_grid(now) + FEED_LAG as i64);
+                        }
+                    }
+                }
+                // (Job days: the day note the loop writes, `NOTE_LATE` after the day.)
+                if w.jobs.contains(&"days") {
+                    for l in p.legs.iter().filter(|l| l.is_option()) {
+                        at(l.day + NOTE_LATE + 1);
                     }
                 }
             }
@@ -306,28 +353,80 @@ fn note_written(w: &Watch, n: &OLive<DayNote>) -> R<String> {
 /// its script carries, and found standing under the committee's id) and written into the folder as `day write` writes
 /// them, where `day_note_of` reads them. The day table is found by the epoch tables the loop holds: those of
 /// `--epoch-table`, and those of the committee followed on chain from `--committee` or the loop's record (`cfollow`).
-/// The loop writes no note (1 KAS each, kept for good). What is not found is said, an alarm `NOTE_LATE` DAA after the
+/// The finding writes no note (job days writes one, below). What is not found is said, an alarm `NOTE_LATE` DAA after the
 /// day; each round looks again while the folder holds none. First, a note's file of such a leg given to the folder that
 /// says no DAA (a member's loop writes its file before its transaction lands, and `day_note_of` reads none such without
 /// a node) is confirmed at the node, standing under the committee's id (`ccmds::day_note_standing`), and the node's
 /// facts written into it.
-pub(super) fn notes_found(w: &Watch, node: &mut N, now: i64, alarms: &mut Vec<String>) {
+///
+/// With job `days` (8.1, 4; decision 40), from `NOTE_LATE` after the day (the members' loops write it first: live run 42,
+/// 84 to 92 s after the day), a note not found on chain is written by the loop where the members' posts of the day reach
+/// the quorum (`posts::day_note_due`, as a member's `--day-notes` writes it: the day table's writings read back, a note
+/// of the market among them not written again, one of another market of the hour alone leaving this one to write), paid
+/// by the funder (1 KAS kept under the committee's id for good), once (`State::done`); its file written to the folder
+/// before it lands (no DAA), which the next round confirms at the node.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn notes_found(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
     let want = notes_wanted(w, now);
     if want.is_empty() {
         return;
     }
-    match node.as_mut() {
-        Some(n) => notes_found_at(w, n, want, now, alarms),
+    let days = w.jobs.contains(&"days");
+    if days {
+        for l in want.iter().filter(|l| now < l.day + NOTE_LATE) {
+            retry.push((l.day + NOTE_LATE + 1) as u64);
+        }
+    }
+    let may: Vec<Leg> = want.iter().filter(|l| days && now >= l.day + NOTE_LATE && !done_lately(state, &note_what(l), now, true)).copied().collect();
+    let writes = match node.as_mut() {
+        Some(n) => {
+            let mut coins = |_: &mut crate::node::Node<crate::node::WsTransport>| -> R<Vec<KeyUtxo>> { coin_for(w, pool, kpf_protocol::committee::DAY_NOTE_VALUE.saturating_add(DISPUTE_FEES)).map(|c| vec![c]) };
+            notes_found_at(w, n, want, now, alarms, &may, &mut coins)
+        }
         None => {
             for (p, _) in notes_unlanded(w, &want) {
                 println!("the day note file {p} says no DAA (written before its transaction landed): the loop reads it with --node, where the node shows it standing under its committee's id");
             }
+            vec![]
+        }
+    };
+    for (l, b, note) in writes {
+        match note_sent(w, node, &l, b, &note) {
+            Ok(()) => mark_done(state, note_what(&l), now),
+            Err(x) => alarms.push(format!("the day note of the market {} at DAA {} was built and not sent: {x}", &to_hex(&l.market)[..16], l.day)),
         }
     }
 }
 
-/// `notes_found` at the node `n`, of the legs `want`.
-fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>) {
+/// What `State::done` keeps of a day note the loop wrote: its committee, market and day.
+fn note_what(l: &Leg) -> String {
+    format!("note:{}:{}:{}", &to_hex(&l.committee)[..16], &to_hex(&l.market)[..16], l.day)
+}
+
+/// The day note `note` of the leg `l`'s market and day, its writing `b` signed by the funder and sent (job `days`); with
+/// `--submit` and a node its file written to the folder as `day write` writes it, saying no DAA until the next round
+/// confirms it at the node.
+fn note_sent(w: &Watch, node: &mut N, l: &Leg, b: OBuilt, note: &DayNote) -> R<()> {
+    let sg = b.sign(&w.keys).map_err(e)?;
+    let sa = send_args(w);
+    println!("day note written by the loop (job days): no note of the market {} at the day DAA {} stands and the members' posts reach the quorum: {} KAS, the band {} to {} KAS (spread {} bp), 1 KAS under the committee's id for good (docs/DESIGN-OPTIONS.md 2.8, 6; 8.1, 4)", &to_hex(&l.market)[..16], l.day, fmt_kas(note.price as i128), fmt_kas(note.lo as i128), fmt_kas(note.hi as i128), note.spread);
+    crate::ocmds::finish_signed(&sa, "day write (the loop's)", &sg, w.net, node, sa.has("submit"))?;
+    sent_kept(w, &sg, &[0; 32], &[]);
+    if sa.has("submit") && node.is_some() {
+        let o = &sg.tx.outputs[1];
+        let f = crate::files::ObjFile { op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 1 }, amount: o.value, daa: None, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem: kpf_protocol::committee_build::CObj::DayNote(*note).redeem() };
+        let (p, v) = crate::ccmds::day_note_file_of(&f, note, &w.dir, w.net);
+        write_json(&p, &v)?;
+        println!("written: {}", p.display());
+    }
+    Ok(())
+}
+
+/// `notes_found` at the node `n`, of the legs `want`; of those of `may` whose note is not found on chain, the note's
+/// writing built where it is due (`posts::day_note_due`, paid by the coins `coins` gives): each with its leg and note.
+#[allow(clippy::type_complexity)]
+fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>, may: &[Leg], coins: &mut dyn FnMut(&mut crate::node::Node<T>) -> R<Vec<KeyUtxo>>) -> Vec<(Leg, OBuilt, DayNote)> {
+    let mut writes = vec![];
     // (A note's file given to the folder that says no DAA, as a member's loop writes it before its transaction lands:
     // confirmed at the node, standing under the committee's id, and the node's facts written into it.)
     for (p, note) in &notes_unlanded(w, &want) {
@@ -345,16 +444,9 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
     }
     let want: Vec<Leg> = want.into_iter().filter(|l| day_notes(w, l).is_empty()).collect();
     if want.is_empty() {
-        return;
+        return writes;
     }
-    let mut given = vec![];
-    for f in w.a.all("epoch-table") {
-        let mut b = w.a.with_only(&["network"]);
-        b.set("epoch-table", f);
-        if let Ok(t) = crate::ccmds::epoch_table_of(&b, "epoch-table", &mut None, w.net) {
-            given.push(t);
-        }
-    }
+    let given = tables_given(w);
     let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
     let said = |l: &Leg, x: String, alarms: &mut Vec<String>| {
         let line = format!("the day note of the market {} at its day DAA {} is not found on chain: {x}", &to_hex(&l.market)[..16], l.day);
@@ -370,7 +462,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
             for l in &want {
                 said(l, format!("the chain's ids from the loop's log were not read: {x}"), alarms);
             }
-            return;
+            return writes;
         }
     };
     let mut followed: Vec<([u8; 32], Vec<OLive<kpf_protocol::committee::EpochTable>>)> = vec![];
@@ -393,16 +485,26 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
                     }
                 }
                 if let Some(x) = f.said {
-                    if f.notes.is_empty() {
-                        said(&l, x, alarms);
-                    } else {
+                    if !f.notes.is_empty() {
                         println!("{x}");
+                    } else if may.contains(&l) {
+                        // (Job days, 8.1, 4: the loop writes it where the members' posts reach the quorum.)
+                        let rate = crate::ocmds::rate(&w.a).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
+                        match crate::posts::day_note_due(n, &log, &tables, &l.committee, &l.market, l.day, w.net, coins, &w.funder, rate) {
+                            Ok(crate::posts::DayNoteDue::Built(b, note)) => writes.push((l, b, note)),
+                            Ok(crate::posts::DayNoteDue::Written) => println!("the day note of the market {} at DAA {} is written already (its day table was spent for one of this market): the next round reads it", &to_hex(&l.market)[..16], l.day),
+                            Ok(crate::posts::DayNoteDue::Wait(y)) => said(&l, format!("{x}; the loop writes none this round: {}", y.unwrap_or_else(|| "the members' posts of the day reach no quorum yet, or another writing of its day table waits at the node".into())), alarms),
+                            Err(y) => said(&l, format!("{x}; the loop does not write it: {y}"), alarms),
+                        }
+                    } else {
+                        said(&l, x, alarms);
                     }
                 }
             }
             Err(x) => said(&l, format!("the node: {x}"), alarms),
         }
     }
+    writes
 }
 
 // ---------------------------------------------------------------- judging (1)
@@ -541,12 +643,20 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
 /// that a later round sees it land or kills it past `deadline`. Only where it was submitted to a node.
 #[allow(clippy::too_many_arguments)]
 fn kept_statement(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8; 32], st: &Statement, en: &OEntry, coin: &KeyUtxo, deadline: i64) {
+    kept_send(w, node, state, sg, lib, &st.hash(), en, coin, deadline)
+}
+
+/// The loop's own send `sg` that spends the position of `en` and writes the object of the hash `made` (a statement, or
+/// the position an addition leaves), kept as not waited for: the position is not spent again while it waits, and it is
+/// killed past `deadline`. Only where it was submitted to a node.
+#[allow(clippy::too_many_arguments)]
+fn kept_send(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8; 32], made: &[u8; 32], en: &OEntry, coin: &KeyUtxo, deadline: i64) {
     if !send_args(w).has("submit") || node.is_none() {
         return;
     }
     let u = crate::ocmds::Unwaited {
         tx: sg.tx.clone(),
-        landed_at: p2sh_address(&kpf_protocol::thin_artifacts::kit().object(lib, &st.hash()), w.net),
+        landed_at: p2sh_address(&kpf_protocol::thin_artifacts::kit().object(lib, made), w.net),
         on: Some((p2sh_address(&en.l.f.redeem, w.net), en.l.f.op)),
         deadline,
         coin: coin.clone(),
@@ -1205,6 +1315,444 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
 }
 
+
+// ---------------------------------------------------------------- before the day (8.1, 1; job keep)
+
+/// The least surplus the loop withdraws of a writer's margin (`--withdraw-surplus`, decision 36): 1 KAS, about fifty
+/// times what a withdrawal and its apply pay (0.0175 KAS), so that the loop does not pay a fee at every move of the price.
+const SURPLUS_LEAST: i64 = 100_000_000;
+/// How long before D - T the loop looks at a held option's credit that lapses there (decision 38): T again, so that the
+/// coins land with a statement's life to spare.
+fn add_lead(p: &OptionBilateral) -> i64 {
+    p.position().t.life()
+}
+
+/// The grid time and price of the loop's own withdrawal on `p` (decision 33's room, as the close at the day takes it):
+/// the newest grid reading of the leg's market, where it leaves `CLOSE_ROOM` DAA or more of the max delay and is no
+/// earlier than the side's own time, moved against the side's key by the most spread a citation carries (E5: so that
+/// the other side's loop judges it right). `Err`: why not now, and the DAA to look again.
+fn reading_for(w: &Watch, p: &OptionBilateral, first: &Leg, mine: i64, now: i64) -> Result<(i64, i64), (String, Option<i64>)> {
+    let Some((t0, x, _)) = newest(w, &first.market) else {
+        return Err((format!("the market {} has no grid reading in the loop's feed (--feed-log MARKET=FILE)", &to_hex(&first.market)[..16]), None));
+    };
+    let own = p.x.time_of(mine).unwrap_or(0);
+    if t0 < own {
+        return Err((format!("its newest reading, of DAA {t0}, is before side {}'s own time, DAA {own}", side_word(mine)), Some(own + FEED_LAG as i64)));
+    }
+    if t0 + p.x.t.late_daa - now < CLOSE_ROOM {
+        return Err((format!("its newest reading, of DAA {t0}, leaves less than {CLOSE_ROOM} DAA of the max delay"), Some(next_grid(now) + FEED_LAG as i64)));
+    }
+    let key = p.key_of(mine).ok_or((String::from("a side"), None))?;
+    Ok((t0, shade_up(x, os::favours_up(p, first, &key), &os::as_xleg(first), p.x.t.g_bps)))
+}
+
+/// Decision 37 (8.1, 1; 2.6): where the watched side holds an unended option of `p` more than T before its day, stands
+/// below its line at the line's rate on the line its leg says and not at the liquidation's (the end reads R of the line
+/// as it stands, so a side already below that is not let write another: it is said), and the other line asks less
+/// there: that option's leg and the line to write (0 worthless, 1 exercised), with R on each at the line's rate.
+/// `Err`: the side is below its line at the liquidation's rate, where the other line would ask less.
+fn line_due(p: &OptionBilateral, mine: i64, prices: &[i64], t0: i64) -> Result<Option<(usize, i64, i64, i64)>, String> {
+    let m = p.position();
+    let rate = m.t.line_rate();
+    let life = m.t.life();
+    let due = m.due(mine, prices);
+    let Ok(r_now) = m.line(mine, prices, t0, rate) else { return Ok(None) };
+    if due >= r_now {
+        return Ok(None);
+    }
+    let below = m.line(mine, prices, t0, m.t.liq_rate()).is_ok_and(|r| due < r);
+    for (k, l) in p.legs.iter().enumerate().filter(|(_, l)| l.is_option() && l.holder() == mine && !l.ended(t0) && t0 + life < l.day) {
+        let other = if l.line == kpf_protocol::options::EXERCISED { kpf_protocol::options::WORTHLESS } else { kpf_protocol::options::EXERCISED };
+        let mut q = p.clone();
+        q.legs[k] = l.on_line(other);
+        let Ok(r_other) = q.position().line(mine, prices, t0, rate) else { continue };
+        if r_other < r_now {
+            if below {
+                return Err(format!("its due {} KAS is below its line at the liquidation's rate on the line its leg says, where the other line would ask {} KAS: the end reads R of the line as it stands, so the line is not written now (the side is liquidated unless coins come in or the price comes back)", fmt_kas(due as i128), fmt_kas(r_other as i128)));
+            }
+            return Ok(Some((k, other, r_now, r_other)));
+        }
+    }
+    Ok(None)
+}
+
+/// Decision 38 (8.1, 1; review R1, L6): where the watched side holds an unended option on the exercised line whose
+/// credit lapses at D - T (`options::counted_line`) within `add_lead` of `now`, and its due at `prices` would stand below
+/// its line at the line's rate counted at D - T: that day, what to add (the shortfall, a note's least at the least), the
+/// line counted at D - T and the due.
+fn coins_due(p: &OptionBilateral, mine: i64, prices: &[i64], now: i64) -> Option<(i64, i64, i64, i64)> {
+    let m = p.position();
+    let life = m.t.life();
+    let lead = add_lead(p);
+    let d = p.legs.iter().filter(|l| l.is_option() && l.holder() == mine && l.line == kpf_protocol::options::EXERCISED && !l.ended(now) && now + life < l.day && now + life + lead >= l.day).map(|l| l.day).min()?;
+    let due = m.due(mine, prices);
+    let at = m.line(mine, prices, d - life, m.t.line_rate()).ok()?;
+    (due < at).then(|| (d, (at - due).max(kpf_protocol::reserve::NOTE_MIN), at, due))
+}
+
+/// Job keep on the watched option positions before their day (8.1, 1), each by the side's own key, in this order and
+/// one a position a round: coins added before D - T where a held option's credit lapses there and would leave the side
+/// below its line (decision 38); the holder's line set by a withdrawal of no amount where the other line asks less and
+/// the side stands below its line (decision 37); with `--withdraw-surplus`, a writer's margin above its floor withdrawn
+/// (decision 36). A statement is sent and not waited for, as the loop's liquidation; an addition too.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let (all, _) = folder(w);
+    let busy = spending(state);
+    for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+        let OptionObj::Position(p) = &en.l.obj else { continue };
+        let Some(mine) = own_side(w, p) else { continue };
+        let Some(first) = p.legs.first().copied() else { continue };
+        if busy.contains(&en.l.f.op) || p.legs.iter().any(|l| l.market != first.market || l.committee != first.committee) || !p.legs.iter().any(|l| l.is_option() && !l.ended(now)) {
+            continue;
+        }
+        let held = en.l.f.amount as i64;
+        let holds = p.legs.iter().any(|l| l.is_option() && l.holder() == mine && !l.ended(now));
+        let writes = p.legs.iter().any(|l| l.is_option() && l.holder() != mine && !l.ended(now));
+        // ---- coins before D - T (decision 38), at the newest reading moved against the side.
+        if holds {
+            if let Some((_, x, _)) = newest(w, &first.market) {
+                let key = p.key_of(mine).expect("a side");
+                let px = shade_up(x, os::favours_up(p, &first, &key), &os::as_xleg(&first), p.x.t.g_bps);
+                if let Some((d, amount, at, due)) = coins_due(p, mine, &vec![px; p.legs.len()], now) {
+                    let life = p.position().t.life();
+                    println!("coins before the day: side {} of {} holds an option on the exercised line whose credit lapses at DAA {} (its day {d} less T, {life} DAA: a held option counts on the worthless line then); at {} KAS its due {} KAS would stand below its line {} KAS at the line's rate: {} KAS added to its margin (docs/DESIGN-OPTIONS.md 2.6, 5; review R1, L6)", side_word(mine), en.path, d - life, fmt_kas(px as i128), fmt_kas(due as i128), fmt_kas(at as i128), fmt_kas(amount as i128));
+                    if let Err(x) = coins_added(w, node, state, pool, en, p, mine, amount, d - life) {
+                        alarms.push(format!("the coins before the day of {} were not added: {x}; by hand `position deposit` is refused of an option position in O1: close or sell the side before DAA {}", en.path, d - life));
+                        unfinished.push(format!("the coins before the day of {}", en.path));
+                    }
+                    continue;
+                }
+            }
+        }
+        let want_line = holds;
+        let want_surplus = writes && w.a.has("withdraw-surplus");
+        if !want_line && !want_surplus {
+            continue;
+        }
+        let (t0, px) = match reading_for(w, p, &first, mine, now) {
+            Ok(v) => v,
+            Err((why, at)) => {
+                if let Some(at) = at {
+                    retry.push(at as u64);
+                }
+                if want_surplus {
+                    println!("the writer's surplus of {} is not looked at this round: {why}", en.path);
+                }
+                continue;
+            }
+        };
+        let prices = vec![px; p.legs.len()];
+        let key = p.key_of(mine).expect("a side");
+        // ---- the holder's line (decision 37).
+        if want_line {
+            let due = match line_due(p, mine, &prices, t0) {
+                Ok(v) => v,
+                Err(x) => {
+                    alarms.push(format!("the holder's line of {}: {x}", en.path));
+                    None
+                }
+            };
+            if let Some((k, line, r_now, r_other)) = due {
+                let word = |l: i64| if l == kpf_protocol::options::EXERCISED { "exercised" } else { "worthless" };
+                println!("the holder's line: side {} of {} stands below its line at {} KAS (grid time {t0}): R {} KAS on the {} line its leg {} says, {} KAS on the {}: the line written {} by a withdrawal of no amount (docs/DESIGN-OPTIONS.md 2.6)", side_word(mine), en.path, fmt_kas(px as i128), fmt_kas(r_now as i128), word(p.legs[k].line), k + 1, fmt_kas(r_other as i128), word(line), word(line));
+                match p.take(mine, 0, &prices, t0, held, (0, 0), Some(line)) {
+                    Ok(s) if s.st.bond > w.bond_max.get() => alarms.push(format!("the holder's line of {} is not written: its bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128))),
+                    Ok(s) => {
+                        let on = p.bound_by(KIND_WITHDRAW, mine, t0, &key);
+                        if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position withdraw (the loop's, the holder's line)") {
+                            alarms.push(format!("the holder's line of {} was not written: {x}", en.path));
+                            unfinished.push(format!("the holder's line of {}", en.path));
+                        }
+                    }
+                    Err(x) => alarms.push(format!("the holder's line of {} is not written: the tool refuses it ({x})", en.path)),
+                }
+                continue;
+            }
+        }
+        // ---- the writer's surplus (decision 36).
+        if want_surplus {
+            let amount = p.take_max(mine, &prices, t0);
+            if amount < SURPLUS_LEAST {
+                continue;
+            }
+            match p.take(mine, amount, &prices, t0, held, (0, 0), None) {
+                Ok(s) if s.st.bond > w.bond_max.get() => alarms.push(format!("the writer's surplus of {} is not withdrawn: its bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128))),
+                Ok(s) => {
+                    println!("the writer's surplus: side {} of {} withdraws {} KAS at {} KAS (grid time {t0}), all above its floor (the greatest of R at the line's rate, what it wrote at the maintenance and the ask; --withdraw-surplus)", side_word(mine), en.path, fmt_kas(amount as i128), fmt_kas(px as i128));
+                    let on = p.bound_by(KIND_WITHDRAW, mine, t0, &key);
+                    if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position withdraw (the loop's, the writer's surplus)") {
+                        alarms.push(format!("the writer's surplus of {} was not withdrawn: {x}", en.path));
+                        unfinished.push(format!("the writer's surplus of {}", en.path));
+                    }
+                }
+                Err(x) => println!("the writer's surplus of {} is not withdrawn: the tool refuses it ({x})", en.path),
+            }
+        }
+    }
+}
+
+/// Decision 38: `amount` added to side `mine`'s margin of the option position of `en` (`option_build::option_deposit`,
+/// `KpfBiDeposit` taking its marked fixed part unopened), on a coin of the funder that landed at or after the position's
+/// cooldown and holds the amount and the fee; sent and not waited for, killed past `deadline` (D - T).
+#[allow(clippy::too_many_arguments)]
+fn coins_added(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, mine: i64, amount: i64, deadline: i64) -> R<()> {
+    let _ = coin_of(w, pool);
+    let need = amount.saturating_add(DISPUTE_FEES).saturating_add(COIN_SLACK);
+    let coin = {
+        let spent = w.rt.spent.borrow();
+        pool.iter().filter(|c| !spent.contains(&c.outpoint) && c.daa as i64 >= p.x.cooldown && c.amount as i64 >= need).min_by_key(|c| c.amount).cloned()
+    }
+    .ok_or_else(|| format!("no coin of the funder holds {} KAS and landed at or after the position's cooldown, DAA {} (an addition shows one)", fmt_kas(need as i128), p.x.cooldown))?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfBiDeposit", node)?;
+    let (b, next) = ob::option_deposit(&lib, &olive(&en.l, p.clone()), &s, mine, amount, payer(w, &coin)).map_err(e)?;
+    let sg = send(w, node, "position deposit (the loop's, before the day less T)", b, None, &lib, &[OMade::Obj(0, OptionObj::Position(next.clone())), OMade::Script(1, "KpfBiDeposit")])?;
+    kept_send(w, node, state, &sg, &lib, &next.hash(), en, &coin, deadline);
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the days (8.1, 2 to 4; job days)
+
+/// A duty of the days the loop sent (`State::done`) is not sent again for this many DAA while it may still land, with a
+/// node; offline, never again.
+pub(super) const DONE_WAIT: i64 = 600;
+/// How long `State::done` keeps what was sent: two days.
+const DONE_KEPT: i64 = 2 * kpf_protocol::options::DAY_DAA;
+
+/// Whether `what` was sent lately (`DONE_WAIT`, or ever offline).
+fn done_lately(state: &State, what: &str, now: i64, node: bool) -> bool {
+    state.done.iter().any(|(x, s)| x == what && (!node || now < s + DONE_WAIT))
+}
+
+fn mark_done(state: &mut State, what: String, now: i64) {
+    state.done.retain(|(x, _)| *x != what);
+    state.done.push((what, now));
+}
+
+/// Job days (8.1, 2 and 3): the series' orders ended at their expiry, the committee rolled in a day's epoch where nobody
+/// has.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn days_duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    state.done.retain(|(_, s)| now - s < DONE_KEPT);
+    series_orders(w, node, state, pool, now, alarms, retry);
+    rolls(w, node, state, pool, now, alarms, retry);
+}
+
+/// Decision 35 (8.1, 2; 2.2; job days): each order of a series' book in the folder (its file keeps the series) whose
+/// expiry has come, ended by `KpfOrderCancel` as `order cancel` and `order refund` end it (decision 34): the loop's own
+/// (its owner's key held) cancelled, all it holds back to it; another's refunded, its owner paid all but one min fill's
+/// share of its tip, which is the funder's, on a coin of the funder that landed at or after the expiry (the script reads
+/// one). With a node, one no longer at its address (matched, cancelled or refunded) goes to `spent/`.
+#[allow(clippy::too_many_arguments)]
+fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let (all, _) = super::folder(w);
+    for en in all.iter().filter(|en| en.l.v.get("series").is_some()) {
+        let BilateralObj::Order(o) = &en.l.obj else { continue };
+        if o.expiry <= 0 {
+            continue;
+        }
+        if now < o.expiry {
+            retry.push(o.expiry as u64);
+            continue;
+        }
+        let what = format!("order:{}", to_hex(&o.hash()));
+        if done_lately(state, &what, now, node.is_some()) {
+            continue;
+        }
+        if let Some(n) = node.as_mut() {
+            let at = p2sh_address(&en.l.f.redeem, w.net);
+            match n.utxos(std::slice::from_ref(&at)) {
+                Ok(list) if list.iter().any(|u| u.op == en.l.f.op) => {}
+                Ok(_) => {
+                    if en.l.f.daa.is_some() {
+                        if let Some(name) = Path::new(&en.path).file_name() {
+                            let _ = std::fs::rename(&en.path, w.dir.join("spent").join(name));
+                        }
+                        println!("the series' order {} stands at its address no more (matched, cancelled or refunded): moved to spent/", en.path);
+                    }
+                    continue;
+                }
+                Err(x) => {
+                    println!("the series' order {} expired at DAA {} and was not looked for at the node: {x}", en.path, o.expiry);
+                    continue;
+                }
+            }
+        }
+        let own = w.keys.has(&o.owner);
+        let lib = en.l.lib;
+        let r = (|| -> R<()> {
+            let s = script(w, &lib, "KpfOrderCancel", node)?;
+            let b = if own {
+                let c = coin_of(w, pool)?;
+                let b = tb::bilateral_cancel(&lib, &live(&en.l, *o), &s, payer(w, &c)).map_err(e)?;
+                println!("the series' order {} expired at DAA {}: cancelled by its owner's key, all it holds, {} KAS, back to it (docs/DESIGN-OPTIONS.md 2.2)", en.path, o.expiry, fmt_kas(en.l.f.amount as i128));
+                b
+            } else {
+                let c = {
+                    let spent = w.rt.spent.borrow();
+                    pool.iter().filter(|c| !spent.contains(&c.outpoint) && c.daa as i64 >= o.expiry).max_by_key(|c| c.amount).cloned()
+                }
+                .ok_or_else(|| format!("no coin of the funder landed at or after its expiry, DAA {} (a refund shows one): it is refunded once the funder holds one", o.expiry))?;
+                let (b, to_owner, k) = tb::bilateral_refund(&lib, &live(&en.l, *o), &s, payer(w, &c)).map_err(e)?;
+                println!("the series' order {} expired at DAA {} and is not this loop's: refunded (anyone may from its expiry), its owner paid {} KAS, the funder keeps {} KAS of its tip (docs/DESIGN-OPTIONS.md 2.2)", en.path, o.expiry, fmt_kas(to_owner as i128), fmt_kas(k as i128));
+                b
+            };
+            super::send(w, node, if own { "order cancel (the loop's, a series' order at its expiry)" } else { "order refund (the loop's, a series' order expired)" }, b, None, &lib, &[Made2::Script(1, "KpfOrderCancel")]).map(|_| ())
+        })();
+        match r {
+            Ok(()) => mark_done(state, what, now),
+            Err(x) => alarms.push(format!("the series' order {} expired at DAA {} and was not {}: {x}", en.path, o.expiry, if own { "cancelled" } else { "refunded" })),
+        }
+    }
+}
+
+/// The epochs of `c` around the day `d`: where the roll that writes `d`'s day table may be made, from the middle of the
+/// epoch holding `d` to the end of the epoch after it (whose roll writes it one epoch back: `Committee::roll_days`).
+fn roll_window(c: &kpf_protocol::committee::Committee, d: i64) -> (i64, i64) {
+    let e = c.p.epoch.max(1);
+    let e0 = d - (d - c.from).rem_euclid(e);
+    (e0 + e / 2, e0 + 2 * e)
+}
+
+/// Decision 39 (8.1, 3; 2.8, 2; job days): for each watched option leg of a day D, from the middle of the epoch holding
+/// D to the end of the epoch after it (`roll_window`, read from the committee's file of `--committee`, needed), where
+/// no day table of D stands at the node for the epoch tables the loop holds, the committee followed on chain rolled to
+/// the present's epoch, where that roll writes D's table (`roll_built`); paid by the funder, the key its tables name
+/// (their retires pay it back; `DIR/rolled.jsonl` keeps them, as a member's `.rolled.jsonl`). Once (`State::done`).
+#[allow(clippy::too_many_arguments)]
+fn rolls(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
+    let mut legs: Vec<Leg> = vec![];
+    for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
+        for l in position_of(&en.l.obj).legs.iter().filter(|l| l.is_option()) {
+            if !legs.iter().any(|x| (x.committee, x.day) == (l.committee, l.day)) {
+                legs.push(*l);
+            }
+        }
+    }
+    for l in legs {
+        let Some(a) = anchors.iter().find(|c| c.id.map(|h| h.as_bytes()) == Some(l.committee)) else {
+            if (l.day - kpf_protocol::options::HOUR_DAA..l.day + kpf_protocol::options::HOUR_DAA).contains(&now) {
+                println!("the day DAA {} of an option of the committee {}: its epoch's roll is not looked at by the loop (give --committee FILE, the committee's file: its epochs are read from it)", l.day, &to_hex(&l.committee)[..16]);
+            }
+            continue;
+        };
+        let (from, until) = roll_window(&a.s, l.day);
+        if now < from {
+            retry.push(from as u64);
+            continue;
+        }
+        if now >= until {
+            continue;
+        }
+        let what = format!("roll:{}:{}", &to_hex(&l.committee)[..16], l.day);
+        if done_lately(state, &what, now, node.is_some()) {
+            continue;
+        }
+        let Some(n) = node.as_mut() else {
+            println!("the day DAA {}'s epoch is half gone: whether its day table stands is read at the node (--node URL); no roll offline", l.day);
+            continue;
+        };
+        let given = tables_given(w);
+        let rate = crate::ocmds::rate(&w.a).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
+        let log = match crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), n, now.max(0) as u64) {
+            Ok(x) => x,
+            Err(x) => {
+                alarms.push(format!("the day DAA {}'s table was not looked for: the chain's ids from the loop's log were not read: {x}", l.day));
+                continue;
+            }
+        };
+        let mut coins = |need: i64| -> R<Vec<KeyUtxo>> { coins_for(w, pool, need) };
+        match roll_built(w, n, &log, &l, &anchors, &given, now, &mut coins, rate) {
+            Ok(None) => {}
+            Ok(Some((b, m, days))) => {
+                println!("roll: no day table of DAA {} stands at the node and its epoch is half gone: the committee rolled by {m} epoch(s), writing the day table(s) of DAA {}, paid by the funder, whose key they name (their retire pays it back) (docs/DESIGN-OPTIONS.md 2.8, 2; 8.1, 3)", l.day, days.iter().map(|d| d.day.to_string()).collect::<Vec<_>>().join(", "));
+                match roll_sent(w, node, b, &days) {
+                    Ok(()) => mark_done(state, what, now),
+                    Err(x) => alarms.push(format!("the roll of the day DAA {}'s epoch was not sent: {x}", l.day)),
+                }
+            }
+            Err(x) => alarms.push(format!("no day table of DAA {} is known to stand and the loop does not roll: {x}", l.day)),
+        }
+    }
+}
+
+/// The epoch tables of `--epoch-table`.
+fn tables_given(w: &Watch) -> Vec<OLive<kpf_protocol::committee::EpochTable>> {
+    let mut given = vec![];
+    for f in w.a.all("epoch-table") {
+        let mut b = w.a.with_only(&["network"]);
+        b.set("epoch-table", f);
+        if let Ok(t) = crate::ccmds::epoch_table_of(&b, "epoch-table", &mut None, w.net) {
+            given.push(t);
+        }
+    }
+    given
+}
+
+/// Coins of the funder that hold `need` together, largest first (sixteen at the most): none a send of the loop spends.
+fn coins_for(w: &Watch, pool: &mut Vec<KeyUtxo>, need: i64) -> R<Vec<KeyUtxo>> {
+    let _ = coin_of(w, pool);
+    let spent = w.rt.spent.borrow();
+    let mut v: Vec<KeyUtxo> = pool.iter().filter(|c| !spent.contains(&c.outpoint)).cloned().collect();
+    v.sort_by_key(|c| std::cmp::Reverse(c.amount));
+    let mut out = vec![];
+    for c in v {
+        if out.iter().map(|x: &KeyUtxo| x.amount as i64).sum::<i64>() >= need || out.len() >= 16 {
+            break;
+        }
+        out.push(c);
+    }
+    let have: i64 = out.iter().map(|x| x.amount as i64).sum();
+    if have < need {
+        return Err(format!("the funder's coins free this moment hold {} KAS, and {} KAS is needed", fmt_kas(have as i128), fmt_kas(need as i128)));
+    }
+    Ok(out)
+}
+
+/// Decision 39's roll at the node `n`: the committee of `l` followed on chain from the files of `--committee`
+/// (`cfollow::follow`); where a day table of `l`'s day stands for the epoch tables known (those given and of the rolls
+/// read), none (`Ok(None)`); else the roll to the present's epoch where it writes that day's table, paid by the coins
+/// `coins` gives for the tables it writes and a fee: its transaction, the epochs rolled and the day tables.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn roll_built<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, log: &crate::posts::ChainLog, l: &Leg, anchors: &[OLive<kpf_protocol::committee::Committee>], given: &[OLive<kpf_protocol::committee::EpochTable>], now: i64, coins: &mut dyn FnMut(i64) -> R<Vec<KeyUtxo>>, rate: u64) -> R<Option<(OBuilt, i64, Vec<kpf_protocol::committee::DayTable>)>> {
+    let f = crate::cfollow::follow(n, log, w.net, &w.dir, &l.committee, anchors, given, now.max(0) as u64);
+    for s in &f.said {
+        println!("{s}");
+    }
+    let mut tables = given.to_vec();
+    tables.extend(f.tables.iter().cloned());
+    if crate::ccmds::day_table_found(n, &tables, &l.committee, l.day, w.net)?.is_some() {
+        return Ok(None);
+    }
+    let c = f.c.clone().or_else(|| anchors.iter().find(|c| c.id.map(|h| h.as_bytes()) == Some(l.committee)).cloned()).ok_or("the committee is not followed on chain from --committee")?;
+    let m = c.s.roll_steps(now).ok_or_else(|| format!("the committee stands in the present's epoch [{}, {}) already: a day table of DAA {} it wrote names members or a roller other than the epoch tables the loop holds, or none was written (a committee whose exit is shorter than a day table's life writes none)", c.s.from, c.s.from + c.s.p.epoch, l.day))?;
+    let days = c.s.roll_days(m);
+    if !days.contains(&l.day) {
+        return Err(format!("a roll now, to the epoch from DAA {}, writes day tables of {:?}, not of DAA {}: the day's epoch and the one after it passed unrolled", c.s.from + m * c.s.p.epoch, days, l.day));
+    }
+    let need = (c.s.p.epoch_tables + days.len() as i64) * c.s.p.epoch_table_value + 10_000_000;
+    let funds = coins(need)?;
+    let (b, _, _, dt) = kpf_protocol::committee_build::roll_days(&c, m, &funds, &w.funder, rate).map_err(e)?;
+    Ok(Some((b, m, dt)))
+}
+
+/// The roll `b` signed by the funder and sent; with `--submit` its day tables kept in `DIR/rolled.jsonl` (what their
+/// retire, thirty days after their day, pays back to the funder's key: `day retire`).
+fn roll_sent(w: &Watch, node: &mut N, b: OBuilt, days: &[kpf_protocol::committee::DayTable]) -> R<()> {
+    let sg = b.sign(&w.keys).map_err(e)?;
+    let sa = send_args(w);
+    crate::ocmds::finish_signed(&sa, "committee roll (the loop's, a day's epoch)", &sg, w.net, node, sa.has("submit"))?;
+    sent_kept(w, &sg, &[0; 32], &[]);
+    if sa.has("submit") && node.is_some() {
+        for d in days {
+            crate::posts::seen_line(&w.dir, "rolled.jsonl", json!({ "txid": sg.tx.id().to_string(), "table": to_hex(&kpf_protocol::committee_build::CObj::DayTable(*d).redeem()), "day": d.day, "retireFrom": d.retire_from() }));
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- the chain
 
 /// What a transaction that spent the option object of `en` made under its id (`bwatch::made_of`), rebuilt from the
@@ -1426,9 +1974,17 @@ mod tests {
     /// The node of `day_notes_found`'s test: its outputs listed, its log's chain one block `c2` after the sink `c1`, at
     /// DAA `daa`, accepting `txs` (each read through its merged block `m2`).
     fn day_node(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], daa: u64, txs: &[&Transaction]) -> crate::node::Node<DayNode> {
+        day_node_plain(listed, &[], daa, txs)
+    }
+
+    /// `day_node` with outputs of no covenant id listed too (`plain`: a member's coin a post wrote).
+    fn day_node_plain(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], plain: &[(String, TransactionOutpoint, u64, u64)], daa: u64, txs: &[&Transaction]) -> crate::node::Node<DayNode> {
         let mut by: HashMap<String, Vec<Value>> = HashMap::new();
         for (at, op, amount, landed, id) in listed {
             by.entry(at.clone()).or_default().push(json!({ "outpoint": { "transactionId": op.transaction_id.to_string(), "index": op.index }, "utxoEntry": { "amount": amount, "blockDaaScore": landed, "covenantId": to_hex(&id.as_bytes()) } }));
+        }
+        for (at, op, amount, landed) in plain {
+            by.entry(at.clone()).or_default().push(json!({ "outpoint": { "transactionId": op.transaction_id.to_string(), "index": op.index }, "utxoEntry": { "amount": amount, "blockDaaScore": landed } }));
         }
         let ids: Vec<String> = txs.iter().map(|t| t.id().to_string()).collect();
         let bodies: Vec<Value> = txs.iter().map(|t| {
@@ -1562,19 +2118,173 @@ mod tests {
         assert_eq!(notes_unlanded(&w3, &[leg]), vec![(mp.display().to_string(), note1)]);
         let mut n = day_node(&listed, present, &[&w1.tx, &w2.tx]);
         let mut alarms = vec![];
-        notes_found_at(&w3, &mut n, vec![leg], present as i64, &mut alarms);
+        notes_found_at(&w3, &mut n, vec![leg], present as i64, &mut alarms, &[], &mut |_| Ok(vec![]));
         assert_eq!(day_notes(&w3, &leg).iter().map(|(p, x)| (p.clone(), x.s, x.op, x.daa)).collect::<Vec<_>>(), vec![(mp.display().to_string(), note1, op_of(&w1, 1), d as u64 + 10)]);
         assert!(alarms.is_empty(), "{alarms:?}");
         // A folder with no note: found on chain from the day table, and its file written.
         let w4 = folder_of("none");
-        notes_found_at(&w4, &mut n, vec![leg], present as i64, &mut alarms);
+        notes_found_at(&w4, &mut n, vec![leg], present as i64, &mut alarms, &[], &mut |_| Ok(vec![]));
         assert_eq!(day_notes(&w4, &leg).iter().map(|(_, x)| (x.s, x.op, x.daa)).collect::<Vec<_>>(), vec![(note1, op_of(&w1, 1), d as u64 + 10)]);
         assert!(alarms.is_empty(), "{alarms:?}");
         // A market of no note at D: said, an alarm once NOTE_LATE has passed.
         let other = Leg { market: [0x4f; 32], ..leg };
-        notes_found_at(&w4, &mut n, vec![other], d + NOTE_LATE + 1, &mut alarms);
+        notes_found_at(&w4, &mut n, vec![other], d + NOTE_LATE + 1, &mut alarms, &[], &mut |_| Ok(vec![]));
         assert!(day_notes(&w4, &other).is_empty());
         assert!(alarms.len() == 1 && alarms[0].contains("is not found on chain"), "{alarms:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the tests of the days build on: a committee that writes day tables, of three members (30, 22 and 15 KAS),
+    /// rolled into the epoch that begins at the hour D; its epoch table and day table of D; the funder and the members'
+    /// keys.
+    struct Days {
+        keys: KeySet,
+        f: Keypair,
+        members: [Keypair; 3],
+        cid: kaspa_consensus_core::Hash,
+        c: OLive<kpf_protocol::committee::Committee>,
+        sr: OSigned,
+        et: kpf_protocol::committee::EpochTable,
+        dt: kpf_protocol::committee::DayTable,
+        k: usize,
+        d: i64,
+    }
+
+    fn days_world() -> Days {
+        use kpf_protocol::committee::{ChargeParams, Committee, CommitteeParams, Member, EMPTY_TABLE, NO_HOLDS};
+        use kpf_protocol::committee_build::{self as cb, COMMITTEE_CARRIER};
+        use kpf_protocol::options::{exit_daa, HOUR_DAA};
+        let (f, members) = (kp(9), [kp(101), kp(102), kp(103)]);
+        let mut keys = KeySet::new();
+        for k in [&f, &members[0], &members[1], &members[2]] {
+            keys.add_keypair(*k);
+        }
+        let cid = kaspa_consensus_core::Hash::from_bytes([0x5d; 32]);
+        let t = CommitteeParams::testnet();
+        let p = CommitteeParams { exit: exit_daa(t.epoch), charge: ChargeParams { days: true, ..t.charge }, ..t };
+        let d = HOUR_DAA;
+        let mut table = EMPTY_TABLE;
+        for (i, wt) in [30i64, 22, 15].iter().enumerate() {
+            table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
+        }
+        let c = OLive { s: Committee { p, from: d - p.epoch, members: table, holds: NO_HOLDS, last: [0; 32] }, value: (67 * KAS) as u64 + COMMITTEE_CARRIER, id: Some(cid), op: coin(xk(&f), 1).outpoint, daa: (d - p.epoch) as u64 };
+        let (br, _, et, days) = cb::roll_days(&c, 1, &[coin(xk(&f), 2)], &xk(&f), kpf_protocol::tx::MIN_FEE_RATE).expect("a roll");
+        let sr = br.sign(&keys).expect("signed");
+        let k = p.epoch_tables as usize + 1;
+        Days { keys, f, members, cid, c, sr, et, dt: days[0], k, d }
+    }
+
+    /// Decision 39 (8.1, 3; job days): the roll of a day's epoch. The window is from the middle of D's epoch (D begins it)
+    /// to the end of the one after it. Half through D's epoch, the committee standing one epoch back and no day table of D
+    /// known: the loop's roll is to D's epoch and writes D's table, paid by the funder, whose key the table names. With the
+    /// roll's epoch table held and D's table standing at the node: none. The committee already in the present's epoch: said.
+    #[test]
+    fn the_roll_of_a_days_epoch() {
+        use kpf_protocol::committee_build::CObj;
+        let z = days_world();
+        let net = Network::Testnet10;
+        let (d, e) = (z.d, z.c.s.p.epoch);
+        assert_eq!(roll_window(&z.c.s, d), (d + e / 2, d + 2 * e));
+        let at_of = |o: CObj| p2sh_address(&o.redeem(), net);
+        let op_of = |sg: &OSigned, i: u32| TransactionOutpoint { transaction_id: sg.tx.id(), index: i };
+        let dir = std::env::temp_dir().join(format!("kpf-day-roll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let mut w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), net, &dir, true);
+        w.funder = xk(&z.f);
+        let now = d + e / 2 + 10;
+        let leg = Leg::option([0x4d; 32], z.cid.as_bytes(), 100_000_000, 10 * 100_000_000, true, true, 10 * KAS, d, KAS / 2);
+        let standing = vec![(at_of(CObj::Committee(z.c.s)), z.c.op, z.c.value, z.c.daa, z.cid)];
+        let mut n = day_node(&standing, now as u64, &[]);
+        let log = crate::posts::ChainLog::at(&dir.join("log-a.json"), &mut n, now as u64).expect("the log");
+        let mut coins = |_: i64| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 20)]) };
+        let anchors = vec![z.c.clone()];
+        let (b, m, days) = roll_built(&w, &mut n, &log, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read").expect("a roll");
+        assert_eq!((m, days.iter().map(|t| (t.day, t.pay)).collect::<Vec<_>>()), (1, vec![(d, xk(&z.f))]));
+        b.sign(&z.keys).expect("signed");
+        // D's table stands for the tables held: no roll.
+        let tables = vec![nth(&z.sr, 1, z.et, d as u64)];
+        let mut listed = standing.clone();
+        listed.push((at_of(CObj::DayTable(z.dt)), op_of(&z.sr, z.k as u32), KAS as u64, d as u64, z.cid));
+        let mut n = day_node(&listed, now as u64, &[]);
+        let log = crate::posts::ChainLog::at(&dir.join("log-b.json"), &mut n, now as u64).expect("the log");
+        assert!(roll_built(&w, &mut n, &log, &leg, &anchors, &tables, now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read").is_none());
+        // The committee in the present's epoch already (rolled with other members or another roller than the tables held).
+        let rolled = OLive { s: kpf_protocol::committee::Committee { from: d, ..z.c.s }, ..z.c.clone() };
+        let mut n = day_node(&[(at_of(CObj::Committee(rolled.s)), rolled.op, rolled.value, rolled.daa, z.cid)], now as u64, &[]);
+        let log = crate::posts::ChainLog::at(&dir.join("log-c.json"), &mut n, now as u64).expect("the log");
+        let got = roll_built(&w, &mut n, &log, &leg, &[rolled], &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
+        assert!(got.as_ref().is_err_and(|x| x.contains("stands in the present's epoch")), "{:?}", got.map(|x| x.is_some()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 40 (8.1, 4; job days): the day note written by the loop. The members' posts of D at 11 KAS read from the
+    /// chain (`posts::day_note_due`, as a member's `--day-notes` reads them), D's table where its roll wrote it: the note's
+    /// writing built, paid by the funder; with one member's post alone (30 of 67 KAS) none; where the table was spent for
+    /// a note of the market, written already. The loop's step (`notes_found_at`) builds it only for a leg it may write.
+    #[test]
+    fn the_loop_writes_the_day_note_where_none_stands() {
+        use kpf_protocol::committee::sign_price;
+        use kpf_protocol::committee_build::{self as cb, CObj};
+        use kpf_protocol::post::{Post, Record};
+        let z = days_world();
+        let net = Network::Testnet10;
+        let d = z.d;
+        let cid = z.cid.as_bytes();
+        let m = [0x4d; 32];
+        let at_of = |o: CObj| p2sh_address(&o.redeem(), net);
+        let op_of = |sg: &OSigned, i: u32| TransactionOutpoint { transaction_id: sg.tx.id(), index: i };
+        let posts: Vec<OSigned> = z.members.iter().enumerate().map(|(i, mk)| {
+            let post = Post { committee: cid, records: vec![Record { market: m, sp: sign_price(mk, &cid, &m, d, 11 * KAS) }] };
+            kpf_protocol::post::post_tx(&coin(xk(mk), 40 + i as u32), &post, kpf_protocol::tx::MIN_FEE_RATE).expect("a post").sign(&z.keys).expect("signed")
+        }).collect();
+        let plain: Vec<(String, TransactionOutpoint, u64, u64)> = posts.iter().zip(&z.members).map(|(sg, mk)| (p2pk_address(&xk(mk), net), op_of(sg, 0), sg.tx.outputs[0].value, d as u64 + 5)).collect();
+        let tables = vec![nth(&z.sr, 1, z.et, d as u64)];
+        let listed = vec![(at_of(CObj::EpochTable(z.et)), op_of(&z.sr, 1), KAS as u64, d as u64, z.cid), (at_of(CObj::DayTable(z.dt)), op_of(&z.sr, z.k as u32), KAS as u64, d as u64, z.cid)];
+        let dir = std::env::temp_dir().join(format!("kpf-day-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let present = d as u64 + NOTE_LATE as u64 + 10;
+        let txs: Vec<&Transaction> = posts.iter().map(|s| &s.tx).collect();
+        let mut n = day_node_plain(&listed, &plain, present, &txs);
+        let log = crate::posts::ChainLog::at(&dir.join("log-a.json"), &mut n, present).expect("the log");
+        let fund = |_: &mut crate::node::Node<DayNode>| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 9)]) };
+        let got = crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE).expect("read");
+        let crate::posts::DayNoteDue::Built(b, note) = got else { panic!("the note's writing built") };
+        assert_eq!((note.market, note.day, note.price, note.committee), (m, d, 11 * KAS, cid));
+        b.sign(&z.keys).expect("signed");
+        // One member's post alone: no quorum.
+        let mut n = day_node_plain(&listed, &plain[..1], present, &txs[..1]);
+        let log = crate::posts::ChainLog::at(&dir.join("log-b.json"), &mut n, present).expect("the log");
+        assert!(matches!(crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Wait(None))));
+        // The table spent for a note of the market: written already.
+        let att = kpf_protocol::committee::Attestation::collect(&z.dt.as_epoch_table(), &cid, &m, d, &posts.iter().zip(&z.members).map(|(_, mk)| sign_price(mk, &cid, &m, d, 11 * KAS)).collect::<Vec<_>>()).expect("a quorum");
+        let (bw, note1) = cb::day_write(&nth(&z.sr, z.k, z.dt, d as u64), &att, &[coin(xk(&z.f), 3)], &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE).expect("a note");
+        let w1 = bw.sign(&z.keys).expect("signed");
+        let spent = vec![listed[0].clone(), (at_of(CObj::DayTable(z.dt)), op_of(&w1, 0), KAS as u64, d as u64 + 10, z.cid), (at_of(CObj::DayNote(note1)), op_of(&w1, 1), KAS as u64, d as u64 + 10, z.cid)];
+        let mut all: Vec<&Transaction> = txs.clone();
+        all.push(&w1.tx);
+        let mut n = day_node_plain(&spent, &plain, present, &all);
+        let log = crate::posts::ChainLog::at(&dir.join("log-c.json"), &mut n, present).expect("the log");
+        assert!(matches!(crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Written)));
+        // The loop's step: the epoch table given, an option leg of M at D, the note not found on chain.
+        let et_path = dir.join("epoch-table.json");
+        let ef = crate::files::ObjFile { op: op_of(&z.sr, 1), amount: z.sr.tx.outputs[1].value, daa: Some(d as u64), covenant_id: z.cid, redeem: CObj::EpochTable(z.et).redeem() };
+        write_json(&et_path, &ef.to_json(net)).expect("written");
+        let mut a = Args::parse(&["executor".to_string()]).expect("args");
+        a.set("epoch-table", &et_path.display().to_string());
+        let wd = dir.join("loop");
+        std::fs::create_dir_all(&wd).expect("a folder");
+        let mut w = Watch::bare(&a, net, &wd, true);
+        w.funder = xk(&z.f);
+        let leg = Leg::option(m, cid, 100_000_000, 10 * 100_000_000, true, true, 10 * KAS, d, KAS / 2);
+        let mut n = day_node_plain(&listed, &plain, present, &txs);
+        let mut alarms = vec![];
+        let writes = notes_found_at(&w, &mut n, vec![leg], present as i64, &mut alarms, &[leg], &mut { fund });
+        assert!(alarms.is_empty(), "{alarms:?}");
+        assert_eq!(writes.iter().map(|(l, _, x)| (l.day, x.price)).collect::<Vec<_>>(), vec![(d, 11 * KAS)]);
+        let writes = notes_found_at(&w, &mut n, vec![leg], present as i64, &mut alarms, &[], &mut { fund });
+        assert!(writes.is_empty() && alarms.len() == 1 && alarms[0].contains("is not found on chain"), "{alarms:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

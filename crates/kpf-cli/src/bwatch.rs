@@ -135,7 +135,7 @@ const WALKED_FIRST: [&str; 8] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 10] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both"];
+const JOBS: [&str; 11] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -183,6 +183,10 @@ struct State {
     /// The positions the loop's takes made (review IR9-6): the position's hash, what it asks of the take budget, the
     /// DAA it was taken, the DAA its close was sent (0: not yet).
     took: Vec<(String, i64, i64, i64)>,
+    /// What the loop's duties of the days of options sent (docs/DESIGN-OPTIONS.md 8.1, 2 to 4; job `days`): a series'
+    /// order cancelled or refunded, a roll of a day's epoch, a day note written, by what it is of, and the DAA it was
+    /// sent; not sent again while it may still land (`bwatch_option::DONE_WAIT`), never again offline.
+    done: Vec<(String, i64)>,
 }
 
 impl State {
@@ -206,6 +210,7 @@ impl State {
             salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
             taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
             took: strs("took").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("taken")?.as_i64()?, x.get("closed").and_then(Value::as_i64).unwrap_or(0)))).collect(),
+            done: strs("done").iter().filter_map(|x| Some((x.get("what")?.as_str()?.to_string(), x.get("sent")?.as_i64()?))).collect(),
         }
     }
 
@@ -240,6 +245,7 @@ impl State {
                 "salt": self.salt,
                 "taking": self.taking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
                 "took": self.took.iter().map(|(p, c, t, d)| json!({"position": p, "cost": c, "taken": t, "closed": d})).collect::<Vec<_>>(),
+                "done": self.done.iter().map(|(x, s)| json!({"what": x, "sent": s})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -2410,10 +2416,18 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 1 to 3 on option positions (`bwatch_option.rs`), and their close at their options' day (job keep); first the
     // day notes the folder lacks of their days come, found on chain (live run 44).
-    opt::notes_found(w, node, now, &mut alarms);
+    // With job days, a day note the chain lacks written by the loop, the committee rolled in a day's epoch where nobody
+    // has, and the series' orders ended at their expiry (8.1, 2 to 4).
+    opt::notes_found(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
+    if w.jobs.contains(&"days") {
+        opt::days_duties(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
+    }
     opt::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     if w.jobs.contains(&"keep") {
         opt::closes(w, node, &mut state, &mut pool, now, &mut alarms, &mut unfinished, &mut retry);
+        // (Before the day: the writer's surplus withdrawn where `--withdraw-surplus` says, the holder's line set, coins
+        // added before D - T: 8.1, 1.)
+        opt::keeps(w, node, &mut state, &mut pool, now, &mut alarms, &mut unfinished, &mut retry);
     }
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {

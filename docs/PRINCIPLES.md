@@ -66,9 +66,10 @@ kept is a party whose role is to clear for others.
   "As built, O1": the committee that writes day tables; the seven scripts of a series' match, the statement, its answers
   and the companion that computes R, in the library of 74; the command line of a series; the loop's duties on an option
   position: its statements judged, disputed, answered, applied and voided, the other side liquidated by R, the position
-  closed at its day at a day note's price), of one option leg a position; not the day note written, the roll in the
-  day's epoch, the coins added before the day or the holder's line set by the loop, a companion of several legs (O2), or
-  any option on the 249 form (O3). Token
+  closed at its day at a day note's price, the coins added before the day, the holder's line written and the writer's
+  surplus withdrawn where its owner says; with job `days`, a series' order ended at its expiry, the roll in the day's
+  epoch and the day note written), of one option leg a position; not a companion of several legs (O2), or any option on
+  the 249 form (O3). Token
   legs are built on the 183 form (step T1,
   docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and on the 249 form with one side behind, the token the margin of the side
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):
