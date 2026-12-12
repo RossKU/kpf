@@ -245,6 +245,48 @@ fn day_note_written_by_every_attest() {
     assert_eq!((note2.market, note2.price), (m2, 2 * P10));
 }
 
+/// A day note's writing read back from its transaction (`day_note_written`: what a loop reads of a note on chain, live
+/// run 44): the day table it spent and where, and the note's fields rebuilt from the attest's arguments and held to its
+/// output's script. A second writing of the table (of another market of the hour) reads back its own note and the
+/// first writing's output as the one it spent. A roll reads back nothing, nor a writing whose note's script is not the
+/// one rebuilt, or whose note is under another id than the table's.
+#[test]
+fn day_note_read_back_from_its_writing() {
+    let w = world();
+    let c = committee(&w, day_params(), HOUR_DAA - E);
+    let (b, _, _, days) = cb::roll_days(&c, 1, &[fund(xk(&w.f), 1)], &xk(&w.f), MIN_FEE_RATE).expect("a roll");
+    let sg = ok("a roll", &b, &w.keys);
+    let n = c.s.p.epoch_tables as usize;
+    let table = nth(&sg, n + 1, days[0], HOUR_DAA as u64);
+    let d = HOUR_DAA;
+    let all: Vec<&Keypair> = w.members.iter().collect();
+    let mut sp = prices(&w, &all[..2], d, P10);
+    sp.extend(prices(&w, &all[2..], d, P10 + 5_000));
+    let att = Attestation::collect(&table.s.as_epoch_table(), &w.cid.as_bytes(), &w.market, d, &sp).expect("a quorum at D");
+    let (bw, note) = cb::day_write(&table, &att, &[fund(xk(&w.f), 2)], &xk(&w.f), MIN_FEE_RATE).expect("the note");
+    let sw = ok("the day note written", &bw, &w.keys);
+    assert_eq!(cb::day_note_written(&sw.tx), Some(cb::DayWritten { table: days[0], spent: table.op, note }), "the note, the table and the roll's output it spent");
+    // The table spent again, for another market of the hour.
+    let t2 = nth(&sw, 0, table.s, d as u64 + 10);
+    let m2 = [0x4e; 32];
+    let att2 = Attestation::collect(&t2.s.as_epoch_table(), &w.cid.as_bytes(), &m2, d, &all.iter().map(|k| sign_price(k, &w.cid.as_bytes(), &m2, d, 2 * P10)).collect::<Vec<_>>()).expect("a quorum");
+    let (b3, note2) = cb::day_write(&t2, &att2, &[fund(xk(&w.f), 3)], &xk(&w.f), MIN_FEE_RATE).expect("a second note");
+    let s3 = ok("a second note", &b3, &w.keys);
+    assert_eq!(cb::day_note_written(&s3.tx), Some(cb::DayWritten { table: days[0], spent: TransactionOutpoint { transaction_id: sw.tx.id(), index: 0 }, note: note2 }), "the second note, and the first writing's output it spent");
+    assert_ne!(note2, note);
+    // Nothing read back: a roll; a note whose script is not the one the attest makes; a note under no id.
+    assert_eq!(cb::day_note_written(&sg.tx), None, "a roll writes no note");
+    let mut forged = sw.tx.clone();
+    forged.outputs[1].script_public_key = CObj::DayNote(DayNote { price: P10 + 1, ..note }).spk();
+    assert_eq!(cb::day_note_written(&forged), None, "a note of another price than the attest's");
+    let mut forged = sw.tx.clone();
+    forged.outputs[1].script_public_key = CObj::DayNote(DayNote { lo: note.lo - 1, ..note }).spk();
+    assert_eq!(cb::day_note_written(&forged), None, "a note of another band than the attest's");
+    let mut forged = sw.tx.clone();
+    forged.outputs[1].covenant = None;
+    assert_eq!(cb::day_note_written(&forged), None, "a note under no id");
+}
+
 /// A day note leaves its place only written again as it was (`read`) or beside a copy of the same state (`copy`, at the
 /// next index, 1 KAS at the least). Refused: a read that writes another note or less value, a copy below 1 KAS or of
 /// another state, a read beside an output of the id more.

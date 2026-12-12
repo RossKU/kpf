@@ -400,6 +400,52 @@ pub fn day_note_copy(note: &OLive<DayNote>, funder: &[KeyUtxo], change_to: &[u8;
     d.finish()
 }
 
+/// A day note's writing read back from its transaction (`day_write`'s): the day table its attest spent, the outpoint it
+/// spent, and the note written beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayWritten {
+    /// The day table, as the attest's own script shows it (its signature script's last push).
+    pub table: DayTable,
+    /// The outpoint of the day table the attest spent: at the first output of a writing before it where an earlier
+    /// note was written there, else where a roll wrote it.
+    pub spent: TransactionOutpoint,
+    /// The note's fields, rebuilt from the attest's arguments.
+    pub note: DayNote,
+}
+
+/// A day note's writing read back from the transaction `tx` (docs/DESIGN-OPTIONS.md 2.8, 3): the input that spent a day
+/// table by its attest (its script the signature script's last push, its arguments the market, the day, the price, the
+/// bits, the prices and the signatures pushed before it, as `Attestation::args` writes them), the table written again
+/// at that input's index and the note at the next, both under one covenant id. The note's fields are rebuilt from the
+/// arguments (the price the attest claims, the band of the prices it includes, the table's day and spread, the
+/// committee the id) and held to the hash its output's script carries: nothing a transaction says is taken where its
+/// note's script says otherwise. The signatures are not checked again (the table's script checked them where the
+/// transaction was accepted). `None`: no note's writing, or one whose outputs are not the note rebuilt.
+pub fn day_note_written(tx: &kaspa_consensus_core::tx::Transaction) -> Option<DayWritten> {
+    for (k, i) in tx.inputs.iter().enumerate() {
+        let Some(p) = crate::thin_read::pushes(&i.signature_script) else { continue };
+        let Some(CObj::DayTable(table)) = p.last().and_then(|r| CObj::decode(r).ok()) else { continue };
+        if p.len() < 7 || p[0].len() != 32 || p[1].len() != 8 || p[2].len() != 8 || p[3].len() != 8 || p[4].len() != 8 * MEMBERS || p[5].len() != 64 * MEMBERS {
+            return None;
+        }
+        let int = crate::state::int8;
+        let mut a = Attestation { market: p[0][..].try_into().ok()?, t0: int(&p[1]), p: int(&p[2]), bits: int(&p[3]), prices: [0; MEMBERS], sigs: [[0; 64]; MEMBERS] };
+        for m in 0..MEMBERS {
+            a.prices[m] = int(&p[4][8 * m..8 * m + 8]);
+            a.sigs[m] = p[5][64 * m..64 * m + 64].try_into().ok()?;
+        }
+        let (again, out) = (tx.outputs.get(k)?, tx.outputs.get(k + 1)?);
+        let id = again.covenant.map(|c| c.covenant_id)?;
+        if a.t0 != table.day || again.script_public_key != CObj::DayTable(table).spk() || out.covenant.map(|c| c.covenant_id) != Some(id) {
+            return None;
+        }
+        let (lo, hi) = a.band()?;
+        let note = DayNote { committee: id.as_bytes(), market: a.market, day: table.day, price: a.p, spread: table.spread_bps, lo, hi };
+        return (out.script_public_key == CObj::DayNote(note).spk()).then_some(DayWritten { table, spent: i.previous_outpoint, note });
+    }
+    None
+}
+
 /// `KpfDayNote.read` as an input of a draft: the note, written again at the same output index (the caller adds that
 /// output where the draft's outputs line up with its inputs).
 #[allow(dead_code)]

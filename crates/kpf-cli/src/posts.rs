@@ -1120,7 +1120,8 @@ fn day_note_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
 /// `member run --post-days --day-notes` (docs/DESIGN-OPTIONS.md 2.8, 6; step O1): for each day of its market in the last
 /// ten minutes it has not written a note of, the members' posts of that day read; where they reach the quorum, the day
 /// note written by spending the day table of that time (found at the node by the members of its epoch's table), paid by
-/// the member's key, once (a mark in its folder). Said, never an error of the round.
+/// the member's key, once (a mark in its folder); the note's file written to its folder (`--dir`) as well as to the out
+/// dir. Said, never an error of the round.
 fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, tables: &[OLive<EpochTable>], now: u64) {
     let (committee, market) = (mb.m.committee_id, mb.market);
     if mb.days != Some(kpf_protocol::options::DAY_DAA) {
@@ -1166,7 +1167,20 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, table
             }
             let (b, note) = crate::ccmds::day_note_built(&day, &market, &signed, &coins, &mb.key, mb.rate())?;
             println!("the day of its market at DAA {d}: the members' posts reach the quorum; its day note written ({} KAS, the band {} to {} KAS), 1 KAS under the committee's id for good (docs/DESIGN-OPTIONS.md 2.8, 6)", crate::args::fmt_kas(note.price as i128), crate::args::fmt_kas(note.lo as i128), crate::args::fmt_kas(note.hi as i128));
-            mb.send(node, "day write (a member's loop)", &b)?;
+            let sg = mb.send(node, "day write (a member's loop)", &b)?;
+            // (Its file in the member's own folder too, beside the out dir's (live run 44: it was written to `kpf-out`
+            // alone). Written before the transaction lands, it says no DAA: a loop given it reads it with its node.)
+            if mb.submit() {
+                let o = &sg.tx.outputs[1];
+                let f = crate::files::ObjFile { op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 1 }, amount: o.value, daa: None, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem: CObj::DayNote(note).redeem() };
+                let (p, v) = crate::ccmds::day_note_file_of(&f, &note, &mb.dir, mb.net);
+                if !p.exists() {
+                    match write_json(&p, &v) {
+                        Ok(()) => println!("written: {}", p.display()),
+                        Err(x) => println!("the note's file was not written to the member's folder: {x}"),
+                    }
+                }
+            }
             Ok(Some(()))
         })();
         match r {

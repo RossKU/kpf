@@ -2408,7 +2408,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 1 to 5 on token positions, and their vault notes paid (`bwatch_token.rs`).
     token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
-    // ---- 1 to 3 on option positions (`bwatch_option.rs`), and their close at their options' day (job keep).
+    // ---- 1 to 3 on option positions (`bwatch_option.rs`), and their close at their options' day (job keep); first the
+    // day notes the folder lacks of their days come, found on chain (live run 44).
+    opt::notes_found(w, node, now, &mut alarms);
     opt::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     if w.jobs.contains(&"keep") {
         opt::closes(w, node, &mut state, &mut pool, now, &mut alarms, &mut unfinished, &mut retry);

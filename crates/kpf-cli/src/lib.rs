@@ -197,7 +197,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    that is a day of its market (D mod 864,000 = 36,000 h; N, a multiple of 2,400, a shorter day of a
                    measurement on testnet-10), its kept signature of that time is posted unasked, once, within
                    --post-max; with --day-notes too, once the posts of its market's day reach the quorum, it writes the
-                   day note by spending that day's table (a committee that writes day tables; 1 KAS a note for good)
+                   day note by spending that day's table (a committee that writes day tables; 1 KAS a note for good),
+                   its file written to --dir as well as to the out dir
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake

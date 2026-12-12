@@ -457,6 +457,109 @@ pub(crate) fn day_table_found<T: crate::node::Transport>(n: &mut Node<T>, tables
     Ok(None)
 }
 
+/// The most writings of one day table `day_notes_found` reads back: one a market of its hour, and more.
+const DAY_NOTES_BACK: usize = 24;
+
+/// What the chain holds of the day notes of a market at a day (`day_notes_found`).
+pub(crate) struct DayNotesFound {
+    /// The notes of the market, each at the output it stands at under the committee's id.
+    pub notes: Vec<OLive<DayNote>>,
+    /// Why none is found, or why the reading stopped before the day table's first writing: said where it did.
+    pub said: Option<String>,
+}
+
+/// The day notes of `market` at `d` of `committee` on chain (docs/DESIGN-OPTIONS.md 2.8, 3; the loop's, live run 44):
+/// the day table of `d` found at the node by the epoch tables known (`day_table_found`). A roll writes its day tables
+/// after the committee and its epoch tables, so a day table standing at the first output of a transaction was written
+/// again there by an attest, which wrote a note beside it; each attest spent the table as the one before it wrote it.
+/// The writings are read back along those spends, the newest from the chain block of the DAA score the node lists it
+/// with (`posts::body_at`), each earlier one from the reader's log (`posts::body`: what is older than the log is not
+/// read), `DAY_NOTES_BACK` at the most; each note's fields rebuilt from its attest and held to its script
+/// (`committee_build::day_note_written`), those of `market` kept, and each found where it stands now at its address
+/// under the committee's id (`day_note_standing`: every answer that reads a note writes it again). A note's writing
+/// that waits at the node writes none yet. Nothing is written or spent here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &crate::posts::ChainLog, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network) -> R<DayNotesFound> {
+    let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said) });
+    if !tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
+        return none(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE, or --committee FILE followed on chain): a day table is found by the members and the roller of a table", &to_hex(committee)[..16]));
+    }
+    let Some(table) = day_table_found(n, tables, committee, d, net)? else {
+        return none(format!("no day table of DAA {d} stands at the node for the members and the roller of the epoch tables known: no roll wrote it (the committee was not rolled in that time's epoch, or by other members or another roller than the tables known), or it was retired"));
+    };
+    if table.op.index != 0 {
+        return none(format!("the day table of DAA {d} stands where its roll wrote it: no note of its day is written yet (the members' posts of the day reach no quorum yet, or nobody wrote it)"));
+    }
+    let mut c = crate::posts::Bodies::default();
+    let map = log.map();
+    let mut at = table.op;
+    let mut notes: Vec<DayNote> = vec![];
+    let mut said = None;
+    for k in 0..DAY_NOTES_BACK {
+        let id = at.transaction_id.to_string();
+        let got = if k == 0 { crate::posts::body_at(n, log, &id, Some(table.daa), &mut c)? } else { crate::posts::body(n, &map, &id, &mut c)? };
+        let Some((tx, _)) = got else {
+            said = Some(if k == 0 {
+                format!("the newest writing {} of a note of DAA {d} is not read at the chain block of its DAA score {}", &id[..16], table.daa)
+            } else {
+                format!("the writing {} of a note of DAA {d}, an earlier one on the same day table, is older than this reader's log of the chain and not read: a note it wrote is not found here", &id[..16])
+            });
+            break;
+        };
+        let Some(wr) = day_note_written(&tx).filter(|wr| wr.table == table.s && wr.note.committee == *committee) else {
+            said = Some(format!("the transaction {} that wrote the day table of DAA {d} at its first output is not read as a note's writing", &id[..16]));
+            break;
+        };
+        if wr.note.market == *market && !notes.contains(&wr.note) {
+            notes.push(wr.note);
+        }
+        // (The table the first writing spent stands where its roll wrote it.)
+        if wr.spent.index != 0 {
+            break;
+        }
+        at = wr.spent;
+        if k + 1 == DAY_NOTES_BACK {
+            said = Some(format!("the day table of DAA {d} was written again by more than {DAY_NOTES_BACK} notes: the earlier ones are not read"));
+        }
+    }
+    let mut out = vec![];
+    for note in notes {
+        match day_note_standing(n, &note, net)? {
+            Some(l) => out.push(l),
+            None => said = Some(format!("a note of DAA {d} was written (its price {} KAS) and stands at no output under the committee's id at the node", fmt_kas(note.price as i128))),
+        }
+    }
+    if out.is_empty() && said.is_none() {
+        said = Some(format!("the notes of DAA {d} read back are of other markets of its hour"));
+    }
+    Ok(DayNotesFound { notes: out, said })
+}
+
+/// The output the day note `note` stands at under its committee's id at the node, one no waiting transaction spends
+/// first where there is one: every answer that reads a note spends it and writes it again, so its output moves. `None`:
+/// none stands.
+pub(crate) fn day_note_standing<T: crate::node::Transport>(n: &mut Node<T>, note: &DayNote, net: Network) -> R<Option<OLive<DayNote>>> {
+    let at = p2sh_address(&CObj::DayNote(*note).redeem(), net);
+    let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+    let mut list: Vec<_> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(note.committee)).collect();
+    list.sort_by_key(|u| busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)));
+    Ok(list.first().map(|u| OLive { s: *note, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }))
+}
+
+/// A day note's file as `day write` writes it (its object at the output it stands at, its fields under `dayNote`), and
+/// its name in `dir` as `day write` names it.
+pub(crate) fn day_note_file(n: &OLive<DayNote>, dir: &std::path::Path, net: Network) -> (PathBuf, Value) {
+    let f = ObjFile { op: n.op, amount: n.value, daa: Some(n.daa), covenant_id: n.id.unwrap_or_default(), redeem: CObj::DayNote(n.s).redeem() };
+    day_note_file_of(&f, &n.s, dir, net)
+}
+
+/// `day_note_file` of the note `note` at the output `f` names (its DAA unknown where its transaction has not landed).
+pub(crate) fn day_note_file_of(f: &ObjFile, note: &DayNote, dir: &std::path::Path, net: Network) -> (PathBuf, Value) {
+    let obj = OObj::C(CObj::DayNote(*note));
+    let tag: String = f.op.transaction_id.to_string().chars().take(8).collect();
+    (dir.join(format!("{tag}-out{}-{}.json", f.op.index, obj.kind().replace(' ', "-"))), crate::ocmds::obj_file_json(f, &obj, net))
+}
+
 /// The day note of `market` at `d` (docs/DESIGN-OPTIONS.md 2.8, 3): the attestation of the members' signed prices
 /// `signed` by the day table, and the transaction that writes it. Refused where they make no quorum at the day.
 pub(crate) fn day_note_built(table: &OLive<DayTable>, market: &[u8; 32], signed: &[SignedPrice], funder: &[kpf_protocol::tx::KeyUtxo], change_to: &[u8; 32], rate: u64) -> R<(kpf_protocol::oracle_build::OBuilt, DayNote)> {
@@ -535,7 +638,14 @@ pub fn day_retire_cmd(a: &Args) -> R<()> {
 
 /// The day note of a note's file: its fields (`dayNote`), held to the hash its script carries.
 pub(crate) fn day_note_of(path: &str, node: &mut N, net: Network) -> R<OLive<DayNote>> {
-    let f = crate::cmds::with_node_facts(ObjFile::load(path)?, node, net)?;
+    let (f, note) = day_note_fields(path)?;
+    live_of(&crate::cmds::with_node_facts(f, node, net)?, note)
+}
+
+/// A note's file as it is, with no node: its object and its fields (`dayNote`), held to the hash its script carries. Its
+/// DAA may be unknown (a file written before its transaction landed, as `day write` and a member's loop write it).
+pub(crate) fn day_note_fields(path: &str) -> R<(ObjFile, DayNote)> {
+    let f = ObjFile::load(path)?;
     let h = CObj::day_note_hash(&f.redeem).ok_or(format!("{path}: not a day note's object"))?;
     let v = read_json(path)?;
     let d = v.get("dayNote").ok_or(format!("{path}: no `dayNote` (the fields its hash is of)"))?;
@@ -545,7 +655,7 @@ pub(crate) fn day_note_of(path: &str, node: &mut N, net: Network) -> R<OLive<Day
     if note.state_hash() != h {
         return Err(format!("{path}: its fields are not those whose hash the note's script carries"));
     }
-    live_of(&f, note)
+    Ok((f, note))
 }
 
 /// `day show --day-note FILE`: a day note's fields, held to the hash its script carries (and, with --node, to the node).
