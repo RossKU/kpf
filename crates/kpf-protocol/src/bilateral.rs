@@ -2802,7 +2802,7 @@ impl From<bool> for By {
 
 /// Why a side's times refuse a merge or a net by `by` (`None`: they do not): a side's time odd in `a_odd`/`b_odd`
 /// where the other side does not sign.
-fn parity_refusal(a_odd: bool, b_odd: bool, by: By, what: &'static str) -> Option<&'static str> {
+pub(crate) fn parity_refusal(a_odd: bool, b_odd: bool, by: By, what: &'static str) -> Option<&'static str> {
     if !((a_odd && !by.b_signs()) || (b_odd && !by.a_signs())) {
         return None;
     }

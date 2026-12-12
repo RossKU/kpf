@@ -13,7 +13,9 @@ day: "As built, O0", at the end, with the numbers above it did not reproduce as 
 seven scripts of 3.1 in the library, the command line of a series and the loop's duties on an option position (8.1: its
 statements judged, disputed, answered, applied and voided, the other side liquidated by R, the position closed at its
 day at a day note's price; not the day note's writing, the roll, the coins before D - T or the line by the loop) are
-built: "As built, O1"; the companion takes a position of one leg.
+built: "As built, O1"; the companion takes a position of one leg. Before O2, the migration (a futures market's book on
+the new committee), and O2 (the merge, a companion of several legs and its two ends, five legs at the most; a merged
+position's ended options settled and dropped at their day) are built: "As built: before O2, the migration, and O2".
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -496,7 +498,8 @@ rules of signatures, parity and cooldowns; across markets only where both positi
 decision 2 of 3 December 2026). **3,200 bytes by my reading, 5,119 at four times.** No net is needed: R sets a market's
 legs against each other without setting them off. **Legs of one market and one committee are netted**; the futures
 positions an option position merges with must be of a market of the new committee (2.2), so before O2 the futures
-markets that options stand on move to it (10; review R2, N4).
+markets that options stand on move to it (10; review R2, N4). As built: four scripts, the merge (with the drop of an ended
+option), a companion of several legs and its two ends, five legs at the most (decision 58).
 
 A merge never puts a side below its line where it stood in both positions: R of the sum is at most the sum of the R's
 (the greater of two sums is at most the sum of the greater of each), and the margins add. **What it gives** (2.6's
@@ -713,7 +716,8 @@ then closes at nothing. W, the maintenance's rate of what it wrote, stays in its
 - **The day note**: about 0.006 KAS and 1 KAS kept for good under the committee's id, once a market a day where an
   option of that day is open: 365 KAS a year a market with options every day (question 6).
 - **The library** (c, the tool's rule of 4 x 10^12 grams over 450,000 an output): 64 names and 74 outputs now, 7 KAS a
-  copy (m: TOKEN-LIVE, "As built, T2"); with O1, 71 and 81, 8 KAS (405,000 grams); with O2, 72, 8 KAS; with O3, 79 and
+  copy (m: TOKEN-LIVE, "As built, T2"); with O1, 71 and 81, 8 KAS (405,000 grams); with O2, 72, 8 KAS (as built, 78 and
+88: "As built: before O2, the migration, and O2"); with O3, 79 and
   89, 8 KAS (445,000 grams, 712 KAS kept). Within a block's 500,000 grams throughout. The day table and the day note are
   the committee's, not the library's.
 
@@ -801,8 +805,11 @@ now is: the day note is the committee's). Token legs ran on a node (T2, live run
 - **Before O2, the migration** (review R2, N4): each futures market options stand on gets its book on the new committee
   (the same market's terms with the new committee: a new book). The tool lists the new book and takes no new order on
   the old; the members serve both committees until the old one's positions have ended; positions are not moved (a
-  position's terms are its own), but closed and entered again by their sides where they want them netted.
-- **O2**: the merge (3.4) and its tests; a run of a covered call and a protective put.
+  position's terms are its own), but closed and entered again by their sides where they want them netted. **Built**
+  (decision 56).
+- **O2**: the merge (3.4) and its tests; a run of a covered call and a protective put. **Built** (decisions 57 to 66),
+  with a companion of several legs and its two ends, five legs at the most, and the ended options of a merged position
+  settled and dropped at their day; the run waits for the founder.
 - **O3a**: the holder behind its reserve (4.2), four scripts; a run.
 - **O3b**: the writer behind its reserve (4.3), three scripts, once O0's volatility log gives the taker a value; a run.
 - **Later, each on its own word**: both behind; a token leg beside an option leg; several option legs behind a reserve
@@ -1037,11 +1044,13 @@ loop's duties on an option position** (8.1, 1 to 5 but what follows: decisions 2
 registry's folder and the Indexer** (`registry sync`, a loop's `--sync-dir`: a series' orders, the option position their
 match writes and every option object after it, the matches and the closes at the day in `options.jsonl`, the series and
 the day notes; decisions 49 to 55). **Not built**: of 8.1, an Executor's close through a ticket (no ticket names an
-option position: `position exit` of one is refused in O1), the ended options dropped from a merged position (5, O2); the
+option position: `position exit` of one is refused in O1), the ended options dropped from a merged position (5, O2: built
+there, decision 59); the
 retire by the loop of the tables its roll wrote (decision 39: by hand, `day retire`), and a coin the loop sends itself to
 refund an order (decision 35: it waits for one); of the Indexer, the day tables (2.8, 2: no reading of the committee's
 rolls is kept in a registry's folder; a day table is looked for only to find a note, decision 53) and an option's end
-before its day in `options.jsonl` (decision 52); a companion of several legs (below); and the testnet run of decisions
+before its day in `options.jsonl` (decision 52); a companion of several legs (below; built in O2, decision 58); and the
+testnet run of decisions
 35 to 40 and 49 to 55.
 
 | Piece | Where |
@@ -1580,3 +1589,130 @@ at the day's line once applied, `listing.json`'s `series` and `dayNotes`, and `m
 showing the options' table; the folder owing nothing at each reading. The holder's line (37) and the coins before D - T (38) ask a held option on the exercised line
 or near its line: a put held against futures waits for O2; on one leg, a call held on the exercised line by hand
 (`position withdraw --line exercised`), the price then out of the money.
+
+## As built: before O2, the migration, and O2 (13 December 2026)
+
+Built from `c3d1dac` by one builder of the tool; nothing run on a node. Of section 10: **the migration** (a futures
+market's book on the committee that writes day tables, the old book taking no new order; decision 56) and **O2** (the
+merge of 3.4, the companion of several legs and its two ends, the merged position's statements at the command line and
+in the loop, its ended options settled and dropped at their day; decisions 57 to 66), in the library of the live forms
+(**78 names**, 8 KAS a copy). Not built: the reading of a merge or a drop on the chain, by the loop and by a registry's
+folder and the Indexer (decision 65); a price a market for a position of legs of several markets at the command line
+(decision 60); a drop by a withdrawal as 8.1, 5 wrote it (decision 59: by an entry of the merge beside the day note);
+the testnet run (below).
+
+| Piece | Where |
+|---|---|
+| The migration: `market create --from OLD.json --committee NEW.json` (the old market's terms, feed and index on the new committee; OLD marked `movedTo`); `order place`, `buy` and `sell` on OLD refused, `book --market OLD` listing the new book | `crates/kpf-cli/src/ccmds.rs` (`market_moved_cmd`, `book_moved`, `book_open`), `bilateral_cmds.rs`, `either_cmds.rs`, `entrance.rs` |
+| `KpfBiMergeOption` (its `merge` and `drop`), `KpfBiRiskOptionLegs`, `KpfBiAnswerCloseOptionLegs`, `KpfBiAnswerWithdrawOptionLegs` (`KpfBiAnswerWithdrawOption.sil` compiled with the address of the companion of several legs) | `contracts/`, pinned in `contracts/artifacts/option2/`; the library's genesis writes them after the seven (`option_artifacts::OPTION_LEGS`, `bilateral_build::lib_has_option_legs`) |
+| Their model: the companion's head of two rows or more (`risk_head_legs`, `leg_of`, `eval_at`), the merge and its refusals (`option_merge`, `merge_refusal`, `MergeIn`, `OptionBilateral::of_futures`, `plain_hash`, `turned`, `shape`), the drop (`option_drop`); `option_stmt::risk_head` of two rows or more; `liq_or_step` of several legs | `kpf_protocol::option_legs`, `option_stmt` |
+| Their builders: `option_merge_tx` and `option_merge_as`, `option_drop_tx`; `end_names` (the end and the companion of a statement by its rows); `risk_args` with the legs' shape | `kpf_protocol::option_build` |
+| The command line: `position merge` of a position of options (`--position`, `--with`; `--alone`, `--both`), `position drop --leg K --day-note N.json`; `position withdraw`, `position close` and `position liquidate` of several legs (a price a leg: decision 60; `--leg K` of a part); `statement answer` beside the companion of several legs | `crates/kpf-cli/src/option_cmds.rs` (`merge_cmd`, `drop_cmd`, `leg_prices`) |
+| The loop: an end of several legs answered beside its companion; the ends of several legs walked; a merged position's ended options settled at their day and dropped (decision 59) | `crates/kpf-cli/src/bwatch_option.rs` (`answer_built`, `closes`, `settle`, `dropped`), `bwatch.rs` (`WALKED_OPTION`) |
+| Tests | `crates/kpf-cli/tests/options_cli.rs` (`a_futures_market_moves_its_book_to_the_new_committee`); `crates/kpf-protocol/tests/auditO2_merge.rs` (7: `merge_covered_call`, `merge_protective_put`, `merge_asks`, `merge_never_below_line`, `merge_companion_is_the_model`, `merge_drop_an_ended_option`, `merge_sizes_and_masses`); `crates/kpf-cli/tests/options_merge_cli.rs` (`a_covered_call_merged_and_withdrawn`); `options_loop_cli.rs` (`the_loop_settles_a_merged_positions_options_at_their_day`); the library of 78 pinned in `either_engine.rs` |
+
+**Bytes** (m: the manifests; the paper's 3.4 asked one script of 3,200 by my reading and 5,119 at four times, and
+decision 10 two):
+
+| Script | Built | Stack (of 244) |
+|---|---|---|
+| `KpfBiMergeOption` | 5,819 (its `merge` alone, before `drop`: 4,120) | 202 |
+| `KpfBiRiskOptionLegs` | 71,871 | 95 |
+| `KpfBiAnswerCloseOptionLegs` | 2,671 | 136 |
+| `KpfBiAnswerWithdrawOptionLegs` | 4,159 | 141 |
+| **O2, the library** | **84,520** | |
+
+**Transactions** (m, `auditO2_merge`, size; compute mass; storage mass): a merge 7,749; 10,249; 4,319. A statement of two
+legs 6,106; of five 6,833. An end of two legs answered beside the companion 78,908 to 78,910; 84,298 to 84,598; 17,524 to
+34,417. An end of five legs 78,608 to 79,971; 85,798 to 86,261; 10,477 to 17,177. A drop 7,526; 10,196; 44,319 (the day
+note written again, as an answer by the note). **The library**: 78 names and 88 outputs at the genesis, 7,835 bytes and
+316,336 grams at 11 KAS a copy, 435,002 at the least copy, (78 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 7.82 KAS: **8 KAS a
+copy** (7.47 for the 74 of O1).
+
+**Decided while building** (the page leaves each open, or the compiler decided it):
+
+56. **The migration** (review R2, N4; 10). `market create --from OLD.json --committee NEW.json` writes the old market's
+    terms whole (its feed's hash, its parameters, its index) on a committee that writes day tables, a new market id: a
+    new book. A parameter beside `--from`, the old committee itself, a committee that writes no day tables, a feed not
+    the old one's and a second move are refused. The old file is marked (`movedTo`: the new file, its id and committee),
+    and from then `order place`, `buy` and `sell` (either form, a side behind a reserve or not) on it are refused, saying
+    the new book's file; `book --market OLD` lists the new book. No position is moved: the old book's end as they are,
+    and their sides close and enter again on the new book where they want them netted with options. The members serve
+    both committees (a `member run` for each) until the old book's positions have ended: no command of the tool knows
+    when that is, so it is said, not held.
+57. **A futures leg beside options is of an option leg's committee** (S16): `position merge` refuses a futures leg of a
+    committee no option leg of the merge is of, saying the book moved. The script does not hold it: a leg of another
+    committee is a market of its own in R (its group never nets with the options), so the merge is safe and only useless.
+58. **Five legs at the most.** The companion of several legs unrolls its loops, so it grows with the most legs it
+    takes, not with the legs shown: measured at the first compile 30,642 bytes for two, 44,438 for three, 58,428 for
+    four, 72,612 for five and 86,990 for six. Its end beside it is the companion and about 8,000 bytes: five legs measure
+    79,971 bytes and a compute mass of 86,261 (storage 17,177), within the node's standard 100,000 (LIVE-44's finding 11
+    had a 28,479-byte end accepted); six would be about 95,000 bytes and above 100,000. So `KpfBiRiskOptionLegs` and the
+    merge take five, the merge refuses more, and every end of a position of two to five legs carries the companion of
+    five (about 84,000 of mass, 0.08 KAS at the floor fee, whatever its legs). A statement of one row is answered by
+    O1's ends beside `KpfBiRiskOption`, of two or more by the ends of several legs beside `KpfBiRiskOptionLegs`: each
+    refuses the other's rows, so each point has one answer (S9).
+59. **A merged position at its options' day** (8.1, 4 and 5). The loop does not close a position that holds a futures
+    leg at its options' day: the futures leg goes on. Its ended options are settled by the side's withdrawal of no amount
+    at the newest grid reading moved against the side (as decision 36's), every ended option at its day note's price
+    (their payoff moves between the margins; an ended option adds nothing after). Then each option whose entry is its
+    day note's price is dropped, by anyone, beside that note: `KpfBiMergeOption.drop`, the note spent by its own `read`
+    and written again; the position keeps one leg at the least, its count one less, all else as it was. The page asked
+    the drop of a withdrawal; the built statement writes the count as it was and its row answers pass no leg by in a
+    withdrawal, so a drop by a withdrawal is a new statement, row answer and end, where the drop beside the note is an
+    entry of 1,700 bytes and needs no price: the leg entered again at the committee's price of its day moves no more. It
+    is neutral but for this: kept, a later row of that option could be stated within the note's band rather than at its
+    price.
+60. **A price a leg at the command line.** A statement on a position of options states each leg's row at `--price`, but
+    an option ended at `--t0` at the price of `--day-note` (of its market, committee and day); the legs are of one
+    market (a position of several markets is refused at the command line, the loop stating it from each market's feed).
+    `--leg K` names the leg a part cuts, the first by default.
+61. **The loop's step of several legs**: of every leg whose least cut restores the side, the one whose cut is worth
+    least (its fee and what leaves are least); else the whole.
+62. **The search of several legs** tries, for every unended leg of two units or more, one unit, all but one and the four
+    whole numbers around each of five corners on the line through the cut of none and the cut of all: the group's losses
+    at L and at U equal, each nothing, the lines' part at what the pot cannot pay, the fee at its least. The fee at the
+    whole's is no corner here: a cut below a leg's units is worth less than that leg, which is in the greater notional, so
+    that bound never binds. Over random positions of two to five legs the companion found a cut wherever the model's
+    search (which keeps that corner, and two numbers around each) found one (`merge_companion_is_the_model`: 179 of 1,026
+    sides below their line).
+63. **A cut counted by multiples.** Each leg is kept as the multiples, -1, 0 or 1, of its worth at a, at the line's L and
+    U and at K that make its gain to each side and its line's part: an option's worth exercised at a price keeps its
+    sign for every number of units (the notional rounds down alike at p and at K), so the multiples of the whole leg hold
+    for every cut. A cut changes its leg's group alone; the others' worse losses stand.
+64. **The counter margins and the base** (3.4, Q14): summed by a merge of one key or of none, each the greater of the two
+    by a merge both sign; the bases summed, a futures position's base nothing.
+65. **What the loop reads of a merge.** The loop's walk does not rebuild a merge from the chain: the merged position's
+    cooldown is the later of the two positions' landings and two max delays, and the walk of one object holds the other's
+    landing nowhere. The merge's file, given to a loop's folder, moves the two positions to `spent/` by the outpoints it
+    names (decision 41); without it they go to `gone/`, said (42). The drop's file the same.
+66. **A futures position read by the merge** is its built fixed part (`blake2b(terms + push(root))`), legs of 111 bytes,
+    no base, and no flag of a holding fee (an option position has no fee leg: 2.5); the one position is of options at the
+    first's object, the first's keys and periods, its fixed part marked with the bases summed.
+
+**The page's (c) numbers at the scripts**: 2.6's table of the covered call (P's R 5.00 at 10 and 0.75 at 11.5 at 5 %, two
+sompi more: one a leg) and the protective put (9.50 at 9 on the worthless line, nothing on the exercised), on positions
+the merge wrote; the covered call keeping W, 5.75 of N_s 115, in a withdrawal at 10 (3.4: 19.25 of 25 taken, a sompi
+more WRONG); a step of its futures at 8.5 RIGHT and its whole WRONG there, the whole at 7 RIGHT; its close at the day
+(P 35, Q 0.2 at 12) RIGHT, its call's price by the day note and its futures row RIGHT; a merge never puts a side below its
+line in 4,000 random pairs (3,618 sides standing in both, all standing in the one); R, W and the lines of 2,400 random
+sides of two to five legs, of two markets, cuts among them, the companion's and the model's alike.
+
+**Not verified**: anything on a node; the loop's settlement and drop against a node (shown from files, its transactions
+run in the engine); a merge by `--both` signed by two parties apart (the command takes both keys in one process).
+
+**For the node** (run by the founder): the committee of the new version and its members; a futures market of it, made by
+`market create --from OLD.json --committee NEW.json` where an old one stands (its old file then refuses new orders); a
+library of 78 (`library create --form bilateral`).
+- **The covered call.** P writes Q calls of a series of that market (`order place --series`, `order match --series`); P
+  long futures against Q on the same market (`order place --market`, `order match`); `position merge --position FUT
+  --with OPT --script COPY` (by nobody where neither side stated; `--alone` or `--both` else); P and Q's loops over a
+  folder holding the merged position, the day note's file found on chain as before. Before the day: P's withdrawal of
+  its surplus (`--withdraw-surplus`: W kept), disputed by hand at point 0 and answered by the end of several legs
+  (about 79,000 bytes, a mass of about 84,000: whether the node relays it at the floor fee is the run's first measure);
+  Q's loop with `--jobs liquidate` stepping P's futures on a fall. At the day (with `--feed-log` for the futures price
+  and `--jobs keep`): the call settled by a withdrawal of no amount at the note's price, applied, then dropped
+  (`position drop` by hand where the loop's is not wanted); the position goes on with the futures leg alone.
+- **The protective put.** P holds Q's puts and is long futures against Q; merged the same way. P's loop writes its line
+  exercised where P stands below its line on the worthless one (decision 37 on the merged position: the hedge counted),
+  and adds coins before D - T where the credit lapses (decision 38); at the day the put settled and dropped as above.

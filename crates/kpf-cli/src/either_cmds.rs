@@ -518,6 +518,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     // The mark by default, as every order of the one book has it (docs/DESIGN-STEP2-LEGS.md 3.1): 10 more on the direction;
     // --market-only keeps its position to this market.
     let marked = !a.has("market-only");
+    crate::ccmds::book_open(a.need("market")?)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -2024,6 +2025,7 @@ fn close_both(a: &Args) -> R<()> {
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
     let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"])?;
+    crate::ccmds::book_open(a.need("market")?)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book::of(BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? });

@@ -1634,7 +1634,10 @@ fn market_warnings(m: &CMarket, r: &CommitteeParams) -> Vec<String> {
 
 /// `market create`: a market block from a committee file and a feed definition (testnet defaults, each overridable).
 pub fn market_cmd(a: &Args) -> R<()> {
-    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa"])?;
+    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa", "from"])?;
+    if a.has("from") {
+        return market_moved_cmd(a);
+    }
     let gen = Genesis::from_json(&read_json(a.need("committee")?)?)?;
     let feed = std::fs::read(a.need("feed")?).map_err(|x| format!("--feed: {x}"))?;
     let d = CMarket::testnet(gen.id().as_bytes(), feed_hash_of(&feed));
@@ -1674,6 +1677,93 @@ pub fn market_cmd(a: &Args) -> R<()> {
         println!("WARNING: {w}");
     }
     if let Some(w) = limit_warning(out.to_str().unwrap_or("")) {
+        println!("WARNING: {w}");
+    }
+    Ok(())
+}
+
+/// Where a market's book moved (docs/DESIGN-OPTIONS.md 10, "Before O2, the migration"; review R2, N4): the market file
+/// `market create --from` wrote for the same terms on another committee, as the old market's file names it (`movedTo`).
+pub(crate) struct Moved {
+    pub(crate) file: String,
+    pub(crate) id: [u8; 32],
+    pub(crate) committee: [u8; 32],
+}
+
+/// The new book of the market file `path`, where `market create --from` moved its book (`None`: it did not).
+pub(crate) fn book_moved(path: &str) -> R<Option<Moved>> {
+    let v = read_json(path)?;
+    let Some(m) = v.get("movedTo") else { return Ok(None) };
+    let s = |k: &str| m.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: `movedTo` has no `{k}`"));
+    Ok(Some(Moved { file: s("file")?.to_string(), id: hex32(s("id")?)?, committee: hex32(s("committeeId")?)? }))
+}
+
+/// Refuses a new order on the book of the market file `path` where its book moved (decision 56 of
+/// docs/DESIGN-OPTIONS.md): the order goes to the new book; the old book's positions are not moved.
+pub(crate) fn book_open(path: &str) -> R<()> {
+    match book_moved(path)? {
+        Some(m) => Err(format!(
+            "REFUSED: the book of {path} moved to {} (market {}, its committee {}: the same terms on the committee that writes day tables, `market create --from`). It takes no new order: place it on the new book. Its positions are not moved; they end as they are, or their sides close them and enter again on the new book where they want them netted with options (docs/DESIGN-OPTIONS.md 10, \"Before O2, the migration\")",
+            m.file,
+            to_hex(&m.id),
+            to_hex(&m.committee)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `market create --from OLD.json --committee NEW.json`: the same market's terms (its feed, its parameters and its
+/// index) on another committee, a new book (docs/DESIGN-OPTIONS.md 10, "Before O2, the migration"; decision 56). The new
+/// committee writes day tables, so options stand on it and its futures net with them; the old file is marked
+/// (`movedTo`), and the tool takes no new order on the old book from then. The members serve both committees until the
+/// old book's positions have ended; no position is moved.
+fn market_moved_cmd(a: &Args) -> R<()> {
+    let from = a.need("from")?;
+    for f in ["term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa"] {
+        if a.has(f) {
+            return Err(format!("REFUSED: --from keeps the old market's terms whole: --{f} is not taken with it (a market of other terms is `market create` without --from)"));
+        }
+    }
+    let (old, _) = cmarket_from(from)?;
+    if let Some(m) = book_moved(from)? {
+        return Err(format!("REFUSED: the book of {from} moved already, to {} (market {})", m.file, to_hex(&m.id)));
+    }
+    let gen = Genesis::from_json(&read_json(a.need("committee")?)?)?;
+    if gen.id().as_bytes() == old.committee_id {
+        return Err("REFUSED: --committee is the old market's own committee: the same terms on the same committee are the same book".into());
+    }
+    if !gen.p.days() {
+        return Err("REFUSED: the new committee writes no day tables (`committee create --days`): a book is moved to the committee options stand on, so that its futures net with them (docs/DESIGN-OPTIONS.md 2.2, S16, 10)".into());
+    }
+    if let Some(f) = a.get("feed") {
+        let feed = std::fs::read(f).map_err(|x| format!("--feed: {x}"))?;
+        if feed_hash_of(&feed) != old.feed_hash {
+            return Err("REFUSED: --feed is not the feed definition the old market hashes: the same market's terms read the same feed".into());
+        }
+    }
+    let m = CMarket { committee_id: gen.id().as_bytes(), feed_hash: old.feed_hash, p: old.p };
+    m.check().map_err(|x| format!("the parameters fail the contracts' bounds: {x}"))?;
+    spread_or_refuse(&m, &gen.p)?;
+    let out = PathBuf::from(a.get("out").unwrap_or("kpf-out/committee-market.json"));
+    if out == PathBuf::from(from) {
+        return Err("REFUSED: --out is the old market's file".into());
+    }
+    let mut v = cmarket_json(&m, Some(&gen));
+    let mut ov = read_json(from)?;
+    if let Some(i) = ov.get("index") {
+        v["index"] = i.clone();
+    }
+    v["movedFrom"] = json!({ "file": from, "id": to_hex(&old.id()), "committeeId": to_hex(&old.committee_id) });
+    write_json(&out, &v)?;
+    ov["movedTo"] = json!({ "file": out.display().to_string(), "id": to_hex(&m.id()), "committeeId": to_hex(&m.committee_id) });
+    write_json(std::path::Path::new(from), &ov)?;
+    println!("market id   {}", to_hex(&m.id()));
+    println!("moved from  {} (market {}, committee {})", from, to_hex(&old.id()), to_hex(&old.committee_id));
+    println!("written     {}", out.display());
+    println!("marked      {from}: its book takes no new order from now (`order place`, `buy` and `sell` on it refused, `book` lists the new one)");
+    println!("The same terms on the committee {} (it writes day tables): a new book. No position is moved: those of the old book end as they are, or their sides close them and enter again here where they want them netted with options (docs/DESIGN-OPTIONS.md 10). The members serve both committees until the old book's positions have ended.", to_hex(&m.committee_id));
+    print!("{}", market_words(&m));
+    for w in market_warnings(&m, &gen.p) {
         println!("WARNING: {w}");
     }
     Ok(())

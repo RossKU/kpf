@@ -114,7 +114,11 @@ Markets
   market create    --committee COMMITTEE.json --feed FEED.txt [--out M.json] [--term-daa N] [--idle-daa N]
                    [--grace-daa N] [--max-delay N] [--fallback-daa N] [--mmr-bps N] [--tolerance-bps N]
                    [--liquidation-fee-bps N] [--keeper-fee-min KAS] [--carrier KAS]   a market of a committee's prices
-  market check     --market M.json [--feed FEED.txt]   the wallet's check: the id, the feed text, the bounds, that the
+  market create    --from OLD.json --committee NEW.json [--feed FEED.txt] [--out M.json]   the old market's book moved
+                   to a committee that writes day tables (docs/DESIGN-OPTIONS.md 10): its terms, feed and index on NEW,
+                   a new book; OLD is marked, and `order place`, `buy` and `sell` on it are refused from then (`book`
+                   lists the new book). No position is moved; members serve both committees until OLD's have ended
+  market check    --market M.json [--feed FEED.txt]   the wallet's check: the id, the feed text, the bounds, that the
                    market's committee began empty and that its spread leaves the tolerance a margin
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa); the market's options
@@ -281,7 +285,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 /// name here to a command that takes the flags its line names.
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
-    "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
+    "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge", "position drop",
     "position exit", "position deposit-token", "vault pay", "token create", "token send",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",

@@ -666,3 +666,7 @@ path = "tests/auditO1_options.rs"
 [[test]]
 name = "auditO1_statements"
 path = "tests/auditO1_statements.rs"
+
+[[test]]
+name = "auditO2_merge"
+path = "tests/auditO2_merge.rs"

@@ -62,10 +62,18 @@ series a book of its own; a position of both margins with one option leg, its ri
                    placed and matched with the best order of the other way in DIR that crosses it; a `sell` (the
                    writer's) held to R at the price given, as `order place --direction short`
   book             --series S.json --dir DIR   the orders of the series' book in DIR, best first
-  position withdraw --position P.json --side a|b [--amount KAS] [--units U] --price KAS (--t0 DAA | --next-grid)
-                   [--line worthless|exercised]   a withdrawal of an option position: every leg entered again at its
-                   price, the gain moved; the floor the greatest of R, W and the ask; the holder's own writes its line;
-                   --units a part (of an option, from its day)
+  position withdraw --position P.json --side a|b [--amount KAS] [--units U] [--leg K] --price KAS [--day-note N.json]
+                   (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
+                   entered again at its price (an option ended at --t0 at its day note's), the gain moved; the floor the
+                   greatest of R, W and the ask; the holder's own writes its line; --units a part of leg K (1 by default;
+                   of an option, from its day)
+  position merge   --position FILE --with FILE [--alone | --both] [--script FILE]   (O2) a position of options with a
+                   futures position or another of options, of the same two keys and terms, made one (KpfBiMergeOption):
+                   the legs side by side, five at the most; the margins and the bases summed, the counter margins summed
+                   or with --both each the greater; a futures leg of another committee than the options' refused
+  position drop    --position FILE --leg K --day-note N.json [--script FILE]   (O2) an option ended and entered again
+                   at its day note's price leaves a position of two legs or more, by anyone (its payoff is in the
+                   margins: the loop settles it by a withdrawal of no amount at its day, then drops it)
   position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
                    close, at or after the option's day (before it the side sells its side, or both sign a close)
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
@@ -123,6 +131,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "order match" if a.has("series") => return Some(match_cmd(a)),
         "buy" | "sell" if a.has("series") => return Some(trade_cmd(a, cmd == "buy")),
         "book" if a.has("series") => return Some(book_cmd(a)),
+        "position drop" => return Some(drop_cmd(a)),
         "order cancel" | "order refund" if a.has("series") || is_series_order(a) => return Some(cancel_cmd(a, cmd == "order cancel")),
         _ => {}
     }
@@ -139,13 +148,17 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     if cmd == "show" && is_option_file(a, "object") {
         return Some(show_cmd(a));
     }
+    // (O2: a merge of a position of options with a futures position or another of options, either file first.)
+    if cmd == "position merge" && (is_option_file(a, "position") || is_option_file(a, "with")) {
+        return Some(merge_cmd(a));
+    }
     if ON_POSITION.contains(&cmd) && is_option_file(a, "position") {
         return Some(match cmd {
             "position withdraw" => withdraw_cmd(a),
             "position close" if a.has("both") => Err("REFUSED: a close by both of an option position is not built at the command line in O1 (`KpfBiCloseBoth` takes it, docs/DESIGN-OPTIONS.md 3.2; the tool's close by both reads a futures position's file)".into()),
             "position close" => state_cmd(a, KIND_CLOSE),
             "position liquidate" => state_cmd(a, KIND_LIQUIDATE),
-            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line in O1 (docs/DESIGN-OPTIONS.md, \"As built, O1\": its addition, hand-over, offer and exit by the built scripts, its merge in O2)")),
+            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over, offer and exit by the built scripts)")),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_option_file(a, "statement") {
@@ -664,17 +677,31 @@ fn position_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilate
     Ok((l, p))
 }
 
-/// The price of a statement: `--price`, or the day note's of `--day-note` (of the leg's market and day).
-fn stated_price(a: &Args, p: &OptionBilateral, node: &mut N, net: Network) -> R<i64> {
-    if let Some(path) = a.get("day-note") {
-        let n = crate::ccmds::day_note_of(path, node, net)?;
-        let l = &p.legs[0];
-        if n.s.market != l.market || n.s.committee != l.committee || n.s.day != l.day {
-            return Err("REFUSED: the day note is not of the option's market, committee and day".into());
-        }
-        return Ok(n.s.price);
+/// The prices of a statement of `t0`, a price a leg (decision 60 of docs/DESIGN-OPTIONS.md): an option ended at `t0`
+/// at the day note's price of `--day-note` (of its market, committee and day), every other leg at `--price`. Legs of one
+/// market: a position of legs of several markets is stated by the loop, a price a market from each market's feed.
+fn leg_prices(a: &Args, p: &OptionBilateral, t0: i64, node: &mut N, net: Network) -> R<Vec<i64>> {
+    let first = p.legs.first().ok_or("the position has no leg")?;
+    if p.legs.iter().any(|l| l.market != first.market || l.committee != first.committee) {
+        return Err("REFUSED: the position holds legs of several markets: a price a market is not given at the command line (the loop states such a position from each market's feed)".into());
     }
-    price(a, "price")
+    let note = match a.get("day-note") {
+        Some(path) => Some(crate::ccmds::day_note_of(path, node, net)?.s),
+        None => None,
+    };
+    if let Some(n) = &note {
+        if !p.legs.iter().any(|l| l.is_option() && n.market == l.market && n.committee == l.committee && n.day == l.day && l.ended(t0)) {
+            return Err("REFUSED: the day note is not of an option of the position ended at --t0 (its market, committee and day)".into());
+        }
+    }
+    let given = if a.has("price") { Some(price(a, "price")?) } else { None };
+    p.legs
+        .iter()
+        .map(|l| match &note {
+            Some(n) if l.is_option() && l.ended(t0) && n.day == l.day => Ok(n.price),
+            _ => given.ok_or_else(|| if note.is_some() { "give --price KAS: a leg of the position is not priced by the day note".to_string() } else { "give --price KAS (or --day-note N.json of an ended option)".to_string() }),
+        })
+        .collect()
 }
 
 /// `show` of an option object: the position (its leg, margins, base, bond, the day), or a statement.
@@ -714,7 +741,7 @@ fn show_cmd(a: &Args) -> R<()> {
 /// `position withdraw` of an option position: the side's own withdrawal (kind 2) at `--price` of `--t0`, `--amount` out
 /// (the most where not said), the holder's line written with `--line`, a part with `--units`.
 fn withdraw_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "units", "price", "t0", "line", "script"])?;
+    let net = opts(a, &["position", "side", "amount", "units", "leg", "price", "day-note", "t0", "line", "script"])?;
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -722,15 +749,18 @@ fn withdraw_cmd(a: &Args) -> R<()> {
     if t0 < 0 || t0 % 100 != 0 {
         return Err("give --t0 DAA, a time of the members' grid (a multiple of 100)".into());
     }
-    let x = price(a, "price")?;
-    let prices = vec![x; p.legs.len()];
+    let prices = leg_prices(a, &p, t0, &mut node, net)?;
+    let x = prices[0];
     let line = match a.get("line") {
         None => None,
         Some("worthless") => Some(0),
         Some("exercised") => Some(1),
         Some(w) => return Err(format!("--line is worthless or exercised, not `{w}`")),
     };
-    let cut = if a.has("units") { (1, parse_amount(a.need("units")?, p.legs[0].scale)?) } else { (0, 0) };
+    // (--leg K: the leg a part cuts, from 1; the first by default.)
+    let k = int_or(a, "leg", 1)?;
+    let cut_leg = p.legs.get((k - 1).max(0) as usize).filter(|_| k >= 1).ok_or_else(|| format!("--leg is 1 to {}", p.legs.len()))?;
+    let cut = if a.has("units") { (k, parse_amount(a.need("units")?, cut_leg.scale)?) } else { (0, 0) };
     let amount = if a.has("amount") { price(a, "amount")? } else if cut.1 != 0 || line.is_some() { 0 } else { p.take_max(side, &prices, t0) };
     let s = p.take(side, amount, &prices, t0, l.f.amount as i64, cut, line).map_err(|w| format!("REFUSED: {w}"))?;
     let script = script_in(a, &l.lib, "KpfBiStateOption", &mut node, net)?;
@@ -757,8 +787,8 @@ fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if t0 < 0 || t0 % 100 != 0 {
         return Err("give --t0 DAA, a time of the members' grid (a multiple of 100)".into());
     }
-    let x = stated_price(a, &p, &mut node, net)?;
-    let prices = vec![x; p.legs.len()];
+    let prices = leg_prices(a, &p, t0, &mut node, net)?;
+    let x = prices[0];
     let held = l.f.amount as i64;
     let s = if kind == KIND_CLOSE {
         p.close(side, &prices, t0, held)
@@ -775,7 +805,8 @@ fn state_cmd(a: &Args, kind: i64) -> R<()> {
     }
     let b = ob::option_stated(&l.lib, &olive(&l, p.clone()), &script, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     if os::is_step(s.st.kind, &s.tk) {
-        println!("a step of side {}: {} units cut at {} KAS (the least that restores it), the fee {} KAS", word(side), s.tk.cut() as f64 / p.legs[0].scale as f64, fmt_kas(x as i128), fmt_kas(s.tk.amount as i128));
+        let k = s.tk.cut_k().max(1) as usize;
+        println!("a step of side {}: {} units of leg {k} cut at {} KAS (the least that restores it), the fee {} KAS", word(side), s.tk.cut() as f64 / p.legs[k - 1].scale as f64, fmt_kas(x as i128), fmt_kas(s.tk.amount as i128));
     } else {
         let pays: Vec<String> = s.st.outs.list().iter().map(|o| format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, net))).collect();
         println!("{} at {} KAS: {}", if kind == KIND_CLOSE { "the close" } else { "the whole liquidation" }, fmt_kas(x as i128), pays.join(", "));
@@ -834,11 +865,12 @@ fn answer_cmd(a: &Args) -> R<()> {
     let n = on.legs.len() as i64;
     let mut extra: Vec<OMade> = vec![];
     let (b, right, name) = if at == 0 {
-        let name = if st.kind == KIND_WITHDRAW || os::is_step(st.kind, &tk) { "KpfBiAnswerWithdrawOption" } else { "KpfBiAnswerCloseOption" };
+        // (Of two rows or more, the ends of several legs beside their companion: step O2.)
+        let (name, risk_name) = ob::end_names(st.kind, &tk);
         let s = script_in(a, &l.lib, name, &mut node, net)?;
-        let risk = crate::bilateral_cmds::script_in_as(a, &l.lib, "KpfBiRiskOption", "risk-script", &mut node, net)?;
+        let risk = crate::bilateral_cmds::script_in_as(a, &l.lib, risk_name, "risk-script", &mut node, net)?;
         let (b, r) = ob::option_answer_end(&l.lib, &obj, &on, &tk, &s, &risk, fk, p, None, None).map_err(e)?;
-        extra.push(OMade::Script(2, "KpfBiRiskOption"));
+        extra.push(OMade::Script(2, risk_name));
         (b, r, name)
     } else if at % 2 == 1 && at <= 2 * n {
         let i = ((at + 1) / 2) as usize;
@@ -1003,4 +1035,119 @@ mod tests {
         assert_eq!(lock_wait(31_000, 31_000), None);
         assert_eq!(lock_wait(30_900, 31_000), None);
     }
+}
+
+// ---------------------------------------------------------------- merges (O2)
+
+/// One position a merge is shown: a position of options (its file's `option`), or a futures position of both margins (a
+/// bilateral position's file, its legs read as the merge reads them: `OptionBilateral::of_futures`), with its landing.
+struct MergeSide {
+    lib: [u8; 32],
+    live: OLive<OptionBilateral>,
+    marked: bool,
+}
+
+fn shown(x: &MergeSide) -> kpf_protocol::option_legs::MergeIn<'_> {
+    kpf_protocol::option_legs::MergeIn { pos: &x.live.s, marked: x.marked, held: x.live.value as i64, landed: x.live.daa as i64 }
+}
+
+fn merge_side(path: &str, node: &mut N, net: Network) -> R<MergeSide> {
+    let v = read_json(path)?;
+    if v.get("option").is_some() {
+        let l = oload(path, node, net)?;
+        let OptionObj::Position(p) = l.obj.clone() else { return Err(format!("{path} is an {}, not a position", l.obj.kind())) };
+        let daa = l.f.known_daa()?;
+        return Ok(MergeSide { lib: l.lib, live: OLive { daa, ..olive(&l, p) }, marked: true });
+    }
+    let l = load(path, node, net)?;
+    let BilateralObj::Position(x) = l.obj.clone() else { return Err(format!("{path} is an {}, not a position", l.obj.kind())) };
+    let p = OptionBilateral::of_futures(&x).map_err(|w| format!("REFUSED: {path}: {w}"))?;
+    let daa = l.f.known_daa()?;
+    Ok(MergeSide { lib: l.lib, live: OLive { daa, ..live(&l, p) }, marked: false })
+}
+
+/// `position merge --position FILE --with FILE` where either is a position of options (step O2, docs/DESIGN-OPTIONS.md
+/// 3.4): `KpfBiMergeOption` makes one position of options of the two, of the same two keys and terms, at the first's
+/// object: the first's legs and then the second's (turned where its keys stand the other way round), the margins and the
+/// bases summed, the counter margins summed (by one key, `--alone`, or by nobody) or each the greater of the two
+/// (`--both`, both keys). Five legs at the most (decision 58). A futures leg beside options is of the options' committee:
+/// a futures position of a book that moved is closed and entered again on the new book (decision 57).
+fn merge_cmd(a: &Args) -> R<()> {
+    use kpf_protocol::bilateral::By;
+    let net = opts(a, &["position", "with", "both", "alone", "script"])?;
+    let mut node = connect(a)?;
+    let x1 = merge_side(a.need("position")?, &mut node, net)?;
+    let x2 = merge_side(a.need("with")?, &mut node, net)?;
+    if x1.lib != x2.lib || x1.live.id != x2.live.id {
+        return Err("REFUSED: the two positions are not of one library and one registry".into());
+    }
+    let legs: Vec<&kpf_protocol::options::Leg> = x1.live.s.legs.iter().chain(x2.live.s.legs.iter()).collect();
+    let committees: Vec<[u8; 32]> = legs.iter().filter(|l| l.is_option()).map(|l| l.committee).collect();
+    if let Some(l) = legs.iter().find(|l| !l.is_option() && !committees.contains(&l.committee)) {
+        return Err(format!("REFUSED: a futures leg of the committee {}… beside options of another committee: R nets a leg with the options of its market and committee alone, and a futures market options stand on has its book on the committee that writes day tables (`market create --from`, docs/DESIGN-OPTIONS.md 10; decision 57). Close that position and enter again on the new book. Nothing is sent", &to_hex(&l.committee)[..16]));
+    }
+    let script = script_in(a, &x1.lib, "KpfBiMergeOption", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (ka, kb) = (x1.live.s.x.a_key, x1.live.s.x.b_key);
+    let by = if a.has("both") {
+        if !(keys.has(&ka) && keys.has(&kb)) {
+            return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key)".into());
+        }
+        By::Both
+    } else if a.has("alone") {
+        if keys.has(&ka) {
+            By::A
+        } else if keys.has(&kb) {
+            By::B
+        } else {
+            return Err("REFUSED: --alone signs with your side's key of the first position: give it (--key FILE)".into());
+        }
+    } else {
+        By::Nobody
+    };
+    if let Some(why) = kpf_protocol::option_legs::merge_refusal(&shown(&x1), &shown(&x2), i64::MAX, by) {
+        let hint = if by == By::Nobody && why.contains("odd") { " (--alone signs with your key where your own time is nothing or even in both; --both with both keys)" } else { "" };
+        return Err(format!("REFUSED: {why}{hint}. Nothing is sent"));
+    }
+    let lib = x1.lib;
+    let (b, one) = ob::option_merge_tx(&lib, &ob::Merged { live: &x1.live, marked: x1.marked }, &ob::Merged { live: &x2.live, marked: x2.marked }, &script, by, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    let words: Vec<String> = one
+        .legs
+        .iter()
+        .map(|g| {
+            if g.is_option() {
+                format!("a {} of {} units at K {} KAS {} by side {}", if g.is_call() { "call" } else { "put" }, g.size as f64 / g.scale as f64, fmt_kas(g.strike() as i128), "held", word(g.holder()))
+            } else {
+                format!("futures of {} units, side A {} at {} KAS", g.size as f64 / g.scale as f64, if g.dir == LONG { "long" } else { "short" }, fmt_kas(g.entry as i128))
+            }
+        })
+        .collect();
+    println!("one position of options of {} legs: {}", one.legs.len(), words.join("; "));
+    println!("A {} KAS, B {} KAS; the counter margins {} KAS (B keeps) and {} KAS (A keeps), {}; the base of every bond {} KAS ({} KAS a statement); {}", fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128), fmt_kas(one.x.a_counter_margin as i128), fmt_kas(one.x.b_counter_margin as i128), if by == By::Both { "each the greater of the two (both sign)" } else { "summed" }, fmt_kas(one.base as i128), fmt_kas(one.bond_of(1).max(one.bond_of(2)) as i128), by.word());
+    println!("R nets the legs of one market and committee: each side is asked the worse of its losses over the move, every leg at the same two prices (docs/DESIGN-OPTIONS.md 2.6). A step of one side may cut an option the other holds against its futures: that side is paid the cut options' worth exercised and may then be asked more (S12)");
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position merge", &sg, net, &mut node, &lib, &[OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")]).map(|_| ())
+}
+
+/// `position drop --position FILE --leg K --day-note N.json` (step O2; docs/DESIGN-OPTIONS.md 8.1, 5; decision 59): leg
+/// K of a position of options, an option entered again at the price of its day note, leaves it, by anyone
+/// (`KpfBiMergeOption.drop`, the note spent beside it by its own `read`). Refused where the option was not entered again
+/// at its note's price (settle it first: `position withdraw --amount 0` at the day note's price), where the leg is a
+/// futures leg, or where it is the position's last.
+fn drop_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["position", "leg", "day-note", "script"])?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    let k = int_or(a, "leg", 0)?;
+    if k < 1 {
+        return Err(format!("--leg is 1 to {}", p.legs.len()));
+    }
+    let note = crate::ccmds::day_note_of(a.need("day-note")?, &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiMergeOption", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let live = OLive { daa: l.f.known_daa()?, ..olive(&l, p.clone()) };
+    let (b, one) = ob::option_drop_tx(&l.lib, &live, &script, k as usize, &note, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    println!("leg {k}, an option ended and entered again at its day note's price {} KAS, leaves the position: {} leg(s) left, the margins as they were (A {} KAS, B {} KAS)", fmt_kas(note.s.price as i128), one.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position drop", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")]).map(|_| ())
 }

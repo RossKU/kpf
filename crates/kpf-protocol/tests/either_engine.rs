@@ -1043,12 +1043,13 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 74, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\")");
+    assert_eq!(names.len(), 78, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\")");
     assert_eq!(&names[56..61], kpf_protocol::token_artifacts::TOKEN, "the five after the 56");
     assert_eq!(&names[61..64], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
     assert_eq!(&names[64..66], kpf_protocol::token_artifacts::TOKEN_WITHDRAW, "the two after them");
     assert_eq!(&names[66..67], kpf_protocol::token_artifacts::TOKEN_HAND, "the hand-over after them");
-    assert_eq!(&names[67..], kpf_protocol::option_artifacts::OPTION, "the seven of options last");
+    assert_eq!(&names[67..74], kpf_protocol::option_artifacts::OPTION, "the seven of options after them");
+    assert_eq!(&names[74..], kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 last");
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1059,14 +1060,29 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 84, "the change, 74 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 88, "the change, 78 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
     assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made) && tb::lib_has_legs(&made) && tb::lib_has_token(&made) && tb::lib_has_token_behind(&made) && tb::lib_has_token_withdraw(&made) && tb::lib_has_token_hand(&made));
-    let option = |n: &&str| kpf_protocol::option_artifacts::OPTION.contains(n);
+    let option = |n: &&str| kpf_protocol::option_artifacts::OPTION.contains(n) || kpf_protocol::option_artifacts::OPTION_LEGS.contains(n);
     let token = |n: &&str| kpf_protocol::token_artifacts::TOKEN.contains(n) || kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n) || kpf_protocol::token_artifacts::TOKEN_HAND.contains(n) || option(n);
-    assert!(tb::lib_has_option(&made));
+    assert!(tb::lib_has_option(&made) && tb::lib_has_option_legs(&made));
+    // A library of the 74 written before O2 is read; it merges no position of options. Some of the four and not all, or
+    // the four without the seven: refused.
+    let o2 = |n: &&str| kpf_protocol::option_artifacts::OPTION_LEGS.contains(n);
+    let b74: Vec<&str> = names.iter().copied().filter(|n| !o2(n)).collect();
+    assert_eq!(b74.len(), 74);
+    let (_, g74) = lib_pins(&b74, 28, 11);
+    assert!(tb::bilateral_lib_check(&g74).is_ok(), "a library of 74 is read");
+    let made74 = tb::bilateral_lib_scripts(&g74, 0);
+    assert!(tb::lib_has_option(&made74) && !tb::lib_has_option_legs(&made74));
+    let b77: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiRiskOptionLegs").collect();
+    let (_, g77) = lib_pins(&b77, 28, 11);
+    assert!(tb::bilateral_lib_check(&g77).is_err(), "a library with three of the four is refused");
+    let b71: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::option_artifacts::OPTION.contains(n)).collect();
+    let (_, g71) = lib_pins(&b71, 28, 11);
+    assert!(tb::bilateral_lib_check(&g71).is_err(), "a library with the four and not the seven is refused");
     // A library of the 67 written before O1 is read; it holds no option position. Some of the seven and not all, or the
     // seven without the eleven of token collateral: refused.
     let b67: Vec<&str> = names.iter().copied().filter(|n| !option(n)).collect();
@@ -1155,7 +1171,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     // 5.87 and 6 KAS for the 56 before token collateral; 5.78 for the 55 before build LEGS; 7 for the 60 of three books;
     // 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 8 * KAS as u64, "(74 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.47 KAS: 8 KAS a copy");
+    assert_eq!(least, 8 * KAS as u64, "(78 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.82 KAS: 8 KAS a copy (7.47 for the 74 before O2)");
     let ((_, _, _, size, storage, _), _) = lib_pins(&names, 28, 8);
     println!("at the least copy, 8 KAS: {size} bytes, storage mass {storage} of 500,000");
     assert_eq!((size, storage), LIB_GENESIS_AT_LEAST);
@@ -1341,15 +1357,17 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // registry (2f08669a); the least
 // copy stays 7 KAS (6.84); the first 28 do not. The seven of options (O1) moved all 74's hash (3f405bb2), the genesis
 // (eee091d9) to 84 outputs, 7,487 bytes and 301,792 grams at 11 KAS, and the registry (d7783e29); the least copy is 8 KAS
-// (7.47); the first 28 do not.)
+// (7.47); the first 28 do not. The four of O2 move all 78's hash (3d87408d), the genesis (6b9e766e) to 88 outputs, 7,835
+// bytes and 316,336 grams at 11 KAS, and the registry (a207d683); the least copy stays 8 KAS (7.82); the first 28 do
+// not.)
 const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "3f405bb21dbb5046d633907ee4009e640fa280be2ae727ee5c7a022f6a28f378";
-const LIB_GENESIS: &str = "eee091d94b6268719bada6ad90c675421d725a77d61b638fd2a2bffbc83b2aa1";
-const LIB_GENESIS_SIZE: u64 = 7_487;
-const LIB_GENESIS_STORAGE: u64 = 301_792;
-const REGISTRY_GENESIS: &str = "d7783e29f907b9b16897e8a31fd36f16be2baac336397daa5821f5e7d20d7091";
+const LIB_60: &str = "3d87408d4c95615954d73ed67c2e31232c675780cfe594faab7825934cf4ed40";
+const LIB_GENESIS: &str = "6b9e766eab2afdea8cb6af4b930923e314f9f183d915e042ae7f882705f639c5";
+const LIB_GENESIS_SIZE: u64 = 7_835;
+const LIB_GENESIS_STORAGE: u64 = 316_336;
+const REGISTRY_GENESIS: &str = "a207d683efc78a679569d705c71b46913c9f8f467bef2ae33967f8163560c082";
 /// The genesis at the tool's least copy, 8 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_487, 415_002);
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_835, 435_002);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

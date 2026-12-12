@@ -230,7 +230,7 @@ fn an_option_from_its_order_to_its_day() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(said.contains("74 scripts") && said.contains("8 KAS a copy") && said.contains("KpfBiRiskOption"), "{said}");
+    assert!(said.contains("78 scripts") && said.contains("8 KAS a copy") && said.contains("KpfBiRiskOption"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
     anchors.sort();
@@ -353,6 +353,67 @@ fn an_option_from_its_order_to_its_day() {
     let f = h.p("fund-z.json");
     std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0003u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
     assert!(h.fail(&["order", "place", "--series", &os, "--market", &old, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &script("KpfOrderPlace"), "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
+}
+
+/// Before O2, the migration (docs/DESIGN-OPTIONS.md 10; review R2, N4; decision 56): a futures market of a committee
+/// that writes no day tables gets its book on the new committee (`market create --from`): the same feed, parameters
+/// and index, a new id; the old file marked. `order place`, `buy` and `sell` on the old book are refused, the new book
+/// takes them; `book --market OLD` lists the new book. Refused: a second move, a move to the same committee or to one
+/// that writes no day tables, a parameter beside --from, a feed not the old one's.
+#[test]
+fn a_futures_market_moves_its_book_to_the_new_committee() {
+    let h = H::new("migrate");
+    let old = h.market();
+    let mut ov = read(&old);
+    ov["index"] = json!(1_000_000_000i64);
+    std::fs::write(&old, serde_json::to_string_pretty(&ov).unwrap()).unwrap();
+    let funder = h.p("funder.key.json");
+    let fund = h.p("fund-days.json");
+    std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x6c_0001u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    let newc = h.p("new-committee.json");
+    h.ok(&["committee", "create", "--days", "--daa", "30000", "--out", &newc, "--funder", &funder, "--funding", &fund, "--out-dir", &h.p("out-days")]);
+    let feed = h.p("m.feed.txt");
+    // Refused: a parameter beside --from; the old committee itself; a committee that writes no day tables; another feed.
+    assert!(h.fail(&["market", "create", "--from", &old, "--committee", &newc, "--scale", "100", "--out", &h.p("x.json")]).contains("--from keeps the old market's terms whole"));
+    assert!(h.fail(&["market", "create", "--from", &old, "--committee", &h.p("committee.json"), "--out", &h.p("x.json")]).contains("the old market's own committee"));
+    let other = h.p("other-committee.json");
+    let fund2 = h.p("fund-other.json");
+    std::fs::write(&fund2, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x6c_0002u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    h.ok(&["committee", "create", "--daa", "31000", "--out", &other, "--funder", &funder, "--funding", &fund2, "--out-dir", &h.p("out-other")]);
+    assert!(h.fail(&["market", "create", "--from", &old, "--committee", &other, "--out", &h.p("x.json")]).contains("writes no day tables"));
+    let bad_feed = h.p("bad.feed.txt");
+    std::fs::write(&bad_feed, "another feed\n").unwrap();
+    assert!(h.fail(&["market", "create", "--from", &old, "--committee", &newc, "--feed", &bad_feed, "--out", &h.p("x.json")]).contains("not the feed definition the old market hashes"));
+    // The move.
+    let new = h.p("new.market.json");
+    let said = h.ok(&["market", "create", "--from", &old, "--committee", &newc, "--feed", &feed, "--out", &new]);
+    assert!(said.contains("moved from") && said.contains("its book takes no new order from now") && said.contains("No position is moved"), "{said}");
+    let (o, n) = (read(&old), read(&new));
+    assert_ne!(o["id"], n["id"]);
+    assert_eq!((o["pair"].clone(), o["feedHash"].clone(), o["index"].clone()), (n["pair"].clone(), n["feedHash"].clone(), n["index"].clone()));
+    assert_eq!(n["committee"]["params"]["days"], json!(true));
+    assert_eq!((o["movedTo"]["id"].clone(), n["movedFrom"]["id"].clone()), (n["id"].clone(), o["id"].clone()));
+    h.ok(&["market", "check", "--market", &old]);
+    h.ok(&["market", "check", "--market", &new]);
+    assert!(h.fail(&["market", "create", "--from", &old, "--committee", &newc, "--out", &h.p("y.json")]).contains("moved already"));
+    // The old book takes no new order; the new one does.
+    let key = h.p("a.key.json");
+    h.ok(&["key", "create", "--out", &key]);
+    let order = |m: &str| -> Vec<String> { ["order", "place", "--market", m, "--direction", "long", "--units", "1", "--price", "10", "--margin", "1", "--expiry", "99000", "--funder", &key, "--funding", &fund].iter().map(|s| s.to_string()).collect() };
+    let v = order(&old);
+    let said = h.fail(&v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("REFUSED: the book of") && said.contains("moved to") && said.contains("Its positions are not moved"), "{said}");
+    let v = order(&new);
+    let said = h.fail(&v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(!said.contains("moved to"), "the new book takes the order (refused later for want of a library): {said}");
+    let dir = h.p("book");
+    std::fs::create_dir_all(&dir).unwrap();
+    for buy in ["buy", "sell"] {
+        let said = h.fail(&[buy, "--market", &old, "--dir", &dir, "--units", "1", "--price", "10", "--margin", "1"]);
+        assert!(said.contains("REFUSED: the book of") && said.contains("moved to"), "{said}");
+    }
+    let shown = h.ok(&["book", "--market", &old, "--dir", &dir]);
+    assert!(shown.contains("moved to") && shown.contains("the new book is listed"), "{shown}");
 }
 
 fn read(f: &str) -> Value {

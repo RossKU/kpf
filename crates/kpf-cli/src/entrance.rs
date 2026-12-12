@@ -293,6 +293,17 @@ pub fn book_cmd(a: &Args) -> R<()> {
     if !["any", "bilateral"].contains(&form) {
         return Err(format!("--form is any or bilateral, not `{form}`"));
     }
+    // (Decision 56 of docs/DESIGN-OPTIONS.md: a market whose book moved lists the new book; its own takes no new order.)
+    if let Some(m) = crate::ccmds::book_moved(a.need("market")?)? {
+        let old = a.need("market")?.to_string();
+        if !std::path::Path::new(&m.file).exists() {
+            return Err(format!("the book of {old} moved to {} (market {}), a file not found here: give `book --market` the new market's file", m.file, kpf_protocol::error::to_hex(&m.id)));
+        }
+        println!("the book of {old} moved to {} (market {}, committee {}): it takes no new order, and the new book is listed (the old book's orders may be cancelled; its positions are not moved)", m.file, kpf_protocol::error::to_hex(&m.id), kpf_protocol::error::to_hex(&m.committee));
+        let mut b = a.clone();
+        b.set("market", &m.file);
+        return book_cmd(&b);
+    }
     let index = crate::reserve_cmds::index_of(a)?;
     let scale = crate::ccmds::market_parts(a.need("market")?)?.3;
     let (mut rows, mut aside): (Vec<BookRow>, Vec<String>) = (vec![], vec![]);

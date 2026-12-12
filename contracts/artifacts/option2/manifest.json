@@ -1,0 +1,35 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfBiAnswerCloseOptionLegs": {
+      "artifact": "KpfBiAnswerCloseOptionLegs.json",
+      "artifact_sha256": "4e76dba4b2ae070bf5c791d4583a230483865df392767176a2eda85189d04ab0",
+      "script_len": 2671,
+      "source": "contracts/KpfBiAnswerCloseOptionLegs.sil",
+      "source_sha256": "fbc90b899b57bed22e23d030cdb2366678686ae5d05a1fac8daa7838218fd8e7"
+    },
+    "KpfBiAnswerWithdrawOptionLegs": {
+      "artifact": "KpfBiAnswerWithdrawOptionLegs.json",
+      "artifact_sha256": "63362363a42e9886cf426b65acad38f78ed517c38d89891290c72e24e81968c5",
+      "script_len": 4159,
+      "source": "contracts/KpfBiAnswerWithdrawOption.sil",
+      "source_sha256": "ba39073183d99a40631fa8405c506839003db32f54737e3bfb022ab660e39597"
+    },
+    "KpfBiMergeOption": {
+      "artifact": "KpfBiMergeOption.json",
+      "artifact_sha256": "26c78a6ad35c57da518c4fbda6a0121bd21a7ca442e9ecad52c712512484be75",
+      "script_len": 5819,
+      "source": "contracts/KpfBiMergeOption.sil",
+      "source_sha256": "e4acec446124fdb128a4582875613db4f8c41297cc7e6d9269a162120c434a25"
+    },
+    "KpfBiRiskOptionLegs": {
+      "artifact": "KpfBiRiskOptionLegs.json",
+      "artifact_sha256": "7a7cba3b16d644edc4f79597b7a5d0098f16bd6aa9384dce32705236dcaeca52",
+      "script_len": 71871,
+      "source": "contracts/KpfBiRiskOptionLegs.sil",
+      "source_sha256": "8f80a3069ce7646e866f70e2383ec9a942934ca7f0eaa1dac3cd9cbba7d1ca50"
+    }
+  },
+  "format": "kpf-artifacts/option2-1",
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write"
+}

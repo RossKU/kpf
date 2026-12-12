@@ -4,8 +4,9 @@
 //! `KpfBiAnswerWithdrawOption` and `KpfBiAnswerCloseOption`, each as the script computes it; then the tool's statements,
 //! each refused where its own end would answer it wrong.
 //!
-//! The companion takes a position of one leg, as the match writes it (O1 joins no two positions: merges are O2's), so
-//! R is of one leg here; `options::risk` is the model of R over several legs, and the tests hold this to it.
+//! `KpfBiRiskOption` takes a position of one leg, as the match writes it; a position of several legs, which a merge
+//! writes (step O2), is answered beside `KpfBiRiskOptionLegs` (`option_legs`). `options::risk` is the model of R over
+//! several legs, and the tests hold both to it.
 
 use crate::bilateral::{two_bond, NOTE_MIN, PAY_MIN, PART_LEAST};
 use crate::committee::blake2b;
@@ -283,8 +284,12 @@ pub fn corner(m: i64, num: i64, den: i64) -> i64 {
 }
 
 /// `KpfBiRiskOption`'s head of a statement of `kind` at `t0` saying `said` on `on`, the position as the statement binds
-/// it (one leg, or none with no row). `None` where the companion refuses (more than one row, a side that is neither).
+/// it (one leg, or none with no row); of two rows or more, `KpfBiRiskOptionLegs`'s (`option_legs::risk_head_legs`, step
+/// O2). `None` where the companion refuses (a side that is neither, a row not a leg's).
 pub fn risk_head(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<RiskHead> {
+    if said.len() > 228 {
+        return crate::option_legs::risk_head_legs(on, kind, t0, said);
+    }
     if said.len() != 116 && said.len() != 228 {
         return None;
     }
@@ -548,7 +553,7 @@ pub fn close_end(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_key: 
         let other = if side == SIDE_A { x.b_key } else { x.a_key };
         let whole = rate_down(wk, x.t.liq_fee_bps);
         fee = whole.min(mine);
-        if other != *stater_key || mine >= hd.lsq || (whole > FEE_MIN && (n != 1 || hd.found != 0)) {
+        if other != *stater_key || mine >= hd.lsq || (whole > FEE_MIN && hd.found != 0) {
             return None;
         }
     } else if mine < hd.lsn && pot - mine >= hd.loq {
@@ -775,7 +780,7 @@ impl OptionBilateral {
                 return no("a part cuts at least the tolerance's share of the greater notional and a piece worth 0.2 KAS (review IR19-3)");
             }
         }
-        let hd = risk_head(&bound, KIND_WITHDRAW, t0, &tk.said()).ok_or_else(|| Error::Invalid("the companion takes a position of one leg (O1)".into()))?;
+        let hd = risk_head(&bound, KIND_WITHDRAW, t0, &tk.said()).ok_or_else(|| Error::Invalid("no companion takes the position: one leg, or two to five (decision 58 of docs/DESIGN-OPTIONS.md)".into()))?;
         let Some((outs, after)) = withdraw_end(&bound, KIND_WITHDRAW, t0, &tk, &key, held, &hd, ln) else {
             return no(format!("its end would answer it wrong: the side keeps its floor (its line {} at the line's rate, what it wrote {}, the ask) and neither side may be below its line", hd.lsn, hd.ws));
         };
@@ -818,7 +823,7 @@ impl OptionBilateral {
         let skip = if n == 1 { 1 } else { 0 };
         let rows = self.trace(a, t0, skip, (0, 0), None);
         let mut tk = PosWithdraw { side, amount: 0, rows, skip, leave: if n == 1 { Some(leave_of(&self.legs[0])) } else { None } };
-        let hd = risk_head(&bound, kind, t0, &tk.said()).ok_or_else(|| Error::Invalid("the companion takes a position of one leg (O1)".into()))?;
+        let hd = risk_head(&bound, kind, t0, &tk.said()).ok_or_else(|| Error::Invalid("no companion takes the position: one leg, or two to five (decision 58 of docs/DESIGN-OPTIONS.md)".into()))?;
         if kind == KIND_LIQUIDATE {
             let row = tk.rows.last().copied().unwrap_or(Row::ZERO);
             let pot = self.pot();
@@ -905,7 +910,10 @@ impl OptionBilateral {
     /// What the other side's tool states on `side` below its line at the prices `a` of `t0`: a step where one restores,
     /// else the whole liquidation. `Ok(None)` where the side is not below its line.
     pub fn liq_or_step(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<Option<Stated>> {
-        if let Ok(s) = self.step(side, 1, a, t0, held) {
+        // (Of several legs, the step of the leg whose least cut is worth least: its fee and what leaves are least.
+        // Decision 61 of docs/DESIGN-OPTIONS.md.)
+        let steps: Vec<Stated> = (1..=self.legs.len() as i64).filter_map(|k| self.step(side, k, a, t0, held).ok()).collect();
+        if let Some(s) = steps.into_iter().min_by_key(|s| s.tk.cut_worth()) {
             return Ok(Some(s));
         }
         match self.liquidate(side, a, t0, held) {
