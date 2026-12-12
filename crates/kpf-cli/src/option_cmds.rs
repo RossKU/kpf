@@ -58,6 +58,10 @@ series a book of its own; a position of both margins with one option leg, its ri
   statement answer --statement FILE [--day-note N.json] [--risk-script FILE]   of an option statement: a row, a price
                    at or after the day by the day note, or the end beside the companion (its copy --risk-script); `statement dispute`, `statement apply` and
                    `statement void` take an option statement's file as any; `show --object FILE` shows an option object
+  executor run     --dir DIR --keys KEY ...   the loop keeps the option files of DIR: a statement judged (its end by R,
+                   its rows by the day's rules, an ended price at a day note of DIR), disputed, answered, applied or
+                   voided; with --jobs liquidate the other side liquidated by R before the day (a step where one
+                   restores); with keep and the side's --key, the position closed at its day at a day note's price
 ";
 
 const ON_POSITION: [&str; 9] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net"];
