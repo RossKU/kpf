@@ -31,7 +31,7 @@ use kpf_protocol::committee::DayNote;
 use kpf_protocol::cross::XTerms;
 use kpf_protocol::either_build as eb;
 use kpf_protocol::option_build::{self as ob, OptionPriceSource};
-use kpf_protocol::option_stmt::{self as os, close_end, close_outs, risk_head, withdraw_end, RiskHead, Stated, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
+use kpf_protocol::option_stmt::{self as os, close_end, close_outs, risk_head, withdraw_end, RiskHead, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
 use kpf_protocol::options::{next_day_of, option_match, OptionBilateral, Series, CALL, DAY_DAA};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::thin::{Pointed, PosWithdraw, Statement};
