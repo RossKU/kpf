@@ -7,6 +7,11 @@
 //! offline unless `--node`, nothing sent without `--submit`, every transaction verified in the script engine first, on
 //! testnet-10 alone.
 //!
+//! After live run 44 (docs/LIVE-44.md, its first, seventh and eighth findings): a writer's order held to its line R at a
+//! price of the market given to it (`writer_at`); a statement's time chosen from the node's DAA score (`--next-grid` in
+//! place of `--t0`, `next_grid`) and a lock time close ahead waited for before it is sent (`wait_lock`); an order of a
+//! series' book cancelled by its owner's key or refunded from its expiry (`order cancel`, `order refund`).
+//!
 //! The file of an option object is an object's file with its state under `option` (`OptionObj::encode`), its kind and its
 //! library; an order of a series' book is a bilateral order's file with its series' 228 bytes under `series`.
 
@@ -20,6 +25,7 @@ use kpf_protocol::network::{p2pk_address, Network};
 use kpf_protocol::option_build as ob;
 use kpf_protocol::option_stmt::{self as os, OptionObj, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
 use kpf_protocol::options::{OptionBilateral, Series, HOLDER_CAP_BPS};
+use kpf_protocol::thin::GRID;
 use kpf_protocol::oracle_build::{OLive, OSigned};
 use kpf_protocol::thin::PosWithdraw;
 use kpf_protocol::thin_artifacts as pinned;
@@ -39,22 +45,35 @@ Options (docs/DESIGN-OPTIONS.md, step O1: European options settled in KAS at the
 series a book of its own; a position of both margins with one option leg, its risk number R computed by a companion)
   order place      --series S.json --market M.json --direction long|short --units N --price KAS --margin KAS
                    --expiry DAA [--margin-cap-bps 1500] [--counter-margin-bps N] [--anchor FILE | --lib GENESIS-tx.json
-                   --registry REGISTRY-tx.json]   an order of the series' book: long the holder (its premium out of its
-                   margin at the match), short the writer; its expiry before the series' day less a statement's life; no fee
+                   --registry REGISTRY-tx.json] [--price-file FILE | --feed-log FILE] [--force]   an order of the
+                   series' book: long the holder (its premium out of its margin at the match), short the writer; its
+                   expiry before the series' day less a statement's life; no fee. A writer's order is held to its line
+                   R at a price of the market (--price-file, a file of one price; --feed-log, the feed's newest
+                   reading): refused where its margin and its premium, less what the option is worth exercised there,
+                   stand below R at the liquidation's rate, the least margin that stands said (--force sends it); with
+                   no price given, a WARNING that its margin is not held to R (the match reads no price)
   order match      --series S.json --long FILE --short FILE [--units N]   two orders of the series matched: the
                    premium moves to the writer's margin at once; an option position of 183 bytes, its fixed part marked
+  order cancel | order refund --order FILE [--series S.json --market M.json]   an order of a series' book taken off
+                   by its owner's key, all it holds back to it (`order refund`: by anyone from its expiry, as any order
+                   that names no reserve); --series where the order's file keeps none, --market held to its terms
   buy | sell       --series S.json --market M.json --dir DIR --units N --price KAS --margin KAS --expiry DAA
-                   [--anchor FILE] [--match-script FILE]   an order placed and matched with the best order of the other
-                   way in DIR that crosses it
+                   [--anchor FILE] [--match-script FILE] [--price-file FILE | --feed-log FILE] [--force]   an order
+                   placed and matched with the best order of the other way in DIR that crosses it; a `sell` (the
+                   writer's) held to R at the price given, as `order place --direction short`
   book             --series S.json --dir DIR   the orders of the series' book in DIR, best first
-  position withdraw --position P.json --side a|b [--amount KAS] [--units U] --price KAS --t0 DAA
+  position withdraw --position P.json --side a|b [--amount KAS] [--units U] --price KAS (--t0 DAA | --next-grid)
                    [--line worthless|exercised]   a withdrawal of an option position: every leg entered again at its
                    price, the gain moved; the floor the greatest of R, W and the ask; the holder's own writes its line;
                    --units a part (of an option, from its day)
-  position close   --position P.json --side a|b (--price KAS | --day-note N.json) --t0 DAA   the side's close, at or
-                   after the option's day (before it the side sells its side, or both sign a close)
-  position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) --t0 DAA   by the other side's
-                   key: the least step that restores the side, else the whole
+  position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
+                   close, at or after the option's day (before it the side sells its side, or both sign a close)
+  position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
+                   other side's key: the least step that restores the side, else the whole
+  (--next-grid, with --node URL and in place of --t0, of an option position: the statement's time chosen from the
+    node's DAA score, the present grid time where it leaves 50 DAA or more of the max delay, else the next, no earlier
+    than the stater's own time; no feed's log, the price --price or the day note's. The command then waits for its
+    lock time and sends. A lock time 120 DAA or less ahead of the node, of --t0 too, is waited for, not refused)
   statement answer --statement FILE [--day-note N.json] [--risk-script FILE]   of an option statement: a row, a price
                    at or after the day by the day note, or the end beside the companion (its copy --risk-script); `statement dispute`, `statement apply` and
                    `statement void` take an option statement's file as any; `show --object FILE` shows an option object
@@ -75,6 +94,16 @@ fn is_option_file(a: &Args, flag: &str) -> bool {
     a.get(flag).and_then(|p| read_json(p).ok()).is_some_and(|v| v.get("option").is_some())
 }
 
+/// Whether `--position` is the file of an option position (`next_grid::run` gives its `--next-grid` to `next_grid`).
+pub(crate) fn of_option_position(a: &Args) -> bool {
+    is_option_file(a, "position")
+}
+
+/// Whether `--order` is the file of an order of a series' book (`order place --series` keeps its series beside it).
+fn is_series_order(a: &Args) -> bool {
+    a.get("order").and_then(|p| read_json(p).ok()).is_some_and(|v| v.get("series").is_some())
+}
+
 /// The option family's answer to `cmd`: `None` where it is not one of its own (a series' flag) nor given an option
 /// object's file.
 pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
@@ -83,6 +112,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "order match" if a.has("series") => return Some(match_cmd(a)),
         "buy" | "sell" if a.has("series") => return Some(trade_cmd(a, cmd == "buy")),
         "book" if a.has("series") => return Some(book_cmd(a)),
+        "order cancel" | "order refund" if a.has("series") || is_series_order(a) => return Some(cancel_cmd(a, cmd == "order cancel")),
         _ => {}
     }
     if crate::args::FLAG_CHECK.with(|c| c.get()) {
@@ -210,12 +240,41 @@ pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMa
     Ok(paths)
 }
 
+/// How far ahead of the node's DAA score a transaction's lock may be for the tool to wait for it before it sends, DAA:
+/// the next grid time from any moment (a step of 100, and the one DAA after a lock time), and a little more. Further
+/// ahead it is refused, as built (`ocmds::lock_verdict`).
+pub(crate) const LOCK_WAIT_DAA: u64 = 120;
+
+/// The DAA to wait for a transaction usable from `from` at the node's `now` before it is sent: none where it is usable
+/// now, or where it is more than `LOCK_WAIT_DAA` ahead (refused then, said).
+pub(crate) fn lock_wait(from: u64, now: u64) -> Option<u64> {
+    (from > now && from - now <= LOCK_WAIT_DAA).then(|| from - now)
+}
+
+/// With `--submit` and a node, waits for the lock of `sg` (its lock time, a statement's `t0`; an input's age) where it is
+/// `LOCK_WAIT_DAA` or less ahead (live run 44, its seventh finding: a close of a grid time two steps ahead was refused 5
+/// s before its lock time, "usable from ..."; live run 43's waited for it). Where the node does not pass it in time, the
+/// send is refused as before.
+fn wait_lock(a: &Args, sg: &OSigned, node: &mut N) -> R<()> {
+    let Some(n) = node.as_mut().filter(|_| a.has("submit")) else { return Ok(()) };
+    let Some((from, why)) = crate::ocmds::usable_from(&sg.tx, &sg.entries) else { return Ok(()) };
+    let now = n.check_network()?;
+    let Some(k) = lock_wait(from, now) else { return Ok(()) };
+    let bound = std::time::Duration::from_secs(k.div_ceil(10) + 10);
+    println!("usable from DAA {from} ({why}), {k} DAA after the node's {now} (about {:.1} s): waited for, {} s at the most, then sent", k as f64 / 10.0, bound.as_secs());
+    if let Some(d) = n.wait_daa(bound, &mut |d| d >= from)? {
+        println!("the node is at DAA {d}");
+    }
+    Ok(())
+}
+
 /// Verifies, prints and (with `--submit`) sends the signed transaction, then writes the files of what it made.
 pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[OMade]) -> R<Vec<String>> {
     if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
         return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
     }
     let submit = a.has("submit");
+    wait_lock(a, sg, node)?;
     let r = finish_signed(a, title, sg, net, node, submit);
     let mut paths = vec![];
     if !a.has("no-save") {
@@ -241,9 +300,10 @@ fn series_order_at(path: &str, node: &mut N, net: Network) -> R<(crate::bilatera
 
 /// `order place --series`: an order of a series' book, as `order place` places a market's, its template the series'
 /// hash and its payload the series (`kpf-series-1`). Refused: a fee; no expiry, or one later than the series' day less a
-/// statement's life (2.2); a series not of its market's terms. The holder's cap is 1,500 bp of N_s by default (2.4, 5).
+/// statement's life (2.2); a series not of its market's terms; a writer's order below its line at a price of the market
+/// given to it, unless `--force` (`writer_guard`). The holder's cap is 1,500 bp of N_s by default (2.4, 5).
 fn place_cmd(a: &Args) -> R<Option<String>> {
-    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only"])?;
+    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "price-file", "feed-log", "force"])?;
     let s = series_of(a)?;
     s.check().map_err(|w| format!("REFUSED: {w}"))?;
     // (S16: a series stands only on a market of a committee that writes day tables; no script tells a committee's
@@ -297,6 +357,7 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
         println!("the holder's order: its premium, {} KAS for all its units at its limit, moves to the writer's margin at the match; its cap of {} bp of N_s is the most it is held to as the base of every bond on the position (docs/DESIGN-OPTIONS.md 2.4, 5)", fmt_kas(p as i128), cap);
     } else {
         println!("the writer's order: the premium comes into its margin at the match; its margin before it holds at least what the holder asks of N_s (the maintenance's rate where it asks nothing), and it keeps the maintenance's rate of what it wrote (W) in every withdrawal until the day (docs/DESIGN-OPTIONS.md 2.4, 2.6)");
+        writer_guard(a, &s, &o)?;
     }
     println!("a {} of the series: strike {} KAS, day DAA {} (its market's hour {}); European, settled in KAS at the committee's day note of that day; no exercise before it", if s.is_call() { "call" } else { "put" }, fmt_kas(s.strike as i128), s.day, s.hour());
     let mut b = tb::bilateral_place(&lib, &anchor, &script, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -304,6 +365,83 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
     let sg = b.sign(&keys).map_err(e)?;
     let files = sent(a, "order place --series", &sg, net, &mut node, &lib, &[OMade::Order(0, o, s), OMade::Script(1, "KpfOrderPlace")])?;
     Ok(files.into_iter().next())
+}
+
+/// A writer at a price of its market (`writer_at`): side B's due there and its line R at the liquidation's rate, what the
+/// option is worth exercised there, the premium, and the least margin before the premium that stands there: R's
+/// (`least_r`), and the greater of that and the maintenance's rate of N_s that a match asks where the holder asks
+/// nothing (`least`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WriterAt {
+    pub(crate) due: i64,
+    pub(crate) line: i64,
+    pub(crate) worth: i64,
+    pub(crate) premium: i64,
+    pub(crate) least_r: i64,
+    pub(crate) least: i64,
+}
+
+/// The writer of `n` units of the series `s` at the premium `x` a unit, `margin` its share before the premium, as the
+/// position a match writes holds it at the market's price `p` before the day (live run 44, its first finding: a call
+/// written in the money at the least the match asks, the maintenance's rate of N_s, stood below its line at once and was
+/// liquidated in the loop's first round): side B of a position of the one option leg, its margin and the premium in
+/// (B's due is the same whatever A brings, `Position::due`), R at the liquidation's rate as the companion counts it
+/// (`Position::line`). Its due is its margin and premium less what the option is worth exercised at `p`, so the least
+/// margin that stands is R and that worth, less the premium.
+pub(crate) fn writer_at(s: &Series, n: i64, x: i64, margin: i64, p: i64) -> R<WriterAt> {
+    use kpf_protocol::options::{writer_least, Position, Terms};
+    let premium = i64::try_from(s.premium(n, x)).map_err(e)?;
+    let leg = s.leg(n, x);
+    let m = Position { t: Terms::of(&s.terms), legs: vec![leg], a_margin: 0, b_margin: margin + premium, a_ask: 0, b_ask: 0, base: 0 };
+    let prices = [p];
+    let line = m.line(SIDE_B, &prices, 0, m.t.liq_rate()).map_err(e)?;
+    let worth = i64::try_from(leg.exercised(p)).map_err(e)?;
+    let least_r = (line + worth - premium).max(0);
+    let least = least_r.max(writer_least(i64::try_from(s.notional(n, x)).map_err(e)?, 0, m.t.mmr_bps));
+    Ok(WriterAt { due: m.due(SIDE_B, &prices), line, worth, premium, least_r, least })
+}
+
+/// A price of the market the writer's guard reads, with what it is: `--price-file FILE` (a file of one price, as `book`
+/// reads its index) or `--feed-log FILE` (the feed's newest reading, `tools/feed --tick`); none where neither is given.
+fn market_price(a: &Args) -> R<Option<(i64, String)>> {
+    match (a.get("price-file"), a.get("feed-log")) {
+        (Some(_), Some(_)) => Err("--price-file or --feed-log: one price of the market, not both".into()),
+        (Some(f), None) => {
+            let mut pa = Args::default();
+            pa.set("price-file", f);
+            let p = crate::reserve_cmds::index_of(&pa)?.ok_or_else(|| format!("{f}: no price"))?;
+            Ok(Some((p, format!("the price of {f}"))))
+        }
+        (None, Some(f)) => {
+            let text = std::fs::read_to_string(f).map_err(|x| format!("--feed-log {f}: {x}"))?;
+            let (tick, p) = text.lines().rev().take(200).find_map(crate::next_grid::reading_of).ok_or_else(|| format!("--feed-log {f} has no reading that says a grid time (`tools/feed --tick`)"))?;
+            Ok(Some((p, format!("the feed's newest reading, of DAA {tick}"))))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+/// The writer's guard of `order place --series --direction short` and `sell --series` (`writer_at`): where a price of the
+/// market is given, refused where the writer's due there, at the premium of its own limit (a match at a better one only
+/// adds to it), is below its line, said with the least margin that stands at that price; `--force` sends it, said. With no
+/// price given, one WARNING line. The match's script reads no price and is not changed.
+fn writer_guard(a: &Args, s: &Series, o: &BilateralOrder) -> R<()> {
+    let Some((p, what)) = market_price(a)? else {
+        println!("WARNING: the writer's margin is not held to R, the line a liquidation reads (no price of the market is given: --price-file FILE or --feed-log FILE); a match asks the maintenance's rate of N_s alone, at which a call written in the money stands below its line at once (docs/LIVE-44.md, its first finding)");
+        return Ok(());
+    };
+    let w = writer_at(s, o.left, o.price, o.margin, p)?;
+    let said = format!("at {} KAS ({what}) the writer's due is {} KAS (its margin {} KAS and the premium {} KAS at its limit, less {} KAS the option is worth exercised there) against R of {} KAS at the liquidation's rate; the least margin that stands at that price is {} KAS", fmt_kas(p as i128), fmt_kas(w.due as i128), fmt_kas(o.margin as i128), fmt_kas(w.premium as i128), fmt_kas(w.worth as i128), fmt_kas(w.line as i128), fmt_kas(w.least as i128));
+    if w.due >= w.line {
+        println!("the writer is held to R: {said}");
+        return Ok(());
+    }
+    let refusal = format!("REFUSED: the writer would stand below its line at once, liquidated by R from the match: {said} (docs/DESIGN-OPTIONS.md, \"As built, O1\", decision 32). Nothing is sent; --margin {} or more, or --force sends it all the same", fmt_kas(w.least as i128));
+    if !a.has("force") {
+        return Err(refusal);
+    }
+    println!("WARNING: {} (--force)", refusal.trim_start_matches("REFUSED: "));
+    Ok(())
 }
 
 /// `order match --series`: the long order (the holder's) and the short one (the writer's) of the series matched by
@@ -379,9 +517,10 @@ fn book_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `buy`/`sell --series`: an order placed, then matched with the best order of the other way in `--dir` that crosses it.
+/// `buy`/`sell --series`: an order placed, then matched with the best order of the other way in `--dir` that crosses it;
+/// a `sell`'s order, the writer's, held to its line at a price given as `order place --direction short` holds it.
 fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only"])?;
+    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force"])?;
     let s = series_of(a)?;
     let dir = a.need("dir")?.to_string();
     let net = Network::Testnet10;
@@ -399,7 +538,7 @@ fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         return Ok(());
     };
     let mut ma = a.clone();
-    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only"] {
+    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force"] {
         ma.unset(k);
     }
     if let Some(m) = a.get("match-script") {
@@ -409,6 +548,103 @@ fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     ma.set("long", &l);
     ma.set("short", &r);
     match_cmd(&ma)
+}
+
+/// `order cancel` (its owner's key) and `order refund` (anyone, from its expiry) of an order of a series' book (live run
+/// 44, its eighth finding: `order cancel` read the order's terms from a market's file and took no series). Ended by
+/// `KpfOrderCancel`, as any order that names no reserve (2.2): its `cancel` and `refund` read the order's fields and its
+/// template's hash, no terms. The series is the one the order's file keeps, or `--series` where it keeps none, held to
+/// the order's hash; `--market`, where given, held to the series' terms.
+fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
+    let net = opts(a, &["order", "series", "market", "script"])?;
+    let mut node = connect(a)?;
+    let path = a.need("order")?;
+    let l = load(path, &mut node, net)?;
+    let BilateralObj::Order(o) = l.obj.clone() else { return Err(format!("{path} is an {}, not an order of a series' book", l.obj.kind())) };
+    let kept = match l.v.get("series").and_then(Value::as_str) {
+        Some(h) => Some(Series::from_bytes(&from_hex(h).map_err(e)?).map_err(|x| format!("{path}: {x}"))?),
+        None => None,
+    };
+    let given = if a.has("series") { Some(series_of(a)?) } else { None };
+    let s = match (kept, given) {
+        (Some(k), Some(g)) if k != g => return Err(format!("REFUSED: --series is not the series {path} keeps")),
+        (Some(k), _) | (None, Some(k)) => k,
+        (None, None) => return Err(format!("{path} keeps no series: give --series S.json, the series of the order's book")),
+    };
+    if s.hash() != o.tpl {
+        return Err("REFUSED: the series is not the order's: its hash is not the order's template".into());
+    }
+    if let Some(m) = a.get("market") {
+        let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(m)?;
+        if (t, market, committee, scale, price_max) != (s.terms.t, s.terms.market, s.terms.committee, s.terms.scale, s.terms.price_max) {
+            return Err("REFUSED: the series' terms are not those of --market".into());
+        }
+    }
+    println!("an order of the book of the {} at {} KAS, day DAA {}: {} {} units at {} KAS a unit, expiring at DAA {}", if s.is_call() { "call" } else { "put" }, fmt_kas(s.strike as i128), s.day, if o.side_way() == LONG { "buying (the holder's)" } else { "selling (the writer's)" }, o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry);
+    crate::bilateral_cmds::order_ended(a, by_owner, net, &mut node, &l, o)
+}
+
+/// How much of a statement's max delay the grid time `--next-grid` chooses must leave at the node's DAA score, as the
+/// loop's close at the day leaves (docs/DESIGN-OPTIONS.md, "As built, O1", decision 27); else the next grid time.
+pub(crate) const NEXT_GRID_ROOM: i64 = 50;
+
+/// The grid time `--next-grid` gives a statement of the max delay `late` at the node's DAA score `d` (live run 44, its
+/// seventh finding: given the present grid time by hand a close landed late; given one two steps ahead it was refused
+/// before its lock time): the present grid time where it leaves `NEXT_GRID_ROOM` DAA or more of the max delay, else the
+/// next; no earlier than the stater's own time `own` (a time a statement of its that was voided wrote), the first grid
+/// time at or after it.
+pub(crate) fn grid_time(d: i64, late: i64, own: i64) -> i64 {
+    let mut t0 = d - d.rem_euclid(GRID);
+    if t0 + late - d < NEXT_GRID_ROOM {
+        t0 += GRID;
+    }
+    t0.max(own + (GRID - own.rem_euclid(GRID)) % GRID)
+}
+
+/// `--next-grid` of an option position's statement (`position withdraw`, `position close`, `position liquidate`), in
+/// place of `--t0` (`next_grid::run` gives it here): the node's DAA score read on the connection the command keeps, the
+/// grid time chosen (`grid_time`), and the command run of that time; it waits for its lock time before it sends
+/// (`wait_lock`). No feed's log: the price is the command's own, `--price` or the day note's (a close at the day, whose
+/// price is the note's whatever the time); a statement before the day at a feed's reading is the loop's (job liquidate).
+pub(crate) fn next_grid(a: &Args) -> R<()> {
+    let cmd = a.command.as_str();
+    if !["position withdraw", "position close", "position liquidate"].contains(&cmd) {
+        return Err(format!("REFUSED: --next-grid of an option position is of its statements (position withdraw, position close, position liquidate), not of `{cmd}`. Nothing is sent"));
+    }
+    if a.get("next-grid") != Some("") {
+        return Err("REFUSED: --next-grid of an option position takes no feed's log: its time is chosen from the node's DAA score, its price is --price or the day note's (--day-note). Nothing is sent".into());
+    }
+    if a.has("t0") {
+        return Err("REFUSED: --next-grid chooses the statement's time: not with --t0. Nothing is sent".into());
+    }
+    if !a.has("node") {
+        return Err("REFUSED: --next-grid reads the node's DAA score and sends over its connection: give --node URL. Nothing is sent".into());
+    }
+    let net = crate::cmds::network(a)?;
+    let path = a.need("position")?;
+    let (_, p) = position_at(a, &mut None, net)?;
+    let side = side_of(a.need("side")?)?;
+    let stater = if cmd == "position liquidate" { 3 - side } else { side };
+    let own = p.x.time_of(stater).ok_or("a side is a or b")?;
+    let mut node = connect(a)?;
+    let d = node.as_mut().ok_or("--node URL")?.check_network()? as i64;
+    let late = p.x.t.late_daa;
+    let t0 = grid_time(d, late, own);
+    if t0 + 1 - d > LOCK_WAIT_DAA as i64 {
+        return Err(format!("REFUSED: side {} states nothing on {path} before its own time, DAA {own} (a statement of its was voided), {} DAA after the node's {d}: --next-grid from then. Nothing is sent", word(stater), own - d));
+    }
+    let which = if t0 <= d {
+        format!("the present one, {} DAA of its max delay left", t0 + late - d)
+    } else if t0 - d <= GRID {
+        format!("the next one: the present leaves less than {NEXT_GRID_ROOM} DAA of the max delay")
+    } else {
+        "the first at or after the stater's own time".to_string()
+    };
+    println!("--next-grid: the node is at DAA {d}: the statement is of the grid time {t0} ({which}), usable from DAA {} and landing by DAA {}", t0 + 1, t0 + late);
+    let mut b = a.clone();
+    b.unset("next-grid");
+    b.set("t0", &t0.to_string());
+    crate::run_one(&b)
 }
 
 fn position_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilateral)> {
@@ -673,4 +909,87 @@ fn void_cmd(a: &Args) -> R<()> {
     println!("ended as void: the option position again, its stater's cooldown written; {}", crate::reserve_cmds::void_told(&st, obj.daa, &on.shown()));
     let sg = crate::fees::sign_floor(a, b, &keys, "a void")?;
     sent(a, "statement void", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Position(after)), OMade::Script(1, "KpfStmtVoid")]).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kpf_protocol::bilateral::BilateralTerms;
+    use kpf_protocol::cross::XTerms;
+
+    const KAS: i64 = 100_000_000;
+
+    /// A series of the reference terms (maintenance 500 bp, tolerance 50: a liquidation's rate of 450), a unit 10^8 base
+    /// units: a call (code 3) or a put (5) at `k`.
+    fn series(code: i64, k: i64) -> Series {
+        let t = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let terms = BilateralTerms { t, market: [7; 32], committee: [9; 32], scale: KAS, price_max: 100_000 * KAS, dispute_period: 600, bond_bps: 1_000 };
+        Series { terms, code, strike: k, day: 864_000 }
+    }
+
+    /// The writer's guard at P183-O (docs/DESIGN-OPTIONS.md 3.3: a call of ten at 10, its premium 0.5 a unit, the writer's
+    /// 10 KAS before it): out of the money at 9 and at 11 it stands; at 11.1 its due of 4 KAS is below R of 4.995 KAS and
+    /// a sompi, and 10.99500001 KAS is the least margin that stands there (a sompi less does not). Live run 44's P4 (a
+    /// call of four at 46 holding 9.29 KAS after the premium) at 47.455: due 3.47 against R 8.5419 and a sompi.
+    #[test]
+    fn the_writers_least_margin_at_a_price() {
+        let s = series(3, 10 * KAS);
+        let w = writer_at(&s, 10 * KAS, KAS / 2, 10 * KAS, 9 * KAS).unwrap();
+        assert_eq!((w.due, w.line, w.worth, w.premium, w.least_r, w.least), (15 * KAS, 1, 0, 5 * KAS, 0, 525_000_000), "R a sompi, the match's least 5.25");
+        let w = writer_at(&s, 10 * KAS, KAS / 2, 10 * KAS, 11 * KAS).unwrap();
+        assert_eq!((w.due, w.line, w.worth), (5 * KAS, 495_000_001, 10 * KAS));
+        assert!(w.due >= w.line);
+        let w = writer_at(&s, 10 * KAS, KAS / 2, 10 * KAS, 1_110_000_000).unwrap();
+        assert_eq!((w.due, w.line, w.worth, w.least_r, w.least), (4 * KAS, 499_500_001, 11 * KAS, 1_099_500_001, 1_099_500_001));
+        assert!(w.due < w.line);
+        let at = |m: i64| writer_at(&s, 10 * KAS, KAS / 2, m, 1_110_000_000).unwrap();
+        assert!(at(w.least).due >= at(w.least).line && at(w.least - 1).due < at(w.least - 1).line);
+        let p4 = series(3, 46 * KAS);
+        let w = writer_at(&p4, 4 * KAS, KAS / 10, 929_000_000 - 40_000_000, 4_745_500_000).unwrap();
+        assert_eq!((w.due, w.line, w.worth), (347_000_000, 854_190_001, 582_000_000));
+        assert_eq!(w.least_r + w.premium, 1_436_190_001, "14.3619 KAS and a sompi after the premium");
+    }
+
+    /// For calls and puts in and out of the money, `least_r` is the least margin at which the due is not below R.
+    #[test]
+    fn the_least_margin_is_the_least_that_stands() {
+        for (code, k, p, x, n) in [(3, 10 * KAS, 12 * KAS, KAS / 4, 7 * KAS), (3, 46 * KAS, 4_752_810_000, 30_000_000, 2 * KAS), (5, 10 * KAS, 8 * KAS, KAS / 2, 10 * KAS), (5, 10 * KAS, 970_000_000, KAS / 5, 3 * KAS + 7), (5, 10 * KAS, 12 * KAS, KAS / 10, 5 * KAS)] {
+            let s = series(code, k);
+            let w = writer_at(&s, n, x, 0, p).unwrap();
+            let stands = |m: i64| {
+                let v = writer_at(&s, n, x, m, p).unwrap();
+                v.due >= v.line
+            };
+            assert!(stands(w.least_r), "{code} {k} at {p}");
+            assert!(w.least_r == 0 || !stands(w.least_r - 1), "{code} {k} at {p}");
+            assert!(w.least >= w.least_r);
+        }
+    }
+
+    /// The grid time `--next-grid` chooses: the present one where it leaves 50 DAA or more of a max delay of 100, else the
+    /// next; never before the stater's own time. Live run 44: sent within 25 DAA after a grid time, that one landed.
+    #[test]
+    fn the_grid_time_next_grid_chooses() {
+        assert_eq!(grid_time(31_000, 100, 0), 31_000);
+        assert_eq!(grid_time(31_020, 100, 0), 31_000);
+        assert_eq!(grid_time(31_050, 100, 0), 31_000, "50 DAA left");
+        assert_eq!(grid_time(31_051, 100, 0), 31_100, "49 left: the next");
+        assert_eq!(grid_time(31_099, 100, 0), 31_100);
+        assert_eq!(grid_time(647_214_525, 100, 0), 647_214_500);
+        assert_eq!(grid_time(31_020, 150, 0), 31_000);
+        assert_eq!(grid_time(31_020, 100, 31_301), 31_400, "the stater's own time, odd, then the grid");
+        assert_eq!(grid_time(31_020, 100, 31_000), 31_000);
+        assert_eq!(grid_time(31_020, 100, 30_801), 31_000);
+    }
+
+    /// A lock 120 DAA or less ahead of the node is waited for; one usable now, or further ahead, is not.
+    #[test]
+    fn a_close_lock_is_waited_for() {
+        assert_eq!(lock_wait(31_001, 31_000), Some(1));
+        assert_eq!(lock_wait(31_101, 31_051), Some(50), "live run 44: about 5.0 s");
+        assert_eq!(lock_wait(31_121, 31_001), Some(120));
+        assert_eq!(lock_wait(31_122, 31_001), None);
+        assert_eq!(lock_wait(31_000, 31_000), None);
+        assert_eq!(lock_wait(30_900, 31_000), None);
+    }
 }

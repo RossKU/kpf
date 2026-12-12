@@ -53,7 +53,15 @@ The day note: 47.5281 KAS (band 47.5281 to 47.5281, spread 10 bp). The calls end
 7. **A close stated by hand needs its t0 by hand.** Given a grid time two steps ahead, the command refused ("usable
    from ... about 5.0 s") instead of waiting as in run 43; given the present grid time, it landed too late. The next
    grid time, sent within 25 DAA after a grid time, landed.
-8. **A series order cannot be cancelled.** `order cancel` reads the order's terms from a futures market file and takes
+8. **A series order cannot be cancelled** (built after the run: decision 34 of DESIGN-OPTIONS). `order cancel` reads the order's terms from a futures market file and takes
    no `--series`. Three orders of a failed match (12.6 KAS) wait for a series cancel.
-9. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, a series order's expiry,
+9. **The fixes, run again** (`6323151`, `f06dcd5`): Q1, a call of 2 units at 46.5 on a market of hour 4 (day
+   647,280,000), kept by both sides' loops with no file copied by hand. Each loop found the day note on chain (47.43435
+   KAS) from the day table's writing and wrote its file to its folder; B's loop closed at the note (landed 647,282,652,
+   A's close refused at the node, the position spent) and applied it (647,283,278): A 2.3687 KAS, B 11.1313. On that
+   day two members wrote two notes: the newest writing was not yet read at its chain block, and the member took it as
+   not written (`2392596`); fixed in `f06dcd5`, the round reads again. Then two markets of one hour (m10 and m11, day
+   647,316,000), four members on each: one note each (47.6063 KAS); a member that read the table spent for the other
+   market's note alone wrote its own, one that read its own market's wrote none.
+10. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, a series order's expiry,
    more than one leg (O2).

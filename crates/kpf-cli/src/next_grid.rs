@@ -19,6 +19,9 @@
 //! market of a position of both margins); one log is every leg's, of a position of one market. A token position's
 //! `--token-feed FILE` (T0: docs/DESIGN-TOKEN-LIVE.md, "As built, T0") is waited for beside them, a reading of the same
 //! time, a price of 0 among its readings; the statement reads the token's price there.
+//!
+//! Of an option position, `--next-grid` takes no log (`option_cmds::next_grid`): the statement's time is chosen from the
+//! node's DAA score, its price is the command's own (`--price`, or a day note's).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -353,6 +356,11 @@ pub(crate) fn run(a: &Args) -> R<()> {
         let mut b = a.clone();
         b.unset("next-grid");
         return crate::run_one(&b);
+    }
+    // (An option position's statement: its time chosen from the node's DAA score, no feed's log; docs/LIVE-44.md, its
+    // seventh finding.)
+    if crate::option_cmds::of_option_position(a) {
+        return crate::option_cmds::next_grid(a);
     }
     if let Some(why) = refused(a) {
         return Err(why);
