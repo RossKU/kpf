@@ -1052,6 +1052,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         let cell = if fee_h == 0 { crate::entrance::Cell::Bilateral } else { crate::entrance::Cell::BilateralFee { mine: fee_h, up_to: false } };
         crate::entrance::told(cell).iter().for_each(|s| println!("{s}"));
     }
+    crate::ccmds::book_open(a.need("market")?)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -1414,6 +1415,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     if a.has("no-save") && a.has("submit") {
         return Err("REFUSED: --no-save with --submit: a crossing order sent with no file of it could not be cancelled where its match fails. Drop --no-save".into());
     }
+    crate::ccmds::book_open(a.need("market")?)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
