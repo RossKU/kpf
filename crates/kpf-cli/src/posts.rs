@@ -1150,16 +1150,20 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, table
             // (A day table at the first output was written again by a day note's writing: a roll writes it after the
             // committee and its epoch tables. That day has its note; one more keeps 1 KAS more for good and adds
             // nothing (live run 43: four members wrote four notes of one day).)
-            // (Markets of one hour share the day table: the writing read back must be of this market's note; a note of
-            // another market of the hour leaves this one unwritten. What is not read back, older than the log, is
-            // taken as not written: one note more costs 1 KAS, a note missing costs the day's answers.)
+            // (Markets of one hour share the day table: the writing read back must be of this market's note; notes of
+            // other markets of the hour alone leave this one to write. Where the writings are not all read back (the
+            // newest not yet at its chain block, live run 44: a second note of 1 KAS), the round waits and reads again.)
             if day.op.index == 0 {
                 let found = crate::ccmds::day_notes_found(n, log, &known, &committee, &market, d, mb.net)?;
                 if !found.notes.is_empty() {
                     println!("the day of its market at DAA {d}: its day note is written already (the day table was spent for one of this market): not written again");
                     return Ok(Some(()));
                 }
-                println!("the day of its market at DAA {d}: the day table was spent for a note, none of this market read back ({}): this market's is written", found.said.unwrap_or_else(|| "a note of another market of the hour".into()));
+                if !found.whole {
+                    println!("the day of its market at DAA {d}: the day table was spent for a note, not all of its writings read back ({}): read again next round", found.said.unwrap_or_default());
+                    return Ok(None);
+                }
+                println!("the day of its market at DAA {d}: the day table was spent for notes of other markets of its hour alone: this market's is written");
             }
             // (Another member's writing that waits at the node spends the same day table.)
             if n.waiting_spends(&[p2sh_address(&CObj::DayTable(day.s).redeem(), mb.net)]).unwrap_or_default().contains(&format!("{}:{}", day.op.transaction_id, day.op.index)) {

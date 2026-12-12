@@ -466,6 +466,8 @@ pub(crate) struct DayNotesFound {
     pub notes: Vec<OLive<DayNote>>,
     /// Why none is found, or why the reading stopped before the day table's first writing: said where it did.
     pub said: Option<String>,
+    /// Every writing of the day table was read back, to the table its roll wrote: no note of the market is missed.
+    pub whole: bool,
 }
 
 /// The day notes of `market` at `d` of `committee` on chain (docs/DESIGN-OPTIONS.md 2.8, 3; the loop's, live run 44):
@@ -480,7 +482,7 @@ pub(crate) struct DayNotesFound {
 /// that waits at the node writes none yet. Nothing is written or spent here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &crate::posts::ChainLog, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network) -> R<DayNotesFound> {
-    let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said) });
+    let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said), whole: false });
     if !tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
         return none(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE, or --committee FILE followed on chain): a day table is found by the members and the roller of a table", &to_hex(committee)[..16]));
     }
@@ -495,6 +497,7 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &
     let mut at = table.op;
     let mut notes: Vec<DayNote> = vec![];
     let mut said = None;
+    let mut whole = false;
     for k in 0..DAY_NOTES_BACK {
         let id = at.transaction_id.to_string();
         let got = if k == 0 { crate::posts::body_at(n, log, &id, Some(table.daa), &mut c)? } else { crate::posts::body(n, &map, &id, &mut c)? };
@@ -515,6 +518,7 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &
         }
         // (The table the first writing spent stands where its roll wrote it.)
         if wr.spent.index != 0 {
+            whole = true;
             break;
         }
         at = wr.spent;
@@ -532,7 +536,7 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &
     if out.is_empty() && said.is_none() {
         said = Some(format!("the notes of DAA {d} read back are of other markets of its hour"));
     }
-    Ok(DayNotesFound { notes: out, said })
+    Ok(DayNotesFound { notes: out, said, whole })
 }
 
 /// The output the day note `note` stands at under its committee's id at the node, one no waiting transaction spends
