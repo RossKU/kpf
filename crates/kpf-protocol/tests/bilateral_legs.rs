@@ -1880,7 +1880,7 @@ fn legs_match_mark() {
 fn two3_library() {
     let w = world();
     // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 61 with token collateral, T1; 64 with T2.)
-    assert_eq!(bilateral_lib_names().len(), 67);
+    assert_eq!(bilateral_lib_names().len(), 74, "67 and the seven of options (O1)");
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];

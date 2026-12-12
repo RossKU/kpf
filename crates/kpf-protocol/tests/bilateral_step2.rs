@@ -2035,7 +2035,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 67, "the ten shared, the eighteen and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them, the five of token collateral, the three of the 249 form, the two of a withdrawal of a token position and its hand-over on the 249 form (66 before the hand-over, 64 before T3, 61 before T2, 56 before T1, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 74, "the seven of options (O1) after 67: the ten shared, the eighteen and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them, the five of token collateral, the three of the 249 form, the two of a withdrawal of a token position and its hand-over on the 249 form (66 before the hand-over, 64 before T3, 61 before T2, 56 before T1, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
