@@ -1032,13 +1032,17 @@ Built from `0eb9760`, then from `5b4a009`, and the loop's duties from `5864c50`,
 node. Of section 10's O1: **the new committee** (its roll, the day table, the day note, the exit of thirty days and two
 epochs, the members' posting and the note's writing), **the seven scripts of 3.1** in the library of the live forms (74
 names, 8 KAS a copy), their model and builders and the engine's tests, **the command line of a series** (its orders,
-their match, the book, an option position shown, its statements, disputes, answers, application and void), and **the
-loop's duties on an option position** (8.1, 1 to 5 but what follows: decisions 22 to 31 and 35 to 40 below). **Not
-built**: of 8.1, an Executor's close through a ticket (no ticket names an option position: `position exit` of one is
-refused in O1), the ended options dropped from a merged position (5, O2); the retire by the loop of the tables its roll
-wrote (decision 39: by hand, `day retire`), and a coin the loop sends itself to refund an order (decision 35: it waits for
-one); the registry's folder (`registry sync`, `--sync-dir`) and the Indexer keep no option object; a companion of
-several legs (below); and the testnet run of decisions 35 to 40.
+their match, the book, an option position shown, its statements, disputes, answers, application and void), **the
+loop's duties on an option position** (8.1, 1 to 5 but what follows: decisions 22 to 31 and 35 to 40 below), and **the
+registry's folder and the Indexer** (`registry sync`, a loop's `--sync-dir`: a series' orders, the option position their
+match writes and every option object after it, the matches and the closes at the day in `options.jsonl`, the series and
+the day notes; decisions 49 to 55). **Not built**: of 8.1, an Executor's close through a ticket (no ticket names an
+option position: `position exit` of one is refused in O1), the ended options dropped from a merged position (5, O2); the
+retire by the loop of the tables its roll wrote (decision 39: by hand, `day retire`), and a coin the loop sends itself to
+refund an order (decision 35: it waits for one); of the Indexer, the day tables (2.8, 2: no reading of the committee's
+rolls is kept in a registry's folder; a day table is looked for only to find a note, decision 53) and an option's end
+before its day in `options.jsonl` (decision 52); a companion of several legs (below); and the testnet run of decisions
+35 to 40 and 49 to 55.
 
 | Piece | Where |
 |---|---|
@@ -1052,7 +1056,8 @@ several legs (below); and the testnet run of decisions 35 to 40.
 | The loop's duties (8.1): the option files of the folder judged, disputed, answered (a price before the day by a citation, an ended price by a day note of the folder), lapsed, dismissed, applied and voided; the other side liquidated by R (job liquidate); the position closed at its day at a day note's price (job keep); option objects followed on the chain (`made_of`, the five scripts of `WALKED_OPTION`); a day note the folder lacks found on chain from its day table and its file written to the folder (`notes_found`, decision 31); before the day, job keep, coins added before D - T, the holder's line written, the writer's surplus withdrawn with `--withdraw-surplus` (`keeps`, decisions 36 to 38); job `days`, the series' orders ended at their expiry, the roll in D's epoch and the day note written (`days_duties`, `notes_found`, decisions 35, 39 and 40; the note's building shared with the members' loops, `posts::day_note_due`); the committee of the option legs followed on chain each round, every roll since read, a day table looked for by every member's key (`committees`, `cfollow::follow_at`, decisions 45 to 48); an addition to an option position (`option_build::option_deposit`) | `crates/kpf-cli/src/bwatch_option.rs`, beside `bwatch.rs` and `bwatch_token.rs`; `posts.rs`; `cfollow.rs`; `kpf_protocol::option_build` |
 | A day note's writing read back from its transaction (`day_note_written`: the table spent and where, the note's fields from the attest's arguments held to its output's script); the notes of a market and day found at the node (`day_notes_found`), where a note stands (`day_note_standing`), its file as `day write` writes it (`day_note_file`) | `kpf_protocol::committee_build`, `crates/kpf-cli/src/ccmds.rs` |
 | A member's reading of a disputed option price: `post::state_shown` takes `KpfBiStateOption` (no fixed part shown: built from the base and the form), `Shown::holds` the option's mark | `kpf_protocol::post` |
-| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (10, `day_note_read_back_from_its_writing` among them), `auditO1_options.rs` (4), `auditO1_statements.rs` (7, `a_members_reading_of_an_option_statement` among them); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused; after live run 44 the writer's guard, a series' order cancelled and refunded, `--next-grid` refused offline); `options_loop_cli.rs` (9: the loop's duties below, and `the_loop_ends_a_series_order_at_its_expiry`, `the_loop_withdraws_the_writers_surplus`, `the_loop_sets_the_holders_line`, `the_loop_adds_coins_before_the_day_less_t`: decisions 35 to 38); `bwatch::opt::tests::option_objects_are_rebuilt_from_their_spenders`, `bwatch::opt::tests::day_notes_are_found_on_chain_from_the_day_table`, `bwatch::opt::tests::the_roll_of_a_days_epoch`, `bwatch::opt::tests::the_loop_writes_the_day_note_where_none_stands` (decisions 39 and 40); `option_cmds::tests` (4: decisions 32 and 33) |
+| The registry's folder and the Indexer (decisions 49 to 55): the option objects under the registry read by the loop's own reading (`bwatch::option_candidates`, the part of `made_of` that lists what a spender may have made), a series' order from its payload, a match of a series' book from its copy's arguments (`option_match_made`), the day note an answer read (`option_note_read`), the notes of the days passed found on chain with `--epoch-table` or `--committee` (`notes_found_in`, the loop's finding through `NoteHome`); `DIR/options.jsonl` (`follow::OPTIONS`, its lines kept under their acts), `DIR/series/`, `listing.json`'s `series` and `dayNotes`; `market candles`' `options.json` and the page's table | `crates/kpf-cli/src/bsync.rs`, `bsync_option.rs`; `bwatch_option.rs`; `follow.rs`; `reserve_cmds.rs` (`candles_cmd`); `web/chart/index.html` |
+| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (10, `day_note_read_back_from_its_writing` among them), `auditO1_options.rs` (4), `auditO1_statements.rs` (7, `a_members_reading_of_an_option_statement` among them); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused; after live run 44 the writer's guard, a series' order cancelled and refunded, `--next-grid` refused offline); `options_loop_cli.rs` (9: the loop's duties below, and `the_loop_ends_a_series_order_at_its_expiry`, `the_loop_withdraws_the_writers_surplus`, `the_loop_sets_the_holders_line`, `the_loop_adds_coins_before_the_day_less_t`: decisions 35 to 38); `bwatch::opt::tests::option_objects_are_rebuilt_from_their_spenders`, `bwatch::opt::tests::day_notes_are_found_on_chain_from_the_day_table`, `bwatch::opt::tests::the_roll_of_a_days_epoch`, `bwatch::opt::tests::the_loop_writes_the_day_note_where_none_stands` (decisions 39 and 40); `option_cmds::tests` (4: decisions 32 and 33); `options_indexer_cli.rs` (`the_indexer_keeps_an_option_from_its_orders_to_its_close`), `bwatch::opt::tests::a_series_match_is_rebuilt_from_its_arguments`, `follow::tests::an_option_line_is_kept_under_its_act_and_taken_out_when_undone` (decisions 49 to 55) |
 
 **Bytes and stacks** (m: the manifests; the deepest stack each script asked in `auditO1_statements`, of 244; the paper's
 3.1, mine and four times):
@@ -1152,7 +1157,8 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
 
 22. **What the loop watches**: every option file of its folder (`option_cmds`' files: a position, a statement on one, that
     statement disputed) of a position whose key is watched, as a token file is watched. A position is learnt from the
-    folder's files (the tool's `order match --series` writes one); the registry's folder keeps none.
+    folder's files (the tool's `order match --series` writes one, and a registry's folder that is the loop's own, its
+    `--sync-dir` its `--dir`, writes every one of the registry: decision 49).
 23. **An ended option's price** (a statement at or after its day) is judged at a day note of the folder of the leg's
     committee, market and day (right where any note's band proves it right: two honest notes never part, 2.8, 6), else
     at the committee's price of the day the loop holds, else at its feed's reading of the day's grid time D (not the
@@ -1412,6 +1418,79 @@ after a restart) reads the newest alone. In `cfollow.rs`, `posts.rs`, `ccmds.rs`
     said only where the committee followed to the present stands before D's epoch and the roll now writes no table of
     D (its member table changed since its last roll, or the two epochs passed).
 
+**The registry's folder and the Indexer** (`bsync.rs`, `bsync_option.rs`; the loop's code shared, no script changed),
+decided while building:
+
+49. **What an option object is on the chain, to a registry's folder.** Every option object is under the registry's id: a
+    series' order is placed through one of its anchors, the match spends two of them and writes the position under the
+    same id, and every later object keeps it. Its file is `option_cmds`' (`option`), read where its library and id are
+    the folder's. Nothing new is walked: every option operation spends a copy of a script of the library (the seven are
+    among `bilateral_lib_known`), which the registry's walk already follows. What a transaction made of an option object
+    it spent (one of the folder's, or one a loop keeping the same folder put in `spent/` first, as live run 37 for the
+    bilateral ones) is read by the loop's own reading, `bwatch::option_candidates` (what `made_of` holds to the outputs:
+    a statement, an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a
+    lapse and a dismiss of a disputed one), each candidate held to an output's script; an output nothing rebuilds is
+    said and owed, as any. The objects go to `spent/` and `gone/`, come back from `spent/`, and their files go to
+    `undone/`, by the rules of the others (`classify`; `follow.rs`'s acts). A loop whose `--dir` is its `--sync-dir`
+    follows every option object of the registry on the chain, as it follows every option file of its folder (decision
+    30), and acts on the watched keys' alone.
+50. **A series' order and its match.** A placement through an anchor whose payload is a series (`kpf-series-1`,
+    `Series::from_payload`) of the order's template is written as `order place --series` writes it (its `series`, kind
+    series order) and is never said "of terms not known here"; the series is kept in `DIR/series/HASH.json` as `series
+    create` writes it (not undone by a reorganization: a fact of its bytes, as `terms/`). A match (`KpfOrderMatchOption`)
+    is rebuilt from its copy's arguments (the series' 228 bytes, each order's owner and numbers, the units, the premium:
+    `bwatch::option_match_made`) at its two orders' landings, read as a futures match's are (`order_landings`: the
+    walk's, else the folder's files'); with one known alone the other is tried at it and a DAA either side, and no
+    further (an option order has no fee clock to search by; only an order placed before the reading began and whose file
+    was not given lacks one), else said. What rests of an order is written with its series. With the orders' files
+    written so, `book --series --dir DIR` reads the registry's folder.
+51. **An option trade is a line of `DIR/options.jsonl`, not of `trades.jsonl`**: `market candles` draws `trades.jsonl`'s
+    prices as the market's, and a premium is not one. A match's line: `kind` "option match", the market, the series'
+    hash, call or put, the strike, the day, the premium a unit as `price` (sompi, a string as a trade's), the units and
+    the scale, the DAA and the transaction; written where the position is rebuilt. The file's lines are kept under the
+    act of the transaction that added them, as the trades' are (`follow::OPTIONS`; `Shot` counts both files), so a
+    reorganization takes them out.
+52. **A close at the day.** Where `KpfStmtApply` spends an option statement and writes nothing under the registry (its
+    end's payments alone), and the statement is a close stated at or after its option's day, each option leg ended at
+    that time is a line `option close`: its series (the position's terms and the leg's, as the match wrote them), the
+    price the close stated for it (its row's: the day note's, else it would have been disputed and answered wrong), its
+    units and scale, the statement's `t0`, the apply's DAA. Not a line: an end before the day (a whole liquidation, at no
+    day's price), a withdrawal or a step applied (the position goes on), a close answered wrong or voided (no apply ends
+    it).
+53. **The day notes.** A note stands under the committee's id and is written by a day table's attest, which the
+    registry's walk does not read. (a) An answer of an ended price (`KpfBiAnswerPriceOption` spending a disputed option
+    statement of the folder, its point an ended option's price) shows the note's band in its arguments: the note is
+    rebuilt from the leg's committee, market and day and that band, held to the output the answer wrote it again at (its
+    script, under the committee's id: `bwatch::option_note_read`), and its file written as `day write` writes it, the file
+    of the output it spent moved to `spent/`. (b) With `--epoch-table FILE ...` or `--committee FILE ...`, after each
+    reading, the notes the folder lacks of the option legs of its objects (standing or in `spent/`) whose day has come,
+    within a day table's life, are found on chain as the loop finds them (decisions 31 and 45 to 48: `notes_found_at`,
+    which takes the folder through `NoteHome`) and written; the folder writes none (no job days, no funder), and what is
+    not found is said, an alarm three minutes after the day. (c) A note's file given to the folder, or written there by a
+    loop that keeps it, is read as any. A loop's `--sync-dir` passes neither flag to its registry's reading: the loop finds
+    its own legs' notes, and every leg of the registry each round is a load on the node nobody asked the loop for.
+54. **The page.** `market candles --dir DIR` writes `options.json` beside `trades.json`: the market's lines of
+    `options.jsonl` and its day notes of `listing.json`, the newest first and two hundred at the most, each with its time
+    counted from its DAA as a trade's, the strike and the price in KAS, the units at the scale, and whether it is settled
+    (100 DAA deep). `web/chart/index.html` draws them in a table below the trades' (time, what, series, day, price,
+    units), hidden where there are none.
+55. **The folder's listing and line.** `listing.json` keeps `series` (each as `series create` writes it) and `dayNotes`
+    (by market and day: the file, the committee, the price, the band, the landing). The line of each reading counts the
+    series' orders (no more among the bilateral orders), the series learnt, the option positions, statements, disputed
+    ones and day notes; the settled count includes the option objects.
+
+**The registry's folder, shown** (`options_indexer_cli.rs`, the chain built at the command line, read in the process
+against a node of a script): A's order for 12 calls at 0.5 and B's for 10, placed through two anchors; their match read
+at the orders' landings, the position the match's, A's 2 units resting with their series, both orders in `spent/`, the
+series in `DIR/series/`, one line `option match` (10 units at 0.5, the day, the strike); with `--committee`, the note of
+the day passed looked for and said not found (no epoch table of the committee); B's close stating 12 at the day, A's
+dispute, the day note of 11 answering it WRONG: the position again, the note's file written from the answer (11 KAS,
+its landing the answer's) and listed by market and day; A's close at 11 applied: the position gone, one line `option
+close` at 11; `market candles` writing the close, the note and the match; a reorganization taking the apply out: the
+close's line taken out, the statement back from `spent/`. A match rebuilt from its copy's arguments at one landing alone
+and not at a wrong one (`a_series_match_is_rebuilt_from_its_arguments`); a line of `options.jsonl` kept under its act and
+taken out when undone (`an_option_line_is_kept_under_its_act_and_taken_out_when_undone`).
+
 **The page's (c) numbers at the scripts**: 2.6's withdrawal floor (P183-O's writer at 9 withdraws 9.75, R a sompi, W 5.25;
 9.76 answered wrong), 3.3's step at 11.1 (above, in base units) and its whole liquidation refused there (a step
 restores) and taken at 11.45 (none does), the close at the day at 11 paying A 10.2 and B 5 and its price answered by the
@@ -1475,7 +1554,10 @@ shown against a node answered from a table in `day_notes_are_found_on_chain_from
 the loop's roll and note (decisions 39 and 40: their transactions built against such a node, signed, not run in the
 engine nor on testnet-10); decisions 35 to 38 run in the engine from files, not on a node; decisions 41 to 44 on a
 node run in the process, not on testnet-10; decisions 45 to 48 against a node answered from a table, not on testnet-10
-(the loop's following each round, `committees`, is not run in a test: it reaches a node over its connection alone).
+(the loop's following each round, `committees`, is not run in a test: it reaches a node over its connection alone);
+decisions 49 to 55 in the process against a node of a script, not on testnet-10 (a registry's folder that a loop keeps
+too, `--sync-dir` its `--dir`, is not shown with option objects; the notes found with `--epoch-table` are the loop's
+code, shown against a node of a table there, and only said not found here).
 
 **For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
 joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within
@@ -1490,6 +1572,11 @@ loop to round closes at it, the other judges that close. With `--jobs keep,watch
 rolls the committee in D's epoch where no member has by its middle (decision 39; stop the members' loops for it), writes
 the note three minutes after the day where no member has (decision 40; members without `--day-notes`), and ends the
 series' orders of its folder at their expiry (decision 35); with `--withdraw-surplus` the writer's loop withdraws above
-its floor (decision 36). The holder's line (37) and the coins before D - T (38) ask a held option on the exercised line
+its floor (decision 36). Beside them, `registry sync --dir REG --lib GENESIS-tx.json --registry R-tx.json --node URL
+--committee R.json` from before the orders (decisions 49 to 55): the series' orders with their series and `DIR/series/`,
+the match's position (the same bytes as the command's file) and its line in `options.jsonl`, every statement, dispute and
+answer after it, the day note found on chain once a member wrote it (or rebuilt from an answer that read it), the close
+at the day's line once applied, `listing.json`'s `series` and `dayNotes`, and `market candles --dir REG` with the page
+showing the options' table; the folder owing nothing at each reading. The holder's line (37) and the coins before D - T (38) ask a held option on the exercised line
 or near its line: a put held against futures waits for O2; on one leg, a call held on the exercised line by hand
 (`position withdraw --line exercised`), the price then out of the money.

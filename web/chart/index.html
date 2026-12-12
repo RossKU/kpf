@@ -32,9 +32,11 @@
 <div id="note"></div>
 <details id="detail" hidden><summary>The index this market is held to</summary><pre id="feedtext"></pre><div id="feednote">The feed's definition: the market's id hashes this text (<code>kpf c-check --market FILE --feed FILE</code> says whether it does). A stated price is right within the market's tolerance of it; a trade on the board states none.</div></details>
 <table id="trades" aria-label="The newest trades"></table>
+<table id="options" aria-label="The market's options" hidden></table>
 <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" integrity="sha384-6pZys+XyCH0tACkmBDDBmI3cqbXjHWKKPtaZLx45PUShrKwmpQljmRsBkU58Ln1F" crossorigin="anonymous"></script>
 <script>
-// A static page: it draws the files `kpf candles` writes beside it (candles-1m.json, -5m, -1h, -1d; trades.json).
+// A static page: it draws the files `kpf candles` writes beside it (candles-1m.json, -5m, -1h, -1d; trades.json; and
+// options.json, the market's matches of series' orders, closes at the day and day notes, where a registry keeps them).
 // `?dir=PATH` reads them from another folder; `?title=XAG/KAS` names the market.
 const q = new URLSearchParams(location.search);
 // (A folder of this site alone: a path with a scheme or a host would draw another site's files.)
@@ -94,6 +96,16 @@ async function draw() {
     const line = (cells, tag) => { const tr = table.insertRow(); for (const c of cells) { const e = document.createElement(tag); e.textContent = c; tr.appendChild(e); } };
     line(['time', 'side', 'price (KAS)', 'units'], 'th');
     for (const x of t.slice(0, 20)) line([new Date(x.t).toLocaleString(), x.side, x.price, x.units], 'td');
+    // (The market's options, where options.json is beside the candles and holds any: built of text, as the trades.)
+    const ot = document.getElementById('options');
+    try {
+      const o = await get('options.json');
+      ot.replaceChildren();
+      const oline = (cells, tag) => { const tr = ot.insertRow(); for (const c of cells) { const e = document.createElement(tag); e.textContent = c == null ? '' : c; tr.appendChild(e); } };
+      oline(['time', 'what', 'series', 'day (DAA)', 'price (KAS)', 'units'], 'th');
+      for (const x of o.slice(0, 20)) oline([new Date(x.t).toLocaleString(), x.kind, x.type ? x.type + ' ' + x.strike : '', x.day, x.price, x.units], 'td');
+      ot.hidden = o.length === 0;
+    } catch (e) { ot.hidden = true; }
     // The table below can bring a scroll bar, which makes the page narrower: the chart is sized again.
     chart.resize(box.clientWidth, box.clientHeight);
   } catch (e) { note.textContent = 'no data: ' + e.message; }

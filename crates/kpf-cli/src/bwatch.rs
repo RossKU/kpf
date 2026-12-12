@@ -83,6 +83,8 @@ mod token;
 // built, O1".)
 #[path = "bwatch_option.rs"]
 mod opt;
+// (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
+pub(crate) use opt::{candidates as option_candidates, match_made as option_match_made, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;

@@ -4,7 +4,7 @@
 //!
 //! The store is the reader's cursor file. It holds the chain behind the cursor (`chain`, the oldest first): each chain
 //! block read, and what the folder did of the transactions it accepted (`acts`: the files written, those moved to
-//! `spent/`, the lines added to `trades.jsonl`, and the outpoints the transaction spent). The cursor (`hash`) is the
+//! `spent/`, the lines added to `trades.jsonl` and `options.jsonl`, and the outpoints the transaction spent). The cursor (`hash`) is the
 //! newest block the folder applied. Blocks read after it wait, with their accepted ids, for the reader's walk, which
 //! needs the chain read up to the node's present.
 //!
@@ -13,7 +13,8 @@
 //! - a file the transaction wrote goes to `undone/`: its object was never made, and nothing is deleted;
 //! - a file it moved to `spent/` comes back: the object stands again; so does any file of `spent/` whose object's
 //!   output it spent, named in its act or not (another process keeping the folder may have moved it first: live run 44);
-//! - a line it added to `trades.jsonl` is taken out: the trade was not made;
+//! - a line it added to `trades.jsonl` or `options.jsonl` is taken out: the trade (or the option's match or close) was
+//!   not made;
 //! - what it spent is the reader's place again (`stood`), and what it made is not.
 //!
 //! A transaction that the new chain accepts again is read again by the reader's walk, with its new landing.
@@ -79,6 +80,11 @@ pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const TARGET: Duration = Duration::from_secs(2);
 /// Where the reader writes its trades.
 pub const TRADES: &str = "trades.jsonl";
+/// Where a bilateral registry's reader writes the matches of series' orders and the closes of option positions at their
+/// day (docs/DESIGN-OPTIONS.md, decision 51).
+pub const OPTIONS: &str = "options.jsonl";
+/// The files of lines a reader adds to, each line kept under the act of the transaction that added it.
+const LINE_FILES: [&str; 2] = [TRADES, OPTIONS];
 /// Where the files of what was undone go.
 pub const UNDONE: &str = "undone";
 
@@ -664,7 +670,8 @@ pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf {
 pub struct Shot {
     top: HashMap<String, (Option<std::time::SystemTime>, u64)>,
     spent: HashMap<String, (Option<std::time::SystemTime>, u64)>,
-    trades: usize,
+    /// How many lines each of `LINE_FILES` held.
+    lines: [usize; 2],
     mark: u64,
 }
 
@@ -685,15 +692,15 @@ fn names_of(d: &Path) -> HashMap<String, (Option<std::time::SystemTime>, u64)> {
         .unwrap_or_default()
 }
 
-fn trade_lines(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join(TRADES)).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
+fn lines_of(dir: &Path, file: &str) -> Vec<String> {
+    std::fs::read_to_string(dir.join(file)).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
 }
 
 impl Shot {
     pub fn of(dir: &Path) -> Shot {
         // (The mark first: a write that lands while the files are listed is then in what is written since.)
         let mark = crate::files::write_mark();
-        Shot { top: names_of(dir), spent: names_of(&dir.join("spent")), trades: trade_lines(dir).len(), mark }
+        Shot { top: names_of(dir), spent: names_of(&dir.join("spent")), lines: LINE_FILES.map(|f| lines_of(dir, f).len()), mark }
     }
 }
 
@@ -709,7 +716,7 @@ pub fn act_since(dir: &Path, before: &Shot, tx: &Transaction, daa: u64) -> Act {
     wrote.sort();
     let mut spent: Vec<String> = now.spent.keys().filter(|n| !before.spent.contains_key(*n) && before.top.contains_key(*n)).cloned().collect();
     spent.sort();
-    let lines = trade_lines(dir).into_iter().skip(before.trades).map(|l| (TRADES.to_string(), l)).collect();
+    let lines = LINE_FILES.iter().zip(before.lines).flat_map(|(f, k)| lines_of(dir, f).into_iter().skip(k).map(|l| (f.to_string(), l))).collect();
     Act { tx: tx.id().to_string(), daa, wrote, spent, lines, ins: tx.inputs.iter().map(|i| i.previous_outpoint).collect() }
 }
 
@@ -1076,6 +1083,27 @@ mod tests {
         // (A write of an earlier window is not this one's.)
         let shot = Shot::of(&dir);
         assert!(act_since(&dir, &shot, &tx, 7_000).wrote.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 51 (docs/DESIGN-OPTIONS.md): a line a transaction added to `options.jsonl` is in its act beside its trade
+    /// line, and both are taken out when it is undone; a line of another transaction stays.
+    #[test]
+    fn an_option_line_is_kept_under_its_act_and_taken_out_when_undone() {
+        let dir = tmp("options");
+        std::fs::write(dir.join(OPTIONS), "{\"kind\":\"option match\",\"txid\":\"before\"}\n").expect("a line before");
+        let tx = Transaction::new(0, vec![], vec![], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let shot = Shot::of(&dir);
+        let (opt, trade) = ("{\"kind\":\"option close\"}", "{\"kind\":\"match\"}");
+        std::fs::write(dir.join(OPTIONS), format!("{}{opt}\n", std::fs::read_to_string(dir.join(OPTIONS)).expect("read"))).expect("an option line");
+        std::fs::write(dir.join(TRADES), format!("{trade}\n")).expect("a trade");
+        let act = act_since(&dir, &shot, &tx, 7_000);
+        assert_eq!(act.lines, vec![(TRADES.to_string(), trade.to_string()), (OPTIONS.to_string(), opt.to_string())]);
+        let back = Act::from_json(&act.to_json()).expect("kept");
+        assert_eq!(back, act);
+        undo(&dir, &act, &mut HashSet::new(), &mut SpentFiles::default());
+        assert_eq!(std::fs::read_to_string(dir.join(OPTIONS)).expect("read"), "{\"kind\":\"option match\",\"txid\":\"before\"}\n");
+        assert_eq!(std::fs::read_to_string(dir.join(TRADES)).expect("read"), "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

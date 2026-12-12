@@ -58,7 +58,8 @@ use kpf_protocol::committee::DayNote;
 use kpf_protocol::cross::XLeg;
 use kpf_protocol::option_build as ob;
 use kpf_protocol::option_stmt::{self as os, OptionObj, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
-use kpf_protocol::options::{Leg, OptionBilateral};
+use kpf_protocol::bilateral::BilateralOrder;
+use kpf_protocol::options::{Leg, OptionBilateral, Series};
 
 use crate::option_cmds::{olive, OLoaded, OMade};
 
@@ -278,9 +279,34 @@ fn pid(on: &OptionBilateral) -> String {
 
 // ---------------------------------------------------------------- the day notes the loop holds
 
+/// A folder whose day notes are kept and looked for on chain: the loop's (`Watch`), or a bilateral registry's (`registry
+/// sync`, docs/DESIGN-OPTIONS.md decision 53), with its arguments (`--epoch-table`, `--committee`), its network and the
+/// key that pays a note it writes (a registry's folder writes none).
+pub(crate) trait NoteHome {
+    fn home(&self) -> &Path;
+    fn home_net(&self) -> Network;
+    fn home_args(&self) -> &Args;
+    fn home_funder(&self) -> [u8; 32];
+}
+
+impl NoteHome for Watch {
+    fn home(&self) -> &Path {
+        &self.dir
+    }
+    fn home_net(&self) -> Network {
+        self.net
+    }
+    fn home_args(&self) -> &Args {
+        &self.a
+    }
+    fn home_funder(&self) -> [u8; 32] {
+        self.funder
+    }
+}
+
 /// The paths of the folder's day note files (those with `dayNote`), in order.
-fn note_paths(w: &Watch) -> Vec<String> {
-    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
+fn note_paths(w: &impl NoteHome) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(w.home()) else { return vec![] };
     let mut paths: Vec<String> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     paths.sort();
     paths.into_iter().filter(|p| read_json(p).is_ok_and(|v| v.get("dayNote").is_some())).collect()
@@ -289,16 +315,16 @@ fn note_paths(w: &Watch) -> Vec<String> {
 /// The day notes of the folder (a day note's file, `day write`'s or a member's loop's, its fields held to its script)
 /// of the leg's committee, market and day, under the committee's id. A file that says no DAA (written before its
 /// transaction landed) is read once the loop's node has confirmed it and written its facts into it (`notes_found`).
-fn day_notes(w: &Watch, l: &Leg) -> Vec<(String, OLive<DayNote>)> {
+fn day_notes(w: &impl NoteHome, l: &Leg) -> Vec<(String, OLive<DayNote>)> {
     note_paths(w).into_iter().filter_map(|p| {
-        let n = crate::ccmds::day_note_of(&p, &mut None, w.net).ok()?;
+        let n = crate::ccmds::day_note_of(&p, &mut None, w.home_net()).ok()?;
         (n.s.committee == l.committee && n.s.market == l.market && n.s.day == l.day && n.id.map(|h| h.as_bytes()) == Some(l.committee)).then_some((p, n))
     }).collect()
 }
 
 /// The folder's day note files that say no DAA (written before their transaction landed, as `day write` and a member's
 /// loop write them) of a leg of `want`: each path, and the note its fields hold to its script.
-fn notes_unlanded(w: &Watch, want: &[Leg]) -> Vec<(String, DayNote)> {
+fn notes_unlanded(w: &impl NoteHome, want: &[Leg]) -> Vec<(String, DayNote)> {
     note_paths(w).into_iter().filter_map(|p| {
         let (f, n) = crate::ccmds::day_note_fields(&p).ok()?;
         (f.daa.is_none() && want.iter().any(|l| (l.committee, l.market, l.day) == (n.committee, n.market, n.day))).then_some((p, n))
@@ -346,10 +372,10 @@ fn notes_wanted(w: &Watch, now: i64) -> Vec<Leg> {
 /// it stands at), where the folder holds no file of that output that `day_note_of` reads as this note: a file `day
 /// write` wrote before its transaction landed says no DAA, and is not read until the node's facts are written into it;
 /// its path.
-fn note_written(w: &Watch, n: &OLive<DayNote>) -> R<String> {
-    let (p, v) = crate::ccmds::day_note_file(n, &w.dir, w.net);
+fn note_written(w: &impl NoteHome, n: &OLive<DayNote>) -> R<String> {
+    let (p, v) = crate::ccmds::day_note_file(n, w.home(), w.home_net());
     let path = p.display().to_string();
-    if !crate::ccmds::day_note_of(&path, &mut None, w.net).is_ok_and(|x| x.s == n.s && x.op == n.op) {
+    if !crate::ccmds::day_note_of(&path, &mut None, w.home_net()).is_ok_and(|x| x.s == n.s && x.op == n.op) {
         write_json(&p, &v)?;
     }
     Ok(path)
@@ -434,14 +460,14 @@ fn note_sent(w: &Watch, node: &mut N, l: &Leg, b: OBuilt, note: &DayNote) -> R<(
 /// `notes_found` at the node `n`, of the legs `want`; of those of `may` whose note is not found on chain, the note's
 /// writing built where it is due (`posts::day_note_due`, paid by the coins `coins` gives): each with its leg and note.
 #[allow(clippy::type_complexity)]
-fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>, may: &[Leg], coins: &mut dyn FnMut(&mut crate::node::Node<T>) -> R<Vec<KeyUtxo>>) -> Vec<(Leg, OBuilt, DayNote)> {
+fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>, may: &[Leg], coins: &mut dyn FnMut(&mut crate::node::Node<T>) -> R<Vec<KeyUtxo>>) -> Vec<(Leg, OBuilt, DayNote)> {
     let mut writes = vec![];
     // (A note's file given to the folder that says no DAA, as a member's loop writes it before its transaction lands:
     // confirmed at the node, standing under the committee's id, and the node's facts written into it.)
     for (p, note) in &notes_unlanded(w, &want) {
-        match crate::ccmds::day_note_standing(n, note, w.net) {
+        match crate::ccmds::day_note_standing(n, note, w.home_net()) {
             Ok(Some(l)) => {
-                let (_, v) = crate::ccmds::day_note_file(&l, &w.dir, w.net);
+                let (_, v) = crate::ccmds::day_note_file(&l, w.home(), w.home_net());
                 match write_json(Path::new(p), &v) {
                     Ok(()) => println!("the day note file {p} said no DAA: the node shows the note standing at {}:{} under its committee's id since DAA {}, written into the file", l.op.transaction_id, l.op.index, l.daa),
                     Err(x) => alarms.push(format!("the day note file {p} says no DAA and the node's facts were not written into it: {x}")),
@@ -456,7 +482,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
         return writes;
     }
     let given = tables_given(w);
-    let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
+    let anchors: Vec<_> = w.home_args().all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.home_net())).collect();
     let said = |l: &Leg, x: String, alarms: &mut Vec<String>| {
         let line = format!("the day note of the market {} at its day DAA {} is not found on chain: {x}", &to_hex(&l.market)[..16], l.day);
         if now > l.day + NOTE_LATE {
@@ -465,7 +491,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
             println!("{line}");
         }
     };
-    let log = match crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), n, now.max(0) as u64) {
+    let log = match crate::posts::ChainLog::at(&w.home().join(crate::posts::LOG), n, now.max(0) as u64) {
         Ok(l) => l,
         Err(x) => {
             for l in &want {
@@ -477,7 +503,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
     let mut followed: Vec<([u8; 32], Vec<OLive<kpf_protocol::committee::EpochTable>>)> = vec![];
     for l in want {
         if !followed.iter().any(|(c, _)| *c == l.committee) {
-            let f = crate::cfollow::follow(n, &log, w.net, &w.dir, &l.committee, &anchors, &given, now.max(0) as u64);
+            let f = crate::cfollow::follow(n, &log, w.home_net(), w.home(), &l.committee, &anchors, &given, now.max(0) as u64);
             for s in &f.said {
                 println!("{s}");
             }
@@ -486,7 +512,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
         }
         let mut tables = given.clone();
         tables.extend(followed.iter().filter(|(c, _)| *c == l.committee).flat_map(|(_, t)| t.iter().cloned()));
-        match crate::ccmds::day_notes_found(n, &log, &tables, &l.committee, &l.market, l.day, w.net) {
+        match crate::ccmds::day_notes_found(n, &log, &tables, &l.committee, &l.market, l.day, w.home_net()) {
             Ok(f) => {
                 for note in &f.notes {
                     match note_written(w, note) {
@@ -499,8 +525,8 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
                         println!("{x}");
                     } else if may.contains(&l) {
                         // (Job days, 8.1, 4: the loop writes it where the members' posts reach the quorum.)
-                        let rate = crate::ocmds::rate(&w.a).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
-                        match crate::posts::day_note_due(n, &log, &tables, &l.committee, &l.market, l.day, w.net, coins, &w.funder, rate) {
+                        let rate = crate::ocmds::rate(w.home_args()).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
+                        match crate::posts::day_note_due(n, &log, &tables, &l.committee, &l.market, l.day, w.home_net(), coins, &w.home_funder(), rate) {
                             Ok(crate::posts::DayNoteDue::Built(b, note)) => writes.push((l, b, note)),
                             Ok(crate::posts::DayNoteDue::Written) => println!("the day note of the market {} at DAA {} is written already (its day table was spent for one of this market): the next round reads it", &to_hex(&l.market)[..16], l.day),
                             Ok(crate::posts::DayNoteDue::Wait(y)) => said(&l, format!("{x}; the loop writes none this round: {}", y.unwrap_or_else(|| "the members' posts of the day reach no quorum yet, or another writing of its day table waits at the node".into())), alarms),
@@ -515,6 +541,16 @@ fn notes_found_at<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Nod
         }
     }
     writes
+}
+
+/// The day notes a folder that writes none lacks (a bilateral registry's, docs/DESIGN-OPTIONS.md decision 53), as the
+/// loop finds them (`notes_found_at`): for each leg of `want` whose committee, market and day the folder holds no note
+/// of, the notes of that day found on chain from its day table, by the epoch tables of `--epoch-table` and of the
+/// committees of `--committee` followed, and written into the folder; what is not found said (an alarm `NOTE_LATE` after
+/// the day).
+pub(crate) fn notes_found_in<T: crate::node::Transport>(home: &impl NoteHome, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>) {
+    let writes = notes_found_at(home, n, want, now, alarms, &[], &mut |_| Err("this folder writes no day note".to_string()));
+    debug_assert!(writes.is_empty(), "nothing of `may`: no note is built");
 }
 
 // ---------------------------------------------------------------- what stands no more (live run 45)
@@ -1802,12 +1838,12 @@ fn rolls(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, no
 }
 
 /// The epoch tables of `--epoch-table`.
-fn tables_given(w: &Watch) -> Vec<OLive<kpf_protocol::committee::EpochTable>> {
+fn tables_given(w: &impl NoteHome) -> Vec<OLive<kpf_protocol::committee::EpochTable>> {
     let mut given = vec![];
-    for f in w.a.all("epoch-table") {
-        let mut b = w.a.with_only(&["network"]);
+    for f in w.home_args().all("epoch-table") {
+        let mut b = w.home_args().with_only(&["network"]);
         b.set("epoch-table", f);
-        if let Ok(t) = crate::ccmds::epoch_table_of(&b, "epoch-table", &mut None, w.net) {
+        if let Ok(t) = crate::ccmds::epoch_table_of(&b, "epoch-table", &mut None, w.home_net()) {
             given.push(t);
         }
     }
@@ -1952,14 +1988,30 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
     if under.is_empty() {
         return Ok(vec![]);
     }
-    let (name, args) = match spender_of(tx, &en.l.f.op) {
+    let (name, cands) = candidates(tx, &en.l)?;
+    let fits = |i: usize, o: &OptionObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
+    let mut out = vec![];
+    for i in under {
+        match cands.iter().find(|c| fits(i, c)) {
+            Some(c) => out.push((i, c.clone())),
+            None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
+        }
+    }
+    Ok(out)
+}
+
+/// What a transaction that spent the option object `l` may have made under its id (`made_of`), each to be held to an
+/// output's script by whoever takes it (`made_of`, and a bilateral registry's folder: `bsync`), and the script whose copy
+/// named `l`'s input.
+pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str, Vec<OptionObj>), String> {
+    let (name, args) = match spender_of(tx, &l.f.op) {
         Some((n, a)) => (n, Some(a)),
         None => ("an unknown script", None),
     };
     let args_of = |want: &str| args.clone().filter(|_| name == want);
-    let landed = en.l.f.daa.unwrap_or(0) as i64;
+    let landed = l.f.daa.unwrap_or(0) as i64;
     let mut cands: Vec<OptionObj> = vec![];
-    match &en.l.obj {
+    match &l.obj {
         OptionObj::Position(p) => match name {
             // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature.)
             "KpfBiStateOption" => {
@@ -1969,13 +2021,15 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
                     let said = a[6].clone();
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), Outs::read(&a[7]), <[u8; 32]>::try_from(&a[8][..])) {
                         let on = p.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: p.bond_of(stater_of(kind, tk.side)), stater_key, held: en.l.f.amount as i64 };
+                        let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: p.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 };
                         cands.push(OptionObj::Statement { on, st, said });
                     }
                 }
             }
             "KpfBiDeposit" => {
-                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                let under = under_id(tx, &l.f.covenant_id);
+                let Some(first) = under.first() else { return Ok((name, cands)) };
+                let delta = tx.outputs[*first].value as i64 - l.f.amount as i64;
                 for side in [SIDE_A, SIDE_B] {
                     if let Ok(y) = p.x.added(side, delta, landed, i64::MAX) {
                         cands.push(OptionObj::Position(OptionBilateral { x: y, ..p.clone() }));
@@ -2012,15 +2066,71 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
             cands.push(OptionObj::Statement { on: on.clone(), st: q.st.again(), said: said.clone() });
         }
     }
-    let fits = |i: usize, o: &OptionObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
-    let mut out = vec![];
-    for i in under {
-        match cands.iter().find(|c| fits(i, c)) {
-            Some(c) => out.push((i, c.clone())),
-            None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
-        }
+    Ok((name, cands))
+}
+
+/// What `KpfOrderMatchOption` made in `tx` (its arguments `p`, as `option_build::option_match_as` writes them: the
+/// series' 228 bytes, each order's owner and twelve numbers, the units, the premium a unit), at its two orders' landings
+/// `known` (`bwatch::order_landings`: which order rests, each side's birth and the position's stamp are theirs): the
+/// series, the option position and what rests of each order, each held to an output of `tx` under the library `lib`.
+/// Where one landing is known alone, the other is tried at it, a DAA before it and a DAA after it, and no further
+/// (docs/DESIGN-OPTIONS.md, decision 50). `None` where no position fits an output.
+pub(crate) fn match_made(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<(Series, OptionBilateral, Vec<BilateralOrder>)> {
+    use kpf_protocol::bilateral::BilateralRest;
+    use kpf_protocol::either::EitherOrder;
+    if p.len() < 10 {
+        return None;
     }
-    Ok(out)
+    let s = Series::from_bytes(&p[3]).ok()?;
+    let order = |k: usize| -> Option<BilateralOrder> { EitherOrder::from_parts(s.hash(), <[u8; 32]>::try_from(&p[k][..]).ok()?, [0; 32], &p[k + 1]).ok()?.in_position() };
+    let (long, short) = (order(4)?, order(6)?);
+    let (n, x) = (num(&p[8])?, num(&p[9])?);
+    // (What each order holds is not shown, and changes neither the position nor what rests of it but the rest's value.)
+    let plenty = i64::MAX / 4;
+    let tries: Vec<[i64; 2]> = match known {
+        [Some(a), Some(b)] => vec![[a, b]],
+        [Some(a), None] => vec![[a, a], [a, a - 1], [a, a + 1]],
+        [None, Some(b)] => vec![[b, b], [b - 1, b], [b + 1, b]],
+        _ => vec![],
+    };
+    let fits = |h: &[u8; 32]| tx.outputs.iter().any(|o| o.script_public_key == hash_spk(lib, h));
+    for at in tries {
+        let Ok(m) = kpf_protocol::options::option_match(&s, &long, plenty, &short, plenty, n, x, at) else { continue };
+        if !fits(&m.position.hash()) {
+            continue;
+        }
+        let rests = [m.long, m.short]
+            .into_iter()
+            .filter_map(|r| match r {
+                BilateralRest::Order(o, _) if fits(&BilateralObj::Order(o).hash()) => Some(o),
+                _ => None,
+            })
+            .collect();
+        return Some((s, m.position, rests));
+    }
+    None
+}
+
+/// The day note an answer of an ended option's price read (`KpfBiAnswerPriceOption`, its arguments `p`: the band of the
+/// note the last four, `option_build::option_answer_price`), the disputed option statement `obj` being what it answered:
+/// the note of the leg's committee, market and day at the band shown, held to the output of `tx` it was written again at
+/// (its script, under the committee's id). `None` where the point is not an ended option's price, or no output holds it
+/// (a citation answered an unended one).
+pub(crate) fn note_read(tx: &Transaction, p: &[Vec<u8>], obj: &OptionObj) -> Option<(usize, DayNote)> {
+    let OptionObj::Pointed { on, q, .. } = obj else { return None };
+    if q.point < 2 || q.point % 2 != 0 {
+        return None;
+    }
+    let i = (q.point / 2) as usize;
+    let l = on.legs.get(i - 1)?;
+    if !os::priced_by_day(on, i - 1, q.st.t0) {
+        return None;
+    }
+    let k = p.len().checked_sub(4)?;
+    let note = DayNote { committee: l.committee, market: l.market, day: l.day, price: num(&p[k])?, spread: num(&p[k + 1])?, lo: num(&p[k + 2])?, hi: num(&p[k + 3])? };
+    let spk = kpf_protocol::tx::p2sh_spk(&kpf_protocol::committee_build::CObj::DayNote(note).redeem());
+    let at = tx.outputs.iter().position(|o| o.script_public_key == spk && o.covenant.map(|c| c.covenant_id.as_bytes()) == Some(l.committee))?;
+    Some((at, note))
 }
 
 #[cfg(test)]
@@ -2134,6 +2244,50 @@ mod tests {
         let sca = tb::bilateral_apply(&lib, &cs, &script("KpfStmtApply"), pay(9)).expect("an apply").sign(&keys).expect("signed");
         ran(&sca, "the close's apply");
         assert_eq!(made_of(&sca.tx, &entry(&cs, &lib, cstated)), Ok(vec![]));
+    }
+
+    /// Decision 50: a match of a series' book rebuilt from its copy's arguments (`match_made`, what a bilateral registry's
+    /// folder reads): at its two orders' landings, the position and what rests of the holder's order (12 units against
+    /// 10); with one landing alone, the other found a DAA from it; with neither, or a landing that is not the one the match
+    /// was built at, nothing.
+    #[test]
+    fn a_series_match_is_rebuilt_from_its_arguments() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..2).map(|n| vec![coin(xk(&f), 90 + n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(0)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = scripts.iter().find(|s| s.s == "KpfOrderMatchOption").cloned().expect("the match's script");
+        let market = CMarket::testnet([0x63; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let terms = kpf_protocol::bilateral::BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let s = Series { terms, code: CALL, strike: 10 * KAS, day: next_day_of(&market.id(), 10_000, DAY_DAA) };
+        let (n, x) = (10 * 100_000_000, KAS / 2);
+        let l = BilateralOrder { tpl: s.hash(), owner: xk(&a), direction: 1, left: 12 * 100_000_000, price: x, margin: 624_000_000, tip: 0, counter_margin: 0, margin_cap: 1_500, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [1; 8] };
+        let r = BilateralOrder { tpl: s.hash(), owner: xk(&b), direction: 2, left: n, price: x, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [2; 8] };
+        let id = Some(kaspa_consensus_core::Hash::from_bytes([0x62; 32]));
+        let long = OLive { s: l, value: l.value() as u64, id, op: coin(xk(&f), 60).outpoint, daa: 6_000 };
+        let short = OLive { s: r, value: r.value() as u64, id, op: coin(xk(&f), 61).outpoint, daa: 6_001 };
+        let (built, m) = ob::option_match_tx(&lib, &s, &long, &short, &script, n, x, pay(1)).expect("the match");
+        let sg = built.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the match runs");
+        let (name, p) = spender_of(&sg.tx, &long.op).expect("its copy names the holder's order");
+        assert_eq!(name, "KpfOrderMatchOption");
+        let rest = match m.long {
+            kpf_protocol::bilateral::BilateralRest::Order(o, _) => o,
+            _ => panic!("two units of the holder's order rest"),
+        };
+        let want = Some((s, m.position.clone(), vec![rest]));
+        assert_eq!(match_made(&sg.tx, &p, &lib, [Some(6_000), Some(6_001)]), want);
+        assert_eq!(match_made(&sg.tx, &p, &lib, [Some(6_000), None]), want, "the writer's a DAA after the holder's");
+        assert_eq!(match_made(&sg.tx, &p, &lib, [None, Some(6_001)]), want, "the holder's a DAA before the writer's");
+        assert_eq!(match_made(&sg.tx, &p, &lib, [None, None]), None);
+        assert_eq!(match_made(&sg.tx, &p, &lib, [Some(5_990), Some(6_001)]), None, "not the landing it was built at");
     }
 
     /// A node that lists outputs by their address, and answers the chain's reading from a table (`day_notes_found`).

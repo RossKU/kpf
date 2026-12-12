@@ -463,6 +463,33 @@ pub fn candles_cmd(a: &Args) -> R<()> {
     let newest: Vec<Value> = trades.iter().rev().take(200).map(|(ts, price, units, scale, v)| serde_json::json!({ "t": *ts as i64, "price": fmt_kas(*price), "units": crate::args::fmt_units(*units, *scale), "side": v["side"], "kind": v["kind"], "txid": v["txid"], "settled": settled(v) })).collect();
     write_json(&out.join("trades.json"), &Value::from(newest))?;
     println!("{} trade(s) of the market ({} settled: {} DAA deep or more at DAA {now_daa})", trades.len(), trades.iter().filter(|t| settled(&t.4)).count(), crate::follow::SETTLE_DAA);
+    // (The market's options, where the folder is a bilateral registry's: its matches of series' orders and closes at the
+    // day (`options.jsonl`) and its day notes (`listing.json`), the newest two hundred, in `options.json`: what the page's
+    // table of options reads. docs/DESIGN-OPTIONS.md, decision 54.)
+    let mut opts: Vec<(i128, Value)> = vec![];
+    for line in std::fs::read_to_string(dir.join(crate::follow::OPTIONS)).unwrap_or_default().lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["market"] != market.as_str() {
+            continue;
+        }
+        let num = |k: &str| v[k].as_str().and_then(|x| x.parse::<i128>().ok());
+        let (Some(daa), Some(price), Some(strike), Some(units), Some(scale)) = (v["daa"].as_i64(), num("price"), num("strike"), v["units"].as_i64(), v["scale"].as_i64()) else { continue };
+        if scale <= 0 {
+            continue;
+        }
+        let ts = now_ms - (now_daa - daa as i128) * 100;
+        opts.push((ts, serde_json::json!({ "t": ts as i64, "kind": v["kind"], "type": v["type"], "strike": fmt_kas(strike), "day": v["day"], "price": fmt_kas(price), "units": crate::args::fmt_units(units as i128, scale as i128), "txid": v["txid"], "settled": settled(&v) })));
+    }
+    let listing = read_json(&dir.join(crate::bsync::LISTING).display().to_string()).unwrap_or(Value::Null);
+    for n in listing["dayNotes"].as_array().into_iter().flatten().filter(|n| n["market"] == market.as_str()) {
+        let (Some(daa), Some(price)) = (n["daa"].as_i64(), n["price"].as_str().and_then(|x| x.parse::<i128>().ok())) else { continue };
+        let ts = now_ms - (now_daa - daa as i128) * 100;
+        opts.push((ts, serde_json::json!({ "t": ts as i64, "kind": "day note", "type": Value::Null, "strike": Value::Null, "day": n["day"], "price": fmt_kas(price), "units": Value::Null, "txid": Value::Null, "settled": now_daa - daa as i128 >= crate::follow::SETTLE_DAA as i128 })));
+    }
+    opts.sort_by_key(|o| std::cmp::Reverse(o.0));
+    let k = opts.len();
+    write_json(&out.join("options.json"), &Value::from(opts.into_iter().take(200).map(|(_, v)| v).collect::<Vec<_>>()))?;
+    println!("options.json: {k} line(s) of the market's options (matches of series' orders, closes at the day, day notes)");
     Ok(())
 }
 
