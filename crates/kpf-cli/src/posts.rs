@@ -1112,6 +1112,63 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     Ok(out)
 }
 
+/// What `day_note_due` finds of the day note of a market at a day.
+pub(crate) enum DayNoteDue {
+    /// The note's writing, built: the members' posts of the day reach the quorum and no note of the market stands.
+    Built(kpf_protocol::oracle_build::OBuilt, kpf_protocol::committee::DayNote),
+    /// A note of the market is written already (the day table was spent for one of it).
+    Written,
+    /// Nothing to write this round: the posts reach no quorum yet, another writing of the table waits at the node, or the
+    /// table's writings are not all read back (said).
+    Wait(Option<String>),
+}
+
+/// The day note of `market` at `d` (docs/DESIGN-OPTIONS.md 2.8, 6), as a member's loop (`--day-notes`) and a
+/// participant's loop (job `days`, 8.1, 4) write it: the members' posts of the day read (the members of the epoch table of
+/// `d`); where they reach the quorum, the day table of that time found at the node by the members of the tables known,
+/// and its writing built, paid by the coins `coins` gives (asked only then), its change to `change_to`. A day table at the
+/// first output was written again by a note's writing (a roll writes it after the committee and its epoch tables), and
+/// markets of one hour share the table, so the writings are read back (`ccmds::day_notes_found`): a note of this market
+/// among them is `Written`; notes of other markets of the hour alone leave this one to write; writings not all read back
+/// (the newest not yet at its chain block, live run 44: a second note of 1 KAS) wait for the next round. Another writing
+/// that waits at the node spends the same table: `Wait`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn day_note_due<T: Transport>(n: &mut Node<T>, log: &ChainLog, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network, coins: &mut dyn FnMut(&mut Node<T>) -> R<Vec<kpf_protocol::tx::KeyUtxo>>, change_to: &[u8; 32], rate: u64) -> R<DayNoteDue> {
+    let table = table_for(tables, committee, d, Some(&mut *n), net)?;
+    let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|x| x.taken()).map(|x| x.key).collect();
+    let seen = posts_of(n, log, net, &keys, d.max(0) as u64)?;
+    let signed = kpf_protocol::post::of_table(&table.s, committee, market, d, &records_of(&seen, committee));
+    if Attestation::collect(&table.s, committee, market, d, &signed).is_err() {
+        return Ok(DayNoteDue::Wait(None));
+    }
+    let mut known = tables.to_vec();
+    known.push(table);
+    let day = crate::ccmds::day_table_found(n, &known, committee, d, net)?.ok_or(format!("the posts of the day DAA {d} reach the quorum and no day table of it is at the node: no roll wrote it (the committee was not rolled in that time's epoch, or its exit is shorter than a day table's life)"))?;
+    // (A day table at the first output was written again by a day note's writing: a roll writes it after the committee
+    // and its epoch tables. That day has its note; one more keeps 1 KAS more for good and adds nothing (live run 43: four
+    // members wrote four notes of one day).)
+    // (Markets of one hour share the day table: the writing read back must be of this market's note; notes of other
+    // markets of the hour alone leave this one to write. Where the writings are not all read back (the newest not yet at
+    // its chain block, live run 44: a second note of 1 KAS), the round waits and reads again.)
+    if day.op.index == 0 {
+        let found = crate::ccmds::day_notes_found(n, log, &known, committee, market, d, net)?;
+        if !found.notes.is_empty() {
+            return Ok(DayNoteDue::Written);
+        }
+        if !found.whole {
+            return Ok(DayNoteDue::Wait(Some(format!("the day table was spent for a note, not all of its writings read back ({}): read again next round", found.said.unwrap_or_default()))));
+        }
+        println!("the day of the market {} at DAA {d}: the day table was spent for notes of other markets of its hour alone: this market's is written", &to_hex(market)[..16]);
+    }
+    // (Another writing that waits at the node spends the same day table.)
+    if n.waiting_spends(&[p2sh_address(&CObj::DayTable(day.s).redeem(), net)]).unwrap_or_default().contains(&format!("{}:{}", day.op.transaction_id, day.op.index)) {
+        return Ok(DayNoteDue::Wait(None));
+    }
+    let coins = coins(n)?;
+    let (b, note) = crate::ccmds::day_note_built(&day, market, &signed, &coins, change_to, rate)?;
+    Ok(DayNoteDue::Built(b, note))
+}
+
 /// The file a member's loop marks a day note it wrote with (`day-note-D-MARKET8.written`): one note a day a loop.
 fn day_note_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
     dir.join(format!("day-note-{d}-{}.written", &to_hex(market)[..8]))
@@ -1137,46 +1194,29 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, table
         }
         let r = (|| -> R<Option<()>> {
             let n = node.as_mut().expect("a node");
-            let table = table_for(tables, &committee, d, Some(&mut *n), mb.net)?;
-            let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|x| x.taken()).map(|x| x.key).collect();
-            let seen = posts_of(n, log, mb.net, &keys, d.max(0) as u64)?;
-            let signed = kpf_protocol::post::of_table(&table.s, &committee, &market, d, &records_of(&seen, &committee));
-            if kpf_protocol::committee::Attestation::collect(&table.s, &committee, &market, d, &signed).is_err() {
-                return Ok(None);
-            }
-            let mut known = tables.to_vec();
-            known.push(table);
-            let day = crate::ccmds::day_table_found(n, &known, &committee, d, mb.net)?.ok_or(format!("the posts of the day DAA {d} reach the quorum and no day table of it is at the node: no roll wrote it (the committee was not rolled in that time's epoch, or its exit is shorter than a day table's life)"))?;
-            // (A day table at the first output was written again by a day note's writing: a roll writes it after the
-            // committee and its epoch tables. That day has its note; one more keeps 1 KAS more for good and adds
-            // nothing (live run 43: four members wrote four notes of one day).)
-            // (Markets of one hour share the day table: the writing read back must be of this market's note; notes of
-            // other markets of the hour alone leave this one to write. Where the writings are not all read back (the
-            // newest not yet at its chain block, live run 44: a second note of 1 KAS), the round waits and reads again.)
-            if day.op.index == 0 {
-                let found = crate::ccmds::day_notes_found(n, log, &known, &committee, &market, d, mb.net)?;
-                if !found.notes.is_empty() {
+            let mut coins_of = |n: &mut Node<crate::node::WsTransport>| -> R<Vec<kpf_protocol::tx::KeyUtxo>> {
+                let mut coins = vec![];
+                for c in mb.coins(n, &HashSet::new())? {
+                    if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount).sum::<u64>() >= (kpf_protocol::committee::DAY_NOTE_VALUE + 10_000_000) as u64 || coins.len() >= ROLL_COINS_MAX {
+                        break;
+                    }
+                    coins.push(c);
+                }
+                Ok(coins)
+            };
+            let (b, note) = match day_note_due(n, log, tables, &committee, &market, d, mb.net, &mut coins_of, &mb.key, mb.rate())? {
+                DayNoteDue::Built(b, note) => (b, note),
+                DayNoteDue::Written => {
                     println!("the day of its market at DAA {d}: its day note is written already (the day table was spent for one of this market): not written again");
                     return Ok(Some(()));
                 }
-                if !found.whole {
-                    println!("the day of its market at DAA {d}: the day table was spent for a note, not all of its writings read back ({}): read again next round", found.said.unwrap_or_default());
+                DayNoteDue::Wait(said) => {
+                    if let Some(x) = said {
+                        println!("the day of its market at DAA {d}: {x}");
+                    }
                     return Ok(None);
                 }
-                println!("the day of its market at DAA {d}: the day table was spent for notes of other markets of its hour alone: this market's is written");
-            }
-            // (Another member's writing that waits at the node spends the same day table.)
-            if n.waiting_spends(&[p2sh_address(&CObj::DayTable(day.s).redeem(), mb.net)]).unwrap_or_default().contains(&format!("{}:{}", day.op.transaction_id, day.op.index)) {
-                return Ok(None);
-            }
-            let mut coins = vec![];
-            for c in mb.coins(n, &HashSet::new())? {
-                if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount).sum::<u64>() >= (kpf_protocol::committee::DAY_NOTE_VALUE + 10_000_000) as u64 || coins.len() >= ROLL_COINS_MAX {
-                    break;
-                }
-                coins.push(c);
-            }
-            let (b, note) = crate::ccmds::day_note_built(&day, &market, &signed, &coins, &mb.key, mb.rate())?;
+            };
             println!("the day of its market at DAA {d}: the members' posts reach the quorum; its day note written ({} KAS, the band {} to {} KAS), 1 KAS under the committee's id for good (docs/DESIGN-OPTIONS.md 2.8, 6)", crate::args::fmt_kas(note.price as i128), crate::args::fmt_kas(note.lo as i128), crate::args::fmt_kas(note.hi as i128));
             let sg = mb.send(node, "day write (a member's loop)", &b)?;
             // (Its file in the member's own folder too, beside the out dir's (live run 44: it was written to `kpf-out`

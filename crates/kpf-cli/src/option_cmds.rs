@@ -84,7 +84,18 @@ series a book of its own; a position of both margins with one option leg, its ri
                    With --node URL and --committee R.json or --epoch-table T.json, a day note DIR lacks of a day that
                    has come is found on chain (the notes the day table's attests wrote, each held to its script) and
                    its file written to DIR, and a note's file given to DIR before its transaction landed is read once
-                   the node shows the note standing; the loop writes no note
+                   the node shows the note standing. Before the day, with keep and the side's --key: coins added
+                   (KpfBiDeposit) within T before D - T where a held option's exercised line lapses there and would
+                   leave the side below its line; the holder's line written by a withdrawal of no amount where the
+                   side is below its line at the line's rate (not the liquidation's) and the other line asks less;
+                   with --withdraw-surplus, a writer's margin above its floor withdrawn (1 KAS at the least), each at
+                   the newest grid reading moved against the side, from the grid time that leaves 50 DAA of the max
+                   delay. With --jobs days (off unless named): a series' order of DIR ended at its expiry (cancelled
+                   where the loop holds its owner's key, else refunded on a coin landed after the expiry); with
+                   --committee R.json and --node, the committee rolled in the day's epoch where no day table of the day
+                   stands by its middle (the funder pays the tables and their retire pays it back, DIR/rolled.jsonl);
+                   three minutes after the day, a note not found on chain written where the members' posts reach the
+                   quorum (1 KAS kept for good)
 ";
 
 const ON_POSITION: [&str; 9] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net"];
