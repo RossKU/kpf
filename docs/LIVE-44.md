@@ -67,4 +67,12 @@ The day note: 47.5281 KAS (band 47.5281 to 47.5281, spread 10 bp). The calls end
    refund --series`, each landed); P4's terms (4 at 46, the writer's 9.25) refused by the writer's guard at the price
    file's 47.6427 (the writer's due 2.7192 KAS against R); B's withdrawal of 1 KAS from Q2 (2 at 46, day 648,180,000)
    with `--next-grid`: the next grid time chosen (the present left under 50 DAA), waited for 3.1 s, landed.
-11. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, more than one leg (O2).
+11. **The end answered beside the companion, on the node.** B's withdrawal of 0.3 KAS from Q2 (right) disputed at
+   point 0 by hand (A's key); answered by hand: RIGHT, the statement stands again, a quarter of the disputer's bond
+   (0.7155 KAS) to who answered. 28,479 bytes, compute mass 32,569, storage mass 31,570, fee 0.056958 KAS: accepted (the
+   paper's 3.1 asked 10 kB; the node takes it).
+12. **A reorganization the loop did not come back from.** The withdrawal landed (DAA 647,356,025), a reorganization took
+   it out and the chain accepted it again; both loops moved its file to undone/ and did not read it again for more than
+   4,800 DAA, so neither saw the dispute of it, and the stater's loop did not answer (answered by hand, 11). Being
+   fixed. The four refusals of a hand dispute in 10's run ("not at the node") were likely the same.
+13. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, more than one leg (O2).
