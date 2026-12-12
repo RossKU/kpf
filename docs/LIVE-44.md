@@ -63,5 +63,8 @@ The day note: 47.5281 KAS (band 47.5281 to 47.5281, spread 10 bp). The calls end
    not written (`2392596`); fixed in `f06dcd5`, the round reads again. Then two markets of one hour (m10 and m11, day
    647,316,000), four members on each: one note each (47.6063 KAS); a member that read the table spent for the other
    market's note alone wrote its own, one that read its own market's wrote none.
-10. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, a series order's expiry,
-   more than one leg (O2).
+10. **Decisions 32 to 34 on the node** (`5ab7d7c`): the three orders of finding 8 refunded after their expiry (`order
+   refund --series`, each landed); P4's terms (4 at 46, the writer's 9.25) refused by the writer's guard at the price
+   file's 47.6427 (the writer's due 2.7192 KAS against R); B's withdrawal of 1 KAS from Q2 (2 at 46, day 648,180,000)
+   with `--next-grid`: the next grid time chosen (the present left under 50 DAA), waited for 3.1 s, landed.
+11. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, more than one leg (O2).
