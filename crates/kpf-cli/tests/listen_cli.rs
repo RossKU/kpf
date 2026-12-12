@@ -758,6 +758,52 @@ fn a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again() 
     drop(m.h);
 }
 
+/// Live run 44: as the test before, the loop sharing its folder with another loop. Both read the lie in the same
+/// moment; the other moved the position's file to `spent/` first, so the act the shared cursor kept names no file there
+/// (here: the loop runs to 31,030, and its cursor's act of the lie is then written as the other's save left it). At
+/// 31,060 the node sets the two blocks aside and accepts the lie again. The undo brings the position back by the outpoint
+/// the lie spent; the lie is read again from the new block and disputed again. Before: the lie's statement went to
+/// `undone/`, the position stayed in `spent/`, and nothing of that position was watched again.
+#[test]
+fn a_reorganization_reads_the_lie_again_where_its_act_named_no_file_spent() {
+    let mut m = made("reorg-shared");
+    let (lie, _) = the_lie(&mut m);
+    let (table, _) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.cap = 9;
+    mini.sends.push((31_010, lie.clone()));
+    let id = lie.id();
+    mini.reorgs.push((31_060, 2, Box::new(move |t: &Transaction| t.id() == id)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_030, mini: Some(mini), ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args.clone(), st.clone()).unwrap();
+    let w = std::path::Path::new(&m.w);
+    assert!(w.join("spent").join("position.json").is_file(), "the lie read: the position spent");
+    let cur = w.join("watch-cursor.json");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&cur).unwrap()).unwrap();
+    let mut named = 0;
+    for b in v["chain"].as_array_mut().unwrap() {
+        for a in b.get_mut("acts").and_then(Value::as_array_mut).into_iter().flatten() {
+            if a["tx"] == id.to_string() {
+                named += a["spent"].as_array().map_or(0, Vec::len);
+                a["spent"] = json!([]);
+            }
+        }
+    }
+    assert_eq!(named, 1, "the lie's act named the position");
+    std::fs::write(&cur, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    st.borrow_mut().end = 31_200;
+    run_args(args, st.clone()).unwrap();
+    let disputes: Vec<u64> = subs_of(&st).iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id)).map(|(d, _)| *d).collect();
+    assert!(disputes.iter().any(|d| *d < 31_060) && disputes.iter().any(|d| *d >= 31_060), "disputed, then disputed again after the reorganization: {disputes:?}");
+    let stmt: Vec<PathBuf> = [w.to_path_buf(), w.join("spent")].iter().flat_map(|d| std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path())).filter(|p| p.to_string_lossy().ends_with("-bilateral-statement.json") && !p.to_string_lossy().contains("-disputed-")).collect();
+    let landed: Vec<u64> = stmt.iter().map(|p| ObjFile::load(&p.display().to_string()).unwrap().daa.unwrap()).collect();
+    assert_eq!(landed, vec![31_060], "the lie's statement read again, landed at the new block: {stmt:?}");
+    assert!(w.join("spent").join("position.json").is_file() && !w.join("position.json").exists(), "the position back, then spent again by the lie read again");
+    drop(m.h);
+}
+
 /// As the test before, but the new chain accepts neither the lie nor the dispute (the lie's block set aside and the lie
 /// not accepted again: another spend of the position won, or the liar's own transaction was dropped). The dispute's
 /// input is gone: it cannot land, and the loop sends no other (there is no lie to dispute); its coin stands again at the

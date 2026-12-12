@@ -309,9 +309,12 @@ the tool.
   chain blocks, which a node that answers in 0.6 s rarely gives, and without it a reading chases the tip to its budget.
 - **Undone means**, for each kind of file: a file the transaction wrote goes to `DIR/undone/` (its object was never
   made; a name already there is kept and the new one numbered: nothing is deleted or replaced); a file it moved to
-  `spent/` comes back (the object stands again); a line it added to `trades.jsonl` is taken out (the trade was not
-  made); what it spent is the reader's place again (`stood`), and what it made is not. A file a later round rewrote
-  (a landing) goes with it. The transaction that the new chain accepts again is read again by the reader's walk, from
+  `spent/` comes back (the object stands again), and so does any file of `spent/` whose object's output it spent,
+  named in its act or not, as the reference sets unspent what a reverted block spent (live run 44: two loops kept one
+  folder, the other loop had moved an option position to `spent/` before this one's act looked, and the position
+  stayed spent after its statement was undone; the statement accepted again was never read); a line it added to
+  `trades.jsonl` is taken out (the trade was not made); what it spent is the reader's place again (`stood`), and what
+  it made is not. A file a later round rewrote (a landing) goes with it. The transaction that the new chain accepts again is read again by the reader's walk, from
   the new block, with that block's landing; one it does not accept stays undone. What is not undone: the terms and
   templates a folder learnt (`terms/`, `templates/`: facts of a template, true whoever matched), the copies' files
   (`scripts/`, rewritten from each listing), and an object moved to `gone/` (see "What is left").

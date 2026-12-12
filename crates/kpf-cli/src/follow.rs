@@ -11,7 +11,8 @@
 //! Each answer is asked from the newest block read. Its removed chain blocks are taken first: what the folder did of
 //! each is undone, the newest first. Then its added blocks are stored. Undone means:
 //! - a file the transaction wrote goes to `undone/`: its object was never made, and nothing is deleted;
-//! - a file it moved to `spent/` comes back: the object stands again;
+//! - a file it moved to `spent/` comes back: the object stands again; so does any file of `spent/` whose object's
+//!   output it spent, named in its act or not (another process keeping the folder may have moved it first: live run 44);
 //! - a line it added to `trades.jsonl` is taken out: the trade was not made;
 //! - what it spent is the reader's place again (`stood`), and what it made is not.
 //!
@@ -503,10 +504,10 @@ impl Store {
             r.unknown += 1;
             linked = false;
         }
+        let mut by_op = SpentFiles::default();
         for b in self.blocks.drain(i..).rev() {
             for a in b.acts.iter().rev() {
-                undo(dir, a, stood);
-                r.undone.push(a.clone());
+                r.undone.push(undo(dir, a, stood, &mut by_op));
             }
         }
         self.walked = self.walked.min(i);
@@ -537,11 +538,11 @@ impl Store {
                 hi = mid - 1;
             }
         }
+        let mut by_op = SpentFiles::default();
         for b in self.blocks.drain(lo + 1..).rev() {
             r.rewound += 1;
             for a in b.acts.iter().rev() {
-                undo(dir, a, stood);
-                r.undone.push(a.clone());
+                r.undone.push(undo(dir, a, stood, &mut by_op));
             }
         }
         self.walked = self.walked.min(lo + 1);
@@ -562,8 +563,32 @@ impl Store {
     }
 }
 
-/// Undoes what the folder did of one transaction (the module's documentation).
-fn undo(dir: &Path, a: &Act, stood: &mut HashSet<TransactionOutpoint>) {
+/// The files of a folder's `spent/` by the outpoint each holds (`outpoint`), listed once for the undos of one answer
+/// and only where one is undone.
+#[derive(Default)]
+struct SpentFiles(Option<HashMap<TransactionOutpoint, Vec<String>>>);
+
+impl SpentFiles {
+    /// The names of `spent/` whose object's output is `o`, taken from the list (each is brought back once).
+    fn take(&mut self, dir: &Path, o: &TransactionOutpoint) -> Vec<String> {
+        let list = self.0.get_or_insert_with(|| {
+            let mut m: HashMap<TransactionOutpoint, Vec<String>> = HashMap::new();
+            for (name, _) in names_of(&dir.join("spent")) {
+                let p = dir.join("spent").join(&name);
+                if let Some(op) = read_json(&p.display().to_string()).ok().and_then(|v| v.get("outpoint").and_then(|x| outpoint_from(x).ok())) {
+                    m.entry(op).or_default().push(name);
+                }
+            }
+            m
+        });
+        list.remove(o).unwrap_or_default()
+    }
+}
+
+/// Undoes what the folder did of one transaction (the module's documentation), and returns the act as undone: its
+/// files of `spent/` with those brought back by the outpoints it spent.
+fn undo(dir: &Path, a: &Act, stood: &mut HashSet<TransactionOutpoint>, by_op: &mut SpentFiles) -> Act {
+    let mut done = a.clone();
     for name in &a.wrote {
         let p = dir.join(name);
         if p.is_file() {
@@ -577,6 +602,19 @@ fn undo(dir: &Path, a: &Act, stood: &mut HashSet<TransactionOutpoint>) {
         let (from, to) = (dir.join("spent").join(name), dir.join(name));
         if from.is_file() && !to.exists() {
             let _ = std::fs::rename(from, to);
+        }
+    }
+    // (An object whose output the transaction spent stands again, whether or not its act names its file: as the
+    // reference sets the outputs a reverted block spent unspent by what spent them (`processor::revert_block`), not by
+    // what its applier saw move. Live run 44: two loops kept one folder, and the other loop moved the option position
+    // to `spent/` before this one's act looked, so the act named nothing there; the statement went to `undone/`, the
+    // position stayed spent, and the statement the new chain accepted again, and the dispute of it, were never read.)
+    for o in &a.ins {
+        for name in by_op.take(dir, o) {
+            let (from, to) = (dir.join("spent").join(&name), dir.join(&name));
+            if !a.spent.contains(&name) && from.is_file() && !to.exists() && std::fs::rename(from, to).is_ok() {
+                done.spent.push(name);
+            }
         }
     }
     for (f, line) in &a.lines {
@@ -603,6 +641,7 @@ fn undo(dir: &Path, a: &Act, stood: &mut HashSet<TransactionOutpoint>) {
     }
     stood.retain(|o| o.transaction_id.to_string() != a.tx);
     stood.extend(a.ins.iter().copied());
+    done
 }
 
 /// `dir/name`, or where that is taken, `dir/STEM-N.json` for the first N free: nothing in `undone/` is replaced.

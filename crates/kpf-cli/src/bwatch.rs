@@ -5207,6 +5207,69 @@ mod tests {
         }
     }
 
+    /// Live run 44: a statement accepted, taken out by a reorganization, and accepted again in another block, read by two
+    /// loops that keep one folder. Both read it in the same moment; the other loop moved the position's file to `spent/`
+    /// first, so this loop's act of it (`Spent::done`: its shot, then the move, which finds nothing) names no file there,
+    /// and that act is the one the shared cursor kept. The node sets `c3` aside and `x3` accepts the statement again. The
+    /// undo brings the position back by the outpoint the statement spent, whatever its act names: the round finds it
+    /// gone again (its output spent) and the walk reads the statement from `x3`, with `x3`'s landing. Before: the
+    /// statement went to `undone/` and the position stayed in `spent/`, the folder held nothing of that position, and the
+    /// statement accepted again (and the dispute of it) was never read.
+    #[test]
+    fn live44_a_statement_removed_and_accepted_again_is_read_again_where_its_act_named_no_file_spent() {
+        let dir = tmp("live44-reorg");
+        std::fs::create_dir_all(dir.join("spent")).expect("spent/");
+        let lib = [0x5au8; 32];
+        let s0 = TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x11; 32]), index: 0 };
+        let watched = TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x22; 32]), index: 0 };
+        let (stmt, node) = two_batches(&lib, s0, watched);
+        let mut n = crate::node::Node::new(node);
+        write_json(&dir.join(CURSOR), &json!({ "format": "kpf-watch-cursor/1", "hash": "c1", "stood": [{ "txid": s0.transaction_id.to_string(), "index": 0 }] })).expect("a cursor");
+        let pos = "b5e27e65-out0-option-position.json";
+        write_json(&dir.join(pos), &json!({ "format": "kpf-object/1", "kind": "option position", "outpoint": { "txid": watched.transaction_id.to_string(), "index": 0 }, "daa": 6_000 })).expect("the position's file");
+        // Accepted in `c3`: the position is gone, and the walk reads its spender.
+        let (txs, _, _) = walk_from(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX, &[watched]).expect("a walk");
+        assert_eq!(txs.iter().map(|t| (t.tx.id(), t.daa)).collect::<Vec<_>>(), vec![(stmt.id(), 7_000)]);
+        // The other loop applies it first: the statement's file written, the position to `spent/`.
+        let made = "4d023d36-out0-option-statement.json";
+        let statement = json!({ "format": "kpf-object/1", "kind": "option statement", "outpoint": { "txid": stmt.id().to_string(), "index": 0 }, "daa": 7_000 });
+        write_json(&dir.join(made), &statement).expect("the statement's file");
+        std::fs::rename(dir.join(pos), dir.join("spent").join(pos)).expect("moved by the other loop");
+        // This loop's apply, as `Spent::done` does it: the statement written again, the position's move finds nothing.
+        let before = follow::Shot::of(&dir);
+        write_json(&dir.join(made), &statement).expect("written again");
+        assert!(std::fs::rename(dir.join(pos), dir.join("spent").join(pos)).is_err(), "already moved");
+        let act = follow::act_since(&dir, &before, &stmt, 7_000);
+        assert!(act.spent.is_empty() && act.wrote == vec![made.to_string()], "the act names no file of spent/: {act:?}");
+        let mut st = Store::open(&dir.join(CURSOR)).expect("a store");
+        st.record("c3", act);
+        st.save().expect("saved");
+        // The node sets `c3` aside; `x3` accepts the statement again.
+        n.t.over.insert("c3".into(), answer(&[("x3", vec![stmt.id().to_string()])], &["c3"]));
+        n.t.blocks.insert("x3".into(), json!({ "block": { "header": { "daaScore": 7_040 }, "verboseData": { "mergeSetBluesHashes": ["m3"], "mergeSetRedsHashes": [] } } }));
+        // The round's reading of the chain (`read_chain`, step 1): the removed block taken first, its act undone.
+        let mut st = Store::open(&dir.join(CURSOR)).expect("a store");
+        let mut stood = st.ops("stood");
+        let r = follow::read(&mut n, &mut st, &dir, &follow::ROUND, &mut stood, 7_100);
+        assert!(r.reached && r.removed == 1 && dir.join(follow::UNDONE).join(made).is_file() && !dir.join(made).exists(), "the statement undone: {r:?}");
+        assert!(dir.join(pos).is_file() && !dir.join("spent").join(pos).exists(), "the position stands again: back from spent/ by the outpoint the statement spent");
+        assert_eq!(r.undone_lines().len(), 1);
+        assert!(r.undone_lines()[0].contains("1 file(s) to undone/, 1 back from spent/"), "{}", r.undone_lines()[0]);
+        st.set_ops("stood", &stood);
+        st.save().expect("saved");
+        // The rest of the round: the folder's position, its output spent (not listed), is missing; its spender is read
+        // again from the block that accepts it again.
+        let missing: Vec<TransactionOutpoint> = read_json(&dir.join(pos).display().to_string()).ok().and_then(|v| crate::files::outpoint_from(&v["outpoint"]).ok()).into_iter().collect();
+        assert_eq!(missing, vec![watched], "the folder holds the position again");
+        let (txs, _, reached) = walk_from(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX, &missing).expect("a walk");
+        assert!(reached);
+        assert_eq!(txs.iter().map(|t| (t.tx.id(), t.daa)).collect::<Vec<_>>(), vec![(stmt.id(), 7_040)], "read again, with the new landing");
+        assert!(txs[0].tx.inputs.iter().any(|i| i.previous_outpoint == watched), "the position's spender");
+        let st = Store::open(&dir.join(CURSOR)).expect("a store");
+        assert_eq!(st.cursor(), "x3");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A chain of one lie (spending the copy `s0` and the watched object) after the block `c0`, answered in two batches:
     /// nine blocks to `c1`, then `c2` and `c3` with the lie accepted in `c3`. `over`: answers that take the place of
     /// those (a reorganization).
