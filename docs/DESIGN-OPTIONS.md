@@ -1049,7 +1049,7 @@ several legs (below); and the testnet run of decisions 35 to 40.
 | Their model: the trace (`row_after`, `OptionBilateral::trace`), the companion's head (`risk_head`), the ends (`withdraw_end`, `close_end`, `end_right`), the rows' and prices' verdicts (`row_right`, `price_verdict`), the tool's statements (`take`, `take_max`, `close`, `liquidate`, `step`, `liq_or_step`), an option object's file (`OptionObj`) | `kpf_protocol::option_stmt` |
 | Their builders: `option_state`, `option_answer_row`, `option_answer_price` (a citation, or the day note spent by `read` and written again), `option_answer_end` (beside the companion), `option_void`; disputes, applications and lapses are the built ones | `kpf_protocol::option_build` |
 | The command line: `order place --series` (its expiry before the day less a statement's life, no fee, the holder's cap 1,500 bp by default, a market of a committee that writes day tables only: S16; a writer's order held to R at a price given, decision 32), `order match --series`, `buy` and `sell --series`, `book --series`, `order cancel` and `order refund` of a series' order (decision 34), `show` of an option object, `position withdraw` (`--line`, `--units`), `position close` and `position liquidate` (`--day-note`; a step where one restores; each with `--next-grid` in place of `--t0`, decision 33), `statement dispute`, `answer` (a price at or after the day by `--day-note`), `apply` and `void` of an option statement | `crates/kpf-cli/src/option_cmds.rs` |
-| The loop's duties (8.1): the option files of the folder judged, disputed, answered (a price before the day by a citation, an ended price by a day note of the folder), lapsed, dismissed, applied and voided; the other side liquidated by R (job liquidate); the position closed at its day at a day note's price (job keep); option objects followed on the chain (`made_of`, the five scripts of `WALKED_OPTION`); a day note the folder lacks found on chain from its day table and its file written to the folder (`notes_found`, decision 31); before the day, job keep, coins added before D - T, the holder's line written, the writer's surplus withdrawn with `--withdraw-surplus` (`keeps`, decisions 36 to 38); job `days`, the series' orders ended at their expiry, the roll in D's epoch and the day note written (`days_duties`, `notes_found`, decisions 35, 39 and 40; the note's building shared with the members' loops, `posts::day_note_due`); an addition to an option position (`option_build::option_deposit`) | `crates/kpf-cli/src/bwatch_option.rs`, beside `bwatch.rs` and `bwatch_token.rs`; `posts.rs`; `kpf_protocol::option_build` |
+| The loop's duties (8.1): the option files of the folder judged, disputed, answered (a price before the day by a citation, an ended price by a day note of the folder), lapsed, dismissed, applied and voided; the other side liquidated by R (job liquidate); the position closed at its day at a day note's price (job keep); option objects followed on the chain (`made_of`, the five scripts of `WALKED_OPTION`); a day note the folder lacks found on chain from its day table and its file written to the folder (`notes_found`, decision 31); before the day, job keep, coins added before D - T, the holder's line written, the writer's surplus withdrawn with `--withdraw-surplus` (`keeps`, decisions 36 to 38); job `days`, the series' orders ended at their expiry, the roll in D's epoch and the day note written (`days_duties`, `notes_found`, decisions 35, 39 and 40; the note's building shared with the members' loops, `posts::day_note_due`); the committee of the option legs followed on chain each round, every roll since read, a day table looked for by every member's key (`committees`, `cfollow::follow_at`, decisions 45 to 48); an addition to an option position (`option_build::option_deposit`) | `crates/kpf-cli/src/bwatch_option.rs`, beside `bwatch.rs` and `bwatch_token.rs`; `posts.rs`; `cfollow.rs`; `kpf_protocol::option_build` |
 | A day note's writing read back from its transaction (`day_note_written`: the table spent and where, the note's fields from the attest's arguments held to its output's script); the notes of a market and day found at the node (`day_notes_found`), where a note stands (`day_note_standing`), its file as `day write` writes it (`day_note_file`) | `kpf_protocol::committee_build`, `crates/kpf-cli/src/ccmds.rs` |
 | A member's reading of a disputed option price: `post::state_shown` takes `KpfBiStateOption` (no fixed part shown: built from the base and the form), `Shown::holds` the option's mark | `kpf_protocol::post` |
 | Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (10, `day_note_read_back_from_its_writing` among them), `auditO1_options.rs` (4), `auditO1_statements.rs` (7, `a_members_reading_of_an_option_statement` among them); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused; after live run 44 the writer's guard, a series' order cancelled and refunded, `--next-grid` refused offline); `options_loop_cli.rs` (9: the loop's duties below, and `the_loop_ends_a_series_order_at_its_expiry`, `the_loop_withdraws_the_writers_surplus`, `the_loop_sets_the_holders_line`, `the_loop_adds_coins_before_the_day_less_t`: decisions 35 to 38); `bwatch::opt::tests::option_objects_are_rebuilt_from_their_spenders`, `bwatch::opt::tests::day_notes_are_found_on_chain_from_the_day_table`, `bwatch::opt::tests::the_roll_of_a_days_epoch`, `bwatch::opt::tests::the_loop_writes_the_day_note_where_none_stands` (decisions 39 and 40); `option_cmds::tests` (4: decisions 32 and 33) |
@@ -1363,6 +1363,55 @@ holds it (`vendor/kob`: outputs followed by their outpoint, the node's list of o
     35's look at the node now comes before what was sent lately: an order a waiting transaction spends is ended by it,
     nothing sent and nothing said as failed; one not listed goes to `spent/` where it landed, else to `gone/`.
 
+**After live run 46** (the market of hour 12, its day D at DAA 647,568,000, epochs of 3,000 DAA; the six loops given
+`--committee` of a roll about ten rolls before the day, the members rolling each epoch in turn, each with its own key as
+the tables' payee; the roll into D's epoch, which wrote D's day table, landed at about D + 1,200): no loop found or wrote
+the note, and every round from D alarmed "no day table of DAA D stands at the node for the members and the roller of
+the epoch tables known", "the committee stands in the present's epoch ... already", later "the day's epoch and the one
+after it passed unrolled", and once "the roll of the committee to DAA D was not read (its transaction ... is older than
+this reader's log)". The loop followed its committee only from the day on (decisions 31 and 39), and then: the roll into
+D's epoch had landed after the loop's log was read that round, so its transaction was not read (`posts::body_at` walked
+back from the log's oldest block, never forward); its output then stood, and a standing output is not read again, so its
+tables (named by the member that rolled) were never known; and a follow that jumps several rolls at once (from a file,
+after a restart) reads the newest alone. In `cfollow.rs`, `posts.rs`, `ccmds.rs` and `bwatch_option.rs` (`committees`,
+`roll_built`); no script changed:
+
+45. **The committee followed each round, its record in the folder.** With a node, each round before the day notes and
+    job days (8.1, 3 and 4), the committee of each watched option leg whose note the folder lacks, of a day to come or
+    passed, is followed on chain from `--committee`, `--epoch-table` or the folder's record (`committee-ID16.json`)
+    (`bwatch_option::committees`, `cfollow::follow_at`): while the newest output known stands, one listing a round and
+    no reading of the chain; once it is spent, the log is read and the committee followed to its newest output, each
+    roll read as it comes. The record keeps the newest output, the tables learned and what is not read yet, so a
+    restart begins where it stopped, whatever file `--committee` names (a later file given is followed from instead).
+    `Followed::standing` says whether the newest output known was seen standing this round: the committee followed to
+    the present.
+46. **A roll not read is read again.** A transaction listed at a DAA score no older than the log's window and not in it
+    (it landed after the log was read this round) is read on along the chain from the log's newest block
+    (`posts::body_at`, `accepted_after`: `getVirtualChainFromBlock` with the accepted ids, eight answers at the most).
+    A roll whose transaction is still not read (or any transaction of the committee the follow needs) is kept in the
+    record (`unread`) and read each round (at the chain block of its DAA score, else on the chain from its epoch, as
+    47 reads), eight a round at the most, until it is read, its tables serve no more (three
+    epochs; a day table's life for a committee that writes them) or it was looked for 32 rounds (said, given up). A
+    committee file's own output that stands and was never read is read once for its tables.
+47. **The rolls between, and every member's key.** From the newest step found (at its address or in the log's blocks),
+    the steps between it and the output followed from are read back along the committee's own inputs (the input that
+    runs the committee's entry spends the output before), each from the chain whatever the log holds
+    (`posts::tx_since`: the chain read on from a block at or below the epoch of the committee it spent, which a roll's
+    lock time and every later step land at or after), 64 back at the most, their tables learned. And a day table (and an
+    epoch table of another epoch, `posts::table_for`) is looked for by every payee a table known names and by every
+    member's key of that table (a member's loop rolls with its own key: `roll_duty`), the addresses listed together (one
+    listing where none stands); the committee's member table as followed (`Followed::seed`, naming no payee) is one of
+    the tables it is looked for by. Not looked for: a roller that is neither a member nor named by a roll read (another
+    participant's loop rolling with its funder's key, decision 39), whose roll is found only by its reading.
+48. **Decision 39 on the committee followed to the present.** Where D's day table stands for a roller known, no roll.
+    Where the committee's newest output known was not seen standing this round, nothing is concluded and nothing built:
+    said, not alarmed, looked at again next round (a roll of a spent output is refused by the node as an orphan; before,
+    it was built). Followed to the present: where it stands rolled at or past D's epoch, the roll into that epoch (or
+    one past it) wrote D's table where the committee writes any, so a table not found is said as such, an alarm (no
+    roll now writes it), never "passed unrolled" (the run's alarm of an epoch a member had rolled); "passed unrolled" is
+    said only where the committee followed to the present stands before D's epoch and the roll now writes no table of
+    D (its member table changed since its last roll, or the two epochs passed).
+
 **The page's (c) numbers at the scripts**: 2.6's withdrawal floor (P183-O's writer at 9 withdraws 9.75, R a sompi, W 5.25;
 9.76 answered wrong), 3.3's step at 11.1 (above, in base units) and its whole liquidation refused there (a step
 restores) and taken at 11.45 (none does), the close at the day at 11 paying A 10.2 and B 5 and its price answered by the
@@ -1404,6 +1453,20 @@ node did not list): corrected; `auditIR9_exposure_cli`'s close of a taken positi
 and not the reserve the match wrote again, so the old reserve's file, which the match spent, now goes to `spent/`: the
 reserve's new file given too.
 
+**Live run 46's findings** (`bwatch_option.rs`'s tests, against a node of a chain answered from a table: a chain block
+every 100 DAA accepting the transactions that land at it, its listing apart from its chain; each test fails before
+decisions 45 to 48 with the run's own alarm): a committee given by its file ten rolls back, rolled each epoch by rollers
+no table known or member's key names, the roll into D's epoch writing D's table; that roll listed while the chain the
+node answers stops before it (the run's race): not read that round, read the next from the record, and the note a member
+wrote at D + 1,500 found and written into the folder (before: "the loop holds no epoch table of the committee"), the
+record standing where a restart begins; with no note and the members' posts of D at the quorum, the loop's note built
+(decision 40); the transaction read on from the log's newest block once the chain reaches it (before: none); followed
+after the roll past D's epoch landed, by its address or by the log's blocks, the roll into D's epoch read back along the
+committee's inputs, D's table standing (no roll) and the note found (before: "stands in the present's epoch already");
+after the race, in the epoch after D's with no roll of it, no roll and nothing said (before: "passed unrolled"); the
+committee's output spent and no roll of it found: no roll built, said (before: a roll of the spent output built); a day
+table a member's roll wrote found by a table that names another roller (before: none).
+
 **Not verified**: anything on a node (the roll with a day table, a note's writing, a series matched, an end answered
 beside a companion of 21,779 bytes at the floor fee: about 28.5 kB, above the paper's 10; the loop's statements and its
 reading of option objects on the chain; a member's post for a disputed option price; decision 33's choice of a grid
@@ -1411,7 +1474,8 @@ time and its wait for a lock); a companion of several legs; the loop's finding o
 shown against a node answered from a table in `day_notes_are_found_on_chain_from_the_day_table`, not run on testnet-10);
 the loop's roll and note (decisions 39 and 40: their transactions built against such a node, signed, not run in the
 engine nor on testnet-10); decisions 35 to 38 run in the engine from files, not on a node; decisions 41 to 44 on a
-node run in the process, not on testnet-10.
+node run in the process, not on testnet-10; decisions 45 to 48 against a node answered from a table, not on testnet-10
+(the loop's following each round, `committees`, is not run in a test: it reaches a node over its connection alone).
 
 **For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
 joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within

@@ -437,21 +437,36 @@ pub fn committee_roll_cmd(a: &Args) -> R<()> {
 
 /// The day tables at the node that could serve `d` for `committee`: one of each table known (`tables`, of any epoch of
 /// the same members), at its roller's key, found by its address under the committee's id. A roll writes its day tables
-/// with its epoch tables' members and payee.
+/// with its epoch tables' members and payee. The payee is any of the rollers the tables known name, or any member's key
+/// (a member's loop rolls with its own: live run 46, where the members took turns and the loop had read none of their
+/// rolls); the addresses are listed together, one listing where none stands.
 pub(crate) fn day_table_found<T: crate::node::Transport>(n: &mut Node<T>, tables: &[OLive<EpochTable>], committee: &[u8; 32], d: i64, net: Network) -> R<Option<OLive<DayTable>>> {
+    let ours: Vec<&OLive<EpochTable>> = tables.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)).collect();
+    let more: Vec<[u8; 32]> = ours.iter().map(|t| t.s.pay).collect();
     let mut tried: Vec<DayTable> = vec![];
-    for t in tables.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
-        let x = DayTable { members: t.s.members, total: t.s.total, day: d, pay: t.s.pay, quorum_bps: t.s.quorum_bps, spread_bps: t.s.spread_bps };
-        if tried.contains(&x) {
+    for t in &ours {
+        for pay in crate::posts::pays_for(&t.s.members, t.s.pay, &more) {
+            let x = DayTable { members: t.s.members, total: t.s.total, day: d, pay, quorum_bps: t.s.quorum_bps, spread_bps: t.s.spread_bps };
+            if !tried.contains(&x) {
+                tried.push(x);
+            }
+        }
+    }
+    let addrs: Vec<String> = tried.iter().map(|x| p2sh_address(&CObj::DayTable(*x).redeem(), net)).collect();
+    let hits: Vec<_> = n.utxos(&addrs)?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*committee)).collect();
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    for (x, at) in tried.iter().zip(&addrs) {
+        let spk = CObj::DayTable(*x).spk();
+        if !hits.iter().any(|u| u.spk.as_ref().is_none_or(|s| *s == spk)) {
             continue;
         }
-        tried.push(x);
-        let at = p2sh_address(&CObj::DayTable(x).redeem(), net);
-        let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
-        let mut list: Vec<_> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*committee)).collect();
+        let busy = n.waiting_spends(std::slice::from_ref(at)).unwrap_or_default();
+        let mut list: Vec<_> = n.utxos(std::slice::from_ref(at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*committee)).collect();
         list.sort_by_key(|u| busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)));
         if let Some(u) = list.first() {
-            return Ok(Some(OLive { s: x, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }));
+            return Ok(Some(OLive { s: *x, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }));
         }
     }
     Ok(None)

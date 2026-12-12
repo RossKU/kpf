@@ -273,12 +273,21 @@ pub(crate) fn back_to<T: Transport>(n: &mut Node<T>, from: &str, target: u64) ->
 
 /// The transaction `id`, from the log, else (where it landed before the log began: review IR13, IR13-1) from the chain
 /// block whose DAA score `daa` is, the score its output is listed with, found walking back the selected parents from the
-/// log's oldest block (at most `BEGIN_STEPS_MAX`).
+/// log's oldest block (at most `BEGIN_STEPS_MAX`); where it landed after the log was read (live run 46), read on along
+/// the chain from the log's newest block (`accepted_after`).
 pub(crate) fn body_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, id: &str, daa: Option<u64>, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
     if let Some(t) = body(n, &log.map(), id, c)? {
         return Ok(Some(t));
     }
     let Some(target) = daa else { return Ok(None) };
+    // (Live run 46: a roll of the committee landed after the log was read this round, and the node listed its output; the
+    // walk below, from the log's oldest block back, never reaches a block newer than the log, so its tables were never
+    // read. A transaction no older than the log is read on along the chain from the log's newest block.)
+    if target.saturating_add(KEEP_DAA) >= log.at {
+        if let Some(t) = accepted_after(n, &log.tip, id, c)? {
+            return Ok(Some(t));
+        }
+    }
     let first = log.blocks.first().map(|(h, _, _)| h.clone()).unwrap_or_else(|| log.tip.clone());
     // (Live run 37: a roll of the committee an hour old was looked for one selected parent a request, up to 20,000 of
     // them, and the loop that needed its tables answered nothing for an hour. The walk jumps to a little above the
@@ -301,6 +310,43 @@ pub(crate) fn body_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, id: &str, d
         }
     }
     Ok(None)
+}
+
+/// The most chain answers read forward for one transaction (`accepted_after`): about ten mergeset limits each (`IdStep::
+/// uncut`), so some 20,000 DAA at the testnet's ten blocks a second.
+const FORWARD_ANSWERS: usize = 8;
+
+/// The transaction `id` read on along the chain from the block `start` (`getVirtualChainFromBlock` with the accepted
+/// ids, `FORWARD_ANSWERS` answers at the most): the chain block that accepted it found, then its body there.
+fn accepted_after<T: Transport>(n: &mut Node<T>, start: &str, id: &str, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
+    let mut tip = start.to_string();
+    for _ in 0..FORWARD_ANSWERS {
+        let step = n.chain_ids(&tip)?;
+        if let Some((acc, _)) = step.groups.iter().find(|(_, ids)| ids.iter().any(|x| x == id)) {
+            return tx_in_block(n, &acc.clone(), id, c);
+        }
+        match &step.tip {
+            Some(t) => tip = t.clone(),
+            None => break,
+        }
+        if step.added == 0 || step.uncut() {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+/// The transaction `id`, which the chain accepted at a DAA score of `from` or later (a step of the committee spends an
+/// output of a roll to `from`, which a lock time of `from` at the least wrote), read from the chain whatever the reader's
+/// log holds (live run 46: the rolls between a committee's file and its newest roll were never read): the chain read on
+/// from a block at or below `from` (`back_to` from the sink: few headers), `FORWARD_ANSWERS` answers at the most.
+pub(crate) fn tx_since<T: Transport>(n: &mut Node<T>, id: &str, from: u64, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
+    if let Some(t) = kept_read(id) {
+        return Ok(Some(t));
+    }
+    let (_, sink) = n.dag()?;
+    let start = back_to(n, &sink, from.saturating_sub(1));
+    accepted_after(n, &start, id, c)
 }
 
 /// Every transaction the chain block `h` accepted (the bodies of its merge set), with its DAA score.
@@ -602,10 +648,12 @@ pub(crate) fn table_for<T: Transport>(given: &[OLive<EpochTable>], committee: &[
     let Some(n) = node else {
         return Err(format!("no epoch table given covers DAA {t0} (and without a node no other epoch's is looked for)"));
     };
-    let mut tried = HashSet::new();
     // (A roll to `nf` writes tables of the window [nf - E, nf + E), two epochs wide (docs/RESEARCH-COMMITTEE-ONCHAIN.md
-    // 10.1): the rolls whose windows hold t0 are those to the epoch that holds it and to the one after.)
-    for t in ours {
+    // 10.1): the rolls whose windows hold t0 are those to the epoch that holds it and to the one after. Each by any
+    // roller the tables known name, or by a member: live run 46.)
+    let more: Vec<[u8; 32]> = ours.iter().map(|t| t.s.pay).collect();
+    let mut cands: Vec<EpochTable> = vec![];
+    for t in &ours {
         let e = (t.s.until - t.s.from) / 2;
         if e <= 0 {
             continue;
@@ -613,15 +661,54 @@ pub(crate) fn table_for<T: Transport>(given: &[OLive<EpochTable>], committee: &[
         let k = (t0 - t.s.from).div_euclid(e);
         for j in [k - 1, k] {
             let p = EpochTable { from: t.s.from + j * e, until: t.s.until + j * e, ..t.s };
-            if !p.covers(t0) || !tried.insert(p.from) {
+            if !p.covers(t0) {
                 continue;
             }
-            if let Some(l) = table_at(n, &p, committee, net)? {
-                return Ok(l);
+            for pay in pays_for(&p.members, p.pay, &more) {
+                let x = EpochTable { pay, ..p };
+                if !cands.contains(&x) {
+                    cands.push(x);
+                }
             }
         }
     }
-    Err(format!("no epoch table of the committee covers DAA {t0} at the node: its epoch was not rolled, it was rolled with other members than the tables given, or its tables retired"))
+    if let Some(l) = first_table_at(n, &cands, committee, net)? {
+        return Ok(l);
+    }
+    Err(format!("no epoch table of the committee covers DAA {t0} at the node: its epoch was not rolled, it was rolled with other members than the tables given (or by a roller neither they nor a member's key name), or its tables retired"))
+}
+
+/// The keys a roll may have named as its tables' payee (`pay`), for a table of the members `members`: `first`, then
+/// those of `more`, then each member's key (a member's loop rolls with its own key as the payee, `roll_duty`), each once.
+/// Live run 46: the members took turns rolling, and a reader that had read no roll's transaction knew none of the keys
+/// their tables name, so it found neither the epoch tables nor the day table of a time.
+pub(crate) fn pays_for(members: &kpf_protocol::committee::Table, first: [u8; 32], more: &[[u8; 32]]) -> Vec<[u8; 32]> {
+    let mut v = vec![first];
+    for k in more.iter().copied().chain(members.iter().filter(|m| m.taken()).map(|m| m.key)) {
+        if !v.contains(&k) {
+            v.push(k);
+        }
+    }
+    v
+}
+
+/// The first of the epoch tables `cands` that stands at the node under `committee`'s id: their addresses listed together
+/// (one listing where none stands), then each that may be among what was listed read as `table_at` reads it, in order.
+pub(crate) fn first_table_at<T: Transport>(n: &mut Node<T>, cands: &[EpochTable], committee: &[u8; 32], net: Network) -> R<Option<OLive<EpochTable>>> {
+    let addrs: Vec<String> = cands.iter().map(|t| p2sh_address(&CObj::EpochTable(*t).redeem(), net)).collect();
+    let hits: Vec<_> = n.utxos(&addrs)?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*committee)).collect();
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    for t in cands {
+        let spk = CObj::EpochTable(*t).spk();
+        if hits.iter().any(|u| u.spk.as_ref().is_none_or(|s| *s == spk)) {
+            if let Some(l) = table_at(n, t, committee, net)? {
+                return Ok(Some(l));
+            }
+        }
+    }
+    Ok(None)
 }
 
 // ---------------------------------------------------------------- a member's journal of posts

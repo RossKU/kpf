@@ -2433,6 +2433,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // day notes the folder lacks of their days come, found on chain (live run 44).
     // With job days, a day note the chain lacks written by the loop, the committee rolled in a day's epoch where nobody
     // has, and the series' orders ended at their expiry (8.1, 2 to 4).
+    // First of all, their committees followed on chain to the present, each round (live run 46).
+    opt::committees(w, node, now);
     opt::notes_found(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
     if w.jobs.contains(&"days") {
         opt::days_duties(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
