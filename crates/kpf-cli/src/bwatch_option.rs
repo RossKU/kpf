@@ -30,7 +30,9 @@
 //!    the round's grid time, every ended option at the price of a day note of its day in the folder (the settlement:
 //!    2.1, 8.1 4). Sent and not waited for.
 //!
-//! Not yet here: the reading of option objects on the chain; the loop reads them from its folder's files.
+//! What the loop reads of an option object on the chain is `read_chain`'s, as of any object (`made_of`): a statement,
+//! an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a lapse and a
+//! dismiss of a disputed one, each rebuilt from what its transaction shows and held to its output's script.
 
 use kpf_protocol::committee::DayNote;
 use kpf_protocol::cross::XLeg;
@@ -241,7 +243,7 @@ fn day_verdict(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw
 }
 
 fn no_note_said(l: &Leg) -> String {
-    format!("no day note of the market {} at its day DAA {} is in the folder (`day write --market M.json --day {} --from-chain --dir DIR`, or a member's `member run --post-days --day-notes`, its file given to the folder): an ended option's price is the day note's alone (docs/DESIGN-OPTIONS.md 2.8)", &to_hex(&l.market)[..16], l.day, l.day)
+    format!("no day note of the market {} at its day DAA {} is in the folder (`day write --market M.json --day {} --from-chain --out-dir DIR`, or a member's `member run --post-days --day-notes`, its file given to the folder): an ended option's price is the day note's alone (docs/DESIGN-OPTIONS.md 2.8)", &to_hex(&l.market)[..16], l.day, l.day)
 }
 
 /// The day note of `path` as it stands at the node: a note is spent by every answer that reads it and written again as it
@@ -1054,5 +1056,204 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             alarms.push(format!("the close at the day of {} was not sent: {x}", en.path));
             unfinished.push(format!("the close at the day of {}", en.path));
         }
+    }
+}
+
+// ---------------------------------------------------------------- the chain
+
+/// What a transaction that spent the option object of `en` made under its id (`bwatch::made_of`), rebuilt from the
+/// arguments its copy showed and held to its outputs' scripts: a statement (`KpfBiStateOption`), an addition
+/// (`KpfBiDeposit`) and a hand-over (`KpfBiHandOver`) of a position; a dispute, the position a withdrawal's or a step's
+/// apply leaves and a void of a statement; the statement again or the position of an answer, a lapse or a dismiss of a
+/// disputed one. Nothing of an end applied, a close by both, or an answer's day note written again (it is under the
+/// committee's id). `Err` where it made something not rebuilt.
+pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, OptionObj)>, String> {
+    let lib = en.l.lib;
+    let under = under_id(tx, &en.l.f.covenant_id);
+    if under.is_empty() {
+        return Ok(vec![]);
+    }
+    let (name, args) = match spender_of(tx, &en.l.f.op) {
+        Some((n, a)) => (n, Some(a)),
+        None => ("an unknown script", None),
+    };
+    let args_of = |want: &str| args.clone().filter(|_| name == want);
+    let landed = en.l.f.daa.unwrap_or(0) as i64;
+    let mut cands: Vec<OptionObj> = vec![];
+    match &en.l.obj {
+        OptionObj::Position(p) => match name {
+            // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature.)
+            "KpfBiStateOption" => {
+                let a = args_of(name).ok_or("its arguments are not read")?;
+                if a.len() == 13 {
+                    let (kind, t0) = (num(&a[4]).unwrap_or(-1), num(&a[5]).unwrap_or(-1));
+                    let said = a[6].clone();
+                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), Outs::read(&a[7]), <[u8; 32]>::try_from(&a[8][..])) {
+                        let on = p.bound_by(kind, tk.side, t0, &stater_key);
+                        let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: p.bond_of(stater_of(kind, tk.side)), stater_key, held: en.l.f.amount as i64 };
+                        cands.push(OptionObj::Statement { on, st, said });
+                    }
+                }
+            }
+            "KpfBiDeposit" => {
+                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                for side in [SIDE_A, SIDE_B] {
+                    if let Ok(y) = p.x.added(side, delta, landed, i64::MAX) {
+                        cands.push(OptionObj::Position(OptionBilateral { x: y, ..p.clone() }));
+                    }
+                }
+            }
+            "KpfBiHandOver" => {
+                let a = args_of(name).ok_or("its arguments are not read")?;
+                if let (Some(side), Some(to)) = (a.get(5).and_then(|b| num(b)), a.get(6).and_then(|b| <[u8; 32]>::try_from(&b[..]).ok())) {
+                    if let Ok(y) = p.x.passed(side, to, landed, i64::MAX, i64::MAX) {
+                        cands.push(OptionObj::Position(OptionBilateral { x: y, ..p.clone() }));
+                    }
+                }
+            }
+            _ => {}
+        },
+        OptionObj::Statement { on, st, said } => {
+            if let Some(tk) = PosWithdraw::read(said) {
+                if let Some(after) = left_by(on, st, said, &tk) {
+                    cands.push(OptionObj::Position(after));
+                }
+            }
+            cands.push(OptionObj::Position(on.voided(st, landed as u64)));
+            if let Some(a) = args_of("KpfStmtDisputePoint") {
+                if a.len() >= 2 {
+                    if let (Ok(disputer), Some(point)) = (<[u8; 32]>::try_from(&a[a.len() - 2][..]), num(&a[a.len() - 1])) {
+                        cands.push(OptionObj::Pointed { on: on.clone(), q: Pointed { st: *st, disputer, point }, said: said.clone() });
+                    }
+                }
+            }
+        }
+        OptionObj::Pointed { on, q, said } => {
+            cands.push(OptionObj::Position(on.clone()));
+            cands.push(OptionObj::Statement { on: on.clone(), st: q.st.again(), said: said.clone() });
+        }
+    }
+    let fits = |i: usize, o: &OptionObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
+    let mut out = vec![];
+    for i in under {
+        match cands.iter().find(|c| fits(i, c)) {
+            Some(c) => out.push((i, c.clone())),
+            None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kpf_protocol::bilateral::BilateralOrder;
+    use kpf_protocol::cmarket::CMarket;
+    use kpf_protocol::options::{next_day_of, option_match, Series, CALL, DAY_DAA};
+    use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+    const KAS: i64 = 100_000_000;
+
+    fn kp(seed: u8) -> Keypair {
+        Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+    }
+    fn xk(k: &Keypair) -> [u8; 32] {
+        k.x_only_public_key().0.serialize()
+    }
+    fn coin(key: [u8; 32], n: u32) -> KeyUtxo {
+        let mut b = [0u8; 32];
+        b[..4].copy_from_slice(&n.to_le_bytes());
+        b[31] = 0x6e;
+        KeyUtxo { outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes(b), index: 0 }, amount: 2_000 * KAS as u64, daa: 6_000, key }
+    }
+    fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
+        let o = &sg.tx.outputs[i];
+        OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
+    }
+    fn entry<T>(o: &OLive<T>, lib: &[u8; 32], obj: OptionObj) -> OEntry {
+        let f = crate::files::ObjFile { op: o.op, amount: o.value, daa: Some(o.daa), covenant_id: o.id.unwrap_or_default(), redeem: kpf_protocol::thin_artifacts::kit().object(lib, &obj.hash()) };
+        OEntry { path: "a file".into(), l: OLoaded { f, lib: *lib, obj, v: Value::Null } }
+    }
+
+    /// What the loop reads of option objects on the chain (`made_of`), from the transactions the builders write and with no
+    /// node: P183-O's statement (B's withdrawal of 9.75 at 9); its dispute; the answer RIGHT (the statement again) and
+    /// WRONG (the position again); a lapse; its apply (the position as it goes on, B at 5.25); a late one voided; a close at
+    /// the day applied (nothing under the id). (An addition and a hand-over are read by the built arithmetic; no builder
+    /// writes one of an option position in O1, so none is shown here.)
+    #[test]
+    fn option_objects_are_rebuilt_from_their_spenders() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..16).map(|n| vec![coin(xk(&f), 70 + n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(0)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().unwrap_or_else(|| panic!("{n} is not in the library"));
+        let market = CMarket::testnet([0x63; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let terms = kpf_protocol::bilateral::BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let s = Series { terms, code: CALL, strike: 10 * KAS, day: next_day_of(&market.id(), 10_000, DAY_DAA) };
+        let (n, x) = (10 * 100_000_000, KAS / 2);
+        let order = |owner: &Keypair, way: i64, margin: i64, cap: i64, seed: u8| BilateralOrder { tpl: s.hash(), owner: xk(owner), direction: way, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: cap, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [seed; 8] };
+        let (l, r) = (order(&a, 1, 520_000_000, 1_500, 1), order(&b, 2, 10 * KAS, 0, 2));
+        let m = option_match(&s, &l, l.value(), &r, r.value(), n, x, [6_000; 2]).expect("the match");
+        let p = m.position;
+        let pos = OLive { s: p.clone(), value: p.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x62; 32])), op: coin(xk(&f), 60).outpoint, daa: 6_000 };
+        let pe = entry(&pos, &lib, OptionObj::Position(p.clone()));
+        let t0 = 8_000;
+        let ran = |sg: &OSigned, what: &str| assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "{what} runs");
+
+        // B's withdrawal of 9.75 at 9: the statement.
+        let w9 = p.take(2, 975_000_000, &[9 * KAS], t0, p.pot(), (0, 0), None).expect("B's 9.75");
+        let sw = ob::option_stated(&lib, &pos, &script("KpfBiStateOption"), &w9, pay(1)).expect("stated").sign(&keys).expect("signed");
+        ran(&sw, "the statement");
+        let on = p.bound_by(KIND_WITHDRAW, 2, t0, &xk(&b));
+        let stated = OptionObj::Statement { on: on.clone(), st: w9.st, said: w9.tk.said() };
+        assert_eq!(made_of(&sw.tx, &pe), Ok(vec![(0, stated.clone())]));
+        // Its dispute (point 0, by C), then the answer RIGHT and WRONG, and a lapse.
+        let sl = nth(&sw, 0, w9.st, t0 as u64 + 10);
+        let se = entry(&sl, &lib, stated.clone());
+        let (bq, q) = tb::bilateral_point(&lib, &sl, &script("KpfStmtDisputePoint"), xk(&c), 0, pay(2)).expect("a dispute");
+        let sq = bq.sign(&keys).expect("signed");
+        ran(&sq, "the dispute");
+        let pointed = OptionObj::Pointed { on: on.clone(), q, said: w9.tk.said() };
+        assert_eq!(made_of(&sq.tx, &se), Ok(vec![(0, pointed.clone())]));
+        let ql = nth(&sq, 0, q, t0 as u64 + 20);
+        let qe = entry(&ql, &lib, pointed.clone());
+        for (force, made) in [(true, OptionObj::Statement { on: on.clone(), st: w9.st.again(), said: w9.tk.said() }), (false, OptionObj::Position(on.clone()))] {
+            let (ba, v) = ob::option_answer_end(&lib, &ql, &on, &w9.tk, &script("KpfBiAnswerWithdrawOption"), &script("KpfBiRiskOption"), xk(&f), pay(3 + force as usize), Some(force), None).expect("an answer");
+            assert_eq!(v, force);
+            let sa = ba.sign(&keys).expect("signed");
+            assert_eq!(made_of(&sa.tx, &qe), Ok(vec![(0, made)]));
+        }
+        let bl = tb::bilateral_lapse(&lib, &ql, &script("KpfStmtDisputePoint"), pay(5)).expect("a lapse");
+        let sl2 = bl.sign(&keys).expect("signed");
+        assert_eq!(made_of(&sl2.tx, &qe), Ok(vec![(0, OptionObj::Position(on.clone()))]));
+        // Its apply: the position as it goes on, B at 5.25.
+        let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(6)).expect("an apply").sign(&keys).expect("signed");
+        ran(&sp, "the apply");
+        let after = w9.after.clone().expect("the position after");
+        assert_eq!(after.x.b_margin, 525_000_000);
+        assert_eq!(made_of(&sp.tx, &se), Ok(vec![(0, OptionObj::Position(after))]));
+        // Landed late (its time and 150): voided, the position again.
+        let late = nth(&sw, 0, w9.st, t0 as u64 + 150);
+        let sv = ob::option_void(&lib, &late, &on, &script("KpfStmtVoid"), xk(&f), pay(7)).expect("a void").sign(&keys).expect("signed");
+        ran(&sv, "the void");
+        assert_eq!(made_of(&sv.tx, &entry(&late, &lib, stated.clone())), Ok(vec![(0, OptionObj::Position(on.voided(&w9.st, late.daa)))]));
+        // A's close at the day at 11, applied: its payments alone, nothing under the id.
+        let d = p.legs[0].day;
+        let cl = p.close(1, &[11 * KAS], d, p.pot()).expect("A's close at the day");
+        let sc = ob::option_stated(&lib, &pos, &script("KpfBiStateOption"), &cl, pay(8)).expect("stated").sign(&keys).expect("signed");
+        let con = p.bound_by(KIND_CLOSE, 1, d, &xk(&a));
+        let cstated = OptionObj::Statement { on: con, st: cl.st, said: cl.tk.said() };
+        assert_eq!(made_of(&sc.tx, &pe), Ok(vec![(0, cstated.clone())]));
+        let cs = nth(&sc, 0, cl.st, d as u64 + 10);
+        let sca = tb::bilateral_apply(&lib, &cs, &script("KpfStmtApply"), pay(9)).expect("an apply").sign(&keys).expect("signed");
+        ran(&sca, "the close's apply");
+        assert_eq!(made_of(&sca.tx, &entry(&cs, &lib, cstated)), Ok(vec![]));
     }
 }
