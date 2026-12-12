@@ -1036,7 +1036,8 @@ their match, the book, an option position shown, its statements, disputes, answe
 loop's duties on an option position** (8.1, 1, 4 and 5 in part: decisions 22 to 30 below). **Not built**: of 8.1, the
 coins added before D - T and the holder's line set by the loop (1), the writer's margin above its floor withdrawn by the
 loop (1, job keep), an Executor's close through a ticket (no ticket names an option position: `position exit` of one is
-refused in O1), the orders of a series cancelled or ended at their expiry (2), the roll in D's epoch (3), the day note
+refused in O1), the orders of a series cancelled or ended at their expiry by the loop (2; by hand `order cancel` and
+`order refund` take them: decision 33), the roll in D's epoch (3), the day note
 written by the loop (4, job `days`), the ended options dropped from a merged position (5, O2); the registry's folder
 (`registry sync`, `--sync-dir`) and the Indexer keep no option object; a companion of several legs (below); and the
 testnet run.
@@ -1049,10 +1050,10 @@ testnet run.
 | The seven: `KpfOrderMatchOption`, `KpfBiStateOption`, `KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfBiRiskOption`, `KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption` | `contracts/`, pinned in `contracts/artifacts/option/`; the library's genesis writes them after the token scripts (`bilateral_build::bilateral_lib_names`, `lib_has_option`) |
 | Their model: the trace (`row_after`, `OptionBilateral::trace`), the companion's head (`risk_head`), the ends (`withdraw_end`, `close_end`, `end_right`), the rows' and prices' verdicts (`row_right`, `price_verdict`), the tool's statements (`take`, `take_max`, `close`, `liquidate`, `step`, `liq_or_step`), an option object's file (`OptionObj`) | `kpf_protocol::option_stmt` |
 | Their builders: `option_state`, `option_answer_row`, `option_answer_price` (a citation, or the day note spent by `read` and written again), `option_answer_end` (beside the companion), `option_void`; disputes, applications and lapses are the built ones | `kpf_protocol::option_build` |
-| The command line: `order place --series` (its expiry before the day less a statement's life, no fee, the holder's cap 1,500 bp by default, a market of a committee that writes day tables only: S16), `order match --series`, `buy` and `sell --series`, `book --series`, `show` of an option object, `position withdraw` (`--line`, `--units`), `position close` and `position liquidate` (`--day-note`; a step where one restores), `statement dispute`, `answer` (a price at or after the day by `--day-note`), `apply` and `void` of an option statement | `crates/kpf-cli/src/option_cmds.rs` |
+| The command line: `order place --series` (its expiry before the day less a statement's life, no fee, the holder's cap 1,500 bp by default, a market of a committee that writes day tables only: S16; a writer's order held to R at a price given, decision 31), `order match --series`, `buy` and `sell --series`, `book --series`, `order cancel` and `order refund` of a series' order (decision 33), `show` of an option object, `position withdraw` (`--line`, `--units`), `position close` and `position liquidate` (`--day-note`; a step where one restores; each with `--next-grid` in place of `--t0`, decision 32), `statement dispute`, `answer` (a price at or after the day by `--day-note`), `apply` and `void` of an option statement | `crates/kpf-cli/src/option_cmds.rs` |
 | The loop's duties (8.1): the option files of the folder judged, disputed, answered (a price before the day by a citation, an ended price by a day note of the folder), lapsed, dismissed, applied and voided; the other side liquidated by R (job liquidate); the position closed at its day at a day note's price (job keep); option objects followed on the chain (`made_of`, the five scripts of `WALKED_OPTION`) | `crates/kpf-cli/src/bwatch_option.rs`, beside `bwatch.rs` and `bwatch_token.rs` |
 | A member's reading of a disputed option price: `post::state_shown` takes `KpfBiStateOption` (no fixed part shown: built from the base and the form), `Shown::holds` the option's mark | `kpf_protocol::post` |
-| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (9), `auditO1_options.rs` (4), `auditO1_statements.rs` (7, `a_members_reading_of_an_option_statement` among them); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused); `options_loop_cli.rs` (5: the loop's duties below); `bwatch::opt::tests::option_objects_are_rebuilt_from_their_spenders` |
+| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (9), `auditO1_options.rs` (4), `auditO1_statements.rs` (7, `a_members_reading_of_an_option_statement` among them); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused; after live run 44 the writer's guard, a series' order cancelled and refunded, `--next-grid` refused offline); `options_loop_cli.rs` (5: the loop's duties below); `bwatch::opt::tests::option_objects_are_rebuilt_from_their_spenders`; `option_cmds::tests` (4: decisions 31 and 32) |
 
 **Bytes and stacks** (m: the manifests; the deepest stack each script asked in `auditO1_statements`, of 244; the paper's
 3.1, mine and four times):
@@ -1192,6 +1193,33 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
     dispute, an answer, a lapse, a dismiss, an apply and a void are shown at the engine; an addition and a hand-over are
     read by the built arithmetic, and no test shows one (no builder writes one of an option position in O1).
 
+**After live run 44** (docs/LIVE-44.md, its first, seventh and eighth findings), at the command line; no script changed:
+
+31. **The writer's guard.** A call written in the money at the least the match asks (the maintenance's rate of N_s) stood
+    below its line from the match and was liquidated in the loop's first round. `order place --series --direction short`
+    and `sell --series` take a price of the market, `--price-file FILE` (one price, as `book` reads its index) or
+    `--feed-log FILE` (the feed's newest reading; `--feed` names a feed's definition elsewhere), and refuse the order
+    where the writer's due there, its margin and the premium at its own limit less what the option is worth exercised
+    there, is below R at the liquidation's rate as the companion counts it (`Position::line`), saying the least margin
+    that stands at that price: R and that worth less the premium, or the maintenance's rate of N_s that a match asks
+    where it is more (`option_cmds::writer_at`). `--force` sends it, said; with no price given, one WARNING line. The
+    match's script reads no price and is not changed: whether a match should hold the writer to R stays open (the run's
+    question). A match at a better premium than the writer's limit only adds to its due.
+32. **A statement's time from the node.** A close given a grid time two steps ahead was refused before its lock time
+    ("usable from ... about 5.0 s"); one given the present grid time landed late. `position withdraw`, `position close`
+    and `position liquidate` of an option position take `--next-grid` with no log in place of `--t0`: the node's DAA
+    score read on the connection the command keeps, the present grid time where it leaves 50 DAA or more of the max
+    delay (the loop's room at the day, decision 27), else the next, no earlier than the stater's own time; the price is
+    `--price` or the day note's. Every option command waits for its transaction's lock where it is 120 DAA or less ahead
+    of the node (a statement's `t0`, given or chosen; an input's age), then sends; further ahead it is refused as built.
+    A futures or token position's `--next-grid LOG` is unchanged; the parser takes `--next-grid` with no value where
+    another option or the end follows.
+33. **A series' order cancelled.** `order cancel` (its owner's key) and `order refund` (anyone, from its expiry) of an
+    order of a series' book are `KpfOrderCancel`'s, as of any order that names no reserve (2.2): its `cancel` and
+    `refund` read the order's fields and its template's hash, no terms. The series is the one the order's file keeps, or
+    `--series` where it keeps none, held to the order's hash; `--market`, where given, to the series' terms. A market's
+    order's cancel and refund take the same end (`bilateral_cmds::order_ended`).
+
 **The page's (c) numbers at the scripts**: 2.6's withdrawal floor (P183-O's writer at 9 withdraws 9.75, R a sompi, W 5.25;
 9.76 answered wrong), 3.3's step at 11.1 (above, in base units) and its whole liquidation refused there (a step
 restores) and taken at 11.45 (none does), the close at the day at 11 paying A 10.2 and B 5 and its price answered by the
@@ -1214,7 +1242,8 @@ note, read and written again.
 
 **Not verified**: anything on a node (the roll with a day table, a note's writing, a series matched, an end answered
 beside a companion of 21,779 bytes at the floor fee: about 28.5 kB, above the paper's 10; the loop's statements and its
-reading of option objects on the chain; a member's post for a disputed option price); a companion of several legs.
+reading of option objects on the chain; a member's post for a disputed option price; decision 32's choice of a grid
+time and its wait for a lock); a companion of several legs.
 
 **For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
 joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within

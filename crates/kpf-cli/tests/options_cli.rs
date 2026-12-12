@@ -190,7 +190,9 @@ fn a_committee_that_writes_day_tables() {
 /// at 15. B withdraws at 9 the most above its floor (9.75 KAS), the statement disputed at point 0 and answered RIGHT
 /// beside the companion; at the day A closes at 11 (A 10.2, B 5), applied. Refused: a close before the day, a series'
 /// order with no expiry or one past the day less a statement's life, a series of a market whose committee writes no day
-/// tables.
+/// tables. After live run 44: the writer's order held to its line at a price given (refused at 11.1, sent with --force,
+/// standing at 11, a WARNING with none), the writer's order cancelled by its key (of a file that keeps no series, with
+/// --series) and refunded from its expiry, and --next-grid of an option position refused offline.
 #[test]
 fn an_option_from_its_order_to_its_day() {
     let h = H::new("o1life");
@@ -260,8 +262,48 @@ fn an_option_from_its_order_to_its_day() {
     assert!(said.contains("its premium, 5 KAS") && said.contains("1500 bp of N_s"), "{said}");
     let long = obj(&d, "series order", 30_100);
     let place = obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    // (Live run 44, its first finding: the writer's order held to its line R at a price of the market given to it. At
+    // 11.1 its margin of 10 and its premium of 5, less the 11 the call is worth exercised there, stand at 4 below R of
+    // 4.995 and a sompi: refused, the least margin said; --force sends it; at the feed's 11 it stands; with no price, a
+    // WARNING.)
+    let pf = h.p("price.txt");
+    std::fs::write(&pf, "11.1\n").unwrap();
+    let writer = |more: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = ["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place].iter().map(|s| s.to_string()).collect();
+        v.extend(more.iter().map(|s| s.to_string()));
+        v
+    };
+    let fund_w = h.p("fund-w.json");
+    std::fs::write(&fund_w, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0004u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    let v = writer(&["--price-file", &pf, "--funder", &b, "--funding", &fund_w]);
+    let said = h.fail(&v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("REFUSED: the writer would stand below its line at once") && said.contains("at 11.1 KAS (the price of") && said.contains("the writer's due is 4 KAS") && said.contains("R of 4.99500001 KAS at the liquidation's rate") && said.contains("the least margin that stands at that price is 10.99500001 KAS") && said.contains("--force sends it"), "{said}");
+    let v = writer(&["--price-file", &pf, "--force"]);
+    let (_, said) = built(&b, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("WARNING: the writer would stand below its line at once") && said.contains("(--force)"), "{said}");
+    let log = h.p("oracle.jsonl");
+    std::fs::write(&log, "{\"tick\": 30900, \"t\": 1, \"p\": 12}\n{\"tick\": 31000, \"t\": 2, \"p\": 11}\n").unwrap();
+    let v = writer(&["--feed-log", &log]);
+    let (_, said) = built(&b, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("the writer is held to R: at 11 KAS (the feed's newest reading, of DAA 31000) the writer's due is 5 KAS"), "{said}");
+    let (d, said) = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    assert!(said.contains("WARNING: the writer's margin is not held to R"), "{said}");
     let short = obj(&d, "series order", 30_200);
+    // (Its eighth finding: an order of a series taken back by its owner's key; refunded by anyone from its expiry; of a
+    // file that keeps no series, with --series.)
+    let (_, said) = built(&b, &["order", "cancel", "--order", &short, "--market", &market, "--script", &script("KpfOrderCancel")]);
+    assert!(said.contains("an order of the book of the call at 10 KAS") && said.contains("selling (the writer's) 10 units at 0.5 KAS") && said.contains("back to its owner"), "{said}");
+    let bare = h.p("bare-order.json");
+    let mut v = read(&short);
+    v.as_object_mut().unwrap().remove("series");
+    std::fs::write(&bare, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let (_, said) = built(&b, &["order", "cancel", "--order", &bare, "--series", &sf, "--script", &script("KpfOrderCancel")]);
+    assert!(said.contains("back to its owner"), "{said}");
+    let late_coin = h.p("fund-late.json");
+    std::fs::write(&late_coin, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0005u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": day - 2_500 }])).unwrap()).unwrap();
+    let out = h.p("out-refund");
+    let said = h.ok(&["order", "refund", "--order", &short, "--script", &script("KpfOrderCancel"), "--funder", &funder, "--funding", &late_coin, "--out-dir", &out]);
+    assert!(said.contains("its owner is paid") && said.contains("not submitted"), "{said}");
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     for f in [&long, &short] {
@@ -274,6 +316,13 @@ fn an_option_from_its_order_to_its_day() {
     let pos = obj(&d, "option position", 30_600);
     let shown = h.ok(&["show", "--object", &pos, "--price", "9", "--t0", "31000"]);
     assert!(shown.contains("a call of 10 units at K 10 KAS") && shown.contains("side B: due 15 KAS") && shown.contains("withdraws 9.75 KAS at most"), "{shown}");
+    // (Live run 44, its seventh finding: --next-grid in place of --t0, the time chosen from the node's DAA score. Refused
+    // without a node, with a feed's log, beside --t0, and of a command that makes no statement; none of them connects.)
+    let ng = |v: &[&str]| h.fail(v);
+    assert!(ng(&["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--next-grid", "--key", &a]).contains("REFUSED: --next-grid reads the node's DAA score and sends over its connection: give --node URL"));
+    assert!(ng(&["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--next-grid", "oracle.jsonl", "--node", "ws://127.0.0.1:9"]).contains("REFUSED: --next-grid of an option position takes no feed's log"));
+    assert!(ng(&["position", "liquidate", "--position", &pos, "--side", "b", "--price", "11", "--next-grid", "--t0", "31000", "--node", "ws://127.0.0.1:9"]).contains("REFUSED: --next-grid chooses the statement's time: not with --t0"));
+    assert!(ng(&["position", "deposit", "--position", &pos, "--side", "a", "--amount", "1", "--next-grid", "--node", "ws://127.0.0.1:9"]).contains("is of its statements"));
     // B withdraws at 9 the most above its floor; A disputes point 0; the end answers it RIGHT.
     let state = script("KpfBiStateOption");
     let (d, said) = built(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);

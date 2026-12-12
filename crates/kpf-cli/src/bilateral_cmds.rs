@@ -1811,7 +1811,14 @@ pub fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
     let net = opts(a, &["order", "script"])?;
     let mut node = connect(a)?;
     let (l, o, _) = order_at(a.need("order")?, &mut node, net)?;
-    let script = script_in(a, &l.lib, "KpfOrderCancel", &mut node, net)?;
+    order_ended(a, by_owner, net, &mut node, &l, o)
+}
+
+/// The order `o` of the file `l` ended by `KpfOrderCancel`, which reads the order's fields and its template's hash alone:
+/// by its owner's key (`by_owner`) or by anyone after its end. Of a market's order (`cancel_cmd`) and of a series' order
+/// (`option_cmds`: live run 44, its eighth finding).
+pub(crate) fn order_ended(a: &Args, by_owner: bool, net: Network, node: &mut N, l: &Loaded, o: BilateralOrder) -> R<()> {
+    let script = script_in(a, &l.lib, "KpfOrderCancel", node, net)?;
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
         let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -1827,11 +1834,11 @@ pub fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
         let sg = b.sign(&keys).map_err(e)?;
         sent(a, if by_owner { "order cancel" } else { "order refund" }, &sg, net, node, &l.lib, &[Made2::Script(1, "KpfOrderCancel")])
     };
-    match step(&mut node) {
+    match step(&mut *node) {
         Err(x) if !by_owner && x.contains(LATE_COIN) && a.has("submit") && node.is_some() => {
             println!("the order's end asks a coin that landed at or after it, and the funder has none: it sends itself one");
             fresh_coin_at(a, o.expiry)?;
-            step(&mut node)
+            step(node)
         }
         r => r,
     }

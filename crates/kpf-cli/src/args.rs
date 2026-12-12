@@ -42,6 +42,11 @@ const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "
 /// (docs/DESIGN-EXIT-ONE.md 2.8: the user's own close, the default way out).
 const COMMAND_SWITCHES: &[(&str, &str)] = &[("position exit", "now")];
 
+/// Options whose value may be left out, read as empty where the next word is another option or none follows:
+/// `--next-grid` (a feed's log of a futures or token position; none of an option position, whose statement's time is
+/// chosen from the node's DAA score: `option_cmds::next_grid`).
+const VALUE_OPTIONAL: &[&str] = &["next-grid"];
+
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]
 pub struct Args {
@@ -68,6 +73,8 @@ impl Args {
                     if inline.is_some() {
                         return Err(format!("--{name} takes no value"));
                     }
+                    a.flags.entry(name.to_string()).or_default().push(String::new());
+                } else if inline.is_none() && VALUE_OPTIONAL.contains(&name) && it.peek().is_none_or(|w| w.starts_with("--")) {
                     a.flags.entry(name.to_string()).or_default().push(String::new());
                 } else {
                     let v = match inline {
@@ -343,6 +350,19 @@ mod tests {
         assert!(p(&["open", "--long"]).is_err());
         assert!(a.only(&["long", "submit", "key"]).is_ok());
         assert!(a.only(&["long"]).is_err());
+    }
+
+    /// `--next-grid` takes a feed's log, or nothing where another option or the end follows (an option position's).
+    #[test]
+    fn the_next_grid_takes_a_log_or_nothing() {
+        let a = p(&["position", "close", "--next-grid", "--node", "ws://h:1", "--submit"]).unwrap();
+        assert_eq!((a.get("next-grid"), a.get("node"), a.has("submit")), (Some(""), Some("ws://h:1"), true));
+        assert_eq!(p(&["position", "close", "--next-grid"]).unwrap().get("next-grid"), Some(""));
+        assert_eq!(p(&["position", "close", "--next-grid", "feed.jsonl", "--node", "ws://h:1"]).unwrap().get("next-grid"), Some("feed.jsonl"));
+        assert_eq!(p(&["position", "close", "--next-grid=a.jsonl,b.jsonl"]).unwrap().get("next-grid"), Some("a.jsonl,b.jsonl"));
+        // (Any other option still needs its value.)
+        assert!(p(&["position", "close", "--t0", "--node", "ws://h:1"]).is_ok_and(|a| a.get("t0") == Some("--node")));
+        assert!(p(&["position", "close", "--t0"]).is_err());
     }
 
     #[test]
