@@ -61,10 +61,11 @@ kept is a party whose role is to clear for others.
   bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171-byte family (one side behind a reserve, side A fixed as
   the side in the position and side B as the side behind) moved to `contracts/legacy/` on 7 December 2026 by the
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
-  loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options and bids
-  are not built on the live forms until rebuilt on the 249 form (of options, docs/DESIGN-OPTIONS.md, "As built, O1": the
-  committee that writes day tables is built, and the match of a series' book is pinned beside the library, in no
-  library's genesis; a series' order is refused until the option position's statement and answers are built). Token
+  loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Bids are
+  not built on the live forms until rebuilt on the 249 form. Options are built on the 183 form (docs/DESIGN-OPTIONS.md,
+  "As built, O1": the committee that writes day tables; the seven scripts of a series' match, the statement, its answers
+  and the companion that computes R, in the library of 74; the command line of a series), of one option leg a position;
+  not the loop's duties on an option position, a companion of several legs (O2), or any option on the 249 form (O3). Token
   legs are built on the 183 form (step T1,
   docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and on the 249 form with one side behind, the token the margin of the side
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):

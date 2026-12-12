@@ -9,8 +9,9 @@ margins in them, and of 249 bytes with a side behind its own reserve. Where it d
 section 1 (options O1 and O2, 8 December 2026), this page holds; section 1.2 says what changed and why. Sections 14 and
 15 list the findings of review R1 and R2 and where each fix is written; the sections above carry the fixes. The
 founder's rule stands: the whole of it is read once before any of it is built. Step O0 (no script) was built the same
-day: "As built, O0", at the end, with the numbers above it did not reproduce as written. Of O1, the new committee and
-the match of a series' book are built: "As built, O1"; the option position's statement, answers and companion are not.
+day: "As built, O0", at the end, with the numbers above it did not reproduce as written. Of O1, the new committee, the
+seven scripts of 3.1 in the library and the command line of a series are built: "As built, O1"; the loop's duties on an
+option position are not, and the companion takes a position of one leg.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -1025,35 +1026,51 @@ sampled at a minute and 67.6 at five: which sampling a taker reads is O3b's ques
 
 ## As built, O1 (12 December 2026)
 
-Built from `0eb9760` by one builder; nothing run on a node. Of section 10's O1, two pieces are built: **the new
+Built from `0eb9760` and then from `5b4a009` by builders of the tool; nothing run on a node. Of section 10's O1: **the new
 committee** (its roll, the day table, the day note, the exit of thirty days and two epochs, the members' posting and the
-note's writing) and **the match of a series' book**, the first of 3.1's seven scripts. The other six (`KpfBiStateOption`,
-`KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfBiRiskOption`, `KpfBiAnswerCloseOption`,
-`KpfBiAnswerWithdrawOption`) are not, so the match is pinned beside the library and **no library's genesis writes it**:
-the library stays at 67 names, and the tool refuses a series' order (`order place --series`, said). Nothing of 3.1's
-statement, answers or companion, of the commands of a series (its orders, `buy` and `sell --series`, `book --series`,
-`position show` of an option), or of the loop's duties on an option position (8.1) is built.
+note's writing), **the seven scripts of 3.1** in the library of the live forms (74 names, 8 KAS a copy), their model and
+builders and the engine's tests, and **the command line of a series** (its orders, their match, the book, an option
+position shown, its statements, disputes, answers, application and void). **Not built**: the loop's duties on an option
+position (8.1; `executor run` reads no option position's file and states, disputes, answers nothing of one), the Indexer's
+series, a companion of several legs (below), and the testnet run.
 
 | Piece | Where |
 |---|---|
 | The committee that writes day tables: `KpfCommitteeDay` (`KpfCommittee` with its roll writing day tables), `KpfDayTable`, `KpfDayNote`; `KpfExit` and `KpfCharge` compiled again with its constants | `contracts/committee/`, pinned in `contracts/artifacts/committee-day/` |
 | Its model and builders: `ChargeParams.days`, `Committee::roll_days` and `day_tables`, `DayTable` (its attest), `DayNote` (its hash); `roll_days`, `day_write`, `day_retire`, `day_note_copy` | `kpf_protocol::committee`, `committee_build`, `committee_artifacts::day_kit` |
-| The tool: `committee create --days`, `committee roll` writing day tables, `day write` (signatures given or the members' posts, `--from-chain`), `day retire`, `day show` | `crates/kpf-cli/src/ccmds.rs` |
-| The members: `member run --answer --post-days --day-notes` writes its market's day note once the posts reach the quorum; its rolls carry the coins the day tables need, and it retires them thirty days after their days | `crates/kpf-cli/src/posts.rs` |
-| `KpfOrderMatchOption`, its model and builder | `contracts/`, pinned in `contracts/artifacts/option/`; `options::option_match`, `OptionBilateral`; `option_build::option_match_tx` |
-| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (9), `auditO1_options.rs` (4), `crates/kpf-cli/tests/options_cli.rs`'s `a_committee_that_writes_day_tables` |
+| The committee's commands: `committee create --days`, `committee roll` writing day tables, `day write`, `day retire`, `day show`; the members' `member run --answer --post-days --day-notes` | `crates/kpf-cli/src/ccmds.rs`, `posts.rs` |
+| The seven: `KpfOrderMatchOption`, `KpfBiStateOption`, `KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfBiRiskOption`, `KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption` | `contracts/`, pinned in `contracts/artifacts/option/`; the library's genesis writes them after the token scripts (`bilateral_build::bilateral_lib_names`, `lib_has_option`) |
+| Their model: the trace (`row_after`, `OptionBilateral::trace`), the companion's head (`risk_head`), the ends (`withdraw_end`, `close_end`, `end_right`), the rows' and prices' verdicts (`row_right`, `price_verdict`), the tool's statements (`take`, `take_max`, `close`, `liquidate`, `step`, `liq_or_step`), an option object's file (`OptionObj`) | `kpf_protocol::option_stmt` |
+| Their builders: `option_state`, `option_answer_row`, `option_answer_price` (a citation, or the day note spent by `read` and written again), `option_answer_end` (beside the companion), `option_void`; disputes, applications and lapses are the built ones | `kpf_protocol::option_build` |
+| The command line: `order place --series` (its expiry before the day less a statement's life, no fee, the holder's cap 1,500 bp by default, a market of a committee that writes day tables only: S16), `order match --series`, `buy` and `sell --series`, `book --series`, `show` of an option object, `position withdraw` (`--line`, `--units`), `position close` and `position liquidate` (`--day-note`; a step where one restores), `statement dispute`, `answer` (a price at or after the day by `--day-note`), `apply` and `void` of an option statement | `crates/kpf-cli/src/option_cmds.rs` |
+| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (9), `auditO1_options.rs` (4), `auditO1_statements.rs` (6); `crates/kpf-cli/tests/options_cli.rs` (`a_committee_that_writes_day_tables`, `an_option_from_its_order_to_its_day`: the orders, the book, the match, B's 9.75 at 9 disputed and answered RIGHT beside the companion, a close before the day refused, A's close at the day applied, a series of an old committee refused) |
 
-**Bytes and stacks** (m, the manifests; the paper's 3.1, mine and four times):
+**Bytes and stacks** (m: the manifests; the deepest stack each script asked in `auditO1_statements`, of 244; the paper's
+3.1, mine and four times):
 
-| Script | Built | The paper |
-|---|---|---|
-| `KpfCommitteeDay` | 17,305 (`KpfCommittee` 16,796: +509) | +350; +1,400 |
-| `KpfDayTable` | 4,621 | 3,700; 5,049 |
-| `KpfDayNote` | 202 | 450; 1,800 |
-| `KpfExit`, `KpfCharge` of the new committee | 4,639 and 1,819, the old ones' lengths (other constants) | not counted |
-| `KpfOrderMatchOption` | 3,620; its stack 107 items of 244; P183-O's match 5,219 bytes | 3,820; 6,222; a match about 5.1 kB |
+| Script | Built | Stack | The paper |
+|---|---|---|---|
+| `KpfOrderMatchOption` | 3,620 | 107 | 3,820; 6,222 |
+| `KpfBiStateOption` | 4,161 | 144 | 4,350; 5,858 |
+| `KpfBiAnswerRowOption` | 3,455 | 140 | 3,520; 5,471 |
+| `KpfBiAnswerPriceOption` | 2,293 | 124 | 2,510; 4,764 |
+| `KpfBiRiskOption` | 21,779 | 87 | 5,250; 18,000 |
+| `KpfBiAnswerCloseOption` | 2,709 | 136 | 3,900; 5,277 |
+| `KpfBiAnswerWithdrawOption` | 4,159 | 141 | 4,250; 5,458 |
+| **O1, the library** | **42,176** | | **27,600; 51,050** |
+| `KpfCommitteeDay` | 17,305 (`KpfCommittee` 16,796: +509) | | +350; +1,400 |
+| `KpfDayTable` | 4,621 | | 3,700; 5,049 |
+| `KpfDayNote` | 202 | | 450; 1,800 |
 
-**Decided while building** (the page leaves each open; each leans its way):
+**Transactions** (m, `auditO1_statements`): a statement 5,839 to 5,882 bytes; its dispute 3,794; a row's answer 5,237; a
+price at the day answered by the day note 4,442 (the paper: about 4 kB); an end's answer beside the companion 27,109 to
+28,475 (the paper: "about 10 kB"); P183-O's match 5,219. **The library**: 74 names and 84
+outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of `KpfOrderMatchBehind` and of
+`KpfResTakeLeg`, three more of `KpfStmtDisputePoint` and of `KpfBiState`); the tool's least copy (74 + 2 + 2 + 6) x 4 x
+10^12 / 450,000 = 7.47 KAS, **8 KAS a copy** (the paper's 8 KAS of 71 names; 7 KAS for the 67 before O1). The genesis at
+8 KAS stands within a block (its size and storage mass pinned in `either_engine.rs`).
+
+**Decided while building** (the page leaves each open, or the compiler decided it; each leans its way):
 
 1. **A committee's version is its template alone.** The model carries it as `ChargeParams.days` (no byte of a state),
    so a committee's, an exit's and a charge's objects and builders take their family's templates. A charge names its
@@ -1080,16 +1097,63 @@ statement, answers or companion, of the commands of a series (its orders, `buy` 
 9. **The match**: an ask above what the other side's cap accepts is refused, as the futures match refuses it (the
    page's "no more than"); the writer's least is checked on B's share before the premium (L4); A's share may be the
    premium alone (A's margin then nothing); D is after both orders' first landings, strictly.
+10. **The companion takes a position of one leg.** This compiler unrolls every loop and inlines every call, so code grows
+    as the product of the loops: a companion of six legs measured 78,175 bytes (48,916 without the search; each leg
+    about 7,400 bytes more than one), against 21,779 of one. O1's positions hold one leg (the match writes one; no merge
+    joins option positions before O2), so the companion of O1 takes one leg (or none, a statement of no row) and refuses
+    more. R over several legs, with its groups and the one-price rules of every pair, stays the model's
+    (`options::risk`, held to the companion where they meet); O2 brings a companion of several legs with its merge: two
+    scripts in O2, not one (section 10's "O2 needs one script" no longer holds as written).
+11. **The search of one leg** tries the cuts 1 and n - 1 and four whole numbers around each of three corners: where the
+    line's part meets what the pot cannot pay, where the fee meets its least and where it meets the whole's (14
+    candidates). Of one leg alone in its group, the losses at L and at U are each a line in the units, so the corners of
+    their equality and of each reaching nothing fall at the ends of the cut, which 1 and n - 1 cover. A corner is
+    `m num / den` in 64 bits: exact where `den` is below 2^32, else with both divided first, within two units of the
+    real corner, so four whole numbers around it cover its floor and its ceiling (`option_stmt::corner`).
+12. **What the companion's head is of**: `blake2b(push(position) + push8(kind) + push8(t0) + push(blake2b(said)))`, the
+    position as the statement binds it. The ends compute the same from what they are shown and read the head of the
+    copy at the second place of `who` (`RISK_SPK`, the companion's address, a constant of each end), as a price answer
+    reads a citation's: ten numbers of eight bytes after the hash, each push held to `0x08`.
+13. **The stater's margin on the cut** (L5) is capped the same in a part and in a step: what is paid to the side that does
+    not state is no more than its due less its line at the line's rate after the cut (the companion's `cou`). The
+    statement holds it no more than the proportional and reads it from its last entry; the end holds it exactly.
+14. **The base** is scaled as the counter margins by a part as well as by a step (2.5 names the step).
+15. **A withdrawal of no amount** with no cut is taken (a mark, or the holder's line); one below a payment otherwise is
+    refused, as built.
+16. **An ended option stays in the position at a withdrawal**, entered again at its day's price: it adds nothing more
+    (its row's price is the day note's at every later statement, within the note's band). Its count does not change;
+    it leaves at the end. Dropping ended legs from a merged position (8.1, 5) is O2's, with the merge.
+17. **The least step is in the leg's base units**: u restores and u - 1 does not, of the leg's size in base units (10^8 a
+    unit here). P183-O at 11.1 is stepped by 3.79 units (379,279,278 base units), not the page's four whole units; three
+    units do not restore, and a base unit less or more is answered wrong.
+18. **A whole liquidation of several legs is answered wrong** (not built: no O1 position has several legs).
+19. **The day's rules are the row's** (2.7): before D a close is wrong at the option's row unless `said`'s 16..24 carries
+    the called mark (1,000 more; only O3's state will write it, and `KpfBiStateOption` refuses 16..24 above 1), and a
+    part that cuts the option is wrong; at or after D a step that cuts it is wrong. A ticket that names an option leg
+    has no level and its time at or after the leg's day (the state holds both).
+20. **An option's price at or after its day** is read from the day note under the leg's committee's id, spent by `read`
+    and written again at its own index in the answer's transaction, its state rebuilt from the leg (`NOTE_PRE`,
+    `NOTE_SUF`, constants of the answer compiled from the day note's script). Whose favour a higher price is: side A's
+    where A is long in the leg (direction 1, a call A holds, a put A wrote).
+21. **At the command line**, a price before the day (a citation at a node) is answered by the loop, not the command:
+    `statement answer` refuses it and says so. A close by both, an addition, a hand-over, an offer and an exit of an
+    option position are refused at the command line in O1, said (the built scripts take them: 3.2).
 
-**Not verified**: a roll with a day table and a day note's writing on a node (their masses: five outputs of 1 KAS under
-the id at the tool's terms, 200,000 grams, c); the library of 71 names at 8 KAS a copy (7, the library is 67); every
-figure of 2.6 to 3.3 at the scripts (no option position is stated or answered yet).
+**The page's (c) numbers at the scripts**: 2.6's withdrawal floor (P183-O's writer at 9 withdraws 9.75, R a sompi, W 5.25;
+9.76 answered wrong), 3.3's step at 11.1 (above, in base units) and its whole liquidation refused there (a step
+restores) and taken at 11.45 (none does), the close at the day at 11 paying A 10.2 and B 5 and its price answered by the
+day note, the bond of 3 KAS either side, the holder's line written by its own withdrawal and refused in B's, and R, W and
+the lines of 400 random positions of one option leg each side at both rates as `options::Position` counts them
+(`auditO1_statements`).
+
+**Not verified**: anything on a node (the roll with a day table, a note's writing, a series matched, an end answered
+beside a companion of 21,779 bytes at the floor fee: about 28.5 kB, above the paper's 10); the loop's duties (8.1), which
+are not built; a companion of several legs.
 
 **For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
 joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within
-the run (`kpf series days --market M.json --node URL` says its next day; a market's id, so its hour, follows from its
-feed text, so a text can be chosen for an hour soon); the members with `--post-days --day-notes`. What to read: that
-the roll in the day's epoch writes its day table (`committee roll` says it), that the posts land and the note is written
-once they reach the quorum (`day show --day-note FILE`), the masses of the roll and of the note's transaction, and
-`day write --from-chain` by hand where no loop wrote it. No option position can be matched on a node: no library holds
-the match.
+the run (`kpf series days --market M.json --node URL` says its next day); the members with `--post-days --day-notes`; a
+library of 74 (`library create --form bilateral`); a series (`series create`), two orders (`order place --series`,
+expiry before the day less 2,500 DAA), matched (`order match --series`); at the day the holder's close
+(`position close --day-note N.json`), disputed and answered by hand (`statement dispute`, `statement answer
+--day-note`). The participants' loops do none of it yet.

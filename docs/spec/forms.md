@@ -707,10 +707,13 @@ is something, then `f` to the other side's key where a part pays it, then, where
 where the token leg leaves, the plain one, `blake2b(terms + push(row n - 1's h))`, its count one leg less, holding the
 amount and the vault note's coins less. The bond is `KpfBiStateToken`'s.
 
-## A position of both margins with an option leg (step O1, the match)
+## A position of both margins with an option leg (step O1)
 
-Design: `docs/DESIGN-OPTIONS.md` (2.2 to 2.5 and "As built, O1"). `KpfOrderMatchOption` writes it from two orders of a
-series' book; it is pinned beside the library (`contracts/artifacts/option/`) and no library's genesis writes it yet.
+Design: `docs/DESIGN-OPTIONS.md` (2.2 to 2.8 and "As built, O1"). `KpfOrderMatchOption` writes it from two orders of a
+series' book; `KpfBiStateOption` states a change of it, `KpfBiAnswerRowOption` answers its option rows (its futures rows
+`KpfStmtAnswerRow`), `KpfBiAnswerPriceOption` its prices, `KpfBiAnswerCloseOption` and `KpfBiAnswerWithdrawOption` its
+end beside `KpfBiRiskOption`, the companion; `KpfStmtDisputePoint`, `KpfStmtApply` and `KpfStmtVoid` take its statements by
+their hash. Pinned in `contracts/artifacts/option/`; the library of the live forms writes them after the token scripts.
 The moving part is the 183 bytes of any position of both margins: A the holder (its margin less the premium), B the
 writer, the asks at 121 and 130, the count one leg (1,000 more where both orders carry the mark).
 
@@ -725,6 +728,22 @@ opens it.
 **The option leg**, 138 bytes: a futures leg's 111 with the direction `code + 8 K` (3 a call A holds, 5 a put A holds;
 4 and 6 written by A) and the entry K, then `push8(D)`, `push8(x)` (the premium a unit) and `push8(line)` (0 worthless,
 1 exercised).
+
+**A statement on it** (`KpfBiStateOption`) is `KpfBiState`'s, shown `moving`, `base` and the `form` of 122 bytes (the
+fixed part rebuilt with the mark and the base): `said` as a bilateral statement's (16..24 at most 1), rows of 112 bytes.
+An option row's sums: A's gain by its worth exercised at the row's price less at its entry (A's where A holds it); unended,
+its worth to its writer's notional and its worth exercised to what its holder keeps whole; ended (`t0` at or after D),
+neither. Its second chain is the leg at the price as its entry, a cut's units fewer, its tail (111..138) as it is but the
+line, which the holder's own withdrawal may write 0 or 1. The bond counts the base (2.4, 5). A withdrawal's, a part's and
+a step's outputs are a bilateral statement's, but N the greater notional of the last row, the base scaled as the counter
+margins, the amount nothing with no cut taken, and the payment to the side that does not state read from the last entry,
+no more than the proportional.
+
+**The companion's head** (`KpfBiRiskOption`, at the second place of an end's `who`): `push(h)` and ten pushes of 8 bytes,
+123 bytes, `h = blake2b(push(position) + push8(kind) + push8(t0) + push(blake2b(said)))`: s's line at the liquidation's
+rate and at the line's, o's the same, W of s, of a cut s's line after u and u - 1 and o's after u, `found` (a cut restores
+s, of a whole liquidation of one leg) and `fine` (the row's price above nothing); s the side said. It takes a position of
+one leg, or none with no row.
 
 ## The day table and the day note (step O1, the committee)
 
