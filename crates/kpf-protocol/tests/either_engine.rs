@@ -1357,15 +1357,15 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // registry (2f08669a); the least
 // copy stays 7 KAS (6.84); the first 28 do not. The seven of options (O1) moved all 74's hash (3f405bb2), the genesis
 // (eee091d9) to 84 outputs, 7,487 bytes and 301,792 grams at 11 KAS, and the registry (d7783e29); the least copy is 8 KAS
-// (7.47); the first 28 do not. The four of O2 move all 78's hash (761e339d), the genesis (499ebdab) to 88 outputs, 7,835
-// bytes and 316,336 grams at 11 KAS, and the registry (9f27de21); the least copy stays 8 KAS (7.82); the first 28 do
+// (7.47); the first 28 do not. The four of O2 move all 78's hash (3d87408d), the genesis (6b9e766e) to 88 outputs, 7,835
+// bytes and 316,336 grams at 11 KAS, and the registry (a207d683); the least copy stays 8 KAS (7.82); the first 28 do
 // not.)
 const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "761e339d2453d5d38b708fdafd4ab731a92b8069b617396343722a1415da5305";
-const LIB_GENESIS: &str = "499ebdab70d9ec5059cce60af16b6d49d1dfb30173ca791c2d5fbd4c350036d5";
+const LIB_60: &str = "3d87408d4c95615954d73ed67c2e31232c675780cfe594faab7825934cf4ed40";
+const LIB_GENESIS: &str = "6b9e766eab2afdea8cb6af4b930923e314f9f183d915e042ae7f882705f639c5";
 const LIB_GENESIS_SIZE: u64 = 7_835;
 const LIB_GENESIS_STORAGE: u64 = 316_336;
-const REGISTRY_GENESIS: &str = "9f27de218ec5192971ddfb250b570e54b38f4f1e2b3f52dfac60de31c548f82d";
+const REGISTRY_GENESIS: &str = "a207d683efc78a679569d705c71b46913c9f8f467bef2ae33967f8163560c082";
 /// The genesis at the tool's least copy, 8 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_835, 435_002);
 
