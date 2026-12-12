@@ -292,7 +292,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_either(&r, &cite));
     files.extend(generate_token(&r, &cite));
     files.extend(generate_option(&r, &cite, &note));
-    files.extend(generate_option2(&r));
+    files.extend(generate_option2(&r, &note));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -417,8 +417,9 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
 /// The four scripts of options of step O2 (docs/DESIGN-OPTIONS.md 3.4, "As built, O2": `option_artifacts::OPTION_LEGS`),
 /// pinned under `contracts/artifacts/option2/` with a manifest and `SHA256SUMS` of their own, so that none of the seven's
 /// pinned bytes move. Each is compiled as a library holds it (version 1): the companion of several legs first, then the
-/// two ends with its address; the withdrawal's end from `KpfBiAnswerWithdrawOption`'s source.
-fn generate_option2(r: &Path) -> Vec<(String, String)> {
+/// two ends with its address; the withdrawal's end from `KpfBiAnswerWithdrawOption`'s source; the merge with the day
+/// note's script around its state (`note`), whose `drop` reads a day note.
+fn generate_option2(r: &Path, note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)> {
     let names = kpf_protocol::option_artifacts::OPTION_LEGS;
     let src_of = |n: &str| format!("{}.sil", kpf_protocol::option_artifacts::source_of(n));
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(src_of(n)))).collect();
@@ -435,6 +436,7 @@ fn generate_option2(r: &Path) -> Vec<(String, String)> {
         .map(|(n, s)| match *n {
             "KpfBiRiskOptionLegs" => risk.clone(),
             "KpfBiAnswerCloseOptionLegs" | "KpfBiAnswerWithdrawOptionLegs" => compile(n, s, &[spk_of(&risk_code), ArtifactValue::Int(1)]),
+            "KpfBiMergeOption" => compile(n, s, &[ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)]),
             _ => compile(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();

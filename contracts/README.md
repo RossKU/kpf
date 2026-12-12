@@ -266,6 +266,21 @@ of one option leg. Pinned in `artifacts/option/`; the library of the live forms 
 | `KpfBiAnswerCloseOption.sil` | 2,709 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
 | `KpfBiAnswerWithdrawOption.sil` | 4,159 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
 
+### Merges of options and their several legs (4)
+
+Step O2 of `docs/DESIGN-OPTIONS.md` ("As built, O2"): a position of options merged with a futures position or another
+of options, of two to five legs, its end answered beside the companion of several legs, and an option ended and settled
+at its day note's price dropped. Pinned in `artifacts/option2/`; the library of the live forms holds them after the seven
+(78). `KpfBiAnswerWithdrawOptionLegs` is `KpfBiAnswerWithdrawOption.sil` compiled with the address of
+`KpfBiRiskOptionLegs`.
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfBiMergeOption.sil` | 5,819 | KpfBiMergeOption makes one position of options of two positions of both margins of the same two keys and the same terms, one of them at least a position of options; its `drop` takes an ended option entered again at its day note's price out of a position. |
+| `KpfBiRiskOptionLegs.sil` | 71,871 | KpfBiRiskOptionLegs computes the risk number R of each side of a position of both margins with option legs, of two legs or more, at the prices of a statement's rows, for the ends that answer it. |
+| `KpfBiAnswerCloseOptionLegs.sil` | 2,671 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 4,159 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
+
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 
 | Script | Bytes | What it is |

@@ -1458,11 +1458,11 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
 
 
 /// Decision 59 (8.1, 5; step O2): a position of options that holds a futures leg, at or after the day `d` of its last
-/// option, by the side's own key. Where an ended option's entry is not its day note's price, a withdrawal of no amount at
-/// the newest grid reading of the market (moved against the side, as the loop's own withdrawals): every ended option at
-/// its day note's price, so that its payoff moves between the margins and it adds nothing after; the futures legs
-/// entered again at the reading. The option stays in the position (dropping it is not built). Where the side's own
-/// withdrawal would be answered wrong (below its line), said.
+/// option, by the side's own key. Where an ended option's entry is its day note's price, it is dropped (`dropped`). Else
+/// a withdrawal of no amount at the newest grid reading of the market (moved against the side, as the loop's own
+/// withdrawals): every ended option at its day note's price, so that its payoff moves between the margins and it adds
+/// nothing after; the futures legs entered again at the reading. Where the side's own withdrawal would be answered wrong
+/// (below its line), said.
 #[allow(clippy::too_many_arguments)]
 fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, mine: i64, d: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
     let mut notes = vec![];
@@ -1482,7 +1482,12 @@ fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, e
         }
     }
     let price_of = |l: &Leg| notes.iter().find(|(day, _)| *day == l.day).map(|(_, x)| *x).unwrap_or(0);
-    if p.legs.iter().filter(|l| l.is_option()).all(|l| l.entry == price_of(l)) {
+    if let Some(k) = p.legs.iter().position(|l| l.is_option() && l.entry == price_of(l)) {
+        // (Settled: the option leaves the position, `KpfBiMergeOption.drop` beside its day note.)
+        if let Err(x) = dropped(w, node, state, pool, en, p, k, now) {
+            alarms.push(format!("the ended option {} of {} was not dropped: {x}", k + 1, en.path));
+            unfinished.push(format!("the drop of an ended option of {}", en.path));
+        }
         return;
     }
     let Some(first) = p.legs.iter().find(|l| !l.is_option()).copied() else { return };
@@ -1515,6 +1520,28 @@ fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, e
         alarms.push(format!("the settlement at the day of {} was not sent: {x}", en.path));
         unfinished.push(format!("the settlement at the day of {}", en.path));
     }
+}
+
+/// Decision 59: the settled option at leg `k` (from 0) of `p` dropped beside the day note of its day in the folder, on
+/// a coin of the funder. Sent and not waited for, as an addition.
+#[allow(clippy::too_many_arguments)]
+fn dropped(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, k: usize, now: i64) -> R<()> {
+    let l = p.legs[k];
+    let (_, note) = day_notes(w, &l).into_iter().find(|(_, n)| n.s.price == l.entry).ok_or("no day note of the leg's price in the folder")?;
+    let _ = coin_of(w, pool);
+    let need = DISPUTE_FEES.saturating_add(COIN_SLACK);
+    let coin = {
+        let spent = w.rt.spent.borrow();
+        pool.iter().filter(|c| !spent.contains(&c.outpoint) && c.amount as i64 >= need).min_by_key(|c| c.amount).cloned()
+    }
+    .ok_or_else(|| format!("no coin of the funder holds {} KAS", fmt_kas(need as i128)))?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfBiMergeOption", node)?;
+    let (b, next) = ob::option_drop_tx(&lib, &olive(&en.l, p.clone()), &s, k + 1, &note, payer(w, &coin)).map_err(e)?;
+    println!("dropped: the ended option {} of {} (entered again at its day note's price {} KAS) leaves it, {} leg(s) left (docs/DESIGN-OPTIONS.md, decision 59)", k + 1, en.path, fmt_kas(l.entry as i128), next.legs.len());
+    let sg = send(w, node, "position drop (the loop's, an ended option)", b, None, &lib, &[OMade::Obj(0, OptionObj::Position(next.clone())), OMade::Script(2, "KpfBiMergeOption")])?;
+    kept_send(w, node, state, &sg, &lib, &next.hash(), en, &coin, now + p.x.t.late_daa * 6);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- before the day (8.1, 1; job keep)

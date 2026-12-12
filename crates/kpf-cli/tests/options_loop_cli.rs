@@ -520,8 +520,8 @@ fn the_loop_adds_coins_before_the_day_less_t() {
 /// Step O2, decision 59 (8.1, 5): a position of options merged with futures (B, the writer of the call, long 10 futures at
 /// 10 beside it: a covered call) is not closed at its option's day, its futures leg going on. B's loop settles the ended
 /// call at its day note's price by a withdrawal of no amount (two rows, answered by the ends of several legs); once the
-/// call's entry is the note's price, nothing more. Its end at the day is judged by A's loop beside the companion of
-/// several legs.
+/// call's entry is the note's price, it drops the call beside its note (`KpfBiMergeOption.drop`), the futures leg alone
+/// left.
 #[test]
 fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let mut w = world("o2-loop-settle");
@@ -547,13 +547,15 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let (end, risk) = kpf_protocol::option_build::end_names(st.kind, &tk);
     assert_eq!((end, risk), ("KpfBiAnswerWithdrawOptionLegs", "KpfBiRiskOptionLegs"));
     assert!(os::end_right(&on, st.kind, st.t0, &tk, &st.stater_key, &st.outs, st.held, None), "its end is RIGHT");
-    // Settled: the call entered again at the note's price, nothing more.
+    // Settled (the call entered again at the note's price): dropped beside its note, the futures leg alone left.
     let mut done = merged.clone();
     done.legs[0].entry = 11 * KAS;
     let pos2 = write_option(&w.pos, &OptionObj::Position(done), merged.pot(), 30_700, &w.h.p("settled.json"));
     let dir = folder(&w.h, "wb2", &[&pos2, &note]);
     let (ok, out, _) = looped(&mut w, &b, &dir, d + 10, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);
-    assert!(ok && !out.contains("settled at the day") && !out.contains("== position"), "{out}");
+    assert!(ok && !out.contains("settled at the day") && out.contains("dropped: the ended option 1 of") && out.contains("1 leg(s) left") && out.contains("== position drop (the loop's, an ended option)"), "{out}");
+    let OptionObj::Position(left) = option_of(&made(&dir, "option position").expect("the position the drop leaves")) else { panic!("a position") };
+    assert_eq!((left.legs.len(), left.legs[0].is_option()), (1, false));
 }
 
 fn read(f: &str) -> Value {

@@ -332,6 +332,45 @@ fn merge_covered_call() {
     w.ok("P's close at the day: the futures row RIGHT", &b);
 }
 
+/// 8.1, 5 (decision 59): the covered call at its day, its call settled by P's withdrawal of no amount at the day note's
+/// price 10.4 (the call entered again at it, the futures' gain in the margins; RIGHT beside the companion of several legs), then
+/// dropped by anyone beside its day note (`KpfBiMergeOption.drop`): the futures leg alone goes on, and P's withdrawal of
+/// it is answered by the ends of one leg. Refused by the model: a call not entered again at its note's price, a futures
+/// leg, the last leg.
+#[test]
+fn merge_drop_an_ended_option() {
+    let w = world();
+    let pos = covered_call(&w, 10 * KAS);
+    let x = &pos.s;
+    let d = w.day();
+    let pd = 1_040_000_000;
+    let note = OLive { s: DayNote { committee: CID, market: w.market.id(), day: d, price: pd, spread: 10, lo: pd, hi: pd }, value: KAS as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: d as u64 };
+    assert!(kpf_protocol::option_legs::option_drop(x, 2, &note.s).is_err(), "the call entered at K, not at its note's price: settle it first");
+    let s = x.take(1, 0, &[pd, pd], d, pos.value as i64, (0, 0), None).expect("the settlement");
+    let after = s.after.clone().expect("the position after");
+    assert_eq!((after.legs[1].entry, after.x.a_margin, after.x.b_margin), (pd, 29 * KAS, 620_000_000), "the call at 10.4 (out of the money: nothing), the futures' gain of 4 moved");
+    let bound = x.bound_by(KIND_WITHDRAW, 1, d, &xk(&w.p));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.q, 0, "the settlement at the day");
+    end_answered(&w, &q, &bound, &s.tk, true, "the settlement at the day");
+    let settled = OLive { s: after.clone(), value: pos.value, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: d as u64 + 1_000 };
+    assert!(kpf_protocol::option_legs::option_drop(&after, 1, &note.s).is_err(), "a futures leg is not dropped");
+    let coin = w.coin(d as u64 + 1_000);
+    let (b, one) = ob::option_drop_tx(&w.lib, &settled, &w.script("KpfBiMergeOption"), 2, &note, w.payer(&coin)).expect("the drop");
+    w.ok("the call dropped", &b);
+    assert_eq!((one.legs.len(), one.x.count % 1_000, one.legs[0].is_option(), one.x.a_margin), (1, 1, false, after.x.a_margin));
+    assert!(kpf_protocol::option_legs::option_drop(&one, 1, &note.s).is_err(), "the last leg stays");
+    // The futures leg goes on: P's withdrawal of 1 KAS at 12, answered by the ends of one leg.
+    let live = OLive { s: one.clone(), value: pos.value, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: d as u64 + 2_650 };
+    let t = d + 2_700;
+    let s = one.take(1, KAS, &[pd], t, live.value as i64, (0, 0), None).expect("P's 1 KAS");
+    let bound = one.bound_by(KIND_WITHDRAW, 1, t, &xk(&w.p));
+    let q = stated_and_disputed(&w, &live, &s.st, &s.tk.said(), &w.q, 0, "P's 1 KAS after the drop");
+    let f = w.coin(t as u64);
+    let (b, v) = ob::option_answer_end(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerWithdrawOption"), &w.script("KpfBiRiskOption"), xk(&w.c), w.payer(&f), None, None).expect("the answer");
+    assert!(v);
+    w.ok("P's 1 KAS after the drop: point 0 RIGHT", &b);
+}
+
 /// The protective put (2.6's table): P long 10 futures at 10 holding Q's 10 puts at 9.5 (x 0.3). At 9 P's line is 9.50 on
 /// the worthless line and nothing on the exercised one; P writes its line exercised by a withdrawal of no amount, RIGHT
 /// at its end and its row; Q may not write it.

@@ -62,10 +62,18 @@ series a book of its own; a position of both margins with one option leg, its ri
                    placed and matched with the best order of the other way in DIR that crosses it; a `sell` (the
                    writer's) held to R at the price given, as `order place --direction short`
   book             --series S.json --dir DIR   the orders of the series' book in DIR, best first
-  position withdraw --position P.json --side a|b [--amount KAS] [--units U] --price KAS (--t0 DAA | --next-grid)
-                   [--line worthless|exercised]   a withdrawal of an option position: every leg entered again at its
-                   price, the gain moved; the floor the greatest of R, W and the ask; the holder's own writes its line;
-                   --units a part (of an option, from its day)
+  position withdraw --position P.json --side a|b [--amount KAS] [--units U] [--leg K] --price KAS [--day-note N.json]
+                   (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
+                   entered again at its price (an option ended at --t0 at its day note's), the gain moved; the floor the
+                   greatest of R, W and the ask; the holder's own writes its line; --units a part of leg K (1 by default;
+                   of an option, from its day)
+  position merge   --position FILE --with FILE [--alone | --both] [--script FILE]   (O2) a position of options with a
+                   futures position or another of options, of the same two keys and terms, made one (KpfBiMergeOption):
+                   the legs side by side, five at the most; the margins and the bases summed, the counter margins summed
+                   or with --both each the greater; a futures leg of another committee than the options' refused
+  position drop    --position FILE --leg K --day-note N.json [--script FILE]   (O2) an option ended and entered again
+                   at its day note's price leaves a position of two legs or more, by anyone (its payoff is in the
+                   margins: the loop settles it by a withdrawal of no amount at its day, then drops it)
   position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
                    close, at or after the option's day (before it the side sells its side, or both sign a close)
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
@@ -123,6 +131,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "order match" if a.has("series") => return Some(match_cmd(a)),
         "buy" | "sell" if a.has("series") => return Some(trade_cmd(a, cmd == "buy")),
         "book" if a.has("series") => return Some(book_cmd(a)),
+        "position drop" => return Some(drop_cmd(a)),
         "order cancel" | "order refund" if a.has("series") || is_series_order(a) => return Some(cancel_cmd(a, cmd == "order cancel")),
         _ => {}
     }
@@ -1118,4 +1127,27 @@ fn merge_cmd(a: &Args) -> R<()> {
     println!("R nets the legs of one market and committee: each side is asked the worse of its losses over the move, every leg at the same two prices (docs/DESIGN-OPTIONS.md 2.6). A step of one side may cut an option the other holds against its futures: that side is paid the cut options' worth exercised and may then be asked more (S12)");
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "position merge", &sg, net, &mut node, &lib, &[OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")]).map(|_| ())
+}
+
+/// `position drop --position FILE --leg K --day-note N.json` (step O2; docs/DESIGN-OPTIONS.md 8.1, 5; decision 59): leg
+/// K of a position of options, an option entered again at the price of its day note, leaves it, by anyone
+/// (`KpfBiMergeOption.drop`, the note spent beside it by its own `read`). Refused where the option was not entered again
+/// at its note's price (settle it first: `position withdraw --amount 0` at the day note's price), where the leg is a
+/// futures leg, or where it is the position's last.
+fn drop_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["position", "leg", "day-note", "script"])?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    let k = int_or(a, "leg", 0)?;
+    if k < 1 {
+        return Err(format!("--leg is 1 to {}", p.legs.len()));
+    }
+    let note = crate::ccmds::day_note_of(a.need("day-note")?, &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiMergeOption", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let live = OLive { daa: l.f.known_daa()?, ..olive(&l, p.clone()) };
+    let (b, one) = ob::option_drop_tx(&l.lib, &live, &script, k as usize, &note, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    println!("leg {k}, an option ended and entered again at its day note's price {} KAS, leaves the position: {} leg(s) left, the margins as they were (A {} KAS, B {} KAS)", fmt_kas(note.s.price as i128), one.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position drop", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")]).map(|_| ())
 }

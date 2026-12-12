@@ -745,6 +745,28 @@ rate and at the line's, o's the same, W of s, of a cut s's line after u and u - 
 s, of a whole liquidation of one leg) and `fine` (the row's price above nothing); s the side said. It takes a position of
 one leg, or none with no row.
 
+## A position of options of several legs (step O2)
+
+Design: `docs/DESIGN-OPTIONS.md` (3.4 and "As built, O2"). `KpfBiMergeOption` writes it from two positions of both margins
+of the same two keys and terms, one of them at least of options: a futures position's fixed part is the built one,
+`blake2b(terms(90) + push(root))`, its legs of 111 bytes. The one position is the first's object, its fixed part marked
+with the bases summed; its legs the first's and then the second's, the second's turned where its keys stand the other
+way (a futures leg's direction 3 - d, an option's code 3 and 4, 5 and 6 swapped); its count the legs summed (five at the
+most) and the mark; the margins summed, the counter margins summed or each the greater where both sign.
+
+**Its merge** (`merge`) is shown `marks` (bit 0 the first is of options, bit 1 the second), and of each position its base,
+its legs one after the other and its `shape` (bit i set where leg i is of 138 bytes), and its 183 bytes.
+
+**Its drop** (`drop`) is shown the position the same way, the leg k leaving, and the day note of that option's day (its
+price, spread and band), spent beside it by its own `read`: the option entered again at the note's price leaves, the
+count one less, all else as it was.
+
+**The companion of several legs** (`KpfBiRiskOptionLegs`): the head of `KpfBiRiskOption`, of two to five rows, shown the
+legs and their `shape`. Legs next to each other of one market and committee are a group priced at one pair of prices;
+`fine` is also 0 where two unended rows of one market and committee, or two ended rows of one market and one day,
+carry two prices. A statement of two rows or more is answered by `KpfBiAnswerCloseOptionLegs` or
+`KpfBiAnswerWithdrawOptionLegs` beside it, one of one row by O1's ends beside `KpfBiRiskOption`.
+
 ## The day table and the day note (step O1, the committee)
 
 Design: `docs/DESIGN-OPTIONS.md` (2.8 and "As built, O1"). Objects of the committee that writes day tables

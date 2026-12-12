@@ -285,7 +285,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 /// name here to a command that takes the flags its line names.
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
-    "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
+    "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge", "position drop",
     "position exit", "position deposit-token", "vault pay", "token create", "token send",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",

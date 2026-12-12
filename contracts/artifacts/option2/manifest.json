@@ -17,10 +17,10 @@
     },
     "KpfBiMergeOption": {
       "artifact": "KpfBiMergeOption.json",
-      "artifact_sha256": "32caf84c5b7102932f50cc444ba54b7c835a405e361f7e21836473352ff9679f",
-      "script_len": 4120,
+      "artifact_sha256": "26c78a6ad35c57da518c4fbda6a0121bd21a7ca442e9ecad52c712512484be75",
+      "script_len": 5819,
       "source": "contracts/KpfBiMergeOption.sil",
-      "source_sha256": "9d2e4fa9697c5de92e0ee589bcde4e3ff1af4bc80b297a3722b8e1388d5a571a"
+      "source_sha256": "e4acec446124fdb128a4582875613db4f8c41297cc7e6d9269a162120c434a25"
     },
     "KpfBiRiskOptionLegs": {
       "artifact": "KpfBiRiskOptionLegs.json",

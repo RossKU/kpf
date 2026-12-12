@@ -8,7 +8,8 @@ pragma silverscript ^0.1.0;
 // and each is the greater of the two where both sign. No price is read and no
 // coin moves between margins. Who may, the cooldowns, the births and the
 // times are KpfBiMerge's. Legs of several markets stand together only where
-// both positions carry the mark.
+// both positions carry the mark. An option ended and entered again at its
+// day note's price is dropped from a position of options by anyone.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, marks, base1, legs1, shape1, moving1,
@@ -18,6 +19,11 @@ pragma silverscript ^0.1.0;
 //       options, its fixed part marked with base1, and bit 1 where the
 //       second is. Each is shown by all its legs, leg i of 138 bytes where
 //       bit i of its shape is set. `f`, `sa` and `sb` are KpfBiMerge's.
+//   drop(who, ageb, slotLen, terms, base, legs, shape, moving, k, dp,
+//        dspread, dlo, dhi)
+//       Anyone sends it. Leg k of the position at who[0] leaves it. The day
+//       note of that option's day, spent beside it by its own `read`, is at
+//       who[1], its price dp, spread and band shown.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -27,7 +33,7 @@ pragma silverscript ^0.1.0;
 // the first's object, with the first's keys and periods.
 // Reads: two positions of both margins, their moving parts of 183 bytes.
 // Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 3.4.
-contract KpfBiMergeOption(int init_version) {
+contract KpfBiMergeOption(byte[2] NOTE_PRE, byte[168] NOTE_SUF, int init_version) {
     int version = init_version;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
@@ -39,6 +45,8 @@ contract KpfBiMergeOption(int init_version) {
     int constant MARK = 1000;
     // The mark of a position of options' fixed part.
     int constant OPTION_MARK = 38;
+    // The day note's tag.
+    int constant DAY_NOTE_TAG = 39;
     // The most legs a position of options holds: what KpfBiRiskOptionLegs
     // takes.
     int constant LEGS_MAX = 5;
@@ -319,6 +327,78 @@ contract KpfBiMergeOption(int init_version) {
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base1 + base2) + tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + wa + wb + i9(n1 + n2 + MARK * mk) + i9(ya) + i9(yb))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    entry drop(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, int base, byte[] legs, int shape, byte[183] moving, int k, int dp, int dspread, int dlo, int dhi) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // The position at input j and the day note at input u.
+        int j = int(byte[8](who.slice(0, 8)));
+        int u = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(u >= 0);
+        require(u < tx.inputs.length);
+        require(u != this.activeInputIndex);
+        require(u != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+
+        // Stray guard. The position is the one object of its id spent, and
+        // one stays.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+
+        // The legs. The chain folds them all, and the one position's passes
+        // leg k by. The position keeps one leg at the least.
+        int n = iAt(mv, 157) % MARK;
+        require(k >= 1);
+        require(k <= n);
+        require(n >= 2);
+        require(shape >= 0);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[32] g = byte[32](z8 + z8 + z8 + z8);
+        byte[32] gk = g;
+        byte[] lk = tb.slice(0, 0);
+        int off = 0;
+        int sh = shape;
+        for (i, 0, n, LEGS_MAX) {
+            int len = 111 + 27 * (sh % 2);
+            sh = sh / 2;
+            byte[] lg = legs.slice(off, off + len);
+            off = off + len;
+            g = blake2b(byte[](g) + lg);
+            if (i + 1 == k) {
+                lk = lg;
+            } else {
+                gk = blake2b(byte[](gk) + lg);
+            }
+        }
+        require(off == legs.length);
+        require(sh == 0);
+        require(blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(g))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The leg. It is an option, its day note stands under its committee's
+        // id with the price shown, and it entered again at that price: it
+        // adds nothing more to either side.
+        require(lk.length == 138);
+        int day = iAt(lk, 112);
+        require(OpInputCovenantId(u) == byte[32](lk.slice(34, 66)));
+        byte[32] note = blake2b(i9(DAY_NOTE_TAG) + lk.slice(33, 66) + lk.slice(0, 33) + i9(day) + i9(dp) + i9(dspread) + i9(dlo) + i9(dhi));
+        require(tx.inputs[u].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](note) + byte[](NOTE_SUF))));
+        require(iAt(lk, 103) == dp);
+
+        // The one position. It is the output of the id: the same, its legs
+        // without leg k and its count one less. It holds at least what the
+        // position held.
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(gk))) + mv.slice(0, 156) + i9(iAt(mv, 157) - 1) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value);
 
         // The copy goes on.
         goesOn();

@@ -107,6 +107,43 @@ fn a_covered_call_merged_and_withdrawn() {
     let (d, _) = built(&funder, &["order", "match", "--long", &olong, "--short", &oshort, "--script", &script("KpfOrderMatch"), "--daa", "30550"]);
     let ofut = obj(&d, "bilateral-position", 30_600);
     assert!(h.fail(&["position", "merge", "--position", &ofut, "--with", &opt, "--script", &script("KpfBiMergeOption"), "--funder", &funder, "--funding", &f]).contains("REFUSED: a futures leg of the committee"));
+
+    // At the day (8.1, 5; decision 59): the call ended at the day note's 10.4, out of the money. Not yet entered again at
+    // it, it is not dropped; P settles it by a withdrawal of no amount (the call at the note's price, the futures at
+    // 10.4), applied; then anyone drops it beside the note, the futures leg alone left.
+    let note = day_note(&h, &one, 1_040_000_000, &h.p("day-note.json"));
+    let merge = script("KpfBiMergeOption");
+    assert!(h.fail(&["position", "drop", "--position", &one, "--leg", "2", "--day-note", &note, "--script", &merge, "--funder", &funder, "--funding", &f]).contains("settle it first"));
+    let ds = day.to_string();
+    let (d, said) = built(&funder, &["position", "withdraw", "--position", &one, "--side", "a", "--amount", "0", "--price", "10.4", "--day-note", &note, "--t0", &ds, "--key", &p, "--script", &state]);
+    assert!(said.contains("side A withdraws 0 KAS at 10.4 KAS"), "{said}");
+    let stmt = obj(&d, "option statement", day as u64 + 10);
+    let (d, said) = built(&funder, &["statement", "apply", "--statement", &stmt, "--script", &script("KpfStmtApply")]);
+    assert!(said.contains("goes on") || said.contains("the position"), "{said}");
+    let settled = obj(&d, "option position", day as u64 + 2_000);
+    let (d, said) = built(&funder, &["position", "drop", "--position", &settled, "--leg", "2", "--day-note", &note, "--script", &merge]);
+    assert!(said.contains("leg 2, an option ended and entered again at its day note's price 10.4 KAS, leaves the position: 1 leg(s) left") && said.contains("A 29 KAS, B 6.2 KAS"), "{said}");
+    let left = obj(&d, "option position", day as u64 + 2_100);
+    let shown = h.ok(&["show", "--object", &left]);
+    assert!(shown.contains("leg: futures of 10 units, side A long, entered at 10.4 KAS") && !shown.contains("call"), "{shown}");
+}
+
+/// A day note of the position's option's market and day at `price` (a band of that price alone, a spread of 10 bp),
+/// under the committee's id, as `day write` writes its file (`options_loop_cli.rs`'s).
+fn day_note(_h: &H, pos: &str, price: i64, path: &str) -> String {
+    use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
+    let kpf_protocol::option_stmt::OptionObj::Position(p) = kpf_protocol::option_stmt::OptionObj::decode(&kpf_protocol::error::from_hex(read(pos)["option"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a position") };
+    let l = *p.legs.iter().find(|l| l.is_option()).expect("an option");
+    let note = kpf_protocol::committee::DayNote { committee: l.committee, market: l.market, day: l.day, price, spread: 10, lo: price, hi: price };
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&(price as u64).to_le_bytes());
+    b[31] = 0xd8;
+    let f = kpf_cli::files::ObjFile { op: TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }, amount: 100_000_000, daa: Some(l.day as u64 + 900), covenant_id: kaspa_consensus_core::Hash::from_bytes(l.committee), redeem: kpf_protocol::committee_build::CObj::DayNote(note).redeem() };
+    let mut v = f.to_json(kpf_protocol::network::Network::Testnet10);
+    v["kind"] = json!("day note");
+    v["dayNote"] = json!({ "committee": kpf_protocol::error::to_hex(&l.committee), "market": kpf_protocol::error::to_hex(&l.market), "day": l.day, "price": price, "spread": 10, "lo": price, "hi": price });
+    std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    path.to_string()
 }
 
 fn read(f: &str) -> Value {

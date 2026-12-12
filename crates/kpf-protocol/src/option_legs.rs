@@ -443,3 +443,26 @@ pub fn option_merge(x1: &MergeIn, x2: &MergeIn, f_landed: i64, by: impl Into<By>
     let base = a.base.checked_add(o.base).ok_or_else(|| Error::Invalid("the base overflows".into()))?;
     Ok(OptionBilateral { x, legs, base })
 }
+
+// ---------------------------------------------------------------- an ended option dropped (`KpfBiMergeOption.drop`)
+
+/// `KpfBiMergeOption.drop` (docs/DESIGN-OPTIONS.md 8.1, 5; decision 59): leg `k` (from 1) of `p` leaves it, by anyone,
+/// where it is an option entered again at the price of its day note `note` (of its committee, market and day): it adds
+/// nothing more to either side. The position keeps one leg at the least; its count is one less, all else as it was.
+pub fn option_drop(p: &OptionBilateral, k: usize, note: &crate::committee::DayNote) -> Result<OptionBilateral> {
+    let n = p.legs.len();
+    if k < 1 || k > n || n < 2 || p.x.count % MARK != n as i64 {
+        return no("a leg of a position of two legs or more, from 1");
+    }
+    let l = &p.legs[k - 1];
+    if !l.is_option() || (note.committee, note.market, note.day) != (l.committee, l.market, l.day) {
+        return no("the leg is not an option of the day note's committee, market and day");
+    }
+    if l.entry != note.price {
+        return no(format!("the option entered again at {} sompi, not at its day note's price {}: settle it first (a withdrawal of no amount at the day note's price)", l.entry, note.price));
+    }
+    let mut q = p.clone();
+    q.legs.remove(k - 1);
+    q.x.count -= 1;
+    Ok(q)
+}

@@ -429,3 +429,30 @@ pub fn option_merge_as(lib: &[u8; 32], x1: &Merged, x2: &Merged, script: &LibScr
     keep_out(&mut d, script, 2, lid)?;
     d.finish()
 }
+
+/// `KpfBiMergeOption.drop`: leg `k` (from 1) of the position (input 0) leaves it (the model's `option_legs::option_drop`),
+/// the day note of its day at input 1, spent by its `read` and written again at output 1, the script at input 2, the
+/// payer's coins after it. Output 0 the position without the leg, holding what it held.
+pub fn option_drop_tx(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, k: usize, note: &OLive<crate::committee::DayNote>, p: Payer) -> Result<(OBuilt, OptionBilateral)> {
+    let out = crate::option_legs::option_drop(&position.s, k, &note.s)?;
+    let a = &position.s;
+    let rid = note.id.ok_or_else(|| Error::Invalid("the day note carries no covenant id".into()))?;
+    if rid.as_bytes() != note.s.committee {
+        return invalid("the day note is not under its committee's id");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 2, 0, "option position", 0)?;
+    let at = crate::committee_build::day_note_read(&mut d, note, "the day note");
+    let who: Vec<u8> = [0i64, at as i64, at as i64].iter().flat_map(|w| sm8(*w)).collect();
+    let n = &note.s;
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), iv(a.base), bv(a.legs_bytes()), iv(a.shape()), bv(a.moving()), iv(k as i64), iv(n.price), iv(n.spread), iv(n.lo), iv(n.hi)];
+    let (cat, lid) = copy_in(&mut d, lib, script, "KpfBiMergeOption", "drop", args)?;
+    d.out(position.value, hash_spk(lib, &out.hash()), Some((0, id)), "option position", None);
+    let o = d.obj(crate::oracle_build::OObj::C(crate::committee_build::CObj::DayNote(note.s)), note.value, Some((at as u16, rid)), "the day note, again");
+    if o != at {
+        return invalid("the day note is not written again at its input's index");
+    }
+    keep_out(&mut d, script, cat, lid)?;
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, out))
+}
