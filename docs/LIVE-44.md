@@ -73,6 +73,7 @@ The day note: 47.5281 KAS (band 47.5281 to 47.5281, spread 10 bp). The calls end
    paper's 3.1 asked 10 kB; the node takes it).
 12. **A reorganization the loop did not come back from.** The withdrawal landed (DAA 647,356,025), a reorganization took
    it out and the chain accepted it again; both loops moved its file to undone/ and did not read it again for more than
-   4,800 DAA, so neither saw the dispute of it, and the stater's loop did not answer (answered by hand, 11). Being
-   fixed. The four refusals of a hand dispute in 10's run ("not at the node") were likely the same.
+   4,800 DAA, so neither saw the dispute of it, and the stater's loop did not answer (answered by hand, 11). Fixed in
+   `129013c` (an undo brings back from spent/ every object the undone transaction spent, named in its act or not:
+   LIVE-36, "Undone means"); seen on the node in live run 45. The four refusals of a hand dispute in 10's run ("not at the node") were likely the same.
 13. Not run here: a put, the exercised line, a protective hedge, a dispute of a liquidation, more than one leg (O2).
