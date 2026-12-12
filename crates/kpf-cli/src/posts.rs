@@ -1146,6 +1146,17 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, table
             let mut known = tables.to_vec();
             known.push(table);
             let day = crate::ccmds::day_table_found(n, &known, &committee, d, mb.net)?.ok_or(format!("the posts of the day DAA {d} reach the quorum and no day table of it is at the node: no roll wrote it (the committee was not rolled in that time's epoch, or its exit is shorter than a day table's life)"))?;
+            // (A day table at the first output was written again by a day note's writing: a roll writes it after the
+            // committee and its epoch tables. That day has its note; one more keeps 1 KAS more for good and adds
+            // nothing (live run 43: four members wrote four notes of one day).)
+            if day.op.index == 0 {
+                println!("the day of its market at DAA {d}: its day note is written already (the day table was spent for one): not written again");
+                return Ok(Some(()));
+            }
+            // (Another member's writing that waits at the node spends the same day table.)
+            if n.waiting_spends(&[p2sh_address(&CObj::DayTable(day.s).redeem(), mb.net)]).unwrap_or_default().contains(&format!("{}:{}", day.op.transaction_id, day.op.index)) {
+                return Ok(None);
+            }
             let mut coins = vec![];
             for c in mb.coins(n, &HashSet::new())? {
                 if coins.iter().map(|x: &kpf_protocol::tx::KeyUtxo| x.amount).sum::<u64>() >= (kpf_protocol::committee::DAY_NOTE_VALUE + 10_000_000) as u64 || coins.len() >= ROLL_COINS_MAX {
