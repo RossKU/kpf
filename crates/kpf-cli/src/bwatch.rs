@@ -384,6 +384,12 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
 /// `executor run` as the loop (`is_loop`).
 pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = PathBuf::from(a.need("dir")?);
+    // (Options, step O1, docs/DESIGN-OPTIONS.md, "As built, O1": the loop's duties on an option position (8.1) are not
+    // built. Its files are said, so that nobody takes them for watched.)
+    let options = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter(|en| crate::files::read_json(&en.path().display().to_string()).ok().is_some_and(|v| v.get("option").is_some())).count()).unwrap_or(0);
+    if options > 0 {
+        println!("NOT BUILT: this loop watches no option position (docs/DESIGN-OPTIONS.md, \"As built, O1\", 8.1): {options} option object file(s) in {} are not judged, disputed, answered, liquidated, closed at their day or rolled for by it. Do it by hand: `statement dispute`, `statement answer`, `position liquidate`, `position close --day-note`", dir.display());
+    }
     if a.has("keys") && a.has("watch-for") {
         return Err("--keys or --watch-for: the participant's own loop, or a delegate's".into());
     }
