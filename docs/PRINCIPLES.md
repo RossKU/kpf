@@ -68,8 +68,9 @@ kept is a party whose role is to clear for others.
   position: its statements judged, disputed, answered, applied and voided, the other side liquidated by R, the position
   closed at its day at a day note's price, the coins added before the day, the holder's line written and the writer's
   surplus withdrawn where its owner says; with job `days`, a series' order ended at its expiry, the roll in the day's
-  epoch and the day note written), of one option leg a position; not a companion of several legs (O2), or any option on
-  the 249 form (O3). Token
+  epoch and the day note written; the registry's folder and the Indexer keeping a series' orders, its positions and
+  statements, its matches and closes at the day, and the day notes), of one option leg a position; not a companion of
+  several legs (O2), or any option on the 249 form (O3). Token
   legs are built on the 183 form (step T1,
   docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and on the 249 form with one side behind, the token the margin of the side
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):

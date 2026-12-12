@@ -572,7 +572,7 @@ pub(crate) fn settled_said(landed: &[Option<u64>], now: u64) -> String {
     format!("{n} of {} settled ({} DAA deep or more at DAA {now}; a reorganization can still undo the rest, and the folder follows it)", landed.len(), follow::SETTLE_DAA)
 }
 
-const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "begin-from", "market", "market1", "dispute-daa", "bond-bps", "exit-daa", "only"];
+const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "begin-from", "market", "market1", "dispute-daa", "bond-bps", "exit-daa", "only", "epoch-table", "committee"];
 
 /// `--begin-from DIR` (docs 15.24a): a folder that has read nothing yet begins from another's: the files of the
 /// objects that stand there, its templates and its place in the chain are copied, and the reading goes on from
@@ -597,7 +597,8 @@ pub(crate) fn begin_from(dir: &str, from: &str) -> R<()> {
     std::fs::create_dir_all(dir).map_err(e)?;
     let place = std::fs::read(place_file(from)).map_err(e)?;
     let mut n = 0;
-    for sub in ["", "templates"] {
+    // (And the series a bilateral registry's folder learnt: docs/DESIGN-OPTIONS.md, decision 50.)
+    for sub in ["", "templates", "series"] {
         let (src, dst) = (from.join(sub), dir.join(sub));
         let Ok(rd) = std::fs::read_dir(&src) else { continue };
         std::fs::create_dir_all(&dst).map_err(e)?;

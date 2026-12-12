@@ -36,6 +36,10 @@
 //! clock to its takes. Each side of a match's position is born of its order's seed, which the match's arguments show,
 //! and its order's landing; a merge's side takes the birth of the position where that side's time is later, which the
 //! folder holds (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+//!
+//! Options (docs/DESIGN-OPTIONS.md, decisions 49 to 55; `bsync_option.rs`): a series' orders, the option position their
+//! match writes and every option object after it, by the same reading; a match and a close at the day are lines of
+//! `DIR/options.jsonl`; the series learnt are kept in `DIR/series/`, and the day notes the folder reads or finds listed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -62,6 +66,11 @@ use crate::node::{chain_tx, ChainTx};
 use crate::tcmds::{tx_file, N};
 use crate::xcmds::{begin_at, budget_of, present, settled_said, standing_at, Owes};
 
+// (Options, step O1: the option objects under the registry, its series' orders, the matches and closes at the day, and the
+// day notes. docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
+#[path = "bsync_option.rs"]
+mod opt;
+
 /// Whether `--lib` is a library with the fourteen: a genesis that writes a copy of one of them under its id is read as
 /// one (and held to the 94, the 93, the 92 or the 89 exactly by `bilateral_lib_check` where it is opened), any other as the
 /// 75's; a bare id (`--lib-unchecked`) by its registry, where that is one of bilateral anchors of it.
@@ -84,6 +93,8 @@ struct Folder {
     id: [u8; 32],
     net: Network,
     items: Vec<(PathBuf, Loaded)>,
+    /// The option objects under the registry (`option_cmds`' files).
+    opts: Vec<(PathBuf, crate::option_cmds::OLoaded)>,
     terms: Vec<Book>,
     markets: Vec<String>,
 }
@@ -94,22 +105,23 @@ impl Folder {
         let path = a.need("registry")?;
         let id = tb::bilateral_registry_check(&tx_file(path)?, &lib).map_err(|x| format!("{path}: {x}"))?;
         let dir = PathBuf::from(a.need("dir")?);
-        for sub in ["spent", "gone", "scripts", "terms"] {
+        for sub in ["spent", "gone", "scripts", "terms", opt::SERIES_DIR] {
             std::fs::create_dir_all(dir.join(sub)).map_err(e)?;
         }
         let markets: Vec<String> = a.all("market").iter().map(|m| m.to_string()).collect();
         for m in &markets {
             crate::ccmds::market_parts(m).map_err(|x| format!("--market {m}: {x}"))?;
         }
-        let mut f = Folder { dir, lib, id, net, items: vec![], terms: vec![], markets };
+        let mut f = Folder { dir, lib, id, net, items: vec![], opts: vec![], terms: vec![], markets };
         f.reload();
         Ok(f)
     }
 
-    /// Reads the folder again: its bilateral objects of this library under this registry, and the terms it keeps; then
-    /// gives each order that shows its terms' hash alone its terms, where they are known (`resolve`).
+    /// Reads the folder again: its bilateral objects of this library under this registry, its option objects, and the
+    /// terms it keeps; then gives each order that shows its terms' hash alone its terms, where they are known (`resolve`).
     fn reload(&mut self) {
         self.items.clear();
+        self.opts = opt::load(&self.dir, &self.lib, &self.id, self.net);
         for t in terms_kept(&self.dir) {
             self.learn(t);
         }
@@ -173,7 +185,8 @@ impl Folder {
         let mut kept = vec![];
         for (p, l) in self.items.iter_mut() {
             let BilateralObj::Order(o) = &l.obj else { continue };
-            if l.v.get("template").is_some() {
+            // (An order of a series' book: its template is the series', which its file keeps.)
+            if l.v.get("template").is_some() || opt::is_series_order(l) {
                 continue;
             }
             let Some(t) = self.terms.iter().chain(tried.iter()).find(|t| t.hash() == o.tpl).copied() else { continue };
@@ -190,7 +203,7 @@ impl Folder {
     /// The orders of the folder of terms not known here, said.
     fn unknown(&self) -> Vec<String> {
         self.items.iter().filter_map(|(p, l)| match &l.obj {
-            BilateralObj::Order(o) if l.v.get("template").is_none() => Some(format!("{}: {}", p.display(), unknown_terms_said(o))),
+            BilateralObj::Order(o) if l.v.get("template").is_none() && !opt::is_series_order(l) => Some(format!("{}: {}", p.display(), unknown_terms_said(o))),
             _ => None,
         }).collect()
     }
@@ -200,6 +213,7 @@ impl Folder {
         let mut v: Vec<String> = tb::bilateral_lib_known().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
         v.push(p2sh_address(&pinned::kit().object(&self.lib, &anchor_bilateral_hash()), self.net));
         v.extend(self.items.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
+        v.extend(self.opts.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
         v.sort();
         v.dedup();
         v
@@ -421,13 +435,24 @@ fn spent_aside(f: &Folder, tx: &kaspa_consensus_core::tx::Transaction) -> Vec<(S
 /// output's script, written (its landing the chain's); what it spent of the folder to `spent/`; a match a trade.
 /// `walked`: the transactions the walk read, each with its landing (a fee match's clock: `bwatch::order_landings`).
 fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Applied> {
+    use crate::option_cmds::OMade;
+    use kpf_protocol::option_stmt::OptionObj;
+    use kpf_protocol::options::Series;
     let tx = &t.tx;
     let under = under_id(tx, &Hash::from_bytes(f.id));
     let spent: Vec<usize> = f.items.iter().enumerate().filter(|(_, (_, l))| tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|(k, _)| k).collect();
     let aside = spent_aside(f, tx);
-    if under.is_empty() && spent.is_empty() && aside.is_empty() {
+    // (The option objects it spent: the folder's, and those a loop that keeps the folder put in `spent/` first.)
+    let ospent: Vec<usize> = f.opts.iter().enumerate().filter(|(_, (_, l))| tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|(k, _)| k).collect();
+    let oaside = opt::aside(f, tx);
+    if under.is_empty() && spent.is_empty() && aside.is_empty() && ospent.is_empty() && oaside.is_empty() {
         return Ok(Applied::default());
     }
+    // (Options, decisions 49 to 51: what may be made of them, the series this transaction shows (an order's payload, a
+    // match's arguments), and the matches of a series' book.)
+    let mut ocands: Vec<OptionObj> = vec![];
+    let mut shown: Vec<Series> = Series::from_payload(&tx.payload).into_iter().collect();
+    let mut omatches: Vec<(Series, i64, i64)> = vec![];
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
     // (A ticket's leg and keeps, where its placement says them: docs/DESIGN-LAYOUT-W3.md, 4.2.)
     crate::exit_cmds::tickets_told_by(&tx.payload);
@@ -469,6 +494,23 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                     None => {}
                 }
             }
+            // (A match of a series' book, at its two orders' landings as the futures match is read: decision 50.)
+            "KpfOrderMatchOption" => {
+                let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
+                let known = order_landings(tx, &p, &held, walked);
+                match crate::bwatch::option_match_made(tx, &p, &f.lib, known) {
+                    // (Its copy names both orders' inputs: read once.)
+                    Some((_, pos, _)) if ocands.contains(&OptionObj::Position(pos.clone())) => {}
+                    Some((s, pos, rests)) => {
+                        omatches.push((s, num(&p[8]).unwrap_or(0), num(&p[9]).unwrap_or(0)));
+                        ocands.push(OptionObj::Position(pos));
+                        cands.extend(rests.into_iter().map(BilateralObj::Order));
+                        shown.push(s);
+                    }
+                    None if known.iter().all(|k| k.is_none()) => why.push("a match of a series' book whose two orders' landings are not known: its position is not rebuilt (docs/DESIGN-OPTIONS.md, decision 50)".into()),
+                    None => why.push("a match of a series' book that no position rebuilt at its orders' landings fits (docs/DESIGN-OPTIONS.md, decision 50)".into()),
+                }
+            }
             // (Its fee and clock are the ones its takes show.)
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
@@ -495,19 +537,59 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             Err(x) => why.push(format!("{}: {x}", p.display())),
         }
     }
+    // (The option objects it spent: what each may have made, read as the loop reads it (`bwatch::option_candidates`); the
+    // day note an answer of an ended price read (decision 53); an apply that may end a position (decision 52).)
+    let oread: Vec<(PathBuf, &crate::option_cmds::OLoaded)> = ospent.iter().map(|k| (f.opts[*k].0.clone(), &f.opts[*k].1)).chain(oaside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
+    let mut notes: Vec<(usize, kpf_protocol::committee::DayNote)> = vec![];
+    let mut ends: Vec<OptionObj> = vec![];
+    for (p, l) in &oread {
+        match crate::bwatch::option_candidates(tx, l) {
+            Ok((name, v)) => {
+                ocands.extend(v);
+                if name == "KpfStmtApply" {
+                    ends.push(l.obj.clone());
+                }
+                if name == "KpfBiAnswerPriceOption" {
+                    if let Some((_, args)) = spender_of(tx, &l.f.op) {
+                        notes.extend(crate::bwatch::option_note_read(tx, &args, &l.obj).filter(|n| !notes.contains(n)));
+                    }
+                }
+            }
+            Err(x) => why.push(format!("{}: {x}", p.display())),
+        }
+    }
     let mut made: Vec<(usize, BilateralObj)> = vec![];
+    let mut omade: Vec<(usize, OptionObj)> = vec![];
     let mut unread: Vec<usize> = vec![];
     for i in &under {
-        match cands.iter().find(|c| tx.outputs[*i].script_public_key == hash_spk(&f.lib, &c.hash())) {
-            Some(c) => made.push((*i, c.clone())),
-            None => unread.push(*i),
+        let spk = &tx.outputs[*i].script_public_key;
+        if let Some(c) = cands.iter().find(|c| *spk == hash_spk(&f.lib, &c.hash())) {
+            made.push((*i, c.clone()));
+        } else if let Some(c) = ocands.iter().find(|c| *spk == hash_spk(&f.lib, &c.hash())) {
+            omade.push((*i, c.clone()));
+        } else {
+            unread.push(*i);
         }
     }
     for (tpl, _, _, _) in &matches {
         f.keep_terms(*tpl)?;
     }
+    for s in &shown {
+        opt::keep_series(&f.dir, s)?;
+    }
+    // (An order of a series' book, placed or what rests of one, written as `order place --series` writes it, with its
+    // series: one this transaction shows, else one the folder learnt.)
+    let mut kept: Option<Vec<Series>> = None;
     let mut m2: Vec<Made2> = vec![];
+    let mut o2: Vec<OMade> = vec![];
     for (i, o) in &made {
+        if let BilateralObj::Order(x) = o {
+            let s = shown.iter().find(|s| s.hash() == x.tpl).copied().or_else(|| kept.get_or_insert_with(|| opt::series_kept(&f.dir)).iter().find(|s| s.hash() == x.tpl).copied());
+            if let Some(s) = s {
+                o2.push(OMade::Order(*i, *x, s));
+                continue;
+            }
+        }
         let terms = match o {
             BilateralObj::Order(x) => f.terms_of(&x.tpl),
             BilateralObj::Either(kpf_protocol::either::EitherObj::Order(x)) => f.terms_of(&x.tpl),
@@ -515,7 +597,11 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         };
         m2.push(Made2::Obj(*i, o.clone(), terms));
     }
-    let paths = write_bilateral(tx, &m2, &f.lib, f.net, &f.dir)?;
+    o2.extend(omade.iter().map(|(i, o)| OMade::Obj(*i, o.clone())));
+    let mut paths = write_bilateral(tx, &m2, &f.lib, f.net, &f.dir)?;
+    if !o2.is_empty() {
+        paths.extend(crate::option_cmds::write_made(tx, &o2, &f.lib, f.net, &f.dir)?);
+    }
     // (The landing is the chain's: the DAA score of the block that accepted it.)
     for p in &paths {
         if let Ok(mut v) = read_json(p) {
@@ -531,12 +617,45 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             let _ = std::fs::rename(&p, f.dir.join("spent").join(name));
         }
     }
+    let mut ks = ospent.clone();
+    ks.sort_unstable();
+    for k in ks.into_iter().rev() {
+        let (p, _) = f.opts.remove(k);
+        if let Some(name) = p.file_name() {
+            let _ = std::fs::rename(&p, f.dir.join("spent").join(name));
+        }
+    }
     let mut out = Applied::default();
     for p in &paths {
         if let Ok(l) = load(p, &mut None, f.net) {
             out.made.push(l.f.op);
             f.items.retain(|(_, x)| x.f.op != l.f.op);
             f.items.push((PathBuf::from(p), l));
+        } else if let Ok(l) = crate::option_cmds::oload(p, &mut None, f.net) {
+            out.made.push(l.f.op);
+            f.opts.retain(|(_, x)| x.f.op != l.f.op);
+            f.opts.push((PathBuf::from(p), l));
+        }
+    }
+    // (The day note an answer read, written again at its output: its file, the one of the output it spent to `spent/`.)
+    let mut noted = 0;
+    for (at, note) in &notes {
+        opt::note_kept(f, t, *at, note)?;
+        noted += 1;
+    }
+    // (A match of a series' book is an option trade: decision 51.)
+    if omade.iter().any(|(_, o)| matches!(o, OptionObj::Position(_))) {
+        for (s, n, x) in &omatches {
+            opt::line(&f.dir, &opt::match_line(t, s, *n, *x))?;
+        }
+    }
+    // (An apply that wrote nothing under the registry ended its statement's position: a close at the day a line of
+    // each option leg at its price, decision 52.)
+    if omade.is_empty() && unread.is_empty() {
+        for o in &ends {
+            for l in opt::close_lines(t, o) {
+                opt::line(&f.dir, &l)?;
+            }
         }
     }
     // (A match is a trade, at its price, of its units: of each position it made.)
@@ -549,14 +668,16 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             writeln!(file, "{line}").map_err(e)?;
         }
     }
-    let kinds: Vec<&str> = made.iter().map(|(_, o)| kind_said(o)).collect();
+    let mut kinds: Vec<&str> = made.iter().map(|(i, o)| if o2.iter().any(|m| matches!(m, OMade::Order(j, ..) if j == i)) { "series order" } else { kind_said(o) }).collect();
+    kinds.extend(omade.iter().map(|(_, o)| o.kind()));
+    kinds.extend(std::iter::repeat_n("day note", noted));
     let mut line = format!("  {} {}: made [{}]", &tx.id().to_string()[..8], names.join(" + "), kinds.join(", "));
     if !unread.is_empty() {
         line.push_str(&format!("; NOT rebuilt: output(s) {unread:?} under the registry (whoever holds their files has them{})", if why.is_empty() { String::new() } else { format!("; {}", why.join("; ")) }));
     }
     out.line = Some(line);
     out.unread = unread.iter().map(|i| TransactionOutpoint { transaction_id: tx.id(), index: *i as u32 }).collect();
-    out.aside = aside.into_iter().map(|(n, _)| n).collect();
+    out.aside = aside.into_iter().map(|(n, _)| n).chain(oaside.into_iter().map(|(n, _)| n)).collect();
     Ok(out)
 }
 
@@ -719,11 +840,13 @@ fn classify(f: &Folder, seen: &Seen, st: &mut Store, whole: bool, ahead: bool, m
     let saw = st.ops("objects");
     let before = owed_in(st);
     let (mut objects, mut owed) = (HashSet::new(), HashMap::new());
-    for (p, l) in &f.items {
-        let op = l.f.op;
+    // (The option objects as the others: decision 49.)
+    let all: Vec<(&PathBuf, &ObjFile)> = f.items.iter().map(|(p, l)| (p, &l.f)).chain(f.opts.iter().map(|(p, l)| (p, &l.f))).collect();
+    for (p, of) in all {
+        let op = of.op;
         let name = p.display().to_string();
         if let Some(d) = at.get(&op) {
-            if l.f.daa != Some(*d) {
+            if of.daa != Some(*d) {
                 if let Ok(mut v) = read_json(&name) {
                     v["daa"] = json!(d);
                     write_json(p, &v)?;
@@ -732,12 +855,12 @@ fn classify(f: &Folder, seen: &Seen, st: &mut Store, whole: bool, ahead: bool, m
             objects.insert(op);
             continue;
         }
-        let asked = seen.asked.contains(&p2sh_address(&l.f.redeem, f.net));
+        let asked = seen.asked.contains(&p2sh_address(&of.redeem, f.net));
         if !asked && made.contains(&op) {
             objects.insert(op);
             continue;
         }
-        if l.f.daa.is_none() || !asked {
+        if of.daa.is_none() || !asked {
             continue;
         }
         let (since, rounds) = before.get(&op).copied().unwrap_or((present, 0));
@@ -900,6 +1023,17 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     }
     st.save()?;
     f.reload();
+    // (The day notes of the days passed that the folder lacks, found on chain as the loop finds them, where the epoch
+    // tables they are found by are given: decision 53.)
+    if a.has("epoch-table") || a.has("committee") {
+        let want = opt::legs_due(&f, daa as i64);
+        if let Some(n) = node.as_mut().filter(|_| !want.is_empty()) {
+            let home = opt::Home { dir: &f.dir, net, a };
+            let mut alarms = vec![];
+            crate::bwatch::notes_found_in(&home, n, want, daa as i64, &mut alarms);
+            owes.once.extend(alarms);
+        }
+    }
     for l in &owes.once {
         println!("ALARM: {l}");
     }
@@ -930,16 +1064,18 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         }
     }
     // (The listing the web page's panel reads, written each reading: the tickets told apart, and the locks.)
-    write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks}))?;
+    // (And the series learnt and the day notes by market and day: decision 55.)
+    write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks, "series": opt::series_listed(&f.dir), "dayNotes": opt::notes_listed(&f.dir)}))?;
     let count = |k: &str| f.items.iter().filter(|(_, l)| l.obj.kind() == k).count();
-    let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).collect();
+    let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).chain(f.opts.iter().map(|(_, l)| l.f.daa)).collect();
+    let (op_n, os_n, oq_n, so_n, se_n, dn_n) = opt::counts(&f);
     let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above: read on, `registry sync` again in a moment; a loop that keeps it reads on in a round soon)", owes.keep.len()) };
     println!(
-        "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); {}; {} copies of the library's scripts (in {}); {owing}",
+        "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); of options {} series' order(s) of {} series, {} option position(s), {} option statement(s), {} disputed, {} day note(s); {}; {} copies of the library's scripts (in {}); {owing}",
         f.dir.display(),
         count("bilateral position"),
         if locked > 0 { format!(" ({locked} side(s) LOCKED, said above)") } else { String::new() },
-        count("bilateral order"),
+        count("bilateral order") - so_n,
         count("bilateral statement"),
         count("disputed bilateral statement"),
         count("offered side") - live - dead,
@@ -950,6 +1086,12 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         count("either position"),
         count("either statement") + count("either pointed"),
         count("either note"),
+        so_n,
+        se_n,
+        op_n,
+        os_n,
+        oq_n,
+        dn_n,
         settled_said(&landed, daa),
         seen.copies.len(),
         f.dir.join("scripts").display()

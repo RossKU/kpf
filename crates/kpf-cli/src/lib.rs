@@ -117,7 +117,8 @@ Markets
   market check     --market M.json [--feed FEED.txt]   the wallet's check: the id, the feed text, the bounds, that the
                    market's committee began empty and that its spread leaves the tolerance a margin
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
-                   trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa)
+                   trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa); the market's options
+                   of a registry's folder (options.jsonl and the day notes of listing.json) in options.json
 
 Options (docs/DESIGN-OPTIONS.md: a series' file and its market's days, step O0; of O1, the committee that writes day
 tables, below, and a series' orders, positions and statements, under Options at the end)
@@ -134,8 +135,9 @@ tables, below, and a series' orders, positions and statements, under Options at 
 
 The registry (the library of the live forms and its registry: `library create --form bilateral`, below)
   registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
-                   [--begin-from DIR] [--market M.json ...]   the folder DIR of a bilateral registry brought to the
-                   present: the copies of the library's scripts that stand in DIR/scripts, its anchors, and the
+                   [--begin-from DIR] [--market M.json ...] [--epoch-table T.json ... | --committee C.json ...]
+                   the folder DIR of a bilateral registry brought to the present: the copies of the library's
+                   scripts that stand in DIR/scripts, its anchors, and the
                    objects rebuilt from the chain (orders, positions of a match, a taking or a hand-over, statements,
                    disputes, offered sides, reserves and their notes), each held to its output's script; a match a
                    trade (DIR/trades.jsonl); a match at its orders' landings as the chain read shows them (which
@@ -151,7 +153,12 @@ The registry (the library of the live forms and its registry: `library create --
                    than the chain read (an ALARM line). The count says how many objects are settled (100 DAA deep)
                    and what is owed. Each ticket of the exit is told from an offered side (a TICKET line: its levels,
                    time, fee and coins, live, live under a statement or dead by its side's bytes), a side's time later
-                   than a statement of the present writes is said as a LOCK, and both are kept in DIR/listing.json
+                   than a statement of the present writes is said as a LOCK, and both are kept in DIR/listing.json.
+                   Options: a series' order (its series from its payload, each series kept in DIR/series), the option
+                   position its match writes and every option object after it, as the loop reads them; a match and a
+                   close at the day lines of DIR/options.jsonl (the series, units, premium or the day's price, DAA); the
+                   day note an answer read written to DIR, and with --epoch-table or --committee the notes of the days
+                   passed found on chain as the loop finds them; the series and the day notes kept in DIR/listing.json
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
