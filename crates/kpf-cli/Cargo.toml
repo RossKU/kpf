@@ -322,3 +322,7 @@ path = "tests/token249_cli.rs"
 [[test]]
 name = "options_cli"
 path = "tests/options_cli.rs"
+
+[[test]]
+name = "options_loop_cli"
+path = "tests/options_loop_cli.rs"

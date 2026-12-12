@@ -129,11 +129,12 @@ fn word(side: i64) -> &'static str {
     }
 }
 
-/// An option object of the file at `path`, its library and its file.
+/// An option object of the file at `path`, its library and its file (and the file's text, `v`).
 pub(crate) struct OLoaded {
     pub(crate) f: ObjFile,
     pub(crate) lib: [u8; 32],
     pub(crate) obj: OptionObj,
+    pub(crate) v: Value,
 }
 
 pub(crate) fn oload(path: &str, node: &mut N, net: Network) -> R<OLoaded> {
@@ -145,10 +146,10 @@ pub(crate) fn oload(path: &str, node: &mut N, net: Network) -> R<OLoaded> {
     if pinned::kit().read(&f.redeem) != Some((lib, obj.hash())) {
         return Err(format!("{path}: the state in the file is not the one its script carries"));
     }
-    Ok(OLoaded { f, lib, obj })
+    Ok(OLoaded { f, lib, obj, v })
 }
 
-fn olive<T>(l: &OLoaded, s: T) -> OLive<T> {
+pub(crate) fn olive<T>(l: &OLoaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
@@ -160,7 +161,7 @@ pub(crate) enum OMade {
 }
 
 /// The files of what `tx` made, in `dir`: their paths, in the order of `made`.
-fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMade], lib: &[u8; 32], net: Network, dir: &std::path::Path) -> R<Vec<String>> {
+pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMade], lib: &[u8; 32], net: Network, dir: &std::path::Path) -> R<Vec<String>> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
     let mut paths = vec![];
     for m in made {
@@ -202,7 +203,7 @@ fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMade], lib: &
 }
 
 /// Verifies, prints and (with `--submit`) sends the signed transaction, then writes the files of what it made.
-fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[OMade]) -> R<Vec<String>> {
+pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[OMade]) -> R<Vec<String>> {
     if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
         return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
     }

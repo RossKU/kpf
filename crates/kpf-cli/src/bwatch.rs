@@ -79,6 +79,11 @@ pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_
 #[path = "bwatch_token.rs"]
 mod token;
 
+// (Options, step O1: an option position of the 183 form and the loop's duties on it. docs/DESIGN-OPTIONS.md 8.1, "As
+// built, O1".)
+#[path = "bwatch_option.rs"]
+mod opt;
+
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
 /// The least margin beyond the tolerance a price is disputed at (3.3): the most two readers of one feed differed over
@@ -384,11 +389,11 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
 /// `executor run` as the loop (`is_loop`).
 pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = PathBuf::from(a.need("dir")?);
-    // (Options, step O1, docs/DESIGN-OPTIONS.md, "As built, O1": the loop's duties on an option position (8.1) are not
-    // built. Its files are said, so that nobody takes them for watched.)
+    // (Options, step O1: the loop judges, disputes, answers, applies and voids the option objects of its folder; it does
+    // not follow them on the chain yet, nor state on them. Said, so that nobody takes a node's statement for watched.)
     let options = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter(|en| crate::files::read_json(&en.path().display().to_string()).ok().is_some_and(|v| v.get("option").is_some())).count()).unwrap_or(0);
-    if options > 0 {
-        println!("NOT BUILT: this loop watches no option position (docs/DESIGN-OPTIONS.md, \"As built, O1\", 8.1): {options} option object file(s) in {} are not judged, disputed, answered, liquidated, closed at their day or rolled for by it. Do it by hand: `statement dispute`, `statement answer`, `position liquidate`, `position close --day-note`", dir.display());
+    if options > 0 && node.is_some() {
+        println!("NOT BUILT: this loop does not follow option objects on the chain yet (docs/DESIGN-OPTIONS.md, \"As built, O1\", 8.1): the {options} option file(s) in {} are judged as the folder holds them; a statement on them that lands is read only once its file is given", dir.display());
     }
     if a.has("keys") && a.has("watch-for") {
         return Err("--keys or --watch-for: the participant's own loop, or a delegate's".into());
@@ -565,7 +570,7 @@ fn listen_loop(w: &Watch, node: &mut N, rounds: i64) -> R<()> {
 fn shortest_period(w: &Watch) -> Option<i64> {
     // (Review IR3-1: the objects of the 249 form counted as those of 183 bytes.)
     let (all, _) = folder(w);
-    all.iter().filter(|en| is_watched(w, &en.l.obj)).filter_map(|en| period_of(&en.l.obj)).chain(token::shortest_period(w)).min()
+    all.iter().filter(|en| is_watched(w, &en.l.obj)).filter_map(|en| period_of(&en.l.obj)).chain(token::shortest_period(w)).chain(opt::shortest_period(w)).min()
 }
 
 /// Review T37-2: the first pause before a duty that failed is tried again, and the most it doubles to (5 to 40 DAA,
@@ -644,6 +649,8 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
     }
     // (The token objects' addresses and times: `bwatch_token.rs`.)
     let positions = token::plan(w, &mut at, &mut watch) || positions;
+    // (The option objects' addresses and times: `bwatch_option.rs`.)
+    let positions = opt::plan(w, daa, &mut at, &mut watch) || positions;
     if positions && w.jobs.contains(&"liquidate") {
         if let Some(d) = daa {
             let g = crate::reserve_cmds::GRID_DAA as u64;
@@ -770,6 +777,12 @@ fn folder_markets(w: &Watch) -> Vec<[u8; 32]> {
     }
     // (A token position's markets: its futures legs' and the token's own, which no log of no market said judges.)
     for m in token::markets(w) {
+        if !ms.contains(&m) {
+            ms.push(m);
+        }
+    }
+    // (An option position's markets.)
+    for m in opt::markets(w) {
         if !ms.contains(&m) {
             ms.push(m);
         }
@@ -1373,6 +1386,8 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         points.push((q.st.t0, *leg, point_price(&en.l.obj)));
     }
     points.extend(token::disputed_prices(w, now).into_iter().map(|(t0, leg, a, up, g)| (t0, leg, Some((leg, a, up, g)))));
+    // (And of an option statement, a price before its option's day: step O1, `bwatch_option.rs`.)
+    points.extend(opt::disputed_prices(w, now).into_iter().map(|(t0, leg, a, up, g)| (t0, leg, Some((leg, a, up, g)))));
     // (Each with whether a note of the folder already proves its price: the posts are then not read, but the notes on
     // chain are, for two prices of one key.)
     let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64, bool)> = vec![];
@@ -2003,6 +2018,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // position's among them.)
     let mut bonds = bonds_of(w, &all);
     bonds.extend(token::bonds(w));
+    bonds.extend(opt::bonds(w));
     if !w.bond_said {
         // (Review IR5-3: the default is counted from the positions the loop watches, never from a statement's own bond,
         // and said where it changes.)
@@ -2393,6 +2409,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 1 to 5 on token positions, and their vault notes paid (`bwatch_token.rs`).
     token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
+    // ---- 1 to 3 on option positions (`bwatch_option.rs`).
+    opt::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {
         either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
@@ -2563,6 +2581,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         _ => None,
     }).collect();
     here.extend(token::statements_here(w));
+    here.extend(opt::statements_here(w));
     state.wrong.retain(|(s, _)| here.contains(s));
     state.voided.retain(|(s, _, _)| here.contains(s));
     state.write(&w.dir)?;

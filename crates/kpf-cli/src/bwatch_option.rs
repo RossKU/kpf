@@ -1,0 +1,835 @@
+//! Options in the watch's loop (docs/DESIGN-OPTIONS.md 8.1, step O1; "As built, O1", the loop's duties). An option
+//! position of the 183 form (`option_cmds`' files: the position, a statement on it, that statement disputed) is watched
+//! by the participant's loop as a position of that form is, by its own scripts: `KpfBiStateOption`, the four answers
+//! and the companion `KpfBiRiskOption` that computes R.
+//!
+//! 1. A statement of the other side's (or of a key no side's) on a watched option position judged: its end exactly with
+//!    the companion's head (`option_stmt::end_right`: R, W and the ask), each row exactly (`option_stmt::row_right`: the
+//!    day's rules, the called mark, the line written only in the holder's own withdrawal), and each price. An unended
+//!    leg's price (a statement before the option's day) at the committee's price the loop holds of the statement's time,
+//!    else at its feed's reading of that time, as any price; an ended option's (a statement at or after its day) at the
+//!    day note of its committee, market and day in the folder, else at the committee's price of the day, else at the
+//!    feed's reading of the day's grid time. A higher price favours the side long in the leg (`option_stmt::favours_up`:
+//!    a call A holds, a put A wrote). A wrong point is disputed (a price's dispute carries the hint and the legs, so that
+//!    the members read its market: `post::state_shown` reads an option statement), an end or a row answered at once,
+//!    chained on the dispute.
+//! 2. A disputed statement on a watched option position: an end (beside the companion) or a row answered exactly; a
+//!    price before the day by the committee's price note of the statement's time the loop cites, or writes first from the
+//!    members' posts (`KpfPriceCite`); an ended price by a day note of the folder that proves it (spent by `read` and
+//!    written again at its place); each only by the rule of any statement (WRONG where the statement is another's, RIGHT
+//!    where the dispute is none of the loop's own and the statement is its own or right whole). A right point of the
+//!    other side's statement wrong at another point (a shield, Z7) answered RIGHT at once and the wrong point disputed
+//!    after it. A point nobody answered lapsed at a time of the loop's own drawing (at once where the funder is short of
+//!    the bonds a round may ask), a late dispute dismissed.
+//! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): an end's
+//!    payments, or the position a withdrawal or a step leaves. One that landed beyond its max delay voided.
+//!
+//! Not yet here: the loop's own statements on an option position (its liquidation by R, its close at the day) and the
+//! reading of option objects on the chain; the loop states none, and reads them from its folder's files.
+
+use kpf_protocol::committee::DayNote;
+use kpf_protocol::cross::XLeg;
+use kpf_protocol::option_build as ob;
+use kpf_protocol::option_stmt::{self as os, OptionObj, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
+use kpf_protocol::options::{Leg, OptionBilateral};
+
+use crate::option_cmds::{olive, OLoaded, OMade};
+
+use super::*;
+
+/// An option file of the folder.
+pub(super) struct OEntry {
+    pub(super) path: String,
+    pub(super) l: OLoaded,
+}
+
+/// The option objects of the folder, read with no node, and the files that look like option objects and are not read.
+pub(super) fn folder(w: &Watch) -> (Vec<OEntry>, Vec<String>) {
+    let mut out = vec![];
+    let mut unread = vec![];
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
+    paths.sort();
+    for p in paths {
+        let path = p.display().to_string();
+        let Ok(v) = read_json(&path) else { continue };
+        if v.get("option").is_none() {
+            continue;
+        }
+        match crate::option_cmds::oload(&path, &mut None, w.net) {
+            Ok(l) => out.push(OEntry { path, l }),
+            Err(x) => unread.push(format!("{path}: {x}")),
+        }
+    }
+    (out, unread)
+}
+
+/// The option position an object is of (a statement's: the position as it binds it).
+pub(super) fn position_of(o: &OptionObj) -> &OptionBilateral {
+    match o {
+        OptionObj::Position(p) => p,
+        OptionObj::Statement { on, .. } | OptionObj::Pointed { on, .. } => on,
+    }
+}
+
+/// Whether an option object is of a position of the watched keys.
+pub(super) fn watched(w: &Watch, o: &OptionObj) -> bool {
+    let p = position_of(o);
+    w.me.contains(&p.x.a_key) || w.me.contains(&p.x.b_key)
+}
+
+/// The markets of the folder's option positions (a log of no market said never judges another's).
+pub(super) fn markets(w: &Watch) -> Vec<[u8; 32]> {
+    let mut ms: Vec<[u8; 32]> = vec![];
+    for en in folder(w).0 {
+        for l in &position_of(&en.l.obj).legs {
+            if !ms.contains(&l.market) {
+                ms.push(l.market);
+            }
+        }
+    }
+    ms
+}
+
+/// The bond a lie on each watched option position could carry (`bwatch::bonds_of`): either side's, twice the greatest of
+/// the base, the lesser margin and the ask at the bond rate (2.4, 5).
+pub(super) fn bonds(w: &Watch) -> Vec<(String, i64)> {
+    folder(w).0.iter().filter(|en| watched(w, &en.l.obj)).map(|en| {
+        let p = position_of(&en.l.obj);
+        (en.path.clone(), p.bond_of(SIDE_A).max(p.bond_of(SIDE_B)))
+    }).collect()
+}
+
+/// The statements of the folder's option files, by hash (what the loop's verdicts are kept for).
+pub(super) fn statements_here(w: &Watch) -> Vec<String> {
+    folder(w).0.iter().filter_map(|en| match &en.l.obj {
+        OptionObj::Statement { st, .. } => Some(to_hex(&st.hash())),
+        _ => None,
+    }).collect()
+}
+
+/// The shortest dispute period of the watched option objects.
+pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
+    folder(w).0.iter().filter(|en| watched(w, &en.l.obj)).map(|en| match &en.l.obj {
+        OptionObj::Position(p) => p.x.dispute_period,
+        OptionObj::Statement { st, .. } => st.dispute_period,
+        OptionObj::Pointed { q, .. } => q.st.dispute_period,
+    }).min()
+}
+
+/// What wakes a loop that listens, of the option objects (`plan_of`): their addresses, and the times they wait for: a
+/// statement's period's end and its last time to dispute, a disputed point's lapse, a position's side times. Whether a
+/// watched option position is among them.
+pub(super) fn plan(w: &Watch, _daa: Option<u64>, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) -> bool {
+    let mut positions = false;
+    for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
+        watch.insert(p2sh_address(&en.l.f.redeem, w.net));
+        let landed = en.l.f.daa.map(|d| d as i64);
+        match &en.l.obj {
+            OptionObj::Statement { st, .. } => {
+                if let Some(l) = landed {
+                    at(l + st.dispute_period);
+                    at(st.last_dispute());
+                }
+            }
+            OptionObj::Pointed { q, .. } => {
+                if let Some(l) = landed {
+                    at(l + q.lapse_age());
+                }
+            }
+            OptionObj::Position(p) => {
+                positions = true;
+                for s in [SIDE_A, SIDE_B] {
+                    if let Some(x) = p.x.time_of(s) {
+                        at(x);
+                    }
+                }
+            }
+        }
+    }
+    positions
+}
+
+/// The disputed prices of the folder's option statements whose members' posts the loop reads (`bwatch::posts_pass`):
+/// each price point within its period of a leg unended at the statement's time (an ended option's price is the day
+/// note's), with its time, its leg, the price stated, the favour it is judged in and the tolerance.
+pub(super) fn disputed_prices(w: &Watch, now: i64) -> Vec<(i64, XLeg, i64, Option<bool>, i64)> {
+    let mut out = vec![];
+    for en in folder(w).0 {
+        let OptionObj::Pointed { on, q, said } = &en.l.obj else { continue };
+        let Some(landed) = en.l.f.daa else { continue };
+        if !kpf_protocol::post::price_point(q.st.kind, q.point) || landed as i64 + q.lapse_age() <= now {
+            continue;
+        }
+        let i = (q.point / 2) as usize;
+        let (Some(l), Some(row)) = (on.legs.get(i.wrapping_sub(1)), PosWithdraw::read(said).and_then(|tk| tk.rows.get(i.wrapping_sub(1)).copied())) else { continue };
+        if l.ended(q.st.t0) {
+            continue;
+        }
+        out.push((q.st.t0, os::as_xleg(l), row.a, os::favours_up(on, l, &q.st.stater_key), on.x.t.g_bps));
+    }
+    out
+}
+
+/// An option position's identity for the stop (3.3): its two keys and its marked fixed part.
+fn pid(on: &OptionBilateral) -> String {
+    to_hex(&blake2b(&[&on.x.a_key[..], &on.x.b_key[..], &on.fixed_hash()[..]].concat()))[..16].to_string()
+}
+
+// ---------------------------------------------------------------- the day notes the loop holds
+
+/// The day notes of the folder (a day note's file, `day write`'s or a member's loop's, its fields held to its script)
+/// of the leg's committee, market and day, under the committee's id.
+fn day_notes(w: &Watch, l: &Leg) -> Vec<(String, OLive<DayNote>)> {
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
+    let mut paths: Vec<String> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
+    paths.sort();
+    paths.into_iter().filter_map(|p| {
+        read_json(&p).ok()?.get("dayNote")?;
+        let n = crate::ccmds::day_note_of(&p, &mut None, w.net).ok()?;
+        (n.s.committee == l.committee && n.s.market == l.market && n.s.day == l.day && n.id.map(|h| h.as_bytes()) == Some(l.committee)).then_some((p, n))
+    }).collect()
+}
+
+/// The verdict the day notes of the folder prove of row `i`'s price of `st` (`option_stmt::price_verdict` by each
+/// note's band; two honest notes never part: 2.8, 6). `Err`: no day note of that day is in the folder.
+fn day_verdict(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, i: usize) -> Result<Option<bool>, String> {
+    let l = on.legs[i];
+    let notes = day_notes(w, &l);
+    if notes.is_empty() {
+        return Err(no_note_said(&l));
+    }
+    Ok([true, false].into_iter().find(|v| notes.iter().any(|(_, n)| os::price_verdict(on, tk, &st.stater_key, i, n.s.lo, n.s.hi, n.s.spread) == Some(*v))))
+}
+
+fn no_note_said(l: &Leg) -> String {
+    format!("no day note of the market {} at its day DAA {} is in the folder (`day write --market M.json --day {} --from-chain --dir DIR`, or a member's `member run --post-days --day-notes`, its file given to the folder): an ended option's price is the day note's alone (docs/DESIGN-OPTIONS.md 2.8)", &to_hex(&l.market)[..16], l.day, l.day)
+}
+
+/// The day note of `path` as it stands at the node: a note is spent by every answer that reads it and written again as it
+/// was, so its output moves; it is found at its address under the committee's id, one no waiting transaction spends
+/// first. Without a node, as its file says.
+fn day_note_at(w: &Watch, node: &mut N, path: &str, note: OLive<DayNote>) -> R<OLive<DayNote>> {
+    let Some(n) = node.as_mut() else { return Ok(note) };
+    let at = p2sh_address(&crate::files::ObjFile::load(path)?.redeem, w.net);
+    let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+    let mut list: Vec<_> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(note.s.committee)).collect();
+    list.sort_by_key(|u| busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)));
+    let u = list.first().ok_or_else(|| format!("the day note {path} stands at no output under its committee's id at the node"))?;
+    Ok(OLive { s: note.s, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa })
+}
+
+// ---------------------------------------------------------------- judging (1)
+
+/// The exact verdict of the point `at` of `st` saying `tk` on `on` (the position as it binds it): an end by the
+/// companion's head, a row by its answer's rules; `None` where the point is a price, or a row beyond the legs.
+fn exact(on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, at: i64) -> Option<bool> {
+    if at == 0 {
+        let line = os::line_written(on, st.kind, tk, &st.stater_key, st.t0);
+        return Some(os::end_right(on, st.kind, st.t0, tk, &st.stater_key, &st.outs, st.held, line));
+    }
+    if at % 2 == 1 {
+        let i = ((at + 1) / 2) as usize;
+        if i > on.legs.len() || i > tk.rows.len() {
+            return None;
+        }
+        return Some(os::row_right(on, st.kind, st.t0, tk, &st.stater_key, i - 1));
+    }
+    None
+}
+
+/// Why row `i` (from 0) of `st` is wrong, in words: the day's rules first (2.7).
+fn row_why(on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, i: usize) -> String {
+    let l = &on.legs[i];
+    let cut = tk.skip == 0 && tk.cut_k() == i as i64 + 1 && tk.cut() != 0;
+    if l.is_option() && !l.ended(st.t0) && st.kind == KIND_CLOSE && tk.skip / os::CALLED == 0 {
+        format!("its row {} closes the option before its day DAA {}: an exercise before the day (docs/DESIGN-OPTIONS.md 2.7, S3)", i + 1, l.day)
+    } else if l.is_option() && !l.ended(st.t0) && st.kind == KIND_WITHDRAW && cut {
+        format!("its row {} cuts the option before its day DAA {}: a part of it is an exercise before the day (docs/DESIGN-OPTIONS.md 2.7)", i + 1, l.day)
+    } else if l.is_option() && l.ended(st.t0) && st.kind == KIND_LIQUIDATE && cut {
+        format!("its row {} steps an option at or after its day DAA {}: futures legs alone are stepped then (docs/DESIGN-OPTIONS.md 2.7)", i + 1, l.day)
+    } else {
+        format!("its row {} is not the rule's (the option's arithmetic, its line written only in the holder's own withdrawal)", i + 1)
+    }
+}
+
+/// The verdict of the price of row `i` (from 0) of `st`: `Ok(Some(why))` wrong, `Ok(None)` not disputed, `Err` why it
+/// is not judged (no log, no reading), never a blind dispute.
+fn price_judged(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, i: usize) -> Result<Option<String>, String> {
+    let l = on.legs[i];
+    let a = tk.rows[i].a;
+    let g = on.x.t.g_bps;
+    let up = os::favours_up(on, &l, &st.stater_key);
+    let xl = os::as_xleg(&l);
+    let ended = os::priced_by_day(on, i, st.t0);
+    // (An ended option's price is its day's: judged at the day note where the folder holds one, else at what the loop
+    // holds of the day's grid time.)
+    let time = if ended { l.day } else { st.t0 };
+    if ended {
+        if let Ok(v) = day_verdict(w, on, st, tk, i) {
+            if v == Some(true) {
+                return Ok(None);
+            }
+            let notes = day_notes(w, &l);
+            let (p, n) = &notes[0];
+            return Ok(Some(format!("the day's price: its price {} KAS is not the rule's at the day note {p} of DAA {} (its band {} to {} KAS, spread {} bp): an ended option is settled at its day's price (docs/DESIGN-OPTIONS.md 2.1, 2.8)", fmt_kas(a as i128), l.day, fmt_kas(n.s.lo as i128), fmt_kas(n.s.hi as i128), n.s.spread)));
+        }
+    }
+    if let Ok(h) = committee_price(w, &xl, time) {
+        return Ok((h.verdict(&xl, a, g, up) != Some(true)).then(|| held_said(a, &h, g, time)));
+    }
+    if log_of(w, &l.market).is_none() {
+        return Err(format!("the market {} has no log of its own (--feed-log MARKET=FILE): its option's price is not judged (no blind dispute){}", &to_hex(&l.market)[..16], if ended { format!("; nor is a day note of its day DAA {} in the folder", l.day) } else { String::new() }));
+    }
+    let Some(ls) = lines(w, &l.market, l.price_max, time) else {
+        return Err(format!("the log of the market {} has no reading at the grid time {time}{}: its price is judged again {RETRY_DAA} DAA later (no blind dispute)", &to_hex(&l.market)[..16], if ended { " (the option's day)" } else { "" }));
+    };
+    if ls.iter().all(|x| beyond_favour(a, *x, g, w.margin_bps, up, kpf_protocol::thin::spread_most(g))) {
+        let said = price_said(a, &ls, g, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|x| a > *x)), time);
+        return Ok(Some(if ended { format!("the day's price (no day note of DAA {} in the folder, the feed's reading of the day): {said}", l.day) } else { said }));
+    }
+    Ok(None)
+}
+
+/// The first point of `st` on `on` the loop judges wrong (1): the end, then each row and its price in order. `Err`: why
+/// a price is not judged, where nothing exact is wrong.
+fn judged(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
+    if exact(on, st, tk, 0) == Some(false) {
+        return Ok(Some((0, "its end is not the rule's at its own prices: the companion's R, W and the ask (docs/DESIGN-OPTIONS.md 2.6, 2.7)".into())));
+    }
+    let mut unjudged: Option<String> = None;
+    for i in 0..tk.rows.len().min(on.legs.len()) {
+        let at = 2 * i as i64 + 1;
+        if exact(on, st, tk, at) == Some(false) {
+            return Ok(Some((at, row_why(on, st, tk, i))));
+        }
+        match price_judged(w, on, st, tk, i) {
+            Ok(None) => {}
+            Ok(Some(why)) => return Ok(Some((at + 1, why))),
+            Err(x) => {
+                unjudged.get_or_insert(x);
+            }
+        }
+    }
+    match unjudged {
+        Some(x) => Err(x),
+        None => Ok(None),
+    }
+}
+
+/// What a dispute of the point `pt` of `st` writes in its payload where that point is a price (`bwatch::hint_of`): the
+/// hint of its leg's committee, market and the statement's time, and the position's legs, which a member holds to the
+/// statement's own transaction.
+fn hint(on: &OptionBilateral, st: &Statement, pt: i64) -> Vec<u8> {
+    if !kpf_protocol::post::price_point(st.kind, pt) {
+        return vec![];
+    }
+    let Some(l) = on.legs.get((pt / 2 - 1) as usize) else { return vec![] };
+    kpf_protocol::post::dispute_payload(&Ask { committee: l.committee, market: l.market, t0: st.t0 }, &kpf_protocol::post::Legs { fixed: on.fixed_hash(), legs: on.legs.iter().map(|l| l.bytes()).collect() })
+}
+
+// ---------------------------------------------------------------- sends
+
+/// A transaction of the loop on an option object signed (bound to a time where it has one) and sent (`bwatch::send`):
+/// its files written as `option_cmds` writes them, and with `--submit` into the folder as well; what it spent and wrote
+/// kept for the round's next sends.
+fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[OMade]) -> R<OSigned> {
+    let sa = send_args(w);
+    let sg = match bound {
+        Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
+        None => b.sign(&w.keys).map_err(e)?,
+    };
+    crate::option_cmds::sent(&sa, title, &sg, w.net, node, lib, made)?;
+    if sa.has("submit") && node.is_some() {
+        crate::option_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
+    }
+    let scripts: Vec<(usize, &'static str)> = made.iter().filter_map(|m| match m {
+        OMade::Script(i, n) => Some((*i, *n)),
+        _ => None,
+    }).collect();
+    sent_kept(w, &sg, lib, &scripts);
+    Ok(sg)
+}
+
+/// The outputs the loop's own sends not waited for spend (a statement or a dispute of its own, kept in its state).
+fn spending(state: &State) -> HashSet<TransactionOutpoint> {
+    state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json).filter_map(|u| u.on.map(|(_, o)| o)).collect()
+}
+
+// ---------------------------------------------------------------- disputes and answers (1, 2)
+
+/// Duty 1: the dispute of the point `pt` of `st`, then, where it is an end or a row, its answer chained on it.
+#[allow(clippy::too_many_arguments)]
+fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, st: &Statement, said: &[u8], tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
+    let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let obj = OLive { daa: landed, ..olive(&en.l, *st) };
+    let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, pt, &hint(on, st, pt), payer(w, &coin)).map_err(e)?;
+    println!("dispute: the point {pt} of the option statement, a bond of {} KAS, by DAA {}", fmt_kas(st.bond as i128), st.last_dispute());
+    let made = OptionObj::Pointed { on: on.clone(), q, said: said.to_vec() };
+    let sg = send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtDisputePoint")])?;
+    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, st.last_dispute());
+    state.disputed.push((to_hex(&st.again().hash()), pid(on), pt));
+    state.pending.push((to_hex(&q.hash()), now));
+    if exact(on, st, tk, pt).is_none() {
+        let i = (pt / 2 - 1) as usize;
+        if os::priced_by_day(on, i, st.t0) {
+            println!("its price is the day's: answered by a day note of DAA {} that proves it (the loop's once the folder holds one)", on.legs[i].day);
+        } else {
+            println!("its price is answered with the committee's citation: by the price note of DAA {} of its market (the loop's own once it holds one)", st.t0);
+        }
+        return Ok(None);
+    }
+    let o = &sg.tx.outputs[0];
+    let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: now.max(0) as u64 };
+    let mut change = change_of(w, &sg);
+    Ok(answer(w, node, &mut change, &lib, obj, on, said, tk, true).err())
+}
+
+/// The answer of the disputed point of `obj` (an end beside the companion, or a row) on the coin `coin`, by its exact
+/// verdict: the transaction, the verdict and the copies it writes after its object.
+#[allow(clippy::too_many_arguments)]
+fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, coin: &KeyUtxo) -> R<(OBuilt, bool, Vec<OMade>)> {
+    let q = obj.s;
+    let at = q.point;
+    if at == 0 {
+        let name = if q.st.kind == KIND_WITHDRAW || os::is_step(q.st.kind, tk) { "KpfBiAnswerWithdrawOption" } else { "KpfBiAnswerCloseOption" };
+        let s = script(w, lib, name, node)?;
+        let risk = script(w, lib, "KpfBiRiskOption", node)?;
+        let (b, r) = ob::option_answer_end(lib, obj, on, tk, &s, &risk, w.funder, payer(w, coin), None, None).map_err(e)?;
+        return Ok((b, r, vec![OMade::Script(1, name), OMade::Script(2, "KpfBiRiskOption")]));
+    }
+    if at % 2 == 1 {
+        let i = ((at + 1) / 2) as usize;
+        let l = on.legs.get(i - 1).ok_or("the row disputed is beyond the position's legs: not answered by the loop")?;
+        let name = if l.is_option() { "KpfBiAnswerRowOption" } else { "KpfStmtAnswerRow" };
+        let s = script(w, lib, name, node)?;
+        let (b, r) = ob::option_answer_row(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
+        return Ok((b, r, vec![OMade::Script(1, name)]));
+    }
+    Err("a price is answered by the committee's price note or by a day note, not exactly".into())
+}
+
+/// The answer of the disputed point of `obj` (an end or a row) on a coin of the pool, by its exact verdict; `chained`: on
+/// the dispute just sent.
+#[allow(clippy::too_many_arguments)]
+fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj: OLive<Pointed>, on: &OptionBilateral, said: &[u8], tk: &PosWithdraw, chained: bool) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let q = obj.s;
+    let (b, right, scripts) = answer_built(w, node, lib, &obj, on, tk, &coin)?;
+    println!("answer{}: the point {} of the option statement is {}", if chained { ", chained on the dispute" } else { "" }, q.point, if right { "RIGHT: the statement stands again" } else { "WRONG: the option position again; half the stater's bond to the funder" });
+    let made = if right { OptionObj::Statement { on: on.clone(), st: q.st.again(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
+    let mut m = vec![OMade::Obj(0, made)];
+    m.extend(scripts);
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &m).map(|_| ())
+}
+
+/// Duty 2 (Z7, as `bwatch::shield`): a right point of a wrong option statement disputed (a shield) answered RIGHT at
+/// once, and the wrong point `pt` disputed after it, chained on the statement that stands again (read as a statement of
+/// the disputed point's landing).
+#[allow(clippy::too_many_arguments)]
+fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, q: &Pointed, said: &[u8], tk: &PosWithdraw, pt: i64) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let obj = olive(&en.l, *q);
+    let (b, right, scripts) = answer_built(w, node, &lib, &obj, on, tk, &coin)?;
+    if !right {
+        return Err(format!("the point {} disputed is not right after all: it is answered wrong as it is", q.point));
+    }
+    let again = q.st.again();
+    println!("answer: the point {} of the option statement is RIGHT: the statement stands again", q.point);
+    let mut m = vec![OMade::Obj(0, OptionObj::Statement { on: on.clone(), st: again, said: said.to_vec() })];
+    m.extend(scripts);
+    let sg = send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &m)?;
+    let o = &sg.tx.outputs[0];
+    let stmt = OLive { s: again, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: obj.daa };
+    let mut change = change_of(w, &sg);
+    let c2 = coin_of(w, &mut change)?;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let (b2, q2) = tb::bilateral_point_asking(&lib, &stmt, &s, w.funder, pt, &hint(on, &again, pt), payer(w, &c2)).map_err(e)?;
+    println!("dispute: the point {pt} of the option statement standing again, a bond of {} KAS, by DAA {}", fmt_kas(again.bond as i128), again.last_dispute());
+    let sg2 = send(w, node, "statement dispute", b2, Some(Bound::Land(again.last_dispute())), &lib, &[OMade::Obj(0, OptionObj::Pointed { on: on.clone(), q: q2, said: said.to_vec() }), OMade::Script(1, "KpfStmtDisputePoint")])?;
+    let st_redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &again.hash());
+    kept_dispute(w, node, state, &sg2, &lib, &q2, (&st_redeem[..], stmt.op), &c2, again.last_dispute());
+    state.disputed.push((to_hex(&again.again().hash()), pid(on), pt));
+    Ok(())
+}
+
+/// What proves a disputed price of row `i` (from 0) of `st` either way: an ended option's by the day notes of the folder,
+/// an unended leg's by the committee's price of the statement's time the loop holds (`Held::verdict`). `Err`: why the
+/// loop holds nothing of it.
+fn proved(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, i: usize) -> Result<Option<bool>, String> {
+    if os::priced_by_day(on, i, st.t0) {
+        return day_verdict(w, on, st, tk, i);
+    }
+    let l = on.legs[i];
+    let xl = os::as_xleg(&l);
+    let row = tk.rows.get(i).ok_or("the point is beyond the trace")?;
+    committee_price(w, &xl, st.t0).map(|h| h.verdict(&xl, row.a, on.x.t.g_bps, os::favours_up(on, &l, &st.stater_key)))
+}
+
+/// Duty 2: a disputed price answered: an ended option's by a day note of the folder whose band proves `want` (spent by
+/// `read` and written again), an unended leg's by the committee's price note of its market at the statement's time
+/// (`cited_for`: cited, or written first from the members' signed prices or posts), by `KpfBiAnswerPriceOption`; sent
+/// only where `allow` takes the verdict.
+#[allow(clippy::too_many_arguments)]
+fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, q: &Pointed, said: &[u8], tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool, want: Want) -> R<String> {
+    let st = q.st;
+    let i = (q.point / 2) as usize;
+    let l = *on.legs.get(i.wrapping_sub(1)).ok_or("the point is no leg's price")?;
+    let lib = en.l.lib;
+    let obj = olive(&en.l, *q);
+    let verdict = |right: bool| if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the option position again; half the stater's bond to the funder" };
+    let made = |right: bool| if right { OptionObj::Statement { on: on.clone(), st: st.again(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
+    let by = Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age()));
+    if os::priced_by_day(on, i - 1, st.t0) {
+        let (path, note) = day_notes(w, &l).into_iter().find(|(_, n)| os::price_verdict(on, tk, &st.stater_key, i - 1, n.s.lo, n.s.hi, n.s.spread) == Some(want.right)).ok_or_else(|| format!("no day note of DAA {} in the folder proves it {}", l.day, if want.right { "RIGHT" } else { "WRONG" }))?;
+        let note = day_note_at(w, node, &path, note)?;
+        let s = script(w, &lib, "KpfBiAnswerPriceOption", node)?;
+        let coin = coin_of(w, pool)?;
+        let (b, right) = ob::option_answer_price(&lib, &obj, on, tk, &s, ob::OptionPriceSource::Day(&note), w.funder, payer(w, &coin), None).map_err(e)?;
+        if !allow(right) {
+            return Err(format!("the day note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
+        }
+        send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption")])?;
+        return Ok(format!("answer: the day's price of {} (point {}) by the day note {path} of DAA {} (read and written again): {}", en.path, q.point, l.day, verdict(right)));
+    }
+    let xl = os::as_xleg(&l);
+    let (copy, cited) = match cited_for(w, node, pool, &lib, &xl, st.t0, &en.path, want)? {
+        Ok(c) => c,
+        Err(said) => return Ok(said),
+    };
+    let s = script(w, &lib, "KpfBiAnswerPriceOption", node)?;
+    let coin = coin_of(w, pool)?;
+    let (b, right) = ob::option_answer_price(&lib, &obj, on, tk, &s, ob::OptionPriceSource::Cite(&copy, &cited), w.funder, payer(w, &coin), None).map_err(e)?;
+    if !allow(right) {
+        return Err(format!("the committee's price note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
+    }
+    send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption"), OMade::Script(2, "KpfPriceCite")])?;
+    Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, verdict(right)))
+}
+
+/// Duty 2: a disputed point nobody answered lapses (both bonds back, the position again), a dispute that landed late is
+/// dismissed (the statement again).
+#[allow(clippy::too_many_arguments)]
+fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, q: &Pointed, said: &[u8], landed: u64, dismiss: bool) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let obj = OLive { daa: landed, ..olive(&en.l, *q) };
+    if dismiss {
+        let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
+        println!("dismiss: the dispute of the option statement landed after the last time to dispute");
+        send(w, node, "statement dismiss", b, None, &lib, &[OMade::Obj(0, OptionObj::Statement { on: on.clone(), st: q.st.again(), said: said.to_vec() }), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+    } else {
+        let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
+        println!("lapse: nobody answered the point {} of the option statement within the period: the option position again, both bonds back", q.point);
+        send(w, node, "statement lapse", b, Some(Bound::Race), &lib, &[OMade::Obj(0, OptionObj::Position(on.clone())), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+    }
+}
+
+// ---------------------------------------------------------------- apply and void (3)
+
+/// The position a withdrawal or a step leaves, as its end holds it (`option_stmt::withdraw_end` with the companion's
+/// head); `None` where its end would answer it wrong or its outputs are not those the end holds.
+fn left_by(on: &OptionBilateral, st: &Statement, said: &[u8], tk: &PosWithdraw) -> Option<OptionBilateral> {
+    let hd = os::risk_head(on, st.kind, st.t0, said)?;
+    let line = os::line_written(on, st.kind, tk, &st.stater_key, st.t0);
+    let (outs, after) = os::withdraw_end(on, st.kind, st.t0, tk, &st.stater_key, st.held, &hd, line)?;
+    (outs == st.outs).then_some(after)
+}
+
+/// Duty 3: an option statement that stood applied: an end's payments, or the position a withdrawal or a step leaves.
+#[allow(clippy::too_many_arguments)]
+fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, st: &Statement, said: &[u8], landed: u64) -> R<()> {
+    let tk = PosWithdraw::read(said).ok_or("the statement's words are not a statement's")?;
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtApply", node)?;
+    let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..olive(&en.l, *st) }, &s, payer(w, &coin)).map_err(e)?;
+    let whose = if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" };
+    let mut made = vec![OMade::Script(1, "KpfStmtApply")];
+    if st.kind == KIND_WITHDRAW || os::is_step(st.kind, &tk) {
+        let after = left_by(on, st, said, &tk).ok_or("the statement's end would answer it wrong: not applied by the loop")?;
+        println!("apply: {} stood its dispute period ({whose}): the option position goes on, A {} KAS, B {} KAS", en.path, fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
+        made.insert(0, OMade::Obj(0, OptionObj::Position(after)));
+    } else {
+        let pays: Vec<String> = st.outs.list().iter().map(|o| format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net))).collect();
+        println!("apply: {} stood its dispute period ({whose}): the option position ends: {}", en.path, pays.join(", "));
+    }
+    send(w, node, "statement apply", b, None, &lib, &made).map(|_| ())
+}
+
+/// Duty 3: an option statement on a watched position that landed beyond its max delay voided (`KpfStmtVoid` shown the
+/// option position it binds: `option_build::option_void`): the option position again. Sent again each round; said after
+/// `VOID_ROUNDS` rounds.
+#[allow(clippy::too_many_arguments)]
+fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, st: &Statement, landed: u64, now: i64, alarms: &mut Vec<String>) -> R<()> {
+    let h = to_hex(&st.hash());
+    match state.voided.iter_mut().find(|(x, _, _)| *x == h) {
+        Some(v) => {
+            v.2 += 1;
+            if v.2 >= VOID_ROUNDS {
+                alarms.push(format!("the void of {} was first sent at DAA {} and has not landed in {} rounds: the late option statement holds the position; the loop sends it again each round. A node that holds the first void refuses another of the same coin: wait for it, or `statement void --statement FILE --fee-rate N` from another funder", en.path, v.1, v.2));
+            }
+        }
+        None => state.voided.push((h, now, 0)),
+    }
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtVoid", node)?;
+    let b = ob::option_void(&lib, &OLive { daa: landed, ..olive(&en.l, *st) }, on, &s, w.funder, payer(w, &coin)).map_err(e)?;
+    let after = on.voided(st, landed);
+    println!("void: {} landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): nobody disputes or applies it; {}; the option position again", en.path, st.t0, st.max_delay, crate::reserve_cmds::void_told(st, landed, &on.shown()));
+    // (At the relay floor where the loop's own key or its funder stated it; another's holds the position: the node's
+    // estimate, to land soon, review T36-2.)
+    let bound = (!w.me.contains(&st.stater_key) && st.stater_key != w.funder).then_some(Bound::Before(now + VOID_SOON));
+    send(w, node, "statement void", b, bound, &lib, &[OMade::Obj(0, OptionObj::Position(after)), OMade::Script(1, "KpfStmtVoid")]).map(|_| ())
+}
+
+// ---------------------------------------------------------------- the round's duties 1 to 3
+
+/// The loop's duties on the folder's option objects (the module's 1 to 3), after the bilateral positions'.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, others: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
+    let (all, unread) = folder(w);
+    for u in &unread {
+        alarms.push(format!("an option file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1)"));
+    }
+    let watch = w.jobs.contains(&"watch");
+    let keep = w.jobs.contains(&"keep");
+    let salt = state.salt();
+    let watched_all: Vec<&OEntry> = all.iter().filter(|en| watched(w, &en.l.obj)).collect();
+    if !watched_all.is_empty() {
+        println!("{} option object(s) of the watched keys", watched_all.len());
+    }
+    let later = |st: &Statement, retry: &mut Vec<u64>| {
+        if now + RETRY_DAA < st.last_dispute() {
+            retry.push((now + RETRY_DAA) as u64);
+        }
+    };
+    let stopped = |on: &OptionBilateral, state: &State| state.stopped.iter().find(|(p, _)| *p == pid(on)).map(|(_, why)| why.clone());
+    // (A bond lost: an option statement the loop disputed stands again by a right answer: disputed no more, 3.3.)
+    for en in &watched_all {
+        let OptionObj::Statement { st, .. } = &en.l.obj else { continue };
+        let h = to_hex(&st.hash());
+        let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
+        let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        if by.iter().any(|n| n == "KpfStmtDisputePoint") {
+            alarms.push(format!("your dispute of point {k} of the option statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
+        } else if by.iter().any(|n| n.contains("Answer")) {
+            if !state.stopped.iter().any(|(s, _)| *s == p) {
+                state.stopped.push((p.clone(), format!("its dispute of point {k} of an option statement was answered right: a bond lost")));
+            }
+        } else {
+            alarms.push(format!("the option statement you disputed (point {k}) stands again in {}: answered right or dismissed; the folder does not say which", en.path));
+        }
+        state.disputed.retain(|(a, _, _)| *a != h);
+    }
+    for en in &watched_all {
+        if let Some(why) = stopped(position_of(&en.l.obj), state) {
+            alarms.push(format!("the option position {} ({}) is disputed no more: {why}", pid(position_of(&en.l.obj)), en.path));
+        }
+    }
+    let disputing = spending(state);
+    // ---- 1: the other side's wrong option statements disputed.
+    if watch {
+        for en in &watched_all {
+            let OptionObj::Statement { on, st, said } = &en.l.obj else { continue };
+            if w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key) {
+                continue;
+            }
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Some(landed) = en.l.f.daa else {
+                alarms.push(format!("an option statement on your position has no landing in its file ({}): give --node, or its DAA", en.path));
+                continue;
+            };
+            if !st.in_time(landed) || disputing.contains(&en.l.f.op) {
+                continue;
+            }
+            let (pt, why) = match judged(w, on, st, &tk) {
+                Ok(Some(v)) => v,
+                Ok(None) => continue,
+                Err(x) => {
+                    alarms.push(format!("{} on your option position ({}): {x}", kind_word(st.kind), en.path));
+                    later(st, retry);
+                    continue;
+                }
+            };
+            println!("WRONG: {} of an option position by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
+            let judged = format!("{why} (point {pt})");
+            let key = to_hex(&st.hash());
+            if let Some(s) = stopped(on, state) {
+                alarms.push(format!("not disputed: the option position is stopped ({s})"));
+                wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
+                continue;
+            }
+            if let Some(x) = over_bond_max(w, pt, st.bond) {
+                alarms.push(format!("not disputed: {x}: the lie takes the option position's margin unless somebody disputes it by DAA {}", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: {x}")));
+                continue;
+            }
+            if now >= st.last_dispute() || landed as i64 >= st.last_dispute() {
+                alarms.push(format!("not disputed: the last time to dispute it, DAA {}, is past: a dispute is dismissed", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: the last time to dispute it, DAA {}, is past", st.last_dispute())));
+                continue;
+            }
+            let done = match dispute(w, node, state, pool, en, on, st, said, &tk, landed, pt, now) {
+                Ok(None) => "disputed this round".to_string(),
+                Ok(Some(x)) => {
+                    alarms.push(format!("the dispute of {} was sent; its answer chained on it was not: {x}", en.path));
+                    unfinished.push(format!("the answer of {}", en.path));
+                    "disputed this round (its answer not sent)".to_string()
+                }
+                Err(x) => {
+                    alarms.push(format!("the dispute of {} was not sent: {x}", en.path));
+                    unfinished.push(format!("the dispute of {}", en.path));
+                    format!("its dispute was not sent ({x})")
+                }
+            };
+            wrong.insert(key, (judged, done));
+        }
+    }
+    for (k, (judged, _)) in wrong.iter() {
+        if !state.wrong.iter().any(|(s, _)| s == k) {
+            state.wrong.push((k.clone(), judged.clone()));
+        }
+    }
+    // ---- 2: disputed option statements on the watched positions.
+    if watch || keep {
+        for en in &watched_all {
+            let OptionObj::Pointed { on, q, said } = &en.l.obj else { continue };
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Some(landed) = en.l.f.daa else { continue };
+            let st = &q.st;
+            if landed as i64 > st.last_dispute() {
+                if keep {
+                    if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, landed, true) {
+                        alarms.push(format!("the dismiss of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the dismiss of {}", en.path));
+                    }
+                }
+                continue;
+            }
+            if landed as i64 + q.lapse_age() <= now {
+                if keep {
+                    let at = lapse_at(&salt, q, landed as i64);
+                    let need = lapse_now(w, q, None, funder_short(w, pool, others));
+                    if now < at && need.is_none() {
+                        retry.push(at as u64);
+                        continue;
+                    }
+                    if let Some(why) = need {
+                        println!("lapse at once: {why} ({})", en.path);
+                    }
+                    if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, landed, false) {
+                        alarms.push(format!("the lapse of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the lapse of {}", en.path));
+                    }
+                }
+                continue;
+            }
+            if !watch {
+                continue;
+            }
+            let ours_stated = w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key);
+            let ours_disputed = w.me.contains(&q.disputer) || q.disputer == w.funder;
+            let verdict = judged(w, on, st, &tk);
+            let whole_right = matches!(verdict, Ok(None));
+            let wrong_at = verdict.as_ref().ok().and_then(|v| v.as_ref().map(|(p, _)| *p));
+            let allow = |right: bool| if right { !ours_disputed && (ours_stated || whole_right) } else { !ours_stated };
+            match exact(on, st, &tk, q.point) {
+                // An end or a row: its verdict known here.
+                Some(v) if allow(v) => {
+                    if v && !ours_stated {
+                        println!("a right point {} of the other side's option statement is disputed by {} ({}): answered RIGHT (item 9)", q.point, if q.disputer == st.stater_key { "its own key, which holds the position off" } else { "another key" }, en.path);
+                    }
+                    if let Err(x) = answer(w, node, pool, &en.l.lib, olive(&en.l, *q), on, said, &tk, false) {
+                        alarms.push(format!("the answer of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the answer of {}", en.path));
+                    }
+                }
+                // (Z7: a right point of the other side's statement, wrong at another point, disputed (a shield).)
+                Some(true) if !ours_stated => match wrong_at {
+                    Some(pt) if now < st.last_dispute() => {
+                        println!("a SHIELD: the point {} of a wrong option statement is disputed ({}): it is answered right at once, and the wrong point {pt} disputed after it (Z7)", q.point, if q.disputer == st.stater_key { "by its own stater" } else { "by another key" });
+                        if let Err(x) = shield(w, node, state, pool, en, on, q, said, &tk, pt) {
+                            alarms.push(format!("the shield of {} was not countered: {x}", en.path));
+                            unfinished.push(format!("the shield of {}", en.path));
+                        }
+                    }
+                    Some(pt) => alarms.push(format!("a SHIELD: the right point {} of an option statement wrong at its point {pt} is disputed ({}) and its last time to dispute, DAA {}, is past: not answered, so that it lapses unless its stater answers it", q.point, en.path, st.last_dispute())),
+                    None => {
+                        if let Err(x) = &verdict {
+                            alarms.push(format!("a disputed option statement on your position ({}): {x}", en.path));
+                            later(st, retry);
+                        }
+                    }
+                },
+                Some(_) => {}
+                // A price: the day note, or the committee's price note the loop holds or writes.
+                None => {
+                    let i = (q.point / 2) as usize;
+                    let (Some(l), Some(row)) = (on.legs.get(i.wrapping_sub(1)), tk.rows.get(i.wrapping_sub(1))) else { continue };
+                    let up = os::favours_up(on, l, &st.stater_key);
+                    let by_day = l.ended(st.t0);
+                    match proved(w, on, st, &tk, i - 1) {
+                        Ok(Some(v)) if allow(v) => match price_answer(w, node, pool, en, on, q, said, &tk, &allow, Want { a: row.a, up, g_bps: on.x.t.g_bps, right: v }) {
+                            Ok(s) => println!("{s}"),
+                            Err(x) => {
+                                alarms.push(format!("the {} of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", if by_day { "day's price" } else { "price" }, en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
+                                    retry.push((now + RETRY_DAA) as u64);
+                                }
+                            }
+                        },
+                        Ok(Some(_)) => {}
+                        Ok(None) => println!("the {} of {} (point {}) is proved neither way by the {}: not answered; it lapses at DAA {}, both bonds back", if by_day { "day's price" } else { "price" }, en.path, q.point, if by_day { "day notes' bands" } else { "committee's band" }, landed as i64 + q.lapse_age()),
+                        Err(why) => {
+                            let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);
+                            if would {
+                                alarms.push(format!("the {} of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", if by_day { "day's price" } else { "price" }, en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
+                                    retry.push((now + RETRY_DAA) as u64);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !keep {
+        return;
+    }
+    // ---- 3: option statements that stood applied (never one judged wrong), late ones voided.
+    for en in &watched_all {
+        let OptionObj::Statement { on, st, said } = &en.l.obj else { continue };
+        let Some(landed) = en.l.f.daa else { continue };
+        if !st.in_time(landed) && st.max_delay < LATE_AGAIN {
+            if let Err(x) = void_late(w, node, state, pool, en, on, st, landed, now, alarms) {
+                alarms.push(format!("{} was not voided: {x}", en.path));
+                unfinished.push(format!("the void of {}", en.path));
+            }
+            continue;
+        }
+        if now < landed as i64 + st.dispute_period && (landed as i64) < st.last_dispute() {
+            continue;
+        }
+        let kept = || state.wrong.iter().find(|(s, _)| *s == to_hex(&st.hash())).map(|(_, j)| (j.clone(), "judged so in an earlier round, and kept (review T36-6)".to_string()));
+        if let Some((judged, done)) = wrong.get(&to_hex(&st.hash())).cloned().or_else(kept) {
+            alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}. The loop applies no statement it judged wrong: dispute it by hand by DAA {} (`statement dispute`), or apply it by hand where you judge it right (`statement apply`)", en.path, st.last_dispute()));
+            continue;
+        }
+        let at = landed as i64 + st.dispute_period + if w.me.contains(&st.stater_key) { 0 } else { apply_delay(&salt, st) };
+        if now < at {
+            retry.push(at as u64);
+            continue;
+        }
+        if let Err(x) = apply(w, node, pool, en, on, st, said, landed) {
+            alarms.push(format!("{} was not applied: {x}", en.path));
+            unfinished.push(format!("the application of {}", en.path));
+        }
+    }
+}

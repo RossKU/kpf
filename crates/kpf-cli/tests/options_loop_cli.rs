@@ -1,0 +1,374 @@
+//! The loop's duties on an option position, step O1 (docs/DESIGN-OPTIONS.md 8.1; "As built, O1"), at the command line,
+//! from files, with no node: every transaction is verified in the script engine before its files are written.
+//!
+//! The world is `options_cli.rs`'s P183-O: a committee that writes day tables, a market of it, a library of 74, a call
+//! of 10 units at K 10 and a premium of 0.5 a unit matched; A, the holder, at 0.2 KAS, B, the writer, at 15, the base 15.
+//!
+//! - `the_loop_disputes_a_close_before_the_day`: A's close at 11 before the day (forged: the tool refuses it): B's loop
+//!   judges its option row WRONG (an exercise before the day), disputes the point 1 and answers it WRONG at once, chained
+//!   on the dispute; its end alone judged right.
+//! - `the_loop_answers_and_applies_a_withdrawal`: B's withdrawal at 9 of the most above its floor (9.75 KAS): A's loop
+//!   finds nothing wrong; disputed at its end by A, B's loop answers it RIGHT beside the companion; undisputed, B's loop
+//!   applies it after its period (the position goes on, B at 5.25); landed beyond its max delay, A's loop voids it.
+//! - `the_loop_disputes_a_wrong_end_and_a_price`: B's withdrawal of 9.76 at 9 (forged): its end disputed and answered WRONG
+//!   at once; B's withdrawal stated at 8 where the feed reads 9: its price disputed (the hint and the legs in the
+//!   dispute's payload), and with no committee's price held, said; past its period the dispute is lapsed.
+
+#![allow(dead_code)]
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
+use kaspa_consensus_core::Hash;
+use kpf_protocol::committee::DayNote;
+use kpf_protocol::committee_build::CObj;
+use kpf_protocol::error::{from_hex, to_hex};
+use kpf_protocol::option_stmt::{self as os, OptionObj, RiskHead, KIND_CLOSE, KIND_WITHDRAW};
+use kpf_protocol::options::OptionBilateral;
+use kpf_protocol::thin::{PosWithdraw, Statement};
+use serde_json::{json, Value};
+
+const KAS: i64 = 100_000_000;
+
+struct World {
+    h: H,
+    funder: String,
+    a: String,
+    b: String,
+    lib: Lib,
+    market: String,
+    pos: String,
+    day: i64,
+}
+
+fn world(tag: &str) -> World {
+    let mut h = H::new(tag);
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let lib = h.lib(&funder, 4, &["--no-copies"]);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = read(&sf)["day"].as_i64().unwrap();
+    let last = (day - 2_500).to_string();
+    let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let long = h.obj(&d, "series order", 30_100);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let short = h.obj(&d, "series order", 30_200);
+    let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);
+    let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &m]);
+    assert!(out.contains("A (the holder) 0.2 KAS, B (the writer) 15 KAS"), "{out}");
+    let pos = h.obj(&d, "option position", 30_600);
+    World { h, funder, a, b, lib, market, pos, day }
+}
+
+fn option_of(f: &str) -> OptionObj {
+    OptionObj::decode(&from_hex(read(f)["option"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+fn position(w: &World) -> OptionBilateral {
+    let OptionObj::Position(p) = option_of(&w.pos) else { panic!("an option position") };
+    p
+}
+
+/// The file of the option object `o` (a forgery), written as `option_cmds` writes one, from the file `like`: its value
+/// `value` and its landing `daa`.
+fn write_option(like: &str, o: &OptionObj, value: i64, daa: u64, path: &str) -> String {
+    let mut v = read(like);
+    let lib: [u8; 32] = from_hex(v["library"].as_str().unwrap()).unwrap().try_into().unwrap();
+    v["option"] = json!(to_hex(&o.encode()));
+    v["kind"] = json!(o.kind());
+    v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib, &o.hash())));
+    v["state"] = json!(format!("{o:?}"));
+    v["amount"] = json!(value);
+    v["daa"] = json!(daa);
+    std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    path.to_string()
+}
+
+/// A statement of `kind` by `side`'s key (`stater` the key) saying `tk` on `p`, its outputs as its end computes them where
+/// its rules but the forged one held (a head of nothing asked): what a forger states.
+fn forged(p: &OptionBilateral, kind: i64, tk: &PosWithdraw, t0: i64, stater: [u8; 32]) -> Statement {
+    let bound = p.bound_by(kind, tk.side, t0, &stater);
+    let held = p.pot();
+    let real = os::risk_head(&bound, kind, t0, &tk.said()).expect("a head");
+    let lax = RiskHead { lsq: 0, lsn: 0, loq: 0, lon: 0, ws: 0, csu: real.csu.min(0), csv: 0, cou: real.cou, found: 0, fine: 1 };
+    let outs = if kind == KIND_WITHDRAW {
+        os::withdraw_end(&bound, kind, t0, tk, &stater, held, &lax, None).expect("the forged outputs").0
+    } else {
+        let e = os::close_end(&bound, kind, tk, &stater, held, &lax).expect("the forged end");
+        os::close_outs(&bound, tk.side, e, &stater, None).expect("its entries")
+    };
+    Statement { position: bound.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: p.bond_of(tk.side), stater_key: stater, held }
+}
+
+/// A day note of the series' market and day at `price` (a band of that price alone, a spread of 10 bp), under the
+/// committee's id, as `day write` writes its file.
+fn day_note(w: &World, price: i64, path: &str) -> String {
+    let l = position(w).legs[0];
+    let note = DayNote { committee: l.committee, market: l.market, day: l.day, price, spread: 10, lo: price, hi: price };
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&(price as u64).to_le_bytes());
+    b[31] = 0xd7;
+    let f = kpf_cli::files::ObjFile { op: TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }, amount: KAS as u64, daa: Some(l.day as u64 + 900), covenant_id: Hash::from_bytes(l.committee), redeem: CObj::DayNote(note).redeem() };
+    let mut v = f.to_json(kpf_protocol::network::Network::Testnet10);
+    v["kind"] = json!("day note");
+    v["dayNote"] = json!({ "committee": to_hex(&l.committee), "market": to_hex(&l.market), "day": l.day, "price": price, "spread": 10, "lo": price, "hi": price });
+    std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    path.to_string()
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+/// A feed's log: one line a (tick, price).
+fn log(h: &H, name: &str, lines: &[(i64, &str)]) -> String {
+    let p = h.p(name);
+    let t = now_ms();
+    std::fs::write(&p, lines.iter().map(|(k, x)| format!("{}\n", json!({"tick": k, "t": t, "p": x.parse::<f64>().unwrap()}))).collect::<String>()).unwrap();
+    p
+}
+
+/// A folder of the loop holding copies of `files`.
+fn folder(h: &H, name: &str, files: &[&str]) -> String {
+    let d = h.p(name);
+    std::fs::create_dir_all(&d).unwrap();
+    for (i, f) in files.iter().enumerate() {
+        std::fs::copy(f, format!("{d}/{i:02}-{}", std::path::Path::new(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    d
+}
+
+/// One round of the loop of the key `key` over `dir` at `daa`. Every transaction it built ran in the script engine: none
+/// is refused there.
+fn looped(w: &mut World, key: &str, dir: &str, daa: i64, more: &[&str]) -> (bool, String, String) {
+    let coins = w.h.funding_at(1_000, 30_000);
+    let d = daa.to_string();
+    let mut args: Vec<&str> = vec!["executor", "run", "--dir", dir, "--keys", key, "--scripts", &w.lib.dir, "--daa", &d, "--rounds", "1", "--funder", &w.funder, "--funding", &coins, "--out-dir", dir];
+    args.extend_from_slice(more);
+    let (ok, out, err) = w.h.run(&args);
+    assert!(!out.contains("FAILED:") && !out.contains("verification failed"), "a transaction of the loop was refused by the engine:\n{out}");
+    (ok, out, err)
+}
+
+/// The file of the object of `kind` the loop wrote at output 0 in its dry run of `dir`.
+fn made(dir: &str, kind: &str) -> Option<String> {
+    let want = format!("-out0-{}.json", kind.replace(' ', "-"));
+    std::fs::read_dir(format!("{dir}/dry-run")).ok()?.map(|e| e.unwrap().path().display().to_string()).find(|p| p.ends_with(&want))
+}
+
+#[test]
+fn the_loop_disputes_a_close_before_the_day() {
+    let mut w = world("o1-loop-early");
+    let p = position(&w);
+    let t0 = 31_000;
+    assert!(p.close(1, &[11 * KAS], t0, p.pot()).is_err(), "the tool refuses a close before the day");
+    let rows = p.trace(&[11 * KAS], t0, 1, (0, 0), None);
+    let tk = PosWithdraw { side: 1, amount: 0, rows, skip: 1, leave: Some(os::leave_of(&p.legs[0])) };
+    let st = forged(&p, KIND_CLOSE, &tk, t0, p.x.a_key);
+    let on = p.bound_by(KIND_CLOSE, 1, t0, &p.x.a_key);
+    assert!(os::end_right(&on, KIND_CLOSE, t0, &tk, &p.x.a_key, &st.outs, st.held, None), "its end alone is the rule's");
+    let lie = write_option(&w.pos, &OptionObj::Statement { on, st, said: tk.said() }, p.pot() + st.bond, 31_010, &w.h.p("early-close.json"));
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "11")]);
+    let dir = folder(&w.h, "wb", &[&lie]);
+    let fm = format!("{}={mlog}", w.market);
+    let b = w.b.clone();
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_060, &["--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("1 option object(s) of the watched keys"), "{out}");
+    assert!(out.contains("WRONG: a close alone (kind 4) of an option position by side A of DAA 31000: its row 1 closes the option before its day") && out.contains("an exercise before the day") && out.contains("(point 1)"), "{out}");
+    assert!(out.contains("dispute: the point 1 of the option statement") && out.contains("answer, chained on the dispute: the point 1 of the option statement is WRONG"), "{out}");
+    let q = made(&dir, "disputed option statement").expect("the dispute's file");
+    let OptionObj::Pointed { q, .. } = option_of(&q) else { panic!("a disputed option statement") };
+    assert_eq!(q.point, 1);
+    assert!(made(&dir, "option position").is_some(), "the answer writes the option position again");
+}
+
+#[test]
+fn the_loop_answers_and_applies_a_withdrawal() {
+    let mut w = world("o1-loop-take");
+    let st_script = w.h.obj(&w.lib.dir, "script-KpfBiStateOption", 30_050);
+    let (d, out) = w.h.build(&w.funder, &["position", "withdraw", "--position", &w.pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &w.b, "--script", &st_script]);
+    assert!(out.contains("side B withdraws 9.75 KAS at 9 KAS"), "{out}");
+    let stmt = w.h.obj(&d, "option statement", 31_010);
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "9")]);
+    let fm = format!("{}={mlog}", w.market);
+    // A's loop: nothing wrong.
+    let dir = folder(&w.h, "wa", &[&stmt]);
+    let a = w.a.clone();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_060, &["--feed-log", &fm, "--jobs", "watch,keep"]);
+    assert!(ok && !out.contains("WRONG") && !out.contains("== statement dispute") && out.contains("no alarm"), "{err}\n{out}");
+    // A disputes its end (A's key the disputer's): B's loop answers it RIGHT beside the companion.
+    let a_funds = w.a.clone();
+    let (d, _) = w.h.build(&a_funds, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050)]);
+    let q = w.h.obj(&d, "disputed option statement", 31_020);
+    let dir = folder(&w.h, "wb", &[&q]);
+    let b = w.b.clone();
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_060, &["--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("answer: the point 0 of the option statement is RIGHT") && out.contains("== statement answer"), "{out}");
+    assert!(made(&dir, "option statement").is_some(), "the statement stands again");
+    // Undisputed, B's loop applies it after its period: the position goes on, B at 5.25.
+    let dir = folder(&w.h, "wb2", &[&stmt]);
+    let (ok, out, _) = looped(&mut w, &b, &dir, 31_500, &["--jobs", "keep"]);
+    assert!(ok && !out.contains("apply:"), "within its period: not applied\n{out}");
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_620, &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("apply:") && out.contains("the option position goes on, A 0.2 KAS, B 5.25 KAS") && out.contains("== statement apply"), "{out}");
+    let OptionObj::Position(after) = option_of(&made(&dir, "option position").expect("the position goes on")) else { panic!("a position") };
+    assert_eq!((after.x.a_margin, after.x.b_margin), (20_000_000, 525_000_000));
+    // Landed beyond its max delay (its time 31,000 and 100): A's loop voids it, the option position again.
+    let late = w.h.p("late.json");
+    let mut v = read(&stmt);
+    v["daa"] = json!(31_150);
+    std::fs::write(&late, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "wa2", &[&late]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_200, &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("void:") && out.contains("beyond its max delay") && out.contains("== statement void"), "{out}");
+    assert!(made(&dir, "option position").is_some(), "the void writes the option position again");
+}
+
+#[test]
+fn the_loop_disputes_a_wrong_end_and_a_price() {
+    let mut w = world("o1-loop-wrong");
+    let p = position(&w);
+    let t0 = 31_000;
+    let rows = p.trace(&[9 * KAS], t0, 0, (0, 0), None);
+    let tk = PosWithdraw { side: 2, amount: 976_000_000, rows, skip: 0, leave: None };
+    let st = forged(&p, KIND_WITHDRAW, &tk, t0, p.x.b_key);
+    let on = p.bound_by(KIND_WITHDRAW, 2, t0, &p.x.b_key);
+    let lie = write_option(&w.pos, &OptionObj::Statement { on, st, said: tk.said() }, p.pot() + st.bond, 31_010, &w.h.p("too-much.json"));
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "9")]);
+    let fm = format!("{}={mlog}", w.market);
+    let dir = folder(&w.h, "wa", &[&lie]);
+    let a = w.a.clone();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_060, &["--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("WRONG: a withdrawal (kind 2) of an option position by side B of DAA 31000: its end is not the rule's") && out.contains("(point 0)"), "{out}");
+    assert!(out.contains("answer, chained on the dispute: the point 0 of the option statement is WRONG"), "{out}");
+    // B's withdrawal stated at 8 where the feed reads 9 (a lower price favours the writer of a call): its price disputed.
+    let st_script = w.h.obj(&w.lib.dir, "script-KpfBiStateOption", 30_050);
+    let (d, _) = w.h.build(&w.funder, &["position", "withdraw", "--position", &w.pos, "--side", "b", "--amount", "1", "--price", "8", "--t0", "31000", "--key", &w.b, "--script", &st_script]);
+    let low = w.h.obj(&d, "option statement", 31_010);
+    let dir = folder(&w.h, "wa2", &[&low]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_060, &["--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("WRONG: a withdrawal (kind 2) of an option position by side B of DAA 31000: its price 8 KAS is beyond") && out.contains("(point 2)"), "{out}");
+    assert!(out.contains("dispute: the point 2 of the option statement") && out.contains("its price is answered with the committee's citation"), "{out}");
+    let tx = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("the dispute's transaction");
+    let tx: Value = serde_json::from_str(&std::fs::read_to_string(tx).unwrap()).unwrap();
+    let payload = from_hex(tx["transaction"]["payload"].as_str().unwrap()).unwrap();
+    let legs = kpf_protocol::post::legs_in(&payload).expect("the legs after the hint");
+    assert_eq!(kpf_protocol::post::Ask::read(&payload).map(|x| (x.market, x.t0)), Some((p.legs[0].market, 31_000)));
+    assert_eq!((legs.fixed, legs.legs.len()), (p.fixed_hash(), 1));
+    // The dispute landed: A's loop holds no committee's price and says so; past its period, it lapses.
+    let q = made(&dir, "disputed option statement").expect("the dispute's file");
+    let mut v = read(&q);
+    v["daa"] = json!(31_020);
+    let q2 = w.h.p("disputed-low.json");
+    std::fs::write(&q2, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "wa3", &[&q2]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_100, &["--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("the price of") && out.contains("(point 2) is disputed and not answered") && out.contains("lapses, both bonds back"), "{out}");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_020 + 1_800 + 600, &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("lapse: nobody answered the point 2 of the option statement") && out.contains("== statement lapse"), "{out}");
+}
+
+fn read(f: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+
+struct H {
+    dir: PathBuf,
+    n: usize,
+}
+impl Drop for H {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+struct Lib {
+    dir: String,
+    genesis: String,
+    registry: String,
+    anchors: Vec<String>,
+}
+impl H {
+    fn new(tag: &str) -> H {
+        let dir = std::env::temp_dir().join(format!("kpf-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        H { dir, n: 0 }
+    }
+    fn p(&self, name: &str) -> String {
+        self.dir.join(name).display().to_string()
+    }
+    fn run(&self, args: &[&str]) -> (bool, String, String) {
+        let o = Command::new(env!("CARGO_BIN_EXE_kpf")).args(args).output().expect("run kpf");
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.run(args);
+        assert!(ok, "kpf {args:?} failed:\n{err}\n{out}");
+        out
+    }
+    fn key(&self, name: &str) -> String {
+        let path = self.p(&format!("{name}.key.json"));
+        self.ok(&["key", "create", "--out", &path]);
+        path
+    }
+    fn lib(&mut self, funder: &str, anchors: usize, more: &[&str]) -> Lib {
+        let n = anchors.to_string();
+        let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
+        args.extend_from_slice(more);
+        let (dir, out) = self.build(funder, &args);
+        assert!(out.contains("74 scripts"), "{out}");
+        let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+        let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
+        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
+    }
+    fn funding_at(&mut self, kas: u64, daa: u64) -> String {
+        self.n += 1;
+        let txid = format!("{:064x}", 0xe72_0000u64 + self.n as u64);
+        let path = self.p(&format!("funding-{}.json", self.n));
+        std::fs::write(&path, serde_json::to_string(&json!([{ "txid": txid, "index": 0, "amount": kas * KAS as u64, "daa": daa }])).unwrap()).unwrap();
+        path
+    }
+    fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
+    fn objs(&self, dir: &str, kind: &str, daa: u64) -> Vec<String> {
+        let want = format!("-{}.json", kind.replace(' ', "-"));
+        let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
+        all.sort();
+        for f in &all {
+            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+            v["daa"] = json!(daa);
+            std::fs::write(f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        }
+        all.iter().map(|f| f.display().to_string()).collect()
+    }
+    fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
+    }
+}
+
+const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";
