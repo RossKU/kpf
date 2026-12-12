@@ -1,7 +1,6 @@
 //! Options, step O0 (docs/DESIGN-OPTIONS.md, "As built, O0"): a series' file and its market's days. A series' file is
 //! what O1's orders (`order place --series`), `book --series` and the Indexer are to read, its payload what an order of
-//! it carries. Of O1, the match of a series' book is built beside the library and no order of a series is placed
-//! ("As built, O1").
+//! it carries. Of O1, its orders, matches and positions are `option_cmds`' ("As built, O1").
 
 use kpf_protocol::bilateral::BilateralTerms;
 use kpf_protocol::error::{from_hex, to_hex};
@@ -22,7 +21,7 @@ fn committee_said(market: Option<&str>) -> String {
         Some(Ok(Some(false))) => "this market's committee WRITES NONE (its genesis facts say so): a series of it could never prove its day".to_string(),
         _ => "the market's file does not say whether its committee writes them".to_string(),
     };
-    format!("THE COMMITTEE: a series stands only on a market of a committee that writes day tables (`committee create --days`, docs/DESIGN-OPTIONS.md 2.8; review R2, N4), and no script tells a committee's version from its id: {which}. No order of a series is placed by this build: its match is built, beside the library, and an option position's statement and answers are not (\"As built, O1\")")
+    format!("THE COMMITTEE: a series stands only on a market of a committee that writes day tables (`committee create --days`, docs/DESIGN-OPTIONS.md 2.8; review R2, N4), and no script tells a committee's version from its id: {which}. An order of a series is placed by `order place --series` and matched by `order match --series` (\"As built, O1\")")
 }
 
 /// The terms of the market file `path` with the dispute period and the bond rate given (600 and 1,000 by default), as an

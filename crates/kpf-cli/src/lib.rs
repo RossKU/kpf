@@ -33,6 +33,7 @@ mod ncmds;
 mod next_grid;
 mod posts;
 pub mod series_cmds;
+pub mod option_cmds;
 mod cfollow;
 pub mod xcmds;
 
@@ -119,8 +120,7 @@ Markets
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa)
 
 Options (docs/DESIGN-OPTIONS.md: a series' file and its market's days, step O0; of O1, the committee that writes day
-tables, below, and the match of a series' book, beside the library. No order of a series is placed by this build: an
-option position's statement and answers are not built)
+tables, below, and a series' orders, positions and statements, under Options at the end)
   series create    --market M.json --kind call|put --strike KAS (--day DAA | --next-day DAA) [--dispute-period 600]
                    [--bond-bps 1000] [--out S.json]   a series: the market's 201 bytes of terms, a call or a put, a strike
                    and a day at the market's hour of the day (228 bytes, their hash the template of its book; an order
@@ -473,6 +473,7 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         print!("{}", bilateral_cmds::HELP);
         print!("{}", either_cmds::HELP);
         print!("{}", token_cmds::HELP);
+        print!("{}", option_cmds::HELP);
         return Ok(());
     }
     let cmd = a.command.as_str();
@@ -500,6 +501,11 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
     // (Token collateral on the form of both margins in the position: docs/DESIGN-TOKEN-LIVE.md, "As built, T1". Its two
     // commands, the two that make the tokens a run takes, and every command given a token object's file.)
     if let Some(r) = token_cmds::route(cmd, a) {
+        return r;
+    }
+    // (Options on the form of both margins, step O1: docs/DESIGN-OPTIONS.md, "As built, O1". A series' flag, or an
+    // option object's file.)
+    if let Some(r) = option_cmds::route(cmd, a) {
         return r;
     }
     if let Some(r) = either_cmds::route(cmd, a) {

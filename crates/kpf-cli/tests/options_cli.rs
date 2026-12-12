@@ -1,5 +1,6 @@
 //! Options at the command line, step O0 (docs/DESIGN-OPTIONS.md, "As built, O0"), offline: a series' file written, shown
-//! and checked; a market's hour and days; what the tool refuses. No order of a series is placed (O1).
+//! and checked; a market's hour and days; what the tool refuses. Step O1: the committee that writes day tables, and an
+//! option from its orders to its day.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,7 +20,7 @@ fn a_series_file_is_written_shown_and_checked() {
     let out = h.p("s.json");
     let said = h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "50000000", "--out", &out]);
     assert!(said.contains("a call of the market") && said.contains(&format!("its hour {hour}")) && said.contains("strike 10 KAS a unit"), "{said}");
-    assert!(said.contains("THE COMMITTEE:") && said.contains("this market's committee WRITES NONE") && said.contains("No order of a series is placed by this build"), "{said}");
+    assert!(said.contains("THE COMMITTEE:") && said.contains("this market's committee WRITES NONE") && said.contains("An order of a series is placed by `order place --series`"), "{said}");
     let v = read(&out);
     let day = v["day"].as_i64().unwrap();
     assert_eq!(day, options::next_day_of(&id, 50_000_000, DAY_DAA));
@@ -171,16 +172,138 @@ fn a_committee_that_writes_day_tables() {
     // The table retired thirty days after its day, to its roller.
     let d3 = built(&["day", "retire", "--day-table", &table]);
     let _ = d3;
-    // A series' order: refused while an option position cannot be ended (docs/DESIGN-OPTIONS.md, "As built, O1").
+    // A series' order with no expiry: refused (docs/DESIGN-OPTIONS.md 2.2).
     let sf = h.p("series.json");
     h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--day", &ds, "--out", &sf]);
-    assert!(h.fail(&["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "1", "--price", "0.5", "--margin", "1"]).contains("REFUSED: an order of a series is not placed by this build"));
+    assert!(h.fail(&["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "1", "--price", "0.5", "--margin", "1"]).contains("expires before its day less a statement's life"));
     // A market of a committee that writes no day tables.
     let og = h.p("old-committee.json");
     built(&["committee", "create", "--daa", "30000", "--out", &og]);
     let old = h.p("old.market.json");
     h.ok(&["market", "create", "--committee", &og, "--feed", &feed, "--out", &old]);
     assert!(h.fail(&["day", "write", "--market", &old, "--day", &ds, "--day-table", &table, "--signed-price", &sigs[0], "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
+}
+
+/// Step O1 at the command line (docs/DESIGN-OPTIONS.md, "As built, O1"), offline: a library of the live forms (74
+/// scripts), a series of a market of a committee that writes day tables, the holder's order and the writer's
+/// (`order place --series`), the book (`book --series`), their match (`order match --series`): P183-O, A at 0.2 and B
+/// at 15. B withdraws at 9 the most above its floor (9.75 KAS), the statement disputed at point 0 and answered RIGHT
+/// beside the companion; at the day A closes at 11 (A 10.2, B 5), applied. Refused: a close before the day, a series'
+/// order with no expiry or one past the day less a statement's life, a series of a market whose committee writes no day
+/// tables.
+#[test]
+fn an_option_from_its_order_to_its_day() {
+    let h = H::new("o1life");
+    let key = |n: &str| {
+        let k = h.p(&format!("{n}.key.json"));
+        h.ok(&["key", "create", "--out", &k]);
+        k
+    };
+    let (funder, a, b) = (key("funder"), key("a"), key("b"));
+    let n = std::cell::Cell::new(0u64);
+    let built = |who: &str, args: &[&str]| -> (String, String) {
+        n.set(n.get() + 1);
+        let f = h.p(&format!("fund{}.json", n.get()));
+        std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9e_0000u64 + n.get()), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+        let out = h.p(&format!("out{}", n.get()));
+        let mut v = args.to_vec();
+        v.extend(["--funder", who, "--funding", &f, "--out-dir", &out]);
+        let said = h.ok(&v);
+        assert!(said.contains("not submitted"), "{said}");
+        (format!("{out}/dry-run"), said)
+    };
+    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+        let want = format!("-{}.json", kind.replace(' ', "-"));
+        let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with(&want)).unwrap_or_else(|| panic!("no {kind} in {dir}"));
+        let mut v = read(&f.display().to_string());
+        v["daa"] = json!(daa);
+        std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        f.display().to_string()
+    };
+    // A committee that writes day tables, a market of it, and a library of the live forms with its registry.
+    let genesis = h.p("committee.json");
+    built(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
+    assert!(said.contains("74 scripts") && said.contains("8 KAS a copy") && said.contains("KpfBiRiskOption"), "{said}");
+    let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
+    let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
+    anchors.sort();
+    for f in &anchors {
+        let mut v = read(f);
+        v["daa"] = json!(30_050);
+        std::fs::write(f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    }
+    let script = |name: &str| obj(&lib, &format!("script-{name}"), 30_050);
+    // The series: a call at 10, its day the market's first after 40,000.
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = read(&sf)["day"].as_i64().unwrap();
+    let last = (day - 2_500).to_string();
+    // Refused: no expiry, one past the day less a statement's life.
+    let fund = h.p("fund-x.json");
+    std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0001u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    let place = script("KpfOrderPlace");
+    let late = (day - 2_400).to_string();
+    for (exp, why) in [(None, "expires before its day less a statement's life"), (Some(late.as_str()), "expires before its day less a statement's life")] {
+        let mut v = vec!["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--anchor", &anchors[0], "--registry", &registry, "--script", &place, "--funder", &a, "--funding", &fund];
+        if let Some(x) = exp {
+            v.extend(["--expiry", x]);
+        }
+        assert!(h.fail(&v).contains(why));
+    }
+    // The holder's order and the writer's.
+    let (d, said) = built(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    assert!(said.contains("its premium, 5 KAS") && said.contains("1500 bp of N_s"), "{said}");
+    let long = obj(&d, "series order", 30_100);
+    let place = obj(&d, "script-KpfOrderPlace", 30_100);
+    let (d, _) = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let short = obj(&d, "series order", 30_200);
+    let book = h.p("book");
+    std::fs::create_dir_all(&book).unwrap();
+    for f in [&long, &short] {
+        std::fs::copy(f, format!("{book}/{}", std::path::Path::new(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    let shown = h.ok(&["book", "--series", &sf, "--dir", &book]);
+    assert!(shown.contains("1 buying (holders), 1 selling (writers)") && shown.contains("sell 10 units at 0.5 KAS"), "{shown}");
+    let (d, said) = built(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &script("KpfOrderMatchOption")]);
+    assert!(said.contains("5 KAS moves to the writer's margin") && said.contains("A (the holder) 0.2 KAS, B (the writer) 15 KAS") && said.contains("the base of every bond 15 KAS (3 KAS a statement)"), "{said}");
+    let pos = obj(&d, "option position", 30_600);
+    let shown = h.ok(&["show", "--object", &pos, "--price", "9", "--t0", "31000"]);
+    assert!(shown.contains("a call of 10 units at K 10 KAS") && shown.contains("side B: due 15 KAS") && shown.contains("withdraws 9.75 KAS at most"), "{shown}");
+    // B withdraws at 9 the most above its floor; A disputes point 0; the end answers it RIGHT.
+    let state = script("KpfBiStateOption");
+    let (d, said) = built(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
+    assert!(said.contains("side B withdraws 9.75 KAS at 9 KAS") && said.contains("the bond 3 KAS"), "{said}");
+    let stmt = obj(&d, "option statement", 31_010);
+    let (d, _) = built(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint")]);
+    let q = obj(&d, "disputed option statement", 31_020);
+    let (_, said) = built(&funder, &["statement", "answer", "--statement", &q, "--script", &script("KpfBiAnswerWithdrawOption"), "--risk-script", &script("KpfBiRiskOption")]);
+    assert!(said.contains("the point 0 is RIGHT"), "{said}");
+    // A close before the day: refused by the tool.
+    let f = h.p("fund-y.json");
+    std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0002u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    assert!(h.fail(&["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--t0", "31000", "--key", &a, "--script", &state, "--funder", &funder, "--funding", &f]).contains("an exercise before the day"));
+    // At the day A closes at 11: A 10.2, B 5; applied.
+    let t0 = day.to_string();
+    let (d, said) = built(&funder, &["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--t0", &t0, "--key", &a, "--script", &state]);
+    assert!(said.contains("the close at 11 KAS: 10.2 KAS to") && said.contains("5 KAS to"), "{said}");
+    let stmt = obj(&d, "option statement", day as u64 + 10);
+    let (_, said) = built(&funder, &["statement", "apply", "--statement", &stmt, "--script", &script("KpfStmtApply")]);
+    assert!(said.contains("the position ends"), "{said}");
+    // A series of a market whose committee writes no day tables: refused.
+    let og = h.p("old-committee.json");
+    built(&funder, &["committee", "create", "--daa", "30000", "--out", &og]);
+    let old = h.p("old.market.json");
+    h.ok(&["market", "create", "--committee", &og, "--feed", &feed, "--out", &old]);
+    let os = h.p("old-series.json");
+    h.ok(&["series", "create", "--market", &old, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &os]);
+    let f = h.p("fund-z.json");
+    std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0003u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    assert!(h.fail(&["order", "place", "--series", &os, "--market", &old, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &script("KpfOrderPlace"), "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
 }
 
 fn read(f: &str) -> Value {
