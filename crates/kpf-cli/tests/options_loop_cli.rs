@@ -13,6 +13,12 @@
 //! - `the_loop_disputes_a_wrong_end_and_a_price`: B's withdrawal of 9.76 at 9 (forged): its end disputed and answered WRONG
 //!   at once; B's withdrawal stated at 8 where the feed reads 9: its price disputed (the hint and the legs in the
 //!   dispute's payload), and with no committee's price held, said; past its period the dispute is lapsed.
+//! - `the_loop_liquidates_by_r`: A's loop (job liquidate) at the market's 11.1: B stands below its line by R, and the
+//!   least step that restores it is stated; at 11.5 no step restores and the whole is stated; at 9 nothing.
+//! - `the_loop_closes_at_the_day_and_answers_its_price_by_the_day_note`: at the day, with a day note of 11 in the folder,
+//!   A's loop closes the position at it (A 10.2, B 5); without the note it says so, an alarm three minutes after the
+//!   day; B's close at the day at 12 is disputed by A's loop at its price (point 2) and the dispute answered WRONG by the
+//!   day note.
 
 #![allow(dead_code)]
 
@@ -283,6 +289,89 @@ fn the_loop_disputes_a_wrong_end_and_a_price() {
     let (ok, out, err) = looped(&mut w, &a, &dir, 31_020 + 1_800 + 600, &["--jobs", "keep"]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("lapse: nobody answered the point 2 of the option statement") && out.contains("== statement lapse"), "{out}");
+}
+
+#[test]
+fn the_loop_liquidates_by_r() {
+    let mut w = world("o1-loop-liq");
+    let a = w.a.clone();
+    let base = |w: &World, fm: &str| -> Vec<String> { ["--jobs", "liquidate", "--key", &w.a, "--feed-log", fm].iter().map(|s| s.to_string()).collect() };
+    // At 11.1 B is below its line: the least step that restores it (3.3: between three units and four).
+    let dir = folder(&w.h, "wa", &[&w.pos.clone()]);
+    let fm = format!("{}={}", w.market, log(&w.h, "m111.jsonl", &[(31_000, "11.1")]));
+    let args = base(&w, &fm);
+    let more: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &more);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("liquidate: side B of the option position") && out.contains("the least step that restores it, 3.") && out.contains("== position liquidate (the loop's, by R)"), "{out}");
+    let OptionObj::Statement { st, said, .. } = option_of(&made(&dir, "option statement").expect("the step's file")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).unwrap();
+    assert!(os::is_step(st.kind, &tk) && tk.cut() > 3 * 100_000_000 && tk.cut() <= 4 * 100_000_000, "the least step cuts between three units and four: {}", tk.cut());
+    // At 11.5 no step restores B: the whole.
+    let dir = folder(&w.h, "wa2", &[&w.pos.clone()]);
+    let fm = format!("{}={}", w.market, log(&w.h, "m115.jsonl", &[(31_000, "11.5")]));
+    let args = base(&w, &fm);
+    let more: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &more);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("and no step of it restores it: the whole") && out.contains("== position liquidate (the loop's, by R)"), "{out}");
+    // At 9 nothing.
+    let dir = folder(&w.h, "wa3", &[&w.pos.clone()]);
+    let fm = format!("{}={}", w.market, log(&w.h, "m9.jsonl", &[(31_000, "9")]));
+    let args = base(&w, &fm);
+    let more: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &more);
+    assert!(ok && !out.contains("liquidate: side") && out.contains("no alarm"), "{err}\n{out}");
+}
+
+#[test]
+fn the_loop_closes_at_the_day_and_answers_its_price_by_the_day_note() {
+    let mut w = world("o1-loop-day");
+    let d = w.day;
+    let a = w.a.clone();
+    let note = day_note(&w, 11 * KAS, &w.h.p("day-note-11.json"));
+    // Before the day: nothing.
+    let dir = folder(&w.h, "wa0", &[&w.pos.clone(), &note]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d - 1_000, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && !out.contains("close at the day") && !out.contains("== position close"), "{err}\n{out}");
+    // At the day, with the day note: closed by A's key at 11, A 10.2 and B 5.
+    let dir = folder(&w.h, "wa", &[&w.pos.clone(), &note]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 10, &["--jobs", "keep", "--key", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains(&format!("by side A at DAA {d}, its options at their day note's price 11 KAS: 10.2 KAS to")) && out.contains("5 KAS to") && out.contains("== position close (the loop's, at the day)"), "{out}");
+    let OptionObj::Statement { st, .. } = option_of(&made(&dir, "option statement").expect("the close's file")) else { panic!("a statement") };
+    assert_eq!((st.kind, st.t0), (KIND_CLOSE, d));
+    // Late in its grid time: at the next one.
+    let dir = folder(&w.h, "wa1", &[&w.pos.clone(), &note]);
+    let (ok, out, _) = looped(&mut w, &a, &dir, d + 80, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && out.contains(&format!("at the next grid time, DAA {}", d + 100)) && !out.contains("== position close"), "{out}");
+    // Without the note: said, an alarm three minutes after the day.
+    let dir = folder(&w.h, "wa2", &[&w.pos.clone()]);
+    let (ok, out, _) = looped(&mut w, &a, &dir, d + 10, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && out.contains("is not closed at its day") && out.contains("no day note of the market") && !out.contains("ALARM: the option position"), "{out}");
+    let (ok, out, _) = looped(&mut w, &a, &dir, d + 2_010, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && out.contains("ALARM: the option position") && out.contains("is not closed at its day"), "{out}");
+    // B's close at the day stating 12: A's loop disputes its price at the day note, and answers the dispute WRONG by it.
+    let st_script = w.h.obj(&w.lib.dir, "script-KpfBiStateOption", 30_050);
+    let ds = d.to_string();
+    let (dd, _) = w.h.build(&w.funder, &["position", "close", "--position", &w.pos, "--side", "b", "--price", "12", "--t0", &ds, "--key", &w.b, "--script", &st_script]);
+    let high = w.h.obj(&dd, "option statement", d as u64 + 10);
+    let mlog = log(&w.h, "market.jsonl", &[(d, "11")]);
+    let fm = format!("{}={mlog}", w.market);
+    let dir = folder(&w.h, "wa3", &[&high, &note]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 60, &["--feed-log", &fm, "--jobs", "watch"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("WRONG: a close alone (kind 4) of an option position by side B") && out.contains("the day's price: its price 12 KAS is not the rule's at the day note") && out.contains("(point 2)"), "{out}");
+    assert!(out.contains("dispute: the point 2 of the option statement") && out.contains("its price is the day's: answered by a day note"), "{out}");
+    let q = made(&dir, "disputed option statement").expect("the dispute's file");
+    let mut v = read(&q);
+    v["daa"] = json!(d + 70);
+    let q2 = w.h.p("disputed-high.json");
+    std::fs::write(&q2, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "wa4", &[&q2, &note]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 100, &["--feed-log", &fm, "--jobs", "watch"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("answer: the day's price of") && out.contains("by the day note") && out.contains("WRONG: the option position again") && out.contains("== statement answer"), "{out}");
 }
 
 fn read(f: &str) -> Value {

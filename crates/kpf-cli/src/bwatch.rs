@@ -389,8 +389,8 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
 /// `executor run` as the loop (`is_loop`).
 pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = PathBuf::from(a.need("dir")?);
-    // (Options, step O1: the loop judges, disputes, answers, applies and voids the option objects of its folder; it does
-    // not follow them on the chain yet, nor state on them. Said, so that nobody takes a node's statement for watched.)
+    // (Options, step O1: the loop keeps the option objects of its folder; it does not follow them on the chain yet. Said,
+    // so that nobody takes a node's statement for watched.)
     let options = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter(|en| crate::files::read_json(&en.path().display().to_string()).ok().is_some_and(|v| v.get("option").is_some())).count()).unwrap_or(0);
     if options > 0 && node.is_some() {
         println!("NOT BUILT: this loop does not follow option objects on the chain yet (docs/DESIGN-OPTIONS.md, \"As built, O1\", 8.1): the {options} option file(s) in {} are judged as the folder holds them; a statement on them that lands is read only once its file is given", dir.display());
@@ -649,7 +649,7 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
     }
     // (The token objects' addresses and times: `bwatch_token.rs`.)
     let positions = token::plan(w, &mut at, &mut watch) || positions;
-    // (The option objects' addresses and times: `bwatch_option.rs`.)
+    // (The option objects' addresses and times, their options' day among them: `bwatch_option.rs`.)
     let positions = opt::plan(w, daa, &mut at, &mut watch) || positions;
     if positions && w.jobs.contains(&"liquidate") {
         if let Some(d) = daa {
@@ -2409,8 +2409,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 1 to 5 on token positions, and their vault notes paid (`bwatch_token.rs`).
     token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
-    // ---- 1 to 3 on option positions (`bwatch_option.rs`).
+    // ---- 1 to 3 on option positions (`bwatch_option.rs`), and their close at their options' day (job keep).
     opt::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
+    if w.jobs.contains(&"keep") {
+        opt::closes(w, node, &mut state, &mut pool, now, &mut alarms, &mut unfinished, &mut retry);
+    }
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {
         either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
@@ -2425,6 +2428,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         }
         // (The watched token positions: whole, the token counted at its log's reading: `bwatch_token.rs`.)
         token::liquidations(w, now, &mut alarms, &mut retry);
+        // (The watched option positions: by R, a step where one restores, before their options' day: `bwatch_option.rs`.)
+        opt::liquidations(w, node, &mut state, &mut pool, now, &mut alarms);
         // (Sent and not waited for: looked at from the next round on, killed there past its time. Review T36-3.)
         for u in crate::ocmds::unwaited_take() {
             retry.push((u.deadline + 1) as u64);

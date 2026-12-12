@@ -19,13 +19,18 @@
 //!    written again at its place); each only by the rule of any statement (WRONG where the statement is another's, RIGHT
 //!    where the dispute is none of the loop's own and the statement is its own or right whole). A right point of the
 //!    other side's statement wrong at another point (a shield, Z7) answered RIGHT at once and the wrong point disputed
-//!    after it. A point nobody answered lapsed at a time of the loop's own drawing (at once where the funder is short of
-//!    the bonds a round may ask), a late dispute dismissed.
+//!    after it. A point nobody answered lapsed at a time of the loop's own drawing (at once where the watched side's
+//!    liquidation is due), a late dispute dismissed.
 //! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): an end's
 //!    payments, or the position a withdrawal or a step leaves. One that landed beyond its max delay voided.
+//! 4. With job liquidate, the other side of a watched option position of one market liquidated by R at the newest grid
+//!    reading of its market, moved against the liquidator, before every option's day: the least step that restores it,
+//!    else the whole where no step of any cut restores (`OptionBilateral::liq_or_step`). Sent and not waited for.
+//! 5. With job keep, the participant's own key: at or after its options' day, the position closed by the side's key at
+//!    the round's grid time, every ended option at the price of a day note of its day in the folder (the settlement:
+//!    2.1, 8.1 4). Sent and not waited for.
 //!
-//! Not yet here: the loop's own statements on an option position (its liquidation by R, its close at the day) and the
-//! reading of option objects on the chain; the loop states none, and reads them from its folder's files.
+//! Not yet here: the reading of option objects on the chain; the loop reads them from its folder's files.
 
 use kpf_protocol::committee::DayNote;
 use kpf_protocol::cross::XLeg;
@@ -36,6 +41,13 @@ use kpf_protocol::options::{Leg, OptionBilateral};
 use crate::option_cmds::{olive, OLoaded, OMade};
 
 use super::*;
+
+/// A day note is looked for this long after its day before its absence is an alarm (live run 42: a note 84 to 92 s
+/// after the day; three minutes here).
+const NOTE_LATE: i64 = 1_800;
+/// The loop's close at the day is stated at the round's grid time where at least this many DAA of its max delay are
+/// left, else at the next grid time.
+const CLOSE_ROOM: i64 = 50;
 
 /// An option file of the folder.
 pub(super) struct OEntry {
@@ -117,10 +129,28 @@ pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
     }).min()
 }
 
+/// The last day of a position's options (`None`: no option leg).
+fn last_day(p: &OptionBilateral) -> Option<i64> {
+    p.legs.iter().filter(|l| l.is_option()).map(|l| l.day).max()
+}
+
+/// The side of `p` whose key the loop holds (a delegate holds none).
+fn own_side(w: &Watch, p: &OptionBilateral) -> Option<i64> {
+    [SIDE_A, SIDE_B].into_iter().find(|s| p.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k)))
+}
+
+/// The grid time after `now`.
+fn next_grid(now: i64) -> i64 {
+    let g = crate::reserve_cmds::GRID_DAA;
+    (now.div_euclid(g) + 1) * g
+}
+
 /// What wakes a loop that listens, of the option objects (`plan_of`): their addresses, and the times they wait for: a
-/// statement's period's end and its last time to dispute, a disputed point's lapse, a position's side times. Whether a
-/// watched option position is among them.
-pub(super) fn plan(w: &Watch, _daa: Option<u64>, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) -> bool {
+/// statement's period's end and its last time to dispute, a disputed point's lapse, a position's side times and its
+/// options' day; past that day, where the loop holds a side's key and keeps (item 5), each next grid time, a day note
+/// coming into the folder at any time. Whether a watched option position is among them (with job liquidate, the price
+/// grid's next time wakes the loop).
+pub(super) fn plan(w: &Watch, daa: Option<u64>, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) -> bool {
     let mut positions = false;
     for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
         watch.insert(p2sh_address(&en.l.f.redeem, w.net));
@@ -142,6 +172,14 @@ pub(super) fn plan(w: &Watch, _daa: Option<u64>, at: &mut dyn FnMut(i64), watch:
                 for s in [SIDE_A, SIDE_B] {
                     if let Some(x) = p.x.time_of(s) {
                         at(x);
+                    }
+                }
+                if let Some(d) = last_day(p) {
+                    at(d);
+                    if let Some(now) = daa.map(|x| x as i64).filter(|now| *now >= d) {
+                        if w.jobs.contains(&"keep") && own_side(w, p).is_some() {
+                            at(next_grid(now) + 1);
+                        }
                     }
                 }
             }
@@ -349,6 +387,24 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
     }).collect();
     sent_kept(w, &sg, lib, &scripts);
     Ok(sg)
+}
+
+/// The loop's own statement `st` on the position of `en`, sent and not waited for (review T36-3): kept in its state, so
+/// that a later round sees it land or kills it past `deadline`. Only where it was submitted to a node.
+#[allow(clippy::too_many_arguments)]
+fn kept_statement(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8; 32], st: &Statement, en: &OEntry, coin: &KeyUtxo, deadline: i64) {
+    if !send_args(w).has("submit") || node.is_none() {
+        return;
+    }
+    let u = crate::ocmds::Unwaited {
+        tx: sg.tx.clone(),
+        landed_at: p2sh_address(&kpf_protocol::thin_artifacts::kit().object(lib, &st.hash()), w.net),
+        on: Some((p2sh_address(&en.l.f.redeem, w.net), en.l.f.op)),
+        deadline,
+        coin: coin.clone(),
+        rate: crate::ocmds::rate_paid(sg.fee, sg.mass.priority_mass),
+    };
+    state.unwaited.push(u.to_json());
 }
 
 /// The outputs the loop's own sends not waited for spend (a statement or a dispute of its own, kept in its state).
@@ -715,7 +771,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             if landed as i64 + q.lapse_age() <= now {
                 if keep {
                     let at = lapse_at(&salt, q, landed as i64);
-                    let need = lapse_now(w, q, None, funder_short(w, pool, others));
+                    let need = lapse_now(w, q, due_now(w, on, en.l.f.amount as i64 - 2 * st.bond, now), funder_short(w, pool, others));
                     if now < at && need.is_none() {
                         retry.push(at as u64);
                         continue;
@@ -830,6 +886,173 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
         if let Err(x) = apply(w, node, pool, en, on, st, said, landed) {
             alarms.push(format!("{} was not applied: {x}", en.path));
             unfinished.push(format!("the application of {}", en.path));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the liquidation by R (4)
+
+/// What duty 4 states of an option position: the side liquidated, the grid time, the price stated (the reading moved
+/// against the liquidator) and the statement (a step where one restores, else the whole).
+struct Due {
+    other: i64,
+    t0: i64,
+    p: i64,
+    s: os::Stated,
+}
+
+/// Duty 4's test (as `bwatch::liquidation_due`): where the participant's own loop liquidates the other side of `p`
+/// (holding `held`) by R at the newest grid reading of its one market, moved against the liquidator (E5, the favour
+/// `option_stmt::favours_up` of the first leg), its own time come and no option of it ended at that time (an ended
+/// option's price is its day's: item 5 closes it). `None`: not due, or not this loop's.
+fn liquidation_due(w: &Watch, p: &OptionBilateral, held: i64, now: i64) -> Option<Due> {
+    let mine = own_side(w, p)?;
+    let other = 3 - mine;
+    let first = *p.legs.first()?;
+    if p.legs.iter().any(|l| l.market != first.market || l.committee != first.committee) {
+        return None;
+    }
+    let (t0, x, _) = newest(w, &first.market)?;
+    if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) || p.legs.iter().any(|l| l.ended(t0)) {
+        return None;
+    }
+    let key = p.key_of(mine)?;
+    let px = shade_up(x, os::favours_up(p, &first, &key), &os::as_xleg(&first), p.x.t.g_bps);
+    let s = p.liq_or_step(other, &vec![px; p.legs.len()], t0, held).ok().flatten()?;
+    Some(Due { other, t0, p: px, s })
+}
+
+/// Items 6 and 14 on an option position: whether the watched side's liquidation of the other side is due (`lapse_now`'s
+/// reason to lapse a dispute nobody answered at once).
+fn due_now(w: &Watch, p: &OptionBilateral, held: i64, now: i64) -> Option<&'static str> {
+    (w.jobs.contains(&"liquidate") && liquidation_due(w, p, held, now).is_some()).then_some(LIQUIDATION_DUE)
+}
+
+/// Duty 4 on the watched option positions (job liquidate): the other side stepped or liquidated where
+/// `liquidation_due` finds it below its line by R. Sent and not waited for: the next round looks at it (review T36-3).
+pub(super) fn liquidations(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>) {
+    let (all, _) = folder(w);
+    let busy = spending(state);
+    for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+        let OptionObj::Position(p) = &en.l.obj else { continue };
+        if busy.contains(&en.l.f.op) {
+            continue;
+        }
+        let Some(d) = liquidation_due(w, p, en.l.f.amount as i64, now) else { continue };
+        if let Err(x) = liquidate(w, node, state, pool, en, p, &d, now) {
+            alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
+        }
+    }
+}
+
+/// Duty 4: the statement `d` on the option position of `en`, by the watched side's key.
+#[allow(clippy::too_many_arguments)]
+fn liquidate(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, d: &Due, now: i64) -> R<()> {
+    let mine = 3 - d.other;
+    if p.bond_of(mine) > w.bond_max.get() {
+        return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(p.bond_of(mine) as i128)));
+    }
+    let key = p.key_of(mine).ok_or("a side")?;
+    if os::is_step(KIND_LIQUIDATE, &d.s.tk) {
+        println!("liquidate: side {} of the option position {} stands below its line by R at {} KAS (grid time {}; now {now}): the least step that restores it, {} units cut, the fee {} KAS", side_word(d.other), en.path, fmt_kas(d.p as i128), d.t0, d.s.tk.cut() as f64 / p.legs[0].scale as f64, fmt_kas(d.s.tk.amount as i128));
+    } else {
+        println!("liquidate: side {} of the option position {} stands below its line by R at {} KAS (grid time {}; now {now}) and no step of it restores it: the whole", side_word(d.other), en.path, fmt_kas(d.p as i128), d.t0);
+    }
+    let deadline = d.t0 + p.x.t.late_daa;
+    let on = p.bound_by(KIND_LIQUIDATE, d.other, d.t0, &key);
+    stated(w, node, state, pool, en, p, &d.s, on, deadline, "position liquidate (the loop's, by R)")
+}
+
+/// The loop's own statement `s` on the option position `p` of `en` (a liquidation or a close at the day), bound to land
+/// by `deadline`, sent and kept (`kept_statement`).
+#[allow(clippy::too_many_arguments)]
+fn stated(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, s: &os::Stated, on: OptionBilateral, deadline: i64, title: &str) -> R<()> {
+    let lib = en.l.lib;
+    let coin = coin_for(w, pool, s.st.bond.saturating_add(DISPUTE_FEES))?;
+    let script = script(w, &lib, "KpfBiStateOption", node)?;
+    let b = ob::option_stated(&lib, &olive(&en.l, p.clone()), &script, s, payer(w, &coin)).map_err(e)?;
+    let sg = send(w, node, title, b, Some(Bound::Land(deadline)), &lib, &[OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, "KpfBiStateOption")])?;
+    kept_statement(w, node, state, &sg, &lib, &s.st, en, &coin, deadline);
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the close at the day (5)
+
+/// Duty 5 (job keep, the participant's own key; 8.1, 4): at or after its options' day, the watched option position
+/// closed by the side's key at the round's grid time, every ended option at the price of a day note of its day in the
+/// folder. Where the grid time leaves less than `CLOSE_ROOM` DAA of the max delay, at the next one; where no day note
+/// of the day is in the folder, said (an alarm `NOTE_LATE` DAA after the day). Sent and not waited for.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let (all, _) = folder(w);
+    let busy = spending(state);
+    let g = crate::reserve_cmds::GRID_DAA;
+    for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+        let OptionObj::Position(p) = &en.l.obj else { continue };
+        let Some(d) = last_day(p) else { continue };
+        if now < d {
+            continue;
+        }
+        let Some(mine) = own_side(w, p) else { continue };
+        if busy.contains(&en.l.f.op) {
+            println!("{}: the loop's statement on it is sent and looked at each round until it lands or its time passes", en.path);
+            continue;
+        }
+        let t0 = now - now.rem_euclid(g);
+        let own = p.x.time_of(mine).unwrap_or(0);
+        if t0 < own {
+            println!("the option position {} is closed at its day from side {}'s own time, DAA {own}", en.path, side_word(mine));
+            retry.push((own + (g - own.rem_euclid(g)) % g + 1) as u64);
+            continue;
+        }
+        if t0 + p.x.t.late_daa - now < CLOSE_ROOM {
+            println!("the option position {} is closed at its day at the next grid time, DAA {} (this one leaves less than {CLOSE_ROOM} DAA of its max delay)", en.path, t0 + g);
+            retry.push((t0 + g + 1) as u64);
+            continue;
+        }
+        let mut prices = vec![];
+        let mut missing: Option<String> = None;
+        for l in &p.legs {
+            if !l.is_option() {
+                missing = Some("a futures leg beside an option is not closed at the day by the loop (no position of O1 holds one): `position close --price` by hand".into());
+                break;
+            }
+            match day_notes(w, l).first() {
+                Some((_, n)) => prices.push(n.s.price),
+                None => {
+                    missing = Some(no_note_said(l));
+                    break;
+                }
+            }
+        }
+        if let Some(x) = missing {
+            let line = format!("the option position {} is not closed at its day DAA {d}: {x}", en.path);
+            if now > d + NOTE_LATE {
+                alarms.push(line);
+            } else {
+                println!("{line}");
+            }
+            retry.push((t0 + g + 1) as u64);
+            continue;
+        }
+        let s = match p.close(mine, &prices, t0, en.l.f.amount as i64) {
+            Ok(s) => s,
+            Err(x) => {
+                alarms.push(format!("the close at the day of {} is refused by the tool: {x}", en.path));
+                continue;
+            }
+        };
+        if s.st.bond > w.bond_max.get() {
+            alarms.push(format!("the close at the day of {} is not sent: its bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128)));
+            continue;
+        }
+        let key = p.key_of(mine).expect("a side");
+        let pays: Vec<String> = s.st.outs.list().iter().map(|o| format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net))).collect();
+        println!("close at the day: the option position {} by side {} at DAA {t0}, its options at their day note's price {} KAS: {}", en.path, side_word(mine), fmt_kas(prices[0] as i128), pays.join(", "));
+        let on = p.bound_by(KIND_CLOSE, mine, t0, &key);
+        if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position close (the loop's, at the day)") {
+            alarms.push(format!("the close at the day of {} was not sent: {x}", en.path));
+            unfinished.push(format!("the close at the day of {}", en.path));
         }
     }
 }
