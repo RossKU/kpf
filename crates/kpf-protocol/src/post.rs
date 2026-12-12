@@ -277,8 +277,10 @@ pub fn dispute_payload(ask: &Ask, legs: &Legs) -> Vec<u8> {
 /// The scripts whose entry `state` writes a statement on a position of either live form, and on a position with a token
 /// leg (`KpfBiStateToken`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1", and its twin of the 249 form,
 /// `KpfBiStateTokenBehind`, "As built, T2", and the withdrawal's, `KpfBiStateTokenWithdraw`, "As built, T3": its `form`
-/// shows the token leg after the root of the other legs, and the token's price is the last leg's).
-pub const STATE_SCRIPTS: [&str; 6] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw"];
+/// shows the token leg after the root of the other legs, and the token's price is the last leg's), and on an option
+/// position (`KpfBiStateOption`, docs/DESIGN-OPTIONS.md, "As built, O1": it is shown no fixed part but the base and the
+/// form it builds the marked one from).
+pub const STATE_SCRIPTS: [&str; 7] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption"];
 
 /// An entry of a script of a library with bilateral positions as a signature script calls it: the script, the entry, and
 /// its arguments by name (the pushes before the entry's tag and the code, held to the entry's count of parameters).
@@ -304,18 +306,29 @@ pub struct Shown {
     pub root: [u8; 32],
     /// The state hash of the position spent.
     pub position: [u8; 32],
+    /// Of an option position, the base its statement showed (`KpfBiStateOption`'s `base`).
+    pub base: Option<i64>,
+}
+
+/// The marked fixed part of an option position of the terms `terms` (90 bytes), the root `root` and the base `base`
+/// (docs/DESIGN-OPTIONS.md 2.5: `blake2b(push8(38) ‖ push8(base) ‖ terms ‖ push(root))`).
+fn option_fixed(terms: &[u8], root: &[u8; 32], base: i64) -> [u8; 32] {
+    let i9 = |v: i64| [&[0x08u8][..], &crate::state::sm8(v)[..]].concat();
+    crate::committee::blake2b(&[&i9(crate::options::OPTION_MARK)[..], &i9(base)[..], terms, &[0x20], &root[..]].concat())
 }
 
 impl Shown {
     /// Whether `l` are this position's legs: of its fixed part, folding to its root, and that root and its terms the
     /// fixed part (of one leg `blake2b(terms ‖ push(root))`, of several of the 249 form the mark more, of a position with
-    /// a token leg the token's mark before: `blake2b(push8(35) ‖ terms ‖ push(root))`, `token::TokenPosition::fixed_hash`).
+    /// a token leg the token's mark before: `blake2b(push8(35) ‖ terms ‖ push(root))`, `token::TokenPosition::fixed_hash`;
+    /// of an option position the option's mark and the base before, `options::OptionBilateral::fixed_hash`).
     pub fn holds(&self, l: &Legs) -> bool {
         let root = l.root();
         let one = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..]].concat());
         let many = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..], &[&[0x08u8][..], &crate::state::sm8(crate::either::LEGS_TAG)[..]].concat()[..]].concat());
         let token = crate::committee::blake2b(&[&[0x08u8][..], &crate::state::sm8(crate::token::TOKEN_TAG)[..], &self.terms[..], &[0x20], &root[..]].concat());
-        l.fixed == self.fixed && root == self.root && (self.fixed == one || self.fixed == many || self.fixed == token)
+        let option = self.base.is_some_and(|b| self.fixed == option_fixed(&self.terms, &root, b));
+        l.fixed == self.fixed && root == self.root && (self.fixed == one || self.fixed == many || self.fixed == token || option)
     }
 
     /// The keys of side A and side B (the first two pushes of the moving part).
@@ -336,8 +349,15 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
         return None;
     }
     let arg = |n: &str| args.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
-    let (fixed, moving, form) = (arg("fixed")?, arg("moving")?, arg("form")?);
-    let fixed: [u8; 32] = fixed.try_into().ok()?;
+    let (moving, form) = (arg("moving")?, arg("form")?);
+    // (An option statement is shown no fixed part: its script builds the marked one from the base and the form, and so
+    // does the reader.)
+    let base = if script == "KpfBiStateOption" { Some(crate::thin_read::num(&arg("base")?)?) } else { None };
+    let fixed: [u8; 32] = match base {
+        Some(b) if form.len() == 122 => option_fixed(&form[..90], &form[90..122].try_into().ok()?, b),
+        Some(_) => return None,
+        None => arg("fixed")?.try_into().ok()?,
+    };
     // (A token statement's form: the terms, the root of the other legs and the token leg, whose root is that root with
     // the token leg folded in; every other statement's: the terms and the root.)
     let root: [u8; 32] = match (script, form.len()) {
@@ -350,7 +370,7 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
     if crate::committee::blake2b(&[&[0x20u8][..], &fixed[..], &moving[..]].concat()) != position {
         return None;
     }
-    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root, position })
+    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root, position, base })
 }
 
 /// The object of the library `lib` a transaction spends (its first input that is an object of it): the output spent.

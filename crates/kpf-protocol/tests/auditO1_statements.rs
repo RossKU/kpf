@@ -14,6 +14,8 @@
 //! - `the_day`: A's close before D, forged, WRONG at its row; at D A's close at 11 is RIGHT, its price RIGHT by the day
 //!   note (a price beyond its band WRONG), and its application pays A 10.2 and B 5.
 //! - `the_bond_and_the_built`: either side's bond 3 KAS; the built statement of 183 bytes refuses an option position.
+//! - `a_members_reading_of_an_option_statement`: a member reads a disputed price's market from an option statement's own
+//!   transaction and the legs it carries (the loop's duties, 8.1 and 8.2).
 //! - `the_companion_is_the_model`: R, W and the lines of random one-leg positions, as `options::Position` counts them.
 //! - `sizes_and_masses`: each script's bytes against the page's, the deepest stack each asked, the transactions' sizes.
 
@@ -366,6 +368,31 @@ fn the_bond_and_the_built() {
     let f = w.coin(T0 as u64);
     let b = tb::bilateral_state(&w.lib, &live, &w.script("KpfBiState"), &s.st, &s.tk.said(), w.payer(&f)).expect("the built statement");
     w.refused("the built KpfBiState on an option position", &b);
+}
+
+/// The loop's duties (docs/DESIGN-OPTIONS.md 8.1 and 8.2, 3): a member reads the market of a disputed price of an option
+/// statement from the statement's own transaction (`post::state_shown`, `KpfBiStateOption` shown the base and the form
+/// it builds the marked fixed part from), and holds the legs its payload carries to it (`Shown::holds`, the option's
+/// mark): the leg's committee and market. Legs of another base, or another leg, are not held.
+#[test]
+fn a_members_reading_of_an_option_statement() {
+    let w = world();
+    let pos = p183o(&w);
+    let s = pos.s.take(2, KAS, &[9 * KAS], T0, pos.value as i64, (0, 0), None).expect("B's 1 KAS");
+    let f = w.coin(T0 as u64);
+    let b = ob::option_stated(&w.lib, &pos, &w.script("KpfBiStateOption"), &s, w.payer(&f)).expect("the statement");
+    let sg = w.ok("B's 1 KAS at 9: stated", &b);
+    let shown = kpf_protocol::post::state_shown(&sg.tx).expect("the option statement's own transaction is read");
+    assert_eq!((shown.script, shown.base, shown.fixed, shown.root), ("KpfBiStateOption", Some(pos.s.base), pos.s.fixed_hash(), pos.s.legs_root()));
+    let legs = kpf_protocol::post::legs_in(&sg.tx.payload).expect("the statement carries its legs");
+    assert!(shown.holds(&legs), "the legs are the option position's");
+    assert_eq!(legs.market_of(0), Some((pos.s.legs[0].committee, pos.s.legs[0].market)));
+    let other = OptionBilateral { base: pos.s.base + 1, ..pos.s.clone() };
+    assert!(!shown.holds(&kpf_protocol::post::Legs { fixed: other.fixed_hash(), legs: legs.legs.clone() }), "another base's fixed part is not held");
+    let mut leg = pos.s.legs[0];
+    leg.size += 1;
+    let moved = OptionBilateral { legs: vec![leg], ..pos.s.clone() };
+    assert!(!shown.holds(&kpf_protocol::post::Legs { fixed: moved.fixed_hash(), legs: vec![leg.bytes()] }), "another leg is not held");
 }
 
 /// The companion's numbers are the model's (`options::Position`, 2.6) on random positions of one option leg, at the

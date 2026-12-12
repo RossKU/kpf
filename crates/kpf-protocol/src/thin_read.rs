@@ -88,7 +88,7 @@ pub fn pushes(s: &[u8]) -> Option<Vec<Vec<u8>>> {
 }
 
 /// A script number of at most 8 bytes.
-fn num(b: &[u8]) -> Option<i64> {
+pub fn num(b: &[u8]) -> Option<i64> {
     if b.len() > 8 {
         return None;
     }
