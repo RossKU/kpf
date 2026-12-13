@@ -132,11 +132,11 @@ const WALKED_TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswe
 /// an end's answer beside one of them), listed with `WALKED` only where the folder holds an option object: the list is
 /// then fifty-four or more, two calls of `getUtxosByAddresses` a round (docs/DESIGN-OPTIONS.md, "As built, O1"). A copy
 /// of them a walked transaction spent is followed whatever the list.
-const WALKED_OPTION: [&str; 7] = ["KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
+const WALKED_OPTION: [&str; 10] = ["KpfBiStateOption", "KpfBiStateOptionBehind", "KpfBiAnswerCloseOptionBehind", "KpfBiAnswerWithdrawOptionBehind", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
-const WALKED_FIRST: [&str; 8] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption", "KpfStmtDisputePoint"];
+const WALKED_FIRST: [&str; 9] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption", "KpfBiStateOptionBehind", "KpfStmtDisputePoint"];
 /// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
 /// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
 /// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.

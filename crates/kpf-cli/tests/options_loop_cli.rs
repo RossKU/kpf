@@ -386,6 +386,70 @@ fn the_loop_closes_at_the_day_and_answers_its_price_by_the_day_note() {
     assert!(out.contains("answer: the day's price of") && out.contains("by the day note") && out.contains("WRONG: the option position again") && out.contains("== statement answer"), "{out}");
 }
 
+/// Step O3a (docs/DESIGN-OPTIONS.md 4.2, 8.1; "As built, O3a", decision 89): P249-O, A the holder behind its reserve
+/// (its order naming it), B the writer at 15. A's loop (job liquidate) at 11.1 states B's least step by
+/// `KpfBiStateOptionBehind`; before the day, at 9.5, A's loop (job keep) writes no line and adds no coins (the holder
+/// behind is never measured); at the day with a note of 11, A's loop closes (a note of 11 KAS to A's reserve, 5 to B), and
+/// A's loop applies its close after its period, writing the note's file, which `reserve apply-note` takes.
+#[test]
+fn the_loop_on_the_holder_behind_its_reserve() {
+    let mut w = world("o3a-loop");
+    let (a, b) = (w.a.clone(), w.b.clone());
+    let s = |w: &World, n: &str| w.h.obj(&w.lib.dir, &format!("script-{n}"), 30_050);
+    let (lib_tx, registry) = (w.lib.genesis.clone(), w.lib.registry.clone());
+    let (d0, _) = w.h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &w.market.clone(), "--held", "50", "--lib", &lib_tx, "--anchor", &w.lib.anchors[2].clone(), "--registry", &registry, "--script", &s(&w, "KpfResOpenBilateral")]);
+    let ra = w.h.obj(&d0, "either-reserve", 30_100);
+    let last = w.last.to_string();
+    let (series, market, place) = (w.series.clone(), w.market.clone(), s(&w, "KpfOrderPlace"));
+    let (d1, _) = w.h.build(&a, &["order", "place", "--series", &series, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let long = w.h.obj(&d1, "series-order-behind", 30_100);
+    // (The writer's order: the world's own was matched in a dry run; one more of B's through its anchor, from files.)
+    let place2 = w.h.obj(&d1, "script-KpfOrderPlace", 30_100);
+    let (d2, _) = w.h.build(&b, &["order", "place", "--series", &series, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
+    let short = w.h.obj(&d2, "series order", 30_200);
+    let (d3, out) = w.h.build(&w.funder.clone(), &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--script", &s(&w, "KpfOrderMatchBehindOption")]);
+    assert!(out.contains("B (the writer) 15 KAS"), "{out}");
+    let pos = w.h.obj(&d3, "option position", 30_600);
+    let OptionObj::Position(p) = option_of(&pos) else { panic!("an option position") };
+    assert!(p.behind() && p.moving().len() == 249);
+    // At 11.1, A's loop: B's least step.
+    let dir = folder(&w.h, "wa", &[&pos]);
+    let fm = format!("{}={}", market, log(&w.h, "m111.jsonl", &[(31_000, "11.1")]));
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "liquidate", "--key", &a, "--feed-log", &fm]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("the least step that restores it, 3.") && out.contains("== position liquidate (the loop's, by R)"), "{out}");
+    let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the step's file")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).unwrap();
+    assert!(os::is_step(st.kind, &tk) && on.behind());
+    // Before the day at 9.5, A's loop with job keep: no line written, no coins added.
+    let dir = folder(&w.h, "wa1", &[&pos]);
+    let fm = format!("{}={}", market, log(&w.h, "m95.jsonl", &[(31_000, "9.5")]));
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &fm]);
+    assert!(ok && !out.contains("the holder's line") && !out.contains("coins before the day") && !out.contains("== position") && out.contains("no alarm"), "{err}\n{out}");
+    // At the day with a note of 11: A's loop closes; A's loop applies it after its period.
+    let d = w.day;
+    let note = day_note(&w, 11 * KAS, &w.h.p("day-note-11.json"));
+    let dir = folder(&w.h, "wa2", &[&pos, &note]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 10, &["--jobs", "keep", "--key", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("11 KAS in a note to the holder's reserve") && out.contains("5 KAS to") && out.contains("== position close (the loop's, at the day)"), "{out}");
+    let close = made(&dir, "option statement").expect("the close's file");
+    let mut v = read(&close);
+    v["daa"] = json!(d + 10);
+    let close2 = w.h.p("close-behind.json");
+    std::fs::write(&close2, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "wb", &[&close2]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 720, &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("apply:") && out.contains("11 KAS in a note to the holder's reserve") && out.contains("== statement apply"), "{out}");
+    let note_file = made(&dir, "either note").expect("the note's file");
+    let mut v = read(&note_file);
+    v["daa"] = json!(d + 730);
+    std::fs::write(&note_file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let (_, out) = w.h.build(&w.funder.clone(), &["reserve", "apply-note", "--note", &note_file, "--reserve", &ra, "--script", &s(&w, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("takes in 10.8 KAS"), "{out}");
+}
+
 /// Decision 35 (8.1, 2; job days): a series' order of A's in the folder, expiring at the day less a statement's life.
 /// Before its expiry nothing; from it A's loop (A's key held) cancels it, all it holds back to A; B's loop, holding no key
 /// of it, refunds it on a coin of its funder that landed at or after the expiry, and with none says so.
@@ -532,7 +596,7 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, 10 * call.scale, false, 10 * KAS).with_limit(call.price_max);
     let mut x = p.x.clone();
     (x.a_margin, x.b_margin, x.count) = (x.a_margin + 10 * KAS, x.b_margin + 10 * KAS, x.count + 1);
-    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base };
+    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base, sid_a: [0; 32] };
     let pos = write_option(&w.pos, &OptionObj::Position(merged.clone()), merged.pot(), 30_700, &w.h.p("merged.json"));
     let note = day_note(&w, 11 * KAS, &w.h.p("day-note-11.json"));
     let mlog = log(&w.h, "m-day.jsonl", &[(d, "11")]);
@@ -606,7 +670,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("79 scripts"), "{out}");
+        assert!(out.contains("83 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
