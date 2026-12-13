@@ -84,7 +84,7 @@ mod token;
 #[path = "bwatch_option.rs"]
 mod opt;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
-pub(crate) use opt::{candidates as option_candidates, match_made as option_match_made, note_read as option_note_read, notes_found_in, NoteHome};
+pub(crate) use opt::{candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -2437,6 +2437,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // has, and the series' orders ended at their expiry (8.1, 2 to 4).
     // First of all, their committees followed on chain to the present, each round (live run 46).
     opt::committees(w, node, now);
+    // (Decision 67, live run 49: the folder's day notes followed to where each stands now, a drop or an answer by
+    // another having spent and written one again.)
+    if let Some(n) = node.as_mut() {
+        opt::notes_followed(w, n, None, &mut alarms);
+    }
     opt::notes_found(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
     if w.jobs.contains(&"days") {
         opt::days_duties(w, node, &mut state, &mut pool, now, &mut alarms, &mut retry);
@@ -4181,9 +4186,14 @@ fn objects(w: &Watch) -> Vec<Obj> {
 /// The file `path` moved into `DIR/sub/` (`spent/` or `gone/`); a name already there is kept and the new one numbered,
 /// as in `undone/`. Whether it moved.
 fn moved_to(w: &Watch, path: &str, sub: &str) -> bool {
+    moved_into(&w.dir, path, sub)
+}
+
+/// `moved_to` in the folder `dir` (a loop's, or a registry's: the day notes followed, decision 67).
+fn moved_into(dir: &Path, path: &str, sub: &str) -> bool {
     let p = Path::new(path);
     let Some(name) = p.file_name().and_then(|x| x.to_str()) else { return false };
-    let d = w.dir.join(sub);
+    let d = dir.join(sub);
     std::fs::create_dir_all(&d).is_ok() && std::fs::rename(p, follow::free_name(&d, name)).is_ok()
 }
 
@@ -4220,7 +4230,8 @@ fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) 
         by.entry(o).or_insert(p);
     }
     let mut moved = 0;
-    for ob in objects(w) {
+    // (Decision 67: a day note's file too, where a file of the folder whose landing is known read it and wrote it again.)
+    for ob in objects(w).into_iter().chain(opt::note_objs(w)) {
         let Some(spender) = by.get(&ob.op) else { continue };
         if live.is_some_and(|l| l.contains_key(&ob.op)) || *spender == ob.path {
             continue;
@@ -4250,6 +4261,11 @@ fn refused_aside(w: &Watch, node: &mut N, tx: &Transaction, x: String) -> String
         if matches!(stands_at(n, &p2sh_address(&ob.redeem, w.net), &ob.op), Ok(Stands::No)) && moved_to(w, &ob.path, "gone") {
             said.push(gone_said(&ob.path, &ob.op, "is not at the node: a transaction built on it was refused, its output is not listed, its transaction does not wait there and nothing waiting spends it"));
         }
+    }
+    // (Decision 67: a day note it read, spent and written again by another's drop or answer: followed to where it
+    // stands now, so that no later round builds on the spent output.)
+    if opt::notes_followed(w, n, Some(&ins), &mut said) > 0 {
+        said.push("a day note the refused transaction read was followed to where it stands now (docs/DESIGN-OPTIONS.md decision 67): the next round builds on it".into());
     }
     if said.is_empty() {
         x

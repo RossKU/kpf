@@ -332,6 +332,10 @@ name = "live45_loop_cli"
 path = "tests/live45_loop_cli.rs"
 
 [[test]]
+name = "live49_drop_cli"
+path = "tests/live49_drop_cli.rs"
+
+[[test]]
 name = "options_indexer_cli"
 path = "tests/options_indexer_cli.rs"
 
