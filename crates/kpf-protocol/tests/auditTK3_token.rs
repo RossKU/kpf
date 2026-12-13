@@ -591,7 +591,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 2_572), ("KpfBiAnswerWithdrawToken", 4_948)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 2_585), ("KpfBiAnswerWithdrawToken", 4_948)]);
     let w = world();
     assert!(tb::lib_has_token_withdraw(&w.scripts), "the library holds the two");
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);

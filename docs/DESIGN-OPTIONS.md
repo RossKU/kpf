@@ -1783,7 +1783,7 @@ merged into main after O2. What changed of the options' side:
   `KpfBiOut`). A library of 78 written before the joining is read (`bilateral_lib_check`); it re-pairs no position
   (`lib_has_out`). Every hash of the library moves: a new library is written for a node.
 - **`KpfBiStateOption`** holds `said` to six rows (`SAID_MAX`, 788 bytes), as review IR26-5 holds the other state
-  scripts: an end's answer carries the statement.
+  scripts: an end's answer carries the statement (4,161 to 4,174 bytes).
 - **The loop on option positions** (`bwatch_option.rs`), as reviews IR25-2 and IR26-1/2 had the other forms: its judging
   runs under `unpanicked`, and a statement whose judging failed is never applied by it (written among what it judged
   wrong) nor disputed or answered; each point's own verdict is under `unpanicked`; the option duties of the round (the

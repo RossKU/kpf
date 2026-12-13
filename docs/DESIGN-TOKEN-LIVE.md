@@ -1307,6 +1307,8 @@ Joined to T2 and T3, they hold there too:
   had the five ends read it (a trace whose last row is not the position's is WRONG at point 0).
 - **`said` of six rows at the most** (`SAID_MAX`, review IR26-5) in `KpfBiStateTokenBehind` and
   `KpfBiStateTokenWithdraw`, and in their models (`state_refusal` of the 249 form, `take_refusal`).
+- **Sizes**: `KpfBiStateTokenBehind` 2,519 to 2,532 bytes, `KpfBiAnswerCloseTokenBehind` 5,351 to 5,368,
+  `KpfBiStateTokenWithdraw` 2,572 to 2,585.
 - **The loop.** The token walk of the chain reads a spent token object under `unpanicked` (moved aside, said), as the
   bilateral objects' walk does since review IR25-2; the Z7 shield of a token statement stays (main's), its verdicts now
   `Ok`/`Err` of `unpanicked`.

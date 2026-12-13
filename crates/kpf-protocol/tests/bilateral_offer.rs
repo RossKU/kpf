@@ -1061,9 +1061,10 @@ fn offer_library() {
     assert_eq!(bilateral_lib_names().len(), 79, "78 with the seven of options (O1) and the four of O2, 79 with the sort's out (S1) of the review line joined");
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 8 * KAS as u64, "(74 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.47 KAS: 8 KAS a copy (6.84 and 7 KAS for the 67 before O1; (6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral)");
+    assert_eq!(bilateral_lib_copy_least(1), 8 * KAS as u64, "(79 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.91 KAS: 8 KAS a copy (7.82 for the 78 before the review line was joined, 7.47 for the 74 before O2; 6.84 and 7 KAS for the 67 before O1; (6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
-    for (value, within) in [(11, true), (7, true), (6, false), (5, false)] {
+    // (Of the 79 since the review line was joined, 7 KAS a copy no longer fits a block; 8 KAS does.)
+    for (value, within) in [(11, true), (8, true), (7, false), (6, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {

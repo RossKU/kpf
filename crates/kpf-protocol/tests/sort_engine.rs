@@ -1201,13 +1201,13 @@ fn out_sizes_stacks_and_genesis() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
     // The genesis of the live library: 57 names with the out, one output more than before it, and 62 since token
-    // collateral (docs/DESIGN-TOKEN-LIVE.md, "As built, T1"); the least copy stayed 6 KAS with the out and is 7 with the
-    // five (6.40).
+    // collateral (docs/DESIGN-TOKEN-LIVE.md, "As built, T1"); the least copy stayed 6 KAS with the out and was 7 with the
+    // five (6.40). Since the review line was joined to main's T2, T3, O1 and O2: 79, 8 KAS a copy (7.91).
     let names = bilateral_lib_names();
-    assert_eq!(names.len(), 62);
+    assert_eq!(names.len(), 79);
     assert_eq!(names.iter().filter(|n| **n == "KpfBiOut").count(), 1);
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 7 * KAS as u64, "the least copy");
+    assert_eq!(least, 8 * KAS as u64, "the least copy");
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&w.f), 4_000, LANDED) }];
     for value in [11 * KAS as u64, least] {
         let (g, _) = bilateral_lib_genesis(1, value, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
@@ -1219,10 +1219,12 @@ fn out_sizes_stacks_and_genesis() {
     }
     // A library written before the out (the 56 of 9 December 2026, before token collateral too) is still read; one with
     // the out is read too; one with the out and without another of the 62 is refused.
-    let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !kpf_protocol::token_artifacts::TOKEN.contains(n)).collect();
+    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS].iter().any(|l| l.contains(n));
+    let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !later(n)).collect();
+    assert_eq!(before.len(), 56);
     let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");
     assert!(tb::bilateral_lib_check(&g.sign(&w.keys).expect("signed").tx).is_ok(), "a library of 56 written before the out");
-    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 62");
+    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 79");
     assert!(tb::lib_has_out(&w.scripts));
     assert!(!tb::lib_has_out(&bilateral_lib_scripts(&g.tx, 0)));
     // (The list of a library written before 8 December 2026 holds no out.)
@@ -1232,10 +1234,10 @@ fn out_sizes_stacks_and_genesis() {
 /// `KpfBiOut`'s compiled bytes and its deepest stack over `out_sizes_stacks_and_genesis`'s paths, as measured.
 const OUT_BYTES: usize = 3_165;
 const OUT_STACK: usize = 183;
-/// The outputs a genesis of the live library writes under its id with one copy of each script: the 62, a second copy of
+/// The outputs a genesis of the live library writes under its id with one copy of each script: the 79, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
 /// `KpfBiState`.
-const GENESIS_OUTPUTS: usize = 62 + 1 + 2 + 6;
+const GENESIS_OUTPUTS: usize = 79 + 1 + 2 + 6;
 
 
 // ============================================================================ a token position (step T1)
