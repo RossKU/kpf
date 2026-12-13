@@ -565,6 +565,35 @@ pub(crate) fn day_note_standing<T: crate::node::Transport>(n: &mut Node<T>, note
     Ok(list.first().map(|u| OLive { s: *note, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }))
 }
 
+/// Where a day note of these fields stands at the node for a transaction that spends it (docs/DESIGN-OPTIONS.md
+/// decision 69): every reading of it writes it again, at the same address under the same id.
+pub(crate) enum NoteAt {
+    /// An output of it that no waiting transaction spends: its newest writing.
+    Free(OLive<DayNote>),
+    /// Every output of it listed is spent by a transaction waiting at the node (another drop or answer): its writing
+    /// again stands once that lands.
+    Busy(OLive<DayNote>),
+    /// None stands.
+    None,
+}
+
+/// `NoteAt` of the day note `note`: the outputs at its address under its committee's id, listed with what waiting
+/// transactions spend (decision 69: two drops of different positions on one note are sent one after the other, each on
+/// the other's writing, never both on one output).
+pub(crate) fn day_note_free<T: crate::node::Transport>(n: &mut Node<T>, note: &DayNote, net: Network) -> R<NoteAt> {
+    let at = p2sh_address(&CObj::DayNote(*note).redeem(), net);
+    let list: Vec<_> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(note.committee)).collect();
+    if list.is_empty() {
+        return Ok(NoteAt::None);
+    }
+    let busy = n.waiting_spends(std::slice::from_ref(&at))?;
+    let live = |u: &ListedUtxo| OLive { s: *note, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa };
+    Ok(match list.iter().find(|u| !busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))) {
+        Some(u) => NoteAt::Free(live(u)),
+        None => NoteAt::Busy(live(&list[0])),
+    })
+}
+
 /// A day note's file as `day write` writes it (its object at the output it stands at, its fields under `dayNote`), and
 /// its name in `dir` as `day write` names it.
 pub(crate) fn day_note_file(n: &OLive<DayNote>, dir: &std::path::Path, net: Network) -> (PathBuf, Value) {
