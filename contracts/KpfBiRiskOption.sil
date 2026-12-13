@@ -23,7 +23,8 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: a position of both margins with an option leg, 183 bytes.
+// Reads: a position with an option leg, of both margins (183 bytes) or of a
+// side behind its reserve (249).
 // Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 2.6 and 2.7.
 contract KpfBiRiskOption(int init_version) {
     int version = init_version;
@@ -141,10 +142,13 @@ contract KpfBiRiskOption(int init_version) {
         return c;
     }
 
-    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, byte[183] moving, int kind, int t0, byte[] said) {
+    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, byte[] moving, int kind, int t0, byte[] said) {
         require(version == 1);
         byte[] tb = byte[](terms);
         byte[] mv = byte[](moving);
+        // The form. Both margins in the position, 183 bytes, or a side behind
+        // its reserve, 249: the numbers read are of the first 183.
+        require(mv.length == 183 || mv.length == 249);
 
         // What is stated. The side said is s, 1 or 2. A cut is u units of
         // the leg, where a withdrawal or a liquidation names no leg: a close
