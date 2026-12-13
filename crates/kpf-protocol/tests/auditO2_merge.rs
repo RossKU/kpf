@@ -212,7 +212,7 @@ fn stated_and_disputed(w: &W, pos: &OLive<OptionBilateral>, st: &Statement, said
 /// Point 0 answered with `right` by its end beside its companion (those of several legs): taken, and the other verdict
 /// refused.
 fn end_answered(w: &W, q: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, right: bool, what: &str) {
-    let (end, risk) = ob::end_names(q.s.st.kind, tk);
+    let (end, risk) = ob::end_names(q.s.st.kind, tk, on);
     assert!(end.ends_with("Legs") && risk == "KpfBiRiskOptionLegs", "{what}: a position of several legs is answered by the ends of several legs");
     let f = w.coin(q.s.st.t0 as u64);
     let (b, v) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(end), &w.script(risk), xk(&w.c), w.payer(&f), None, None).expect("the answer");

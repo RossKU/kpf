@@ -127,9 +127,31 @@ fn position_args(on: &OptionBilateral, kind: i64) -> Vec<Arg> {
     vec![iv(on.base), bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(kind)]
 }
 
-/// The answer of a row (an odd point `at`) of a disputed statement on `on` (as it binds it): an option row by
-/// `KpfBiAnswerRowOption` (`script` a copy of it), a futures row by `KpfStmtAnswerRow` (`script` a copy of that). The
-/// verdict is the model's (`option_stmt::row_right`), or `force`'s. A point beyond the trace is right.
+/// The chain and the leg that open the row at the odd point `at` of a statement saying `tk` on `on`: the position's
+/// chain that hashes to the row's, whatever its place (review IR26-3 and IR26-4, joined to the options); of a row of
+/// the seed, or a point beyond the trace, the first leg (the seed opens to no leg: such a row is wrong whatever is
+/// shown, and a point beyond the trace right). `None`: no chain of the position opens it (its stater's own leg).
+pub fn row_opening(on: &OptionBilateral, tk: &PosWithdraw, at: i64) -> Option<([u8; 32], crate::options::Leg)> {
+    let i = ((at + 1) / 2) as usize;
+    let first = || Some(([0u8; 32], *on.legs.first()?));
+    let Some(row) = tk.rows.get(i.checked_sub(1)?) else { return first() };
+    match crate::option_stmt::opening(on, &row.g)? {
+        None => first(),
+        Some((k, prev)) => Some((prev, on.legs[k])),
+    }
+}
+
+/// The name of the script that answers the row at the odd point `at` (`row_opening`): `KpfBiAnswerRowOption` where an
+/// option leg opens it, `KpfStmtAnswerRow` where a futures leg does.
+pub fn row_answer_name(on: &OptionBilateral, tk: &PosWithdraw, at: i64) -> Option<&'static str> {
+    row_opening(on, tk, at).map(|(_, l)| if l.is_option() { "KpfBiAnswerRowOption" } else { "KpfStmtAnswerRow" })
+}
+
+/// The answer of a row (an odd point `at`) of a disputed statement on `on` (as it binds it), opened by its own chain
+/// (`row_opening`): an option row by `KpfBiAnswerRowOption` (`script` a copy of it), a futures row by `KpfStmtAnswerRow`
+/// (`script` a copy of that; `row_answer_name`). The verdict is the model's (`option_stmt::row_judged`), or `force`'s.
+/// A point beyond the trace is right. Refused where no chain of the position opens the row, or the script fails on its
+/// numbers whatever verdict it is given.
 #[allow(clippy::too_many_arguments)]
 pub fn option_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_option(obj, on, tk)?;
@@ -140,13 +162,19 @@ pub fn option_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilate
         return invalid("a row is an odd point, 2i - 1");
     }
     let i = ((at + 1) / 2) as usize;
-    let Some(l) = on.legs.get(i - 1) else { return invalid("the point is beyond the legs: the built row answer takes it, right") };
-    let prev = on.chain_before(i - 1);
+    let Some((prev, l)) = row_opening(on, tk, at) else { return invalid("the row carries a chain none of the position's: answer the row after it, or the end") };
     if !l.is_option() {
-        let x = crate::option_stmt::as_xleg(l);
+        let x = crate::option_stmt::as_xleg(&l);
         return crate::thin_build::answer_row_at(lib, obj, tk, at, &prev, &x, script, rkey, p, force);
     }
-    let right = force.unwrap_or_else(|| crate::option_stmt::row_right(on, c.kind, c.t0, tk, &c.stater_key, i - 1));
+    let right = match force {
+        Some(v) => v,
+        None if i > tk.rows.len() => true,
+        None => crate::option_stmt::row_judged(on, c.kind, c.t0, tk, &c.stater_key, i, &prev, &l).ok_or_else(|| Error::Invalid("the row's numbers fail its answer whatever verdict it is given".into()))?,
+    };
+    if force.is_none() && at != q.point && right {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
     let mut args = head(0);
@@ -273,24 +301,26 @@ pub fn risk_args(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8], hd: &cra
     let mut v = vec![bv(crate::option_stmt::head_hash(&on.hash(), kind, t0, said).to_vec())];
     v.extend(hd.nums().iter().map(|x| bv(sm8(*x).to_vec())));
     v.extend([iv(on.base), bv(on.terms()), bv(on.legs_bytes())]);
-    if several(said) {
+    if several(on) {
         v.push(iv(on.shape()));
     }
     v.extend([bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec())]);
     v
 }
 
-/// Whether a statement saying `said` shows two rows or more: its end is answered beside the companion of several legs
-/// (`KpfBiRiskOptionLegs`, step O2), by `KpfBiAnswerCloseOptionLegs` or `KpfBiAnswerWithdrawOptionLegs`.
-pub fn several(said: &[u8]) -> bool {
-    said.len() > 228
+/// Whether a statement on `on` is answered beside the companion of several legs (`KpfBiRiskOptionLegs`, step O2), by
+/// `KpfBiAnswerCloseOptionLegs` or `KpfBiAnswerWithdrawOptionLegs`: a position of two legs or more, whatever rows it
+/// says (decision 72 of docs/DESIGN-OPTIONS.md: a trace of another count is answered WRONG by the ends of its
+/// position's legs).
+pub fn several(on: &OptionBilateral) -> bool {
+    on.legs.len() >= 2
 }
 
-/// The names of the end and the companion that answer point 0 of a statement of `kind` saying `tk`: those of one leg,
-/// or of several (step O2).
-pub fn end_names(kind: i64, tk: &PosWithdraw) -> (&'static str, &'static str) {
+/// The names of the end and the companion that answer point 0 of a statement of `kind` saying `tk` on `on`: those of
+/// one leg, or of several (step O2), by the position's legs.
+pub fn end_names(kind: i64, tk: &PosWithdraw, on: &OptionBilateral) -> (&'static str, &'static str) {
     let close = !(kind == crate::option_stmt::KIND_WITHDRAW || crate::option_stmt::is_step(kind, tk));
-    match (close, several(&tk.said())) {
+    match (close, several(on)) {
         (true, false) => ("KpfBiAnswerCloseOption", "KpfBiRiskOption"),
         (false, false) => ("KpfBiAnswerWithdrawOption", "KpfBiRiskOption"),
         (true, true) => ("KpfBiAnswerCloseOptionLegs", "KpfBiRiskOptionLegs"),
@@ -300,17 +330,21 @@ pub fn end_names(kind: i64, tk: &PosWithdraw) -> (&'static str, &'static str) {
 
 /// The answer of point 0 of a disputed statement on `on` (as it binds it), beside a copy of `KpfBiRiskOption` (`risk`,
 /// input 2, its head the model's `risk_head`, or `hd` as given): a withdrawal or a step by `KpfBiAnswerWithdrawOption`,
-/// a whole liquidation or a close by `KpfBiAnswerCloseOption` (`script` a copy of the one it is). A statement of two
-/// rows or more is answered by the ends of several legs beside `KpfBiRiskOptionLegs` (`end_names`). The verdict is the
-/// model's (`option_stmt::end_right`), or `force`'s.
+/// a whole liquidation or a close by `KpfBiAnswerCloseOption` (`script` a copy of the one it is). A statement on a
+/// position of two legs or more is answered by the ends of several legs beside `KpfBiRiskOptionLegs` (`end_names`). The verdict is the
+/// model's (`option_stmt::end_judged`), or `force`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, risk: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>, hd: Option<crate::option_stmt::RiskHead>) -> Result<(OBuilt, bool)> {
     point_of_option(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
     let said = tk.said();
-    let line = crate::option_stmt::line_written(on, c.kind, tk, &c.stater_key, c.t0);
-    let right = force.unwrap_or_else(|| crate::option_stmt::end_right(on, c.kind, c.t0, tk, &c.stater_key, &c.outs, c.held, line));
+    // (Review IR24-1, joined to the options: an end its script answers by neither verdict is not built, but where a
+    // verdict is forced.)
+    let right = match force {
+        Some(v) => v,
+        None => crate::option_stmt::end_judged(on, c.kind, c.t0, tk, &c.stater_key, &c.outs, c.held).ok_or_else(|| Error::Invalid("the end or its companion fails on the statement's numbers whatever verdict it is given: it is answered at a row of its trace".into()))?,
+    };
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
@@ -319,7 +353,7 @@ pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilate
         None => crate::option_stmt::risk_head(on, c.kind, c.t0, &said).ok_or_else(|| Error::Invalid("no companion takes the position: one leg, or two to five (decision 58 of docs/DESIGN-OPTIONS.md)".into()))?,
     };
     let close = !(c.kind == crate::option_stmt::KIND_WITHDRAW || crate::option_stmt::is_step(c.kind, tk));
-    let (end_name, risk_name) = end_names(c.kind, tk);
+    let (end_name, risk_name) = end_names(c.kind, tk, on);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
     let mut args = head(0);
