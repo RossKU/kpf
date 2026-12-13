@@ -805,8 +805,14 @@ fn price_judged(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdra
 }
 
 /// The first point of `st` on `on` the loop judges wrong (1): the end, then each row and its price in order. `Err`: why
-/// a price is not judged, where nothing exact is wrong.
-fn judged(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
+/// a price is not judged, where nothing exact is wrong; or, `failed`, a panic of the model caught (a number of the
+/// stater's it does not count: reviews IR26-1 and IR26-2, joined to O1): never disputed, never applied by the loop.
+fn judged(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, super::Unjudged> {
+    super::unjudged(super::unpanicked(|| judged_at(w, on, st, tk)))
+}
+
+/// `judged`, a panic of it caught by the caller.
+fn judged_at(w: &Watch, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
     if exact(on, st, tk, 0) == Some(false) {
         return Ok(Some((0, "its end is not the rule's at its own prices: the companion's R, W and the ask (docs/DESIGN-OPTIONS.md 2.6, 2.7)".into())));
     }
@@ -1200,6 +1206,12 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let (pt, why) = match judged(w, on, st, &tk) {
                 Ok(Some(v)) => v,
                 Ok(None) => continue,
+                // (Review IR26-1, joined to O1: a statement whose judging failed is never applied by the loop.)
+                Err(x) if x.failed => {
+                    super::failed_kept(&x, &en.path, st, to_hex(&st.hash()), wrong, alarms);
+                    later(st, retry);
+                    continue;
+                }
                 Err(x) => {
                     alarms.push(format!("{} on your option position ({}): {x}", kind_word(st.kind), en.path));
                     later(st, retry);
@@ -1288,7 +1300,22 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let whole_right = matches!(verdict, Ok(None));
             let wrong_at = verdict.as_ref().ok().and_then(|v| v.as_ref().map(|(p, _)| *p));
             let allow = |right: bool| if right { !ours_disputed && (ours_stated || whole_right) } else { !ours_stated };
-            match exact(on, st, &tk, q.point) {
+            // (Review IR26-1, joined to O1: a statement whose judging failed has no verdict: none of its ends or rows is
+            // answered by the loop, and a panic of the point's own verdict is caught.)
+            if let Err(x) = verdict.as_ref() {
+                if x.failed && !ours_stated && (q.point == 0 || q.point % 2 == 1) {
+                    alarms.push(format!("a disputed option statement on your position ({}): {x}; its point {} is not answered by the loop, and lapses unanswered by DAA {}", en.path, q.point, landed as i64 + q.lapse_age()));
+                    continue;
+                }
+            }
+            let point = match super::unpanicked(|| exact(on, st, &tk, q.point)) {
+                Ok(v) => v,
+                Err(x) => {
+                    alarms.push(format!("a disputed option statement on your position ({}): its point {} is not answered: {}", en.path, q.point, super::judging_failed(&x)));
+                    continue;
+                }
+            };
+            match point {
                 // An end or a row: its verdict known here.
                 Some(v) if allow(v) => {
                     if v && !ours_stated {
@@ -3209,5 +3236,61 @@ mod tests {
         let mut n = day_node(&[(at, TransactionOutpoint { transaction_id: sg.tx.id(), index: z.k as u32 }, KAS as u64, z.d as u64, z.cid)], z.d as u64 + 10, &[]);
         let got = crate::ccmds::day_table_found(&mut n, &tables, &z.cid.as_bytes(), z.d, net).expect("read");
         assert_eq!(got.map(|t| t.s), Some(days[0]));
+    }
+
+    /// Reviews IR26-1 and IR26-2, joined to O1 when the review line met main: the option loop's judging of a peer's
+    /// statement runs under `unpanicked`. B's withdrawal of 9.75 at 9 on P183-O, its last row written with every value at
+    /// the edges of 64 bits at each field a stater writes (its gain, notionals, extras, price, the amount): `judged` and
+    /// each point's `exact` return, never a panic out of the loop's round; a judging that failed is `failed` (never
+    /// applied, never disputed or answered by the loop); the statement as stated is judged RIGHT.
+    #[test]
+    fn ir26_joined_an_option_statement_is_judged_without_a_panic() {
+        const EDGES: [i64; 8] = [0, 1, -1, 1_000_000_000, i64::MAX / 2, i64::MAX, -i64::MAX, i64::MAX / 10_000 + 1];
+        let (a, b) = (kp(1), kp(2));
+        let market = CMarket::testnet([0x63; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let terms = kpf_protocol::bilateral::BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let s = Series { terms, code: CALL, strike: 10 * KAS, day: next_day_of(&market.id(), 10_000, DAY_DAA) };
+        let (n, x) = (10 * 100_000_000, KAS / 2);
+        let order = |owner: &Keypair, way: i64, margin: i64, cap: i64, seed: u8| BilateralOrder { tpl: s.hash(), owner: xk(owner), direction: way, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: cap, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [seed; 8] };
+        let (l, r) = (order(&a, 1, 520_000_000, 1_500, 1), order(&b, 2, 10 * KAS, 0, 2));
+        let p = option_match(&s, &l, l.value(), &r, r.value(), n, x, [6_000; 2]).expect("the match").position;
+        let t0 = 8_000;
+        let w9 = p.take(2, 975_000_000, &[9 * KAS], t0, p.pot(), (0, 0), None).expect("B's 9.75");
+        let on = p.bound_by(KIND_WITHDRAW, 2, t0, &xk(&b));
+        let dir = std::env::temp_dir().join(format!("kpf-bwatch-option-ir26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        assert_eq!(exact(&on, &w9.st, &w9.tk, 0), Some(true), "the withdrawal as stated is RIGHT at its end");
+        let (mut failed, mut n) = (0, 0);
+        for v in EDGES {
+            for place in 0..7 {
+                let mut tk = w9.tk.clone();
+                let last = tk.rows.len() - 1;
+                match place {
+                    0 => tk.rows[last].gain = v,
+                    1 => tk.rows[last].wa = v,
+                    2 => tk.rows[last].wb = v,
+                    3 => tk.rows[last].ea = v,
+                    4 => tk.rows[last].eb = v,
+                    5 => tk.rows[last].a = v,
+                    _ => tk.amount = v,
+                }
+                let st = Statement { arg: tk.arg(), ..w9.st };
+                let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let r = judged(&w, &on, &st, &tk);
+                    for pt in 0..=2 {
+                        let _ = super::super::unpanicked(|| exact(&on, &st, &tk, pt));
+                    }
+                    r
+                }));
+                let r = caught.unwrap_or_else(|_| panic!("{v} at {place}: a panic out of the option loop's judging"));
+                failed += matches!(&r, Err(x) if x.failed) as usize;
+                n += 1;
+            }
+        }
+        println!("{n} option statements judged without a panic out of the round, {failed} of them with a judging that failed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

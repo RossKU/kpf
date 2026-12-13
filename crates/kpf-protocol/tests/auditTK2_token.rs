@@ -27,6 +27,9 @@
 //! - `a_hand_over_on_the_249_form` (step T3.3, docs/DESIGN-TOKEN-LIVE.md, "As built, T3"): A's side, the token's, handed
 //!   to C by `KpfBiHandOverTokenBehind`, its tokens with it: C's close pays C what is left of them; refused: B's side (behind),
 //!   a newcomer that is B, without C's signature, a position written with another time; the model refuses B's side.
+//! - `ir26_2_joined_the_sweep_of_token_ends_249` and `ir26_5_joined_a_249_token_end_said_capped` (review IR26 joined to
+//!   T2): an end of the 249 form judged as its script counts it, held to the engine at the edges of 64 bits, a last row
+//!   of another chain WRONG; `said` held to six rows.
 
 #![allow(dead_code)]
 
@@ -911,7 +914,7 @@ fn random_books_249() {
 #[test]
 fn sizes_and_masses_249() {
     let w = world();
-    let sizes = [("KpfBiDepositTokenBehind", 1_753), ("KpfBiStateTokenBehind", 2_519), ("KpfBiAnswerCloseTokenBehind", 5_351)];
+    let sizes = [("KpfBiDepositTokenBehind", 1_753), ("KpfBiStateTokenBehind", 2_532), ("KpfBiAnswerCloseTokenBehind", 5_368)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN_BEHIND.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(tb::code_of(n).unwrap().len(), *len, "{n}'s size as pinned");
@@ -980,3 +983,90 @@ fn a_hand_over_on_the_249_form() {
     assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(933));
 }
 
+
+/// Review IR26-2, joined to T2 when the review line met main: an end of a token position of the 249 form is counted as
+/// `KpfBiAnswerCloseTokenBehind` counts it, by the engine's arithmetic (`TokenPosition::core_behind`): every value at the
+/// edges of 64 bits at every field of the token row a stater writes (its gain, notionals, extras and price, the futures
+/// row's price, the amount), A's close, B's liquidation of A and B's close, judged without a panic, the verdict the model
+/// gives taken at the engine and the other refused, neither where it has none. And, as review IR25-1 had the five ends
+/// read it, the script reads no number of a last row whose chain is not the root: such an end is WRONG at point 0.
+#[test]
+fn ir26_2_joined_the_sweep_of_token_ends_249() {
+    const EDGES: [i64; 8] = [0, 1, -1, 1_000_000_000, i64::MAX / 2, i64::MAX, -i64::MAX, i64::MAX / 10_000 + 1];
+    let calm = |what: &str, f: &mut dyn FnMut() -> Option<bool>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| panic!("{what}: the model panicked"));
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 100);
+    let pos = &d.pos;
+    let held = pos.value as i64;
+    let (mut n, mut dead, mut right) = (0, 0, 0);
+    for (kind, side, fx) in [(KIND_POSITION_CLOSE, SIDE_A, 900_000_000), (KIND_POSITION_LIQUIDATE, SIDE_A, 500_000_000), (KIND_POSITION_CLOSE, SIDE_B, 1_100_000_000)] {
+        let (st, tk, _) = if kind == KIND_POSITION_CLOSE { pos.s.close(side, &[fx], CAP, T0, held) } else { pos.s.liq(side, &[fx], CAP, T0, held) }.unwrap_or_else(|x| panic!("the end at {fx}: {x}"));
+        let on = pos.s.bound_by(kind, side, T0, &st.stater_key);
+        for v in EDGES {
+            for place in 0..9 {
+                let mut t = tk.clone();
+                let last = t.rows.len() - 1;
+                match place {
+                    0 => t.rows[last].gain = v,
+                    1 => t.rows[last].wa = v,
+                    2 => t.rows[last].wb = v,
+                    3 => t.rows[last].ea = v,
+                    4 => t.rows[last].eb = v,
+                    5 => t.rows[last].a = v,
+                    6 => t.rows[0].a = v,
+                    7 => t.amount = v,
+                    _ => (t.rows[last].g, t.rows[last].gain) = ([0x6d; 32], v),
+                }
+                let what = format!("kind {kind}, side {side}: {v} at {place}");
+                let s2 = Statement { arg: t.arg(), ..st };
+                let verdict = calm(&what, &mut || on.end_judged(s2.kind, &t, &s2.stater_key, &s2.outs, held));
+                if place == 8 {
+                    assert_eq!(verdict, Some(false), "{what}: a last row not the root's is WRONG");
+                }
+                let live = OLive { s: s2, value: (held + s2.bond) as u64, id: pos.id, op: op(w.k() + 70_000), daa: LANDED };
+                let fd = w.coin(&w.c);
+                let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 0, w.payer(&w.c, &fd)).expect("a dispute");
+                let q = nth(&w.ok("a point disputed", &bp), 0, q, LANDED + 10);
+                let taken = |v: bool| {
+                    let fc = w.coin(&w.f);
+                    let (b, _) = tkb::token_answer_close(&w.lib, &q, &on, &t, &w.script("KpfBiAnswerCloseTokenBehind"), xk(&w.f), w.payer(&w.f, &fc), Some(v)).expect("an answer");
+                    w.takes_it(&b)
+                };
+                let (yes, no) = (taken(true), taken(false));
+                match verdict {
+                    Some(r) => {
+                        assert_eq!((yes, no), (r, !r), "{what}: the model's verdict {r} taken at the engine, the other refused");
+                        right += r as usize;
+                    }
+                    None => {
+                        assert!(!yes && !no, "{what}: no verdict in the model, neither taken at the engine");
+                        dead += 1;
+                    }
+                }
+                n += 1;
+            }
+        }
+    }
+    println!("{n} token ends of the 249 form judged and held to the engine: {right} RIGHT, {dead} answered by neither verdict, the rest WRONG");
+}
+
+/// Review IR26-5, joined to T2: `KpfBiStateTokenBehind` holds `said` to six rows (`SAID_MAX`, 788 bytes): the model
+/// refuses an end's `said` padded to seven rows (900 bytes), and takes the tool's.
+#[test]
+fn ir26_5_joined_a_249_token_end_said_capped() {
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 100);
+    let held = d.pos.value as i64;
+    let (st, tk, e) = d.pos.s.close(SIDE_A, &[900_000_000], CAP, T0, held).expect("A's close at 9");
+    let (n, _) = e.note.expect("a note");
+    let refusal = |said: &[u8]| d.pos.s.state_refusal_behind(st.kind, T0, said, &st.outs, n.side, n.asked, &st.stater_key, held, e.u, None);
+    assert_eq!(refusal(&tk.said()), None, "the tool's end is taken");
+    let mut rows = tk.rows.clone();
+    while rows.len() < 7 {
+        rows.insert(0, rows[0]);
+    }
+    let padded = PosWithdraw { rows, ..tk.clone() }.said();
+    assert_eq!(padded.len(), 900);
+    let why = refusal(&padded).expect("refused");
+    assert!(why.contains("six at the most"), "{why}");
+}

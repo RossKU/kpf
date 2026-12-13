@@ -1,42 +1,34 @@
 pragma silverscript ^0.1.0;
 
 // KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a
-// position of 249 bytes whose both sides are behind their own reserves. It runs
-// beside KpfBiApplyWithdrawBehind, which spends the statement and the paying
-// reserve in the same transaction and holds this script's address. It decides
-// by the state that script writes, never by an output's value: where the
-// position's output is the one the mark names (flag 3), the mark was applied,
-// and the reserve has its side's gain, its held by the whole gain, its basis
-// by its gain by the price (a fee moves its coins alone), its row's entries by
-// the leg's, its floors to the leg's new entry; it is not called, its side's
-// gain is not below nothing, and it holds what it owes and its floors after
-// it. Otherwise the position was given back, and the reserve is written again
-// as it was. Where the reserve is called or would not hold its floors, the
-// apply is refused, and the mark is given back by anyone one grid step after
-// it could first be applied (KpfBiApplyWithdrawBehind.back). Of a part (a
-// mark that cuts the leg by u units), the piece leaves this reserve as it
-// leaves the paying one (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the
-// 249 form (P2)"). Of a part through a ticket of the side this reserve backs,
-// the ticket's fee, the statement's amount, leaves it too: the apply pays it
-// to the stater (docs/DESIGN-LAYOUT-W3.md, 4.1).
+// position of 249 bytes whose both sides are behind their own reserves. It
+// runs beside KpfBiApplyWithdrawBehind, which spends the statement and the
+// paying reserve in the same transaction and holds this script's address. It
+// decides by the state that script writes, never by an output's value. Where
+// the position's output is the one the mark names (flag 3), the mark is
+// applied and the reserve has its side's gain. Otherwise the position is
+// given back and the reserve is written again unchanged. A part's piece
+// leaves this reserve as it leaves the paying one, and a ticket's fee leaves
+// it too (docs/DESIGN-PORTS-LIVE.md, 3.3, and docs/DESIGN-LAYOUT-W3.md, 4.1).
 //
 // Entries:
 //   settle(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
 //          stater, maxDelay, held, j, rterms, rows, gbook, rmoving, r)
 //       Anyone, and nobody signs. `who` names the receiving reserve at its
 //       three places. `j` is the input of the statement, which this script
-//       reads and does not name. `terms`, `leg` and `moving` are the position
-//       as the statement binds it, its leg of 111 bytes, or of 129 with its
-//       holding fee and its clock; the reserve is shown by its terms, rows,
-//       ledger and moving part, and `r` is the leg's row.
+//       reads and does not name. The position is shown as the statement binds
+//       it, the reserve by its terms, rows, ledger and moving part, and `r`
+//       is the leg's row.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a statement of kind 2 (KpfBiStateBehind), the position the
 // statement's apply writes, and a reserve of a bilateral registry.
-// Writes: the reserve. Layouts: docs/spec/forms.md.
+// Writes: the reserve.
+// Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.9 and "As built, step 3: both
 // sides behind".
+// Rationale: docs/spec/scripts/KpfResSettleBilateral.md.
 contract KpfResSettleBilateral(int init_version) {
     int version = init_version;
 
@@ -119,7 +111,7 @@ contract KpfResSettleBilateral(int init_version) {
         require(said.length == 228);
         require(outs.length == 41);
 
-        // Both sides are behind. The reserve backs one of them, `s`; its state
+        // Both sides are behind. The reserve backs one of them, `s`. Its state
         // is the one the object carries, of a bilateral registry.
         require(mv.slice(184, 216) != z32);
         require(mv.slice(217, 249) != z32);
@@ -144,10 +136,10 @@ contract KpfResSettleBilateral(int init_version) {
         require(OpCovOutputCount(id) == 3);
         int c = OpCovOutputIdx(id, 2);
 
-        // What that script wrote decides: the position, the first output of
+        // What that script wrote decides. The position, the first output of
         // the id, is the one the mark names (applied), or it is not (given
-        // back: that script then writes it as the statement binds it, with the
-        // stater's time written again). The two differ in the other side's
+        // back). Then that script writes it as the statement binds it, with
+        // the stater's time written again. The two differ in the other side's
         // time, which the mark raises.
         if (tx.outputs[OpCovOutputIdx(id, 0)].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + outs.slice(1, 33) + rs.slice(STATE_AT + 32, slotLen)))) {
             // Applied. The leg, a futures leg, is in the reserve's row r, its
@@ -164,12 +156,12 @@ contract KpfResSettleBilateral(int init_version) {
             require(row.slice(0, 60) == lg.slice(0, 33) + z9 + z9 + z9);
             require(row.slice(60, 78) == lg.slice(66, 84));
 
-            // The move, as KpfBiApplyWithdrawBehind counts it: `we` and `wp`
-            // the leg's notional at its entry and at the price stated, rounded
-            // down; `gp` the reserve's side's gain by the price, which moves its
-            // held and its basis alike, and `gq` its whole gain, the fee to t0
-            // with it (whole ticks from the leg's clock, rounded up), which
-            // moves its held alone.
+            // The move, as KpfBiApplyWithdrawBehind counts it. `we` and `wp`
+            // are the leg's notional at its entry and at the price stated,
+            // rounded down. `gp` is the reserve's side's gain by the price,
+            // which moves its held and its basis alike. `gq` is its whole
+            // gain, the fee to t0 with it, for whole ticks from the leg's
+            // clock, rounded up. The fee moves its held alone.
             int we = (size / sc) * e + (size % sc) * (e / sc) + ((size % sc) * (e % sc)) / sc;
             int wp = (size / sc) * e2 + (size % sc) * (e2 / sc) + ((size % sc) * (e2 % sc)) / sc;
             int gp = wp - we;
@@ -192,10 +184,10 @@ contract KpfResSettleBilateral(int init_version) {
                 gq = 0 - gq;
             }
 
-            // It is paid: its side's gain is not below nothing, it is not
-            // called, and it holds what it owes and its floors after it, the
-            // leg's at its new entry (out rounded down, in rounded up; the
-            // fee's bound kept).
+            // It is paid. Its side's gain is not below nothing, it is not
+            // called, and it holds what it owes and its floors after it. The
+            // leg's floor is at its new entry, out rounded down and in
+            // rounded up, with the fee's bound kept.
             require(gq >= 0);
             require(iAt(rm, 130) == 0);
             int fb = iAt(rt, 10);
@@ -204,17 +196,17 @@ contract KpfResSettleBilateral(int init_version) {
             if (fl < 0) { fl = 0; }
             fl = fl + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
             {
-                // A part (docs/DESIGN-PORTS-LIVE.md, 3.3): `cut` units of the
-                // leg (said's 108..116, nothing where none; the apply applied,
-                // so the row said the leg's move and the cut is 1 to n - 1)
-                // leave this reserve too, as KpfBiApplyWithdrawBehind takes
-                // them out of the paying one: their floor out of the floors
-                // (rounded down, with their fee's bound where this reserve
-                // pays the fee), the row's units and gross less them, its
-                // entries less their notional at the new entry (rounded
-                // down), the ledger's gross less them, the basis less that
-                // notional (a long's rounded down, a short's up) and the
-                // bound.
+                // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). Where said's
+                // 108..116 says `cut` units of the leg, nothing where none,
+                // they leave this reserve too, as KpfBiApplyWithdrawBehind
+                // takes them out of the paying one. The mark is applied here,
+                // so the row says the leg's move and the cut is 1 to n - 1.
+                // Their floor leaves the floors, rounded down, with their
+                // fee's bound where this reserve pays the fee. The row's units
+                // and gross lose them, its entries lose their notional at the
+                // new entry, rounded down, and the ledger's gross loses them.
+                // The basis loses that notional and the bound, a long's
+                // rounded down and a short's up.
                 int cut = iAt(said, 108);
                 int wu = (cut / sc) * e2 + (cut % sc) * (e2 / sc) + ((cut % sc) * (e2 % sc)) / sc;
                 int bu = 0;
@@ -245,9 +237,10 @@ contract KpfResSettleBilateral(int init_version) {
             if (s == iAt(said, 0)) { fa = iAt(said, 8); }
             require(iAt(rm, 67) + gq - fa - iAt(rm, 76) - fl >= 0);
 
-            // Written: its held by its whole gain less the fee, its basis by
-            // its gain by the price, the row's entries by the leg's, not below
-            // nothing, its floors; its output holds that more.
+            // Written. Its held grows by its whole gain less the fee, its
+            // basis by its gain by the price, and the row's entries by the
+            // leg's, not below nothing. Its floors are written, and its output
+            // holds that more.
             int ent = iAt(row, 97) + wp - we;
             if (ent < 0) { ent = 0; }
             rw = rw.slice(0, 105 * r) + row.slice(0, 96) + i9(ent) + rw.slice(105 * r + 105, 420);
@@ -256,7 +249,7 @@ contract KpfResSettleBilateral(int init_version) {
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= tx.inputs[k].value + gq - fa);
         } else {
-            // Given back. The reserve written again as it was.
+            // Given back. The reserve is written again unchanged.
             require(tx.outputs[c].scriptPubKey == tx.inputs[k].scriptPubKey);
             require(tx.outputs[c].value >= tx.inputs[k].value);
         }

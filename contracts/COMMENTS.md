@@ -33,10 +33,6 @@ are not rewritten. The committee's 4 (`committee_artifacts::COMMITTEE`) are in `
 were written before these rules and are not rewritten yet. `python tools/check-sil-comments.py
 --all` checks them too.
 
-Open: fifteen scripts have headers longer than rule 5 allows (`KpfBiState`, `KpfBiStateBehind`,
-`KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind`, `KpfBiAnswerCloseBehind`, `KpfBiApplyWithdrawBehind`,
-`KpfResSettleBilateral`, `KpfOfferPlaceBilateral`, `KpfOrderPlace`, `KpfOrderMatch`, `KpfOrderMatchBehind`,
-`KpfResCallPayBilateral`, `KpfResTakeLeg`; the two answers since build STEP; `KpfBiStateLegsBehind` and
-`KpfBiAnswerCloseLegsBehind` since build STEP-LEGS). A comment-only commit moves their rationale to
-`docs/spec/forms.md`. Until then, new header lines in them state the code as it is and link
-the design (the statement layout and the steps: `docs/DESIGN-LAYOUT-W3.md`).
+Every script of `contracts/` holds to rules 1, 3, 5 and 7 and gives no rule 2 warning. A rationale
+that does not fit the header is in the script's page under `docs/spec/scripts/`, in a section
+"What the script is, and its entries", and the header links to it.

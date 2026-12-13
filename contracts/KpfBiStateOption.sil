@@ -29,6 +29,10 @@ contract KpfBiStateOption(int init_version) {
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
+    // The most a statement says. Its 116 bytes and a row for each of six
+    // legs, more than a position of options holds. An end's answer carries
+    // it.
+    int constant SAID_MAX = 788;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
     // The mark of an option position's fixed part.
@@ -169,10 +173,11 @@ contract KpfBiStateOption(int init_version) {
 
         // What is stated. The side, the amount and the leg left out, 8 bytes
         // each, then 92 bytes of a leg's market and a cut, then rows of 112
-        // bytes. The side is 1 or 2. The leg left out is 0 or 1: nothing here
-        // writes the called mark.
+        // bytes, six at the most. The side is 1 or 2. The leg left out is 0
+        // or 1: nothing here writes the called mark.
         require(said.length >= 116);
         require((said.length - 116) % 112 == 0);
+        require(said.length <= SAID_MAX);
         require(said.slice(24, 25) == byte[](0x20));
         require(said.slice(57, 58) == byte[](0x20));
         require(said.slice(90, 91) == byte[](0x08));

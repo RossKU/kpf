@@ -423,6 +423,18 @@ that side's own statement of the same t0 had come back.
 - **The exposure rule.** A step is no entry: no order, no rest, no unit added. W's reserve takes a piece out at the new
   entry, as P2 takes one.
 - **The sort.** A stepped position is a position of one leg or more. `KpfBiOut` takes it like any other (S1: one leg).
+- **A called reserve of the stater** (review IR22-9, a note; it holds). A step behind a reserve is applied with the
+  stater's reserve, which receives L's loss; where that reserve is called the apply gives the position back, and the
+  whole is answered WRONG wherever a step restores. So W, whose reserve is called, neither steps nor liquidates L below
+  its line. The position is still ended: once called, anyone closes the called side's positions at their prices (the
+  loops of the owner, the counterparties and the claimants do), L is paid its due and W no fee. A step is given back
+  for its stater's reserve's own state (called, or short of its floors after it), never for L's; the fee forgone is W's,
+  whose reserve failed.
+- **A price a market, each row by its own leg** (review IR22-1 and IR22-5, the tool). The 183 loop steps and liquidates
+  a position of several markets at one grid time, each leg's market's reading of that time (`position liquidate
+  --prices`), and moves each row against the stater by its own leg's direction: two legs of one market in opposite
+  directions (merged, not yet netted) say two prices, each within g of the other (R12). Its job `exits` states a
+  ticket's execution and a side's own close the same way.
 
 ### 2.5 Security, in numbers
 
@@ -464,8 +476,13 @@ each of these books but the first):
   deepest lie.
 - Where the whole is allowed (3.92 KAS on the 183 form, 7.36 behind a reserve), a shallow lie may take the whole. Its
   gain is the lie on all units and the whole's fee: on 3.5 KAS at a lie of 0.08, 0.044 KAS against a bond of 0.2.
-- A shade within the tolerance cannot be disputed: B at 9.4227 against a truth of 9.47, A at 4.96 % of notional. It
-  gains 0.19 KAS on 100 KAS of notional (break-even 0.087). The line's minus g is there for that.
+- *Corrected after review IR22-8 (this sentence predated the price band, IR13-11):* a shade in the stater's favour is
+  answered RIGHT only within the committee's spread (10 basis points at testnet, 12 at the most a citation carries) of
+  the band's narrow end, not within the tolerance: B at 9.4227 against a truth of 9.47, 50 basis points in B's favour,
+  is answered WRONG and loses its bond. The shade a stepper keeps is the spread, and the members' disagreement where a
+  price is proved neither way (a dispute of it lapses: no gain, the step undone, the stater's time written). The line at
+  the maintenance less g is then wider than a shade needs, which errs toward L. The arithmetic of 2.1 and the scripts do
+  not move.
 
 **The next false close after a step** (IR19's measure; c, P183 at 9.40):
 
@@ -657,6 +674,8 @@ of 4.2 is held to it.
     nothing until the side's loop places it again.
   - Where a position holds two legs of one identity (two of one market and direction, merged), either may be shown.
     A close is the same either way. A part cuts the leg shown to the keep. The tool nets such legs first (decision 5).
+  - A side keeps one ticket a leg identity, a market and direction: on a position of several markets, one on each
+    market's leg at that market's levels ("As built, a ticket a market", at the end).
 - **The ticket survives a part.** Its `h` binds nothing that a part, a mark or the counterparty changes (4.2).
   - The statement that executes a part spends the note and writes it again under the id: same script, same state,
     same value, as an exit's does since IR14.
@@ -1460,7 +1479,7 @@ side's own operations end it.**
 4. **Everything else copies the 18 bytes.** That is the nets, additions, hand-overs, offered sides taken, statements
    (their bound positions, their `outs`, voids, applies, give-backs) and `KpfResTakeLeg`, which is shown the moving part
    the match writes.
-5. **The sort** (`KpfBiOut`, not built) will copy too. R takes X's birth (and time) from P and Y's from Q; Q', where
+5. **The sort** (`KpfBiOut`, built since: `docs/DESIGN-SORT-LIVE.md`, "As built, S1") copies too. R takes X's birth (and time) from P and Y's from Q; Q', where
    `u < n_Q`, keeps Q's births. R and Q' are then twins by descent for Y. Y's ticket executes on both, which is what Y
    wants: a stop closes all of Y's exposure that came from Q. That is allowed because both came from one position
    Y had. IR14-2 was about twins not by descent.
@@ -1619,9 +1638,9 @@ principle on this page: as built, they end at anything that changes those bytes.
   untouched. It decides which order rests; the stamp (E) stays the later landing of the two orders' own outputs. A
   rest now carries two things: its order's first landing and its side's birth as its seed. Two fills of one order carry
   one `first` and have two births of that side, the second of the first (`birth_two_fills_of_one_order`).
-- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, not built) copies, as rule 5 says: R takes X's 9
-  bytes from P and Y's from Q; Q', where `u < n_Q`, takes Q's 18. Its build adds these to 12.2's list of what R and Q'
-  write, and to its tests a byte off of each, refused. X's and Y's tickets then follow R; Y's of Q follow both R and Q'
+- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, built: "As built, S1") copies, as rule 5 says: R takes
+  X's 9 bytes from P and Y's from Q; Q', where `u < n_Q`, takes Q's 18. Its build added these to 12.2's list of what R
+  and Q' write, and to its tests a byte off of each, refused (`sort_engine.rs`, `out_writes_and_copies`). X's and Y's tickets then follow R; Y's of Q follow both R and Q'
   (twins by descent).
 
 ### Bytes and stacks (m)
@@ -2040,6 +2059,16 @@ Found in the build, each closed in the paper first and then in the scripts:
   coarse leg): the same stuck position. The refusal tests n - 1 units of the shown leg.
 - **A step's entry below a payment** (a small book's fee and W's small margin on the cut) could not be written. The fee
   goes into W's margin there.
+- **A scale or a cut said past 64 bits** (review IR24-1, 11 December 2026, found after the build): the state scripts
+  read the scale said and the cut of a step, held to the leg only by row k's answer, and the end computes the piece at
+  `u - 1` beside the one at `u`. A scale of 10^18 and a cut of 10^18 were taken; the piece at `u - 1` passed 64 bits, so
+  that the end was answered by neither verdict and its dispute lapsed, and the model's judge panicked on it. Now
+  `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` hold the scale said to 1 to `SCALE_MAX` and the cut to
+  above nothing wherever a piece is read (`KpfBiState` 4,068 bytes, `KpfBiStateBehind` 4,546, `KpfBiStateLegsBehind`
+  4,789; the deepest stacks as before); a statement whose forged row passes 64 bits in an end is answered WRONG at that
+  row, which the model names and the loop answers (`docs/DESIGN-LEG-OUT.md`, "The corrections of review IR24"), where
+  the trace is the position's; of a trace whose last row is not, the ends read no number and point 0 is WRONG ("The
+  corrections of review IR25" there).
 
 Open, low:
 
@@ -2694,4 +2723,203 @@ the new loop test among them). The two binaries the merge touched run alone as
    `KpfBiApplyWithdrawBehind`): its comments describe `main`'s code. By `tools/check-sil-comments.py`'s rules, 25 of the
    merged tree's 67 scripts break one (`main` 21, of 66). Recommended: one comment-only commit next, as build L's
    decision 4 asks, so that the manifests move once.
+
+   *As built* (10 December 2026): done, in one comment-only commit over `contracts/*.sil`. By the checker's rules (run
+   through a port of them), 25 of the 67 scripts broke one before (94 breaks and 167 warnings in all: fourteen headers
+   over 34 lines, lines over 80 columns, review ids in comments, semicolons and nested parentheses) and none breaks one
+   after (0 and 0). The comments of 37 scripts changed: the 25, and 12 more that only had warnings. The fourteen long
+   headers (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`, `KpfBiApplyWithdrawBehind`, `KpfBiAnswerWithdraw`,
+   `KpfBiAnswerWithdrawBehind`, `KpfBiMerge`, `KpfOrderMatch`, `KpfOrderMatchBehind`, `KpfOrderPlace`,
+   `KpfOfferPlaceBilateral`, `KpfResCallPayBilateral`, `KpfResSettleBilateral`, `KpfResTakeLeg`) are now at most 33
+   lines and link to a section "What the script is, and its entries" of the script's page under `docs/spec/scripts/`
+   (thirteen pages, four of them new: `KpfBiApplyWithdrawBehind`, `KpfBiAnswerWithdrawBehind`, `KpfOfferPlaceBilateral`
+   and `KpfResSettleBilateral`). A comment that cited a review id now says the rule and points at the design by file
+   and section number. No code line changed: the code lines of every script are those of the merge, and no artifact
+   file moved, so the compiled bytes are the same. Only sums moved: 37 `source_sha256` entries (2 in
+   `contracts/artifacts/manifest.json`, 10 in `bilateral/manifest.json`, 25 in `either/manifest.json`), in the three
+   `SHA256SUMS` the lines of those 37 sources and of the three manifests, and the three manifest digests pinned in
+   `crates/kpf-protocol/tests/either_engine.rs`. `kpf-artifacts check` prints "pinned artifacts match a fresh compile".
+   Of the tests, the two that read these digests, `either_engine` (29 passed, with its three manifest digests moved) and
+   `thin_model` (5 passed), ran green on the new sums; the rest of `kpf-protocol` reads the compiled bytes, which did
+   not move.
 3. **`main`'s test files are not adapted.** Recommended: accept; each case has a counterpart above.
+
+## As built, a ticket a market (IR22-1's remainder, 10 December 2026)
+
+Review IR22's first decision (`docs/audit/REVIEW-IR22-cross-feature.md`, IR22-1 and "Decisions taken beyond the
+founder's", 1) kept the loop's merge job to one market: the 183 loop liquidated and stepped a position of several
+markets, but its job `exits` kept a side's ticket on leg 1 at that leg's market's levels, so a merge of two markets left
+the second market's leg with no stop where each position had one. The founder took the recommendation: lift it once the
+loop keeps a ticket a market. This section holds over 4.1's tool notes, `DESIGN-EXIT-ONE.md` 2.9 and
+`DESIGN-SORT-LIVE.md`'s "one market" where they differ.
+
+### The question, and the answer: the scripts already hold it
+
+A ticket a market needs three things of the scripts, and 4.1 to 4.3 built all three:
+
+- **A ticket bound to leg k, not to leg 1.** Its `h` binds the side's own birth and leg k's identity (market, committee,
+  scale, limit and direction: `legK[0..84]` and `legK[93..102]`), not k. `xn` names k and shows the chain before leg k
+  and leg k, which open row k's chain (`KpfBiState.sil`, the ticket's branch).
+- **Levels at leg k's market.** The trigger reads row k's price (`said[116 + 112 (k - 1)]`), so a ticket of market 2's
+  leg fires on market 2's price (3.2), and its part cuts leg k (3.1, 3.3; on the 183 form a part of any leg is built).
+- **Several tickets of one side.** A ticket is an offer note of tag 31; nothing on chain counts a side's notes, and an
+  execution spends the position and its own note alone. Another key's part through one writes no time of the side and
+  carries the birth, so the side's other tickets stand through it; a close ends the position and so every ticket on it.
+
+So it is built in the tool alone. No script, artifact, pin or compiled byte moves; stacks and masses are as before.
+
+*Build OUT* (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built") answers the limit below: a withdrawal that names leg
+k takes it out whole, and on a position of several legs a level that keeps nothing, and the time, take the ticket's leg
+out; a close through a ticket is of a position of one leg alone (behind a reserve, also with both sides behind or five or
+six legs). The next two paragraphs and decision 2 stand for a library written before it.
+
+**What a ticket of one market does on a position of several.** A level that keeps units parts that market's leg alone,
+down to its keep, at that market's price. A level that keeps nothing is the side's close, and a close is of the whole
+position: every leg of every market. No statement closes one leg (`KpfBiAnswerClose` holds the leg named to the one
+leg or every leg; `KpfStmtAnswerRow` holds a cut below the leg's size). Before a merge the stop of market 1 closed the
+position of market 1; after it, the stop of market 1 would close the merged position, market 2's leg with it. The loop
+therefore makes no such merge on its own (the second guard below, decision 2): a merge across markets is the loop's only
+where every stop and take on both inputs keeps units. A merge by hand (`position merge`) is the user's own, and the
+tool says on such a ticket what it closes ("closes the whole, every leg of every market").
+
+**A part cannot take a leg to nothing.** Asked whether a level that keeps nothing could be turned into a part of leg k
+that keeps 0 units, so that only that market's leg closes: not at the scripts. `KpfStmtAnswerRow` answers a cut WRONG
+unless it is above nothing and below the leg's size (its second chain carries the leg on with its size less the cut);
+`KpfBiState`'s ticket branch asks a part's keep above nothing (`require(kp > 0)`); and `KpfBiAnswerWithdraw` answers a
+withdrawal that leaves a leg out WRONG (only a liquidation names a leg). Taking a leg out through a part would change
+those three, their forms behind a reserve and the applies that write the count of legs: a protocol change, not made
+here (decision 2).
+
+### What was built (`exit_cmds.rs`, `bwatch.rs`, `bilateral_cmds.rs`)
+
+- **The levels a market, as kept since 2.9.** `position exit --position P --side a|b --stop X --take Y [--stop-keep N]
+  [--take-keep N] (--leg K | --market MARKET) --dir DIR` places the ticket on that leg and keeps the levels in
+  `DIR/exits.json`, one stop and one take-profit a market and direction. `--market` (new) names the first leg of that
+  market by its file or its id in hex; `--leg` is 1 where neither is said. A market with no levels kept gets no ticket
+  (its position had none either). That is how the user gives levels a market, and the default: none.
+- **One ticket a position side and market.** A ticket's place is a leg identity (`exit_cmds::ticket_legs`: the first leg
+  of each identity a ticket binds; a position of one market and direction has one, a merge of two markets two). A
+  second ticket of the same leg is refused ("one ticket a position side and market"); a live ticket of another market's
+  leg stands beside it, untouched and said. `--replace` replaces the side's ticket of that leg (and the dead ones);
+  `--cancel --leg K | --market MARKET` cancels that leg's ticket (and the dead ones) and takes that market's levels off;
+  `--cancel` with neither cancels them all and takes off the levels of every market and direction the side holds there
+  (of one market, its net direction's, as built).
+- **The job `exits`, a ticket a market.** For each position side of the loop's keys, each leg identity gets a ticket at
+  its market's levels, on its first leg, its keeps held to that leg's units (a level whose keep is at or above them is
+  left out, the other standing). The cover of review IR21-4 is of a position, side, key and leg identity: a side's
+  tickets of two markets' legs cover one each, and a ticket that fits twins by descent still covers one. Renewals in a
+  row are counted a leg on a position of several markets. A ticket executes on its own leg at its own market's reading
+  of one grid time, every other leg at its market's reading of that time (`readings_at`, as IR22-1 built it).
+- **A part leaves the side's other tickets standing.** The job spent every ticket of a position a statement of its round
+  took (a side held one ticket a position, so it was the executed one). It spends them now only where the statement is a
+  close; a part through one market's ticket leaves the other's standing, as 4.1's principle wants. One statement a
+  position a round: where two markets' levels fire at one grid time, one is stated and the other waits a round, or ends
+  with the close.
+- **After a merge, the tickets again a market.** A merge keeps, a side, the birth and time of the input whose time is
+  later (the first's on a tie), and raises the time where the side signs ("As built, build BIRTH", rule 3): that input's
+  tickets stand on their legs of the merged position, the other input's end. The next round of the job spends the dead
+  ones and places one on each market's leg left with none, at that market's levels, in one `replace` (three in and three
+  out at the most). As built it saw the side covered by the ticket that stood, on one market's leg, and placed none on
+  the other's: that is the gap IR22-1's decision named.
+- **The merge job across markets.** `Housekeeping::one_market` and its test of both positions' legs are gone: the loop
+  merges positions of any markets, by default and where `merge` is named. Two guards are left. The first, of any
+  markets (`bwatch::merge_keeps`, `Housekeeping::keep`): no merge is made that would end a live ticket of a key the loop holds
+  that the job `exits` would not place again; the pass computes the merged position (`Bilateral::merge`, as for
+  `--bond-max`) and checks each such ticket on it, and says the pair it leaves once a ticket. That is a ticket placed
+  without `--dir` (no levels of its leg's market and direction kept), one that carries a time (the loop writes none), or
+  any where the job `exits` is off. Such a merge would leave its leg with no stop: the one case the restriction still
+  had a reason for, now for that case alone, of one market as of several. A merge that keeps the ticket (its input the
+  later) is made. The net still takes such a position: it copies the births and times, and a ticket stands on the leg it
+  binds. Token positions stay out of the loop (T1).
+- **The second guard: no merge across markets that would change what a stop does** (`bwatch::merge_wholes`,
+  `Housekeeping::whole`). A position on which a stop or a take closes the whole position is not merged with one that
+  adds a market to it. Such a stop or take is a live ticket in the folder, of the watched keys or the counterparty's,
+  with a level that keeps nothing or a time; or the folder's levels (`exits.json`) of a market and direction a watched
+  side holds there whose stop or take keeps nothing (the loop would place it on the merged position). Merged, it would
+  close the added market's legs too, which it was never set for: the loop does not change what a stop does on its own.
+  Within one market, and where the other input adds no market, the merge is made as before. Said once a pair and why.
+  Build OUT lifts this guard for the positions of a library that holds the leg out (`bwatch::lib_takes_out`;
+  `docs/DESIGN-LEG-OUT.md`, "As built"): there such a stop takes its own market's leg out whoever merges. It stays for a
+  library written before.
+
+### Security and economics
+
+- **No new trust.** Each ticket is a ticket of 4.1 and 4.2, executed by anyone at row k's price and judged at row k's
+  point by leg k's market's note; the other rows of the statement are judged by their own notes (3.5).
+- **A stop on a position of several markets waits for every market's reading of its grid time.** A statement states
+  every row, so an Executor needs each market's price of one time. A market whose members fall silent holds every stop
+  of the merged position, as it holds its liquidation (IR22-1 as built). Unmerged, it held its own position's alone.
+  Positions of one counterparty and several markets carry that tie: their margins are pooled (principle 8).
+- **Costs.** A ticket more a market: 1 KAS of the user's own coins in it (back at a cancel), 40,000 grams of a block's
+  storage mass, and its share of the transaction that places it: 0.0834 KAS a placement of one, 0.0434 a `replace` of
+  one into one (m, `DESIGN-EXIT-ONE.md` IR14-5), several a transaction. A merge of two markets costs the side what a
+  merge of one market does: the earlier input's tickets ended and placed again on their legs, in one `replace`. An
+  execution through a market's ticket pays its fee as any.
+- **The counterparty's tickets.** A merge by nobody's signature ends those of its earlier input too, and its own loop
+  places them again a market at its levels. A counterparty whose loop is older than this build places none where the
+  ticket that stood covers its side: its other market's leg has a stop again only by its hand (testnet only).
+
+### Tests
+
+`crates/kpf-cli/tests/auditIR22_cli.rs`:
+
+- `ir22_1_a_merge_across_markets_keeps_a_stop_a_market`: A long 10 of market 1 and long 5 of market 2 against B, A's
+  stops kept a market, each a part of its own leg (9.6 keeping 4 of 10, 9 keeping 2 of 5), a ticket on each position.
+  A's loop with its default jobs merges them across markets; the ticket of the input whose time is later stands on its
+  market's leg of the merged position, and over it the job `exits` spends the other, dead, and places one on its
+  market's leg at that market's stop, in one transaction. Market 1 at 9.8 and market 2 at 8.9: market 2's stop parts its
+  leg at 8.9 (kind 2) and market 1's stands; market 1 at 9.5 and market 2 at 10: market 1's parts its leg at 9.5.
+- `ir22_1_a_stop_that_keeps_nothing_holds_a_merge_across_markets`: A's stop of market 1 keeps nothing (its ticket, and
+  its levels kept), market 2's keeps 2 of 5: no merge across markets, said (it would close market 2's leg too); with the
+  ticket gone and the levels kept, still none; two positions of market 1 with that stop: merged; A's levels all keeping
+  units but B's ticket on market 2's position keeping nothing: none; without B's ticket: merged.
+- `ir22_1_a_part_on_one_markets_leg_of_a_merged_position`: on a merged position, a stop of market 1's leg and a
+  take-profit at 10.5 keeping 2 of market 2's 5 units, placed by hand a market (`--market`). Market 2 at 10.6: the loop
+  parts market 2's leg through its ticket down to 2 (kind 2, `said`'s k market 2's leg and its cut 3 units), by its own
+  key of no side, and market 1's ticket stands.
+- `ir22_1_tickets_a_market_by_hand_and_the_merges_guard`: a second ticket of one market's leg refused, a market not
+  held and `--leg` with `--market` refused, `--replace` and `--cancel --market` of market 2's ticket alone (its levels
+  off, market 1's kept); two positions of two markets, a ticket on each placed without `--dir` (parts that keep units):
+  the merge, which would end one of them, not made, said; with both markets' levels kept: merged.
+
+`crates/kpf-cli/tests/merge_default_cli.rs`: `the_loop_merges_across_markets` (in place of
+`the_loop_merges_one_market_alone`: merged by default and where named; by hand, as before), and the help's line.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test merge_default_cli`. The whole of `kpf-cli`, two threads, no
+failing fast: 311 passed, 0 failed (its library's 80 and 52 binaries' 231). No script or `kpf-protocol` source moved,
+so `kpf-protocol` and `kpf-artifacts check` were not run again.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+1. **Built in the tool alone.** The scripts bind a ticket to leg k's identity and read row k (4.1, 4.2); nothing counts
+   a side's tickets. Recommended: as built, no script change.
+2. **The loop makes no merge across markets where a stop or a take keeps nothing** (on either input: a ticket of the
+   participant's or of the counterparty's in the folder, or the participant's levels kept). A close is of the whole
+   position and no statement closes one leg, so merged, such a stop would close the other market's legs too: the loop
+   would change on its own what a stop does. A part cannot take a leg to nothing at the scripts (above), so the stop is
+   not turned into a part of its own leg; that would be a protocol change of `KpfStmtAnswerRow`, `KpfBiState`,
+   `KpfBiAnswerWithdraw`, their forms behind a reserve and their applies, not proposed now. In practice the loop merges
+   across markets where the participant's levels keep units (a stop of one market is then a part of its own leg), or
+   where none are set; within one market it merges as before. Recommended: as built (the coordinator's direction of 10
+   December 2026; the first build of this section let the merge widen such a stop, and said so on the ticket).
+
+   *As built, build OUT* (`docs/DESIGN-LEG-OUT.md`, "As built"): lifted for the positions of a library that holds the
+   leg out, where such a stop takes its own market's leg out whoever merges; kept for a library written before.
+3. **One ticket a leg identity.** A market's legs share one identity in practice (the market's committee, scale and
+   limit); two legs of one market in opposite directions each take their direction's levels. Recommended: as built.
+4. **The merge's one guard, of any markets.** No merge is made that would end a ticket of the loop's keys that the loop
+   would not place again (a ticket placed without `--dir`, one with a time, the job `exits` off); a merge that keeps it
+   (its input the later) is. Within one market such merges were made before, and lost that stop. Recommended: as
+   built; a delegate's merge, asked by name, is not held by it (a delegate places no ticket, as before).
+5. **`--cancel` with no leg takes off the levels of every market and direction the side holds on that position** (of
+   one market, its net direction's alone, as built). Recommended: as built: otherwise the loop places the cancelled
+   tickets again.
+6. **A part through one ticket leaves the side's other tickets on the position standing** (the job spent them with the
+   position). Recommended: as built: 4.1's principle, a ticket follows its position through parts.
+7. **One statement a position a round.** Two markets' levels firing at one grid time: one is stated, the other the next
+   round where the position stands. Recommended: as built.
+8. **The counterparty's tickets count for the second guard, where the folder holds them.** The loop's merge by nobody's
+   signature would change the counterparty's stop as much as its own participant's; it sees the counterparty's tickets
+   the folder holds (synced from the chain), not its levels. Recommended: as built; the counterparty's own loop holds its
+   own merges by its levels.

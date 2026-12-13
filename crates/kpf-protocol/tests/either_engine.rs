@@ -982,8 +982,14 @@ fn sizes_and_masses() {
     // Build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", merged with BAND: KpfBiStateLegsBehind 4,421 to 4,577 (the
     // step of several legs), KpfBiAnswerCloseLegsBehind 3,539 to 5,204 (the legs shown, the whole's refusal),
     // KpfBiMergeBehind 3,091 to 3,899 and KpfBiMergeHoldingFeeBehind 3,174 to 4,104 (each position shown whole; no two legs
-    // of one market and one direction; with both sides behind, both sign).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_577), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
+    // of one market and one direction; with both sides behind, both sign). Build OUT, docs/DESIGN-LEG-OUT.md:
+    // KpfBiStateLegsBehind 4,577 to 4,767, KpfBiAnswerWithdrawBehind 4,322 to 4,512, KpfBiApplyWithdrawLegsBehind 13,694
+    // to 14,048 (a leg out); the corrections of review IR23: KpfBiStateLegsBehind 4,767 to 4,773 (the named leg one of the
+    // n), KpfBiApplyWithdrawLegsBehind 14,048 to 14,088 (a row that keeps a unit keeps its head; an emptied row's entries
+    // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
+    // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
+    // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_559), ("KpfBiAnswerCloseBehind", 3_823), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_802), ("KpfBiAnswerCloseLegsBehind", 5_193), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_535), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 14_088)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1043,13 +1049,14 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 78, "56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\")");
-    assert_eq!(&names[56..61], kpf_protocol::token_artifacts::TOKEN, "the five after the 56");
-    assert_eq!(&names[61..64], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
-    assert_eq!(&names[64..66], kpf_protocol::token_artifacts::TOKEN_WITHDRAW, "the two after them");
-    assert_eq!(&names[66..67], kpf_protocol::token_artifacts::TOKEN_HAND, "the hand-over after them");
-    assert_eq!(&names[67..74], kpf_protocol::option_artifacts::OPTION, "the seven of options after them");
-    assert_eq!(&names[74..], kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 last");
+    assert_eq!(names.len(), 79, "56, the sort's out (docs/DESIGN-SORT-LIVE.md, \"As built, S1\", of the review line joined), the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\")");
+    assert_eq!(names[28], "KpfBiOut", "the sort's out, the 29th (docs/DESIGN-SORT-LIVE.md, \"As built, S1\")");
+    assert_eq!(&names[57..62], kpf_protocol::token_artifacts::TOKEN, "the five after the 57");
+    assert_eq!(&names[62..65], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
+    assert_eq!(&names[65..67], kpf_protocol::token_artifacts::TOKEN_WITHDRAW, "the two after them");
+    assert_eq!(&names[67..68], kpf_protocol::token_artifacts::TOKEN_HAND, "the hand-over after them");
+    assert_eq!(&names[68..75], kpf_protocol::option_artifacts::OPTION, "the seven of options after them");
+    assert_eq!(&names[75..], kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 last");
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1060,7 +1067,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 88, "the change, 78 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 89, "the change, 79 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
@@ -1071,7 +1078,14 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     // A library of the 74 written before O2 is read; it merges no position of options. Some of the four and not all, or
     // the four without the seven: refused.
     let o2 = |n: &&str| kpf_protocol::option_artifacts::OPTION_LEGS.contains(n);
-    let b74: Vec<&str> = names.iter().copied().filter(|n| !o2(n)).collect();
+    // (The libraries of main before the review line was joined hold no sort's out: 78 is the 79 without it.)
+    let b78: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::bilateral_artifacts::OUT.contains(n)).collect();
+    assert_eq!(b78.len(), 78);
+    let (_, g78) = lib_pins(&b78, 28, 11);
+    assert!(tb::bilateral_lib_check(&g78).is_ok(), "a library of 78 is read");
+    let made78 = tb::bilateral_lib_scripts(&g78, 0);
+    assert!(tb::lib_has_option_legs(&made78) && !tb::lib_has_out(&made78));
+    let b74: Vec<&str> = names.iter().copied().filter(|n| !o2(n) && !kpf_protocol::bilateral_artifacts::OUT.contains(n)).collect();
     assert_eq!(b74.len(), 74);
     let (_, g74) = lib_pins(&b74, 28, 11);
     assert!(tb::bilateral_lib_check(&g74).is_ok(), "a library of 74 is read");
@@ -1085,7 +1099,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert!(tb::bilateral_lib_check(&g71).is_err(), "a library with the four and not the seven is refused");
     // A library of the 67 written before O1 is read; it holds no option position. Some of the seven and not all, or the
     // seven without the eleven of token collateral: refused.
-    let b67: Vec<&str> = names.iter().copied().filter(|n| !option(n)).collect();
+    let b67: Vec<&str> = names.iter().copied().filter(|n| !option(n) && !kpf_protocol::bilateral_artifacts::OUT.contains(n)).collect();
     assert_eq!(b67.len(), 67);
     let (_, g67) = lib_pins(&b67, 28, 11);
     assert!(tb::bilateral_lib_check(&g67).is_ok(), "a library of 67 is read");
@@ -1100,7 +1114,8 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     // A library of the 54 written before the companion (one book a market's, without the companion nor the apply of
     // several legs, which came after it) is read; it marks one side behind alone, of one leg.
     let legs = |n: &&str| kpf_protocol::either_artifacts::LEGS_BEHIND.contains(n);
-    let b54: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n) && !legs(n) && !token(n)).collect();
+    let out = |n: &&str| kpf_protocol::bilateral_artifacts::OUT.contains(n);
+    let b54: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n) && !legs(n) && !out(n) && !token(n)).collect();
     assert_eq!(b54.len(), 54);
     let (_, g54) = lib_pins(&b54, 28, 11);
     assert!(tb::bilateral_lib_check(&g54).is_ok(), "a library of 54 is read");
@@ -1108,31 +1123,41 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert!(!tb::lib_has_settle(&made54) && tb::lib_has_either(&made54) && !tb::lib_has_legs(&made54));
     // A library of the 55 written before build LEGS (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS") is read; it marks a
     // position of one leg alone.
-    let b55: Vec<&str> = names.iter().copied().filter(|n| !legs(n) && !token(n)).collect();
+    let b55: Vec<&str> = names.iter().copied().filter(|n| !legs(n) && !out(n) && !token(n)).collect();
     assert_eq!(b55.len(), 55);
     let (_, g55) = lib_pins(&b55, 28, 11);
     assert!(tb::bilateral_lib_check(&g55).is_ok(), "a library of 55 is read");
     let made55 = tb::bilateral_lib_scripts(&g55, 0);
     assert!(tb::lib_has_settle(&made55) && tb::lib_has_either(&made55) && !tb::lib_has_legs(&made55));
-    // A library of the 56 written before token collateral (T1) is read; no position in it takes a token leg.
-    let b56: Vec<&str> = names.iter().copied().filter(|n| !token(n)).collect();
+    // A library of the 56 written before the sort's out (docs/DESIGN-SORT-LIVE.md, "As built, S1") and token collateral
+    // is read; it re-pairs no position and takes no token leg.
+    let b56: Vec<&str> = names.iter().copied().filter(|n| !out(n) && !token(n)).collect();
     assert_eq!(b56.len(), 56);
     let (_, g56) = lib_pins(&b56, 28, 11);
     assert!(tb::bilateral_lib_check(&g56).is_ok(), "a library of 56 is read");
     let made56 = tb::bilateral_lib_scripts(&g56, 0);
-    assert!(tb::lib_has_legs(&made56) && !tb::lib_has_token(&made56));
-    // A library of the 61 written before T2 is read; no position of the 249 form in it takes a token leg.
+    assert!(tb::lib_has_legs(&made56) && !tb::lib_has_out(&made56) && !tb::lib_has_token(&made56) && tb::lib_has_out(&made));
+    // A library of the 57 written before token collateral (T1) on the review line, the sort's out its last name of the
+    // nineteen, is read; no position in it takes a token leg.
+    let b57: Vec<&str> = names.iter().copied().filter(|n| !token(n) && !option(n)).collect();
+    assert_eq!(b57.len(), 57);
+    let (_, g57) = lib_pins(&b57, 28, 11);
+    assert!(tb::bilateral_lib_check(&g57).is_ok(), "a library of 57 is read");
+    let made57 = tb::bilateral_lib_scripts(&g57, 0);
+    assert!(tb::lib_has_out(&made57) && !tb::lib_has_token(&made57));
+    // A library of the 61 written before T2, without the sort's out (step T1 as built before the two lines met), is
+    // read; no position of the 249 form in it takes a token leg, and it re-pairs no position.
     let hand = |n: &&str| kpf_protocol::token_artifacts::TOKEN_HAND.contains(n) || option(n);
     let withdraw = |n: &&str| kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n) || hand(n);
     let behind = |n: &&str| kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || withdraw(n);
-    let b61: Vec<&str> = names.iter().copied().filter(|n| !behind(n)).collect();
+    let b61: Vec<&str> = names.iter().copied().filter(|n| !behind(n) && !out(n)).collect();
     assert_eq!(b61.len(), 61);
     let (_, g61) = lib_pins(&b61, 28, 11);
     assert!(tb::bilateral_lib_check(&g61).is_ok(), "a library of 61 is read");
     let made61 = tb::bilateral_lib_scripts(&g61, 0);
-    assert!(tb::lib_has_token(&made61) && !tb::lib_has_token_behind(&made61) && !tb::lib_has_token_withdraw(&made61));
+    assert!(tb::lib_has_token(&made61) && !tb::lib_has_out(&made61) && !tb::lib_has_token_behind(&made61) && !tb::lib_has_token_withdraw(&made61));
     // A library of the 64 written before T3 is read; no token position in it is withdrawn from.
-    let b64: Vec<&str> = names.iter().copied().filter(|n| !withdraw(n)).collect();
+    let b64: Vec<&str> = names.iter().copied().filter(|n| !withdraw(n) && !out(n)).collect();
     assert_eq!(b64.len(), 64);
     let (_, g64) = lib_pins(&b64, 28, 11);
     assert!(tb::bilateral_lib_check(&g64).is_ok(), "a library of 64 is read");
@@ -1146,7 +1171,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (_, g63w) = lib_pins(&b63w, 28, 11);
     assert!(tb::bilateral_lib_check(&g63w).is_err(), "a library with the two and not the three is refused");
     // A library of the 66 written before the hand-over of the 249 form is read; the hand-over without the two refused.
-    let b66: Vec<&str> = names.iter().copied().filter(|n| !hand(n)).collect();
+    let b66: Vec<&str> = names.iter().copied().filter(|n| !hand(n) && !out(n)).collect();
     assert_eq!(b66.len(), 66);
     let (_, g66) = lib_pins(&b66, 28, 11);
     assert!(tb::bilateral_lib_check(&g66).is_ok(), "a library of 66 is read");
@@ -1165,13 +1190,13 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let b59: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::token_artifacts::TOKEN.contains(n) && !withdraw(n)).collect();
     let (_, g59) = lib_pins(&b59, 28, 11);
     assert!(tb::bilateral_lib_check(&g59).is_err(), "a library with the three and none of the five is refused");
-    // The tool's least copy: (67 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 6.84 KAS, 7 KAS a copy (6.76 for the 66 before the
-    // hand-over, 6.58 for the 64 before T3,
-    // 6.31 for the 61 before T2;
-    // 5.87 and 6 KAS for the 56 before token collateral; 5.78 for the 55 before build LEGS; 7 for the 60 of three books;
-    // 13 KAS for the 124).
+    // The tool's least copy: (79 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.91 KAS, 8 KAS a copy (7.82 for the 78 before the
+    // review line was joined, 7.47 for the 74 before O2; 6.84 and 7 KAS for the 67 before O1, 6.76 for the 66 before the
+    // hand-over, 6.58 for the 64 before T3, 6.31 for the 61 before T2; on the review line 6.40 for its 62 and 5.96 and 6
+    // KAS for its 57; 5.87 and 6 KAS for the 56 before token collateral; 5.78 for the 55 before build LEGS; 7 for the 60
+    // of three books; 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 8 * KAS as u64, "(78 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.82 KAS: 8 KAS a copy (7.47 for the 74 before O2)");
+    assert_eq!(least, 8 * KAS as u64, "(79 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.91 KAS: 8 KAS a copy (7.82 for the 78 before the review line was joined, 7.47 for the 74 before O2)");
     let ((_, _, _, size, storage, _), _) = lib_pins(&names, 28, 8);
     println!("at the least copy, 8 KAS: {size} bytes, storage mass {storage} of 500,000");
     assert_eq!((size, storage), LIB_GENESIS_AT_LEAST);
@@ -1269,8 +1294,16 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfBiAnswerPriceHoldingFeeBehind judge the note's band, and hold KpfPriceCite's address), merged with LEGS: it was
 // e7759c1b (0cb74d4e of BAND alone).
 // Build STEP-LEGS (KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind, KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind),
-// merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone).)
-const EITHER_MANIFEST: &str = "86d10bdff31a2e7c4d0a452c6230a1e897dd5aa95873f8be0ba0d119ac20aa59";
+// merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone). The comment-only commit over the 25 scripts of the
+// family (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests: it was 86d10bdf.
+// Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind and
+// KpfBiApplyWithdrawLegsBehind): it was eff5efab. The corrections of review IR23 (KpfBiStateLegsBehind,
+// KpfBiApplyWithdrawLegsBehind): it was 5e0b26d9. The corrections of review IR24 (KpfBiStateBehind and
+// KpfBiStateLegsBehind hold the scale said and the cut): it was e95579b7. The corrections of review IR25
+// (KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind and KpfBiAnswerCloseLegsBehind read no number of a trace not the
+// position's): it was f9658491. The corrections of review IR26 (KpfBiStateBehind and KpfBiStateLegsBehind hold what is
+// said to six rows; KpfBiAnswerCloseLegsBehind holds the count before its legs): it was eb9cab1e.)
+const EITHER_MANIFEST: &str = "21daeac9c4045b5fc4bd224da8961dfcae55b922fdcdbe8e4a382931c26e163d";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1303,13 +1336,29 @@ const EITHER_MANIFEST: &str = "86d10bdff31a2e7c4d0a452c6230a1e897dd5aa95873f8be0
 // Build STEP-LEGS (KpfBiAnswerClose among the first 93; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two
 // merges of the 249 form), merged with BAND, moves the first 93 (78651a13; 4d5bcd8d of STEP-LEGS alone), all 119
 // (c5408b98; 6b78a89a), the genesis (3fe99125; 5a810075) and the registry (d63f66ea; 9e17c1e8); size and storage mass do
-// not.)
-const LIB_94: &str = "0030c9449d0206d53e1e91799635b5ec69e2ba8c34a544ef954004b18bded97b";
-const LIB_124: &str = "c4c21f20a278e6eaf33c7ef41d01a3100d4f0a4a05b57fdc8cb49cf6c212bdd4";
-const LIB_GENESIS_BEFORE: &str = "3f0c4a66334f02d4d1ecf66e359c72168a782b07b101df0f2c5671636d8f4806";
+// not.
+// Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiState and KpfBiAnswerWithdraw among the first 93;
+// KpfBiStateLegsBehind and KpfBiAnswerWithdrawBehind of the 249 form; the apply of several legs is not of this list)
+// moves the first 93 (0030c944), all 119 (c4c21f20), the genesis (3f0c4a66) and the registry (3c9d3383); size and storage
+// mass do not.
+// The corrections of review IR23 (KpfBiState and KpfBiAnswerWithdraw among the first 93; KpfBiStateLegsBehind) move the
+// first 93 (bc15b266), all 119 (506fd544), the genesis (105db318) and the registry (3b433cca); size and storage mass do
+// not.
+// The corrections of review IR24 (KpfBiState among the first 93; KpfBiStateBehind and KpfBiStateLegsBehind) move the
+// first 93 (b590f177), all 119 (94f1f29a), the genesis (5fdbc2d3) and the registry (d0bf2bfd); size and storage mass do
+// not.
+// The corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose among the first 93; three ends of the 249 form)
+// move the first 93 (7c9839c1), all 119 (60f37a3f), the genesis (0e849233) and the registry (94eb508c); size and storage
+// mass do not.
+// The corrections of review IR26 (KpfBiState among the first 93; KpfBiStateBehind, KpfBiStateLegsBehind and
+// KpfBiAnswerCloseLegsBehind) move the first 93 (ba594caf), all 119 (d6257957), the genesis (e928da3f) and the registry
+// (efecc8f3); size and storage mass do not.)
+const LIB_94: &str = "497968f34cd4e7b2fb3d22c2b7f803793fbbd512a04429338ada6fa39d130dfa";
+const LIB_124: &str = "c65c53f9a7e8b2ca7890e19f2e748e6eab1afe13d7add1c78cddd96e60c68e8b";
+const LIB_GENESIS_BEFORE: &str = "9952503ef62ea7e72f5b2bd308940e9735d856dd8b0830477b8a383d1106abe0";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e0052830eb3959e7d2cd4c83f1ad9f";
+const REGISTRY_GENESIS_BEFORE: &str = "74d51290a0c2f5106d35d3a13dcff6ae7157f4743366e9e26d3bf84b372bd22e";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1359,15 +1408,19 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // (eee091d9) to 84 outputs, 7,487 bytes and 301,792 grams at 11 KAS, and the registry (d7783e29); the least copy is 8 KAS
 // (7.47); the first 28 do not. The four of O2 move all 78's hash (3d87408d), the genesis (6b9e766e) to 88 outputs, 7,835
 // bytes and 316,336 grams at 11 KAS, and the registry (a207d683); the least copy stays 8 KAS (7.82); the first 28 do
-// not.)
-const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "3d87408d4c95615954d73ed67c2e31232c675780cfe594faab7825934cf4ed40";
-const LIB_GENESIS: &str = "6b9e766eab2afdea8cb6af4b930923e314f9f183d915e042ae7f882705f639c5";
-const LIB_GENESIS_SIZE: u64 = 7_835;
-const LIB_GENESIS_STORAGE: u64 = 316_336;
-const REGISTRY_GENESIS: &str = "a207d683efc78a679569d705c71b46913c9f8f467bef2ae33967f8163560c082";
+// not. The review line joined (its sort's out, KpfBiOut, the 29th name, and the corrections of reviews IR21 to IR26 among
+// the first 28 and the five of token collateral; the joining's own: the 249 form's end of a token position reading its
+// last row only on the root, and three state scripts holding `said` to six rows) moves the first 28 (84f00a62), all 79 (7a4abfe1 of
+// the 78), the genesis (223fbd19) to 89 outputs, 7,922 bytes and 319,972 grams at 11 KAS, and the registry (88598ef4); the least
+// copy stays 8 KAS (7.91).)
+const LIB_29: &str = "84f00a62e92943fb3683cea7c32e2b91725f7526d284acac72b85bf9701d3094";
+const LIB_60: &str = "7a4abfe1a9c93d501a1ab504c2542e811f36df705016d8c3c99d124353135734";
+const LIB_GENESIS: &str = "223fbd190a0ba098f407afb2bc40cf4ca586eb85f54ac6c93147341b9d74b2c0";
+const LIB_GENESIS_SIZE: u64 = 7_922;
+const LIB_GENESIS_STORAGE: u64 = 319_972;
+const REGISTRY_GENESIS: &str = "88598ef444184850781ba83a75c37de5aa388be54739e5724b909050c11d350b";
 /// The genesis at the tool's least copy, 8 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_835, 435_002);
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_922, 440_002);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -1378,8 +1431,10 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_835, 435_002);
 // statement layout, build L, KpfStmtAnswerRow, which applies a cut at row k (docs/DESIGN-LAYOUT-W3.md, 3.1): it was
 // a240b3ef. With the band, build BAND (docs/DESIGN-PRICE-BAND.md): KpfPriceWrite and KpfPriceCite, KpfPriceNote's
 // header, and KpfStmtAnswerPrice and KpfStmtAnswerWithdrawTwoLegs recompiled with the citation's new address: it was
-// 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d.)
-const DEFAULT_MANIFEST: &str = "f1a155c34946afddfba0a06a0bc1fb4ccf932f1bceca9d5488d32779cb52aa9e";
+// 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d. The comment-only commit over
+// KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
+// digests: it was f1a155c3.)
+const DEFAULT_MANIFEST: &str = "aaa9af8a177f97691238b1b4d3c1980391eefaff11dab6c412adb7ab960bd27b";
 const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b9e58b91ec4b63f4";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
@@ -1395,8 +1450,17 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // KpfBiMergeHoldingFee, KpfBiNet and KpfBiNetHoldingFee), merged: it was 37d4a1a9. Build STEP (KpfBiState,
 // KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).
 // Build BAND (KpfBiAnswerPrice and KpfBiAnswerPriceHoldingFee judge the note's band): it was a8894726.
-// Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).)
-const BILATERAL_MANIFEST: &str = "b5038c4d73f851e91afb36f4a18fe63faf70bb9bad344ccf103a264691725a13";
+// Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).
+// The sort's out, S1 (docs/DESIGN-SORT-LIVE.md, "As built, S1": KpfBiOut new): it was b5038c4d. The corrections of
+// review IR21 (KpfBiOut): it was b491f3ab. The comment-only commit over ten of its scripts
+// (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests, merged with the sort: it
+// was e25ed848 (00357751 of the comments alone). KpfBiOut's comments, a comment-only commit by the same rules
+// (contracts/COMMENTS.md): it was 7783940a. Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiState and
+// KpfBiAnswerWithdraw): it was ad1ef3af. The corrections of review IR23 (KpfBiState, KpfBiAnswerWithdraw): it was
+// a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
+// corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
+// it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
+const BILATERAL_MANIFEST: &str = "437f60e9026ac22df57328609499db72c4602d1edf6708ce3f5f0732f93dcb81";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

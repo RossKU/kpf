@@ -5,45 +5,31 @@ pragma silverscript ^0.1.0;
 // holding fee or without. Nobody signs. The long order's owner is A and the
 // short's B. Each order brings its share of margin, and each side's margin is
 // at least the counter margin the other asked. What is left of an order is
-// written again. An order of direction 11 or 12, or 31 or 32, carries the
-// mark, and the position is marked where both orders are: it may be merged
-// with others of the two across markets. The orders' terms are 201 bytes:
-//   - the ten terms, then the leg's market, committee, scale and price limit
-//   - the max delay, the dispute period and the bond rate of the position
-// The fee and the price. Each order says what its side pays a day. The order
-// that landed first rests, the long at one DAA score: its number is the fee it
-// asks, and the leg's fee is that, and its limit is the price. The other's
-// number is the most it pays (the two sum to nothing or more), and its limit
-// the worst price it takes. An order's landing is its first: what rests of an
-// order after a match carries the landing of the order it is a part of, so a
-// match in parts, or a part filled by anyone, changes neither which order rests
-// nor its fee nor its price. A fee of nothing writes a leg of no fee; another, a
-// leg of 129 bytes, the 111 of a leg, its fee a unit a day and the time it is
-// counted from, the later of the two orders' own landings, and the count
-// carries the flag 2 MARK. A leg with a fee is written only on a market whose
-// limit is PRICE_CAP or below, so that every sum its fee enters stays within
-// 64 bits (docs/DESIGN-ONE-BOOK.md, 14). Each side is born of its own order:
-// its birth, A's at 138 to 147 of the moving part and B's at 147 to 156, each
-// a number with its push, is the first 8 bytes of the hash of that order's
-// seed and the landing of that order's own output. What rests of an order
-// carries its side's birth as its seed, so no two fills of one order are born
-// alike, at one landing or not, and only the owner chooses what goes into the
-// hash first (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+// written again. An order of direction 11, 12, 31 or 32 carries the mark, and
+// the position is marked where both orders are.
+// The order that landed first rests, the long at one DAA score. Its number is
+// the leg's fee and its limit is the price. The other's number is the most it
+// pays, and its limit the worst price it takes. A fee of nothing writes a leg
+// of no fee, and any other a leg of 129 bytes. Each side is born of its own
+// order: its birth, at 138 to 147 of the moving part for A and 147 to 156 for
+// B, hashes the order's seed and the landing of its output.
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)
 //       Anyone sends it. The long order is at who[0] and the short one at
 //       who[1]. `lk` is the long's owner and `lf` its twelve numbers after
-//       its reserve of nothing, pushes of 8 bytes; `sk` and `sf` the short's.
-//       Units n are matched at the price x, the resting order's limit. The
-//       tips' shares are the sender's.
+//       its reserve of nothing, pushes of 8 bytes. `sk` and `sf` are the
+//       short's. Units n are matched at the price x, the resting order's
+//       limit. The tips' shares are the sender's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: two orders of tag 32 that name no reserve. Writes: a bilateral
 // position, its moving part of 183 bytes, and what rests of each order.
-// Layouts: docs/spec/forms.md. Design: docs/DESIGN-ONE-BOOK.md, 3 to 5, and
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-ONE-BOOK.md, 3 to 5, and
 // docs/DESIGN-BILATERAL-STEP1.md, 3 and 10.
+// Rationale: docs/spec/scripts/KpfOrderMatch.md.
 contract KpfOrderMatch(int init_version) {
     int version = init_version;
 
@@ -178,8 +164,8 @@ contract KpfOrderMatch(int init_version) {
         byte[] r1 = slotOf(j1, slotLen);
 
         // The orders. Both are of the terms shown, of a side in the position,
-        // and of two keys. Each block below keeps what it uses to itself, within
-        // the stack's room.
+        // and of two keys. Each block below keeps what it uses to itself,
+        // within the stack's room.
         byte[] t = byte[](tpl);
         byte[32] th = blake2b(t);
         byte[] l = byte[](lf);
@@ -269,9 +255,9 @@ contract KpfOrderMatch(int init_version) {
         require(x <= pm);
 
         // The leg. Its notional at any price within the market's limit is
-        // computed without overflow; with a fee it is an eighth of that bound
-        // at the most, on a market whose limit is PRICE_CAP or below, so that a
-        // row's sums with the fee stay within 64 bits.
+        // computed without overflow. With a fee it is an eighth of that bound
+        // at the most, on a market whose limit is PRICE_CAP or below, so that
+        // a row's sums with the fee stay within 64 bits.
         int sc = int(byte[8](t.slice(SCALE_AT, SCALE_AT + 8)));
         require(sc > 0);
         require(sc <= SCALE_MAX);
@@ -300,9 +286,9 @@ contract KpfOrderMatch(int init_version) {
             require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) <= BPS);
         }
 
-        // The shares. Each order brings n of what is left of its margin, rounded
-        // down, and all of it at the last unit. The pot is a note's least or
-        // more.
+        // The shares. Each order brings n of what is left of its margin,
+        // rounded down, and all of it at the last unit. The pot is a note's
+        // least or more.
         int am = (lm / ll) * n + ((lm % ll) * n) / ll;
         int bm = (sm / sl) * n + ((sm % sl) * n) / sl;
         require(am > 0);
@@ -353,13 +339,14 @@ contract KpfOrderMatch(int init_version) {
         require(OpCovOutputCount(id) == 1 + lr + sr);
         {
             int ao = OpCovOutputIdx(id, 0);
-            // Each side's time is the later landing of the two orders, made even
-            // (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): a past time, which holds back only
-            // a statement dated before it, and even, as a side that never stated
-            // has it, so that merges take it. A side's exit note binds its time, so
-            // that a position of the same terms born later never fits an old one.
-            // The fee is counted from the later landing itself. Both are of the
-            // two orders' own outputs, not their first landings.
+            // Each side's time is the later landing of the two orders, made
+            // even. It is a past time, which holds back only a statement dated
+            // before it. It is even, as a side that never stated has it, so
+            // that merges take it (docs/DESIGN-EXIT-ONE.md, 2.2). A side's exit
+            // note binds its time, so that a position of the same terms born
+            // later never fits an old one. The fee is counted from the later
+            // landing itself. Both are of the two orders' own outputs, not
+            // their first landings.
             int from = OpTxInputDaaScore(j1);
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
             int ts = from + from % 2;
@@ -367,10 +354,11 @@ contract KpfOrderMatch(int init_version) {
             byte[] lg = z8 + z8 + z8 + z8 + t.slice(90, 174) + i9(n) + i9(1) + i9(x);
             int flag = 0;
             if (k != 0) {
-                // The fee a unit a day is x times k over FEE_SCALE, rounded down
-                // and not nothing, below zero where k is, and the market's limit
-                // over FEE_PM at the most in size: a fee of 500 basis points a day
-                // is written at a price a tenth of the limit or below.
+                // The fee a unit a day is x times k over FEE_SCALE, rounded
+                // down and not nothing, below zero where k is. It is the
+                // market's limit over FEE_PM at the most in size. So a fee of
+                // 500 basis points a day is written at a price a tenth of the
+                // limit or below.
                 int ak = k;
                 if (k < 0) { ak = 0 - k; }
                 int fee = (x / FEE_SCALE) * ak + ((x % FEE_SCALE) * ak) / FEE_SCALE;

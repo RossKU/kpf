@@ -760,6 +760,26 @@ pub fn ticket_part_legs_behind(lib: &[u8; 32], position: &OLive<Either>, note: &
     Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
 }
 
+/// A leg out of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2): `KpfBiStateLegsBehind.state` of the side's
+/// own mark that takes leg `k` out whole at the prices `a` (one a leg) of `t0`, taking out `amount` (nothing, or a
+/// payment of the side in the position; nothing for a side behind), the model's `Either::legs_taken_out`. `shown` as
+/// `part_legs_behind`'s. Output 0 the statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn leg_out_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_taken_out(side, amount, k, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// A ticket's leg out on a position of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2.3): the mark of `side`
+/// at the prices `a` of `t0` by `stater` (any key) through the side's exit note `note` where a level that keeps nothing
+/// fires or its time has come (the model's `Either::legs_out_by`), the note's leg k out whole, the note's fee its amount
+/// (out of the side's margin, or of its reserve at the apply where it is behind); the note written again.
+#[allow(clippy::too_many_arguments)]
+pub fn ticket_out_legs_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_out_by(side, a, t0, position.value as i64, stater, &note.s, shown.map(|r| &r.s))?;
+    Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
+}
+
 /// `KpfBiApplyWithdrawLegsBehind.apply`: the mark `obj` (its trace `tk`) that stood on `on` (the position of several
 /// legs as it binds it), with the reserve behind its side behind (input 2): applied, or the position given back where
 /// the reserve does not pay (`either_legs::mark_applied_legs`). Output 0 the position, 1 the copy, 2 the reserve; the
@@ -863,11 +883,18 @@ pub fn answer_row_fee_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, 
     let q = &obj.s;
     let c = &q.st;
     let i = ((at + 1) / 2) as usize;
-    if at < 1 || at % 2 != 1 || i > on.x.legs.len() || i > tk.rows.len() {
+    if at < 1 || at % 2 != 1 || i > tk.rows.len() {
         return invalid("a row is the point 2i - 1, of a leg and a row of the trace");
     }
-    let (l, f) = (on.x.legs[i - 1], on.x.fee_of(i - 1).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
-    let prev = on.x.chain_before(i - 1);
+    // (Review IR26-4: opened by the position's chain that hashes to the row's, whatever its place, as
+    // `bilateral_cmds::opening_bilateral`; the leg of its place where none does.)
+    let g = tk.rows[i - 1].g;
+    let k = (0..on.x.legs.len()).find(|k| on.x.chain_before(k + 1) == g).unwrap_or(i - 1);
+    if k >= on.x.legs.len() {
+        return invalid("a row is the point 2i - 1, of a leg and a row of the trace");
+    }
+    let (l, f) = (on.x.legs[k], on.x.fee_of(k).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
+    let prev = on.x.chain_before(k);
     let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
     let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
     let right = match (force, crate::bilateral::fee_row_judged_cut(&prev, &l, &f, &before, &tk.rows[i - 1], leave, tk.cut_at(i - 1), c.t0)) {

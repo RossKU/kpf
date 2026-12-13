@@ -15,6 +15,10 @@
 //!   point 0 and answered RIGHT by `KpfBiAnswerWithdrawToken`, applied, the token position going on; A's tokens leave at
 //!   10.5 with 19.225 KAS, applied (the plain position and the vault note), the vault paying all 100 back to A; the
 //!   refusals (B's leave of A's tokens, a mark, a withdrawal against a side below its line on its tokens).
+//! - `a_token_position_and_the_sort_the_merge_and_prices` (the merge of T1 with the sort, the merge by default and review
+//!   IR22's `--prices`): its default merge and its job `sort` leave a token position where they take its plain twin;
+//!   `position out` with a token position at either place, `position merge --with` one, and `--prices` of one are
+//!   refused.
 //! - `a_token_made_split_and_deposited`: `token create` makes 150 units of the reference program whole to A (KOB's
 //!   payload of the birth, the id born of the funder's coin); `token send` gives B 40 of them, A keeping 110 (A signs),
 //!   both under the token's id; A's 110 enter side A's margin and B's 40 side B's, each by `position deposit-token`;
@@ -267,6 +271,73 @@ fn a_side_handed_over_with_its_tokens() {
     assert!(out.contains("A is paid 5 KAS, B 35 KAS in coins"), "{out}");
 }
 
+/// The merge of T1 with the review line: a token position meets the sort's out, the loop's merge and net on by default,
+/// and `--prices`. A's position against B (`pos`) becomes a token position (`tp`); A has another position against B
+/// (`p2`) and is short against C (`q`). The loop's default round merges `pos` with `p2` and leaves `tp` with `p2` (since
+/// the two lines were joined the loop watches a token position by its token duties, and its merge takes none); its job
+/// `sort` takes A out of the middle of `pos` and `q` and sends nothing of `tp` and `q`. By hand, `position out` with `tp` at either place, `position merge --with tp`, and `position
+/// liquidate` or `position close` of `tp` with `--prices` are refused, said.
+#[test]
+fn a_token_position_and_the_sort_the_merge_and_prices() {
+    let mut h = H::new("token-jobs");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12, &[]);
+    let pos = one_183(&mut h, &lib, &market, &a, &b, &funder, 0);
+    let p2 = one_183(&mut h, &lib, &market, &a, &b, &funder, 1);
+    let q = one_183(&mut h, &lib, &market, &c, &a, &funder, 2);
+    let tokens = tokens_file(&mut h, &a, 150);
+    let mut w = World { h, funder: funder.clone(), a: a.clone(), b: b.clone(), lib, pos: pos.clone(), tokens };
+    let (tp, _, _, _) = deposited(&mut w);
+    let World { mut h, lib, .. } = w;
+    let feed_line = |tick: u64| -> String {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as u64);
+        format!("{}\n", json!({"tick": tick, "t": now, "p": 10.0}))
+    };
+    // One round of A's own loop over a folder of `files` at `daa`, its coin landed at `coin`, the feed read at `ticks`.
+    let round = |h: &mut H, name: &str, files: &[&str], daa: &str, coin: u64, ticks: [u64; 2], more: &[&str]| -> String {
+        let dir = h.p(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in files {
+            std::fs::copy(f, format!("{dir}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
+        }
+        let feed = h.p(&format!("{name}-feed.log"));
+        std::fs::write(&feed, ticks.map(feed_line).concat()).unwrap();
+        let feed_arg = format!("{market}={feed}");
+        let coins = h.funding_at(1_000, coin);
+        let mut v = vec!["executor", "run", "--dir", &dir, "--keys", &a, "--key", &a, "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &a, "--funding", &coins, "--out-dir", &dir, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry];
+        v.extend_from_slice(more);
+        h.ok(&v)
+    };
+    let watched = "token object(s) of the watched keys";
+    // The merge on by default: the plain twin and p2 are merged by nobody; the token position and p2 are not.
+    let out = round(&mut h, "merge-plain", &[&pos, &p2], "30700", 30_650, [30_600, 30_700], &[]);
+    assert!(out.contains("jobs keep,watch,take,exits,settle,merge,net") && out.contains("(one counterparty, signed by nobody)"), "{out}");
+    assert!(!out.contains(watched), "{out}");
+    let out = round(&mut h, "merge-token", &[&tp, &p2], "30700", 30_650, [30_600, 30_700], &[]);
+    assert!(!out.contains("merge: ") && !out.contains("(one counterparty"), "the token position is no position the loop merges: {out}");
+    assert!(out.contains(watched), "the loop watches the token position by its token duties: {out}");
+    // The job sort: A out of the middle of the plain twin and q; nothing of the token position and q.
+    let out = round(&mut h, "sort-plain", &[&pos, &q], "31350", 30_000, [31_200, 31_300], &["--jobs", "keep,sort"]);
+    assert!(out.contains("sort: the out of") && out.contains("== position out"), "{out}");
+    let out = round(&mut h, "sort-token", &[&tp, &q], "31350", 30_000, [31_200, 31_300], &["--jobs", "keep,sort"]);
+    assert!(!out.contains("sort: the out of") && !out.contains("== position out") && out.contains(watched), "the token position is no position the out takes: {out}");
+    // By hand.
+    let out_script = h.obj(&lib.dir, "script-KpfBiOut", 30_050);
+    for (long, short) in [(&tp, &q), (&q, &tp)] {
+        let err = h.refused(&a, &["position", "out", "--long", long, "--short", short, "--price", "10", "--script", &out_script]);
+        assert!(err.contains("`position out` with a token position is not built"), "{err}");
+    }
+    let merge = h.obj(&lib.dir, "script-KpfBiMerge", 30_050);
+    let err = h.refused(&a, &["position", "merge", "--position", &p2, "--with", &tp, "--script", &merge]);
+    assert!(err.contains("`position merge` with a token position is not built"), "{err}");
+    let st = h.obj(&lib.dir, "script-KpfBiStateToken", 30_050);
+    for (verb, key) in [("liquidate", &b), ("close", &a)] {
+        let err = h.refused(&funder, &["position", verb, "--position", &tp, "--side", "a", "--prices", "4.6", "--token-price", "0.5", "--t0", "31000", "--key", key, "--script", &st]);
+        assert!(err.contains("--prices (a price a market) of a token position is not built in T1"), "{verb}: {err}");
+    }
+}
+
 fn tokens_state(f: &str) -> TokenState {
     TokenState::decode_redeem(&kpf_protocol::error::from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap()
 }
@@ -425,8 +496,11 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("78 scripts"), "{out}");
+        assert!(out.contains("79 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+        // (The genesis, the registry and the seven copies `library create` writes after them: the exit's three, the three
+        // applies of a mark and of the 183 form, the sort's out. None of the five of token collateral is copied.)
+        assert_eq!(txs.len(), 9, "the genesis, the registry and the seven copies: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
     }

@@ -4,17 +4,17 @@ pragma silverscript ^0.1.0;
 // a holding fee to the reserve behind one of its sides. It is
 // KpfResApplyLeftManyBilateral of one to six legs, a leg with a fee of 129
 // bytes, one at the least: each leg leaves its market's row from the side
-// the reserve backs, and where that side pays a leg's fee, the
-// fee's thirty days held leave the basis with what the leg was entered at.
-// The legs' floors, a fee's thirty days among them, are paid at once, called
-// or not. What it asks is paid whole where the reserve holds it free of its
-// floors and its claims, is not called, and would hold free after it what
-// every row it keeps on the side of any of the legs, of any market, would ask
-// at the note's own move beyond those rows' floors, as
-// KpfResApplyLeftBilateral counts it: to its key or into the payee's reserve
-// by a note with the same legs. Otherwise the rest is a claim and the reserve
-// is called, so that every claim takes its part by floor (review IR5-2;
-// docs/DESIGN-RESERVE-SOUND.md). A note with no key is owed to the reserve.
+// the reserve backs, and where that side pays a leg's fee, the fee's thirty
+// days held leave the basis with what the leg is entered at. The legs'
+// floors, a fee's thirty days among them, are paid at once, called or not.
+// What it asks is paid whole where the reserve holds it free of its floors
+// and its claims, is not called, and would hold free after it what every row
+// it keeps on the side of any of the legs, of any market, would ask at the
+// note's own move beyond those rows' floors, as KpfResApplyLeftBilateral
+// counts it: to its key or into the payee's reserve by a note with the same
+// legs. Otherwise the rest is a claim and the reserve is called. So every
+// claim takes its part by floor (docs/DESIGN-RESERVE-SOUND.md, 4.2). A note
+// with no key is owed to the reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, mask, r,
@@ -22,8 +22,8 @@ pragma silverscript ^0.1.0;
 //       Anyone applies it. `legs` are the note's legs, whose chain is its
 //       root: leg i is of 129 bytes where bit i of `mask` is set, else of
 //       111. `r` says each leg's row, two bits a leg from the first, and
-//       `side` the side the reserve backs. `payee`
-//       is a reserve's id, or 32 zero bytes where `key` is paid.
+//       `side` the side the reserve backs. `payee` is a reserve's id, or 32
+//       zero bytes where `key` is paid.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -134,13 +134,13 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
 
         // The legs. One to LEGS_MAX futures legs, one with a fee at the least.
         // The reserve's units in a leg are its size where the side it backs is
-        // long, below zero where short. What the legs were entered at moves
+        // long, below zero where short. What the legs are entered at moves
         // the same way. Where that side pays a leg's fee, the fee of FEE_DAYS
         // leaves the basis too. Their chain is `root`. Each leaves the row of
         // its market, of its scale and limit: the row `r` says, two bits a leg
         // from the first. It loses the reserve's units, its gross the size,
         // not below nothing. A row left with nothing is the empty row. `su` is
-        // the reserve's units in the legs, signed; `nn` is the legs' notional
+        // the reserve's units in the legs, signed. `nn` is the legs' notional
         // at their entries, a sompi more each.
         byte[] lg = byte[](legs);
         require(lg.length >= 111);
@@ -231,12 +231,12 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
         require(OpCovInputCount(id) == 2);
 
         // The ledger's sum of gross units loses the sizes, and what the legs
-        // were entered at leaves the basis.
+        // are entered at leaves the basis.
         gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
 
-        // The legs' floors leave the floors, each rounded down (with the
-        // fee's bound where this reserve pays it); they are nothing where no
-        // row keeps a unit (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        // The legs' floors leave the floors, each rounded down, with the fee's
+        // bound where this reserve pays it. They are nothing where no row keeps
+        // a unit (docs/DESIGN-RESERVE-SOUND.md, 4.1).
         int fl = iAt(gb, 19) - el;
         if (fl < 0 || iAt(gb, 1) == 0) { fl = 0; }
         int held = iAt(mv, 67);
@@ -264,7 +264,7 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
         // KpfResApplyLeftBilateral, the note's notional the sum of its
         // legs'). Otherwise the rest is a claim, counted in what the reserve
         // owes and in its basis, and the reserve is called: a mark at 130, not
-        // a time. No price is read: the note is the fact
+        // a time. No price is read. The note is the fact
         // (docs/DESIGN-RESERVE-SOUND.md, 4.2).
         int owedTo = iAt(mv, 85);
         int called = iAt(mv, 130);
@@ -282,7 +282,8 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
             int whole = 1;
             if (called != 0 || fr < 0) { whole = 0; }
             if (whole == 1) {
-                // (`dl`: a leg of the reserve's long; `ds`: one short.)
+                // `dl` is 1 where a leg is of the reserve's long and `ds` where
+                // a leg is of its short.
                 int dl = 0;
                 if (0 - su < size) { dl = 1; }
                 int ds = 0;
@@ -342,7 +343,7 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
         // The reserve goes on. Its first output of the id carries the new rows
         // and ledger (its floors at 19, the floors of claims not counted whole
         // at 37 and the asks of those counted whole at 45), and what it holds,
-        // owes, is owed and was entered at.
+        // owes, is owed and is entered at.
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 130) + byte[](called as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);

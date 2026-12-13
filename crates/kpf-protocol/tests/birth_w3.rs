@@ -673,11 +673,14 @@ fn birth_a_ticket_survives_a_merge_by_another_key() {
     assert!(tq.s.on_183(&m).is_none(), "A's ticket of Q dead: Q's birth left with its input");
     let on = OLive { s: on, ..tp.clone() };
     let t0 = 7_100;
-    assert!(m.exit_by(SIDE_A, &[STOP_LINE, P10], t0, merged.value as i64, xk(&w.f), &on.s).is_err(), "row 1 past the line (Q's market) fires nothing");
+    assert!(m.out_by(SIDE_A, &[STOP_LINE, P10], t0, merged.value as i64, xk(&w.f), &on.s).is_err(), "row 1 past the line (Q's market) fires nothing");
+    // (Build OUT, docs/DESIGN-LEG-OUT.md: on a position of several legs a level that keeps nothing takes its own leg out,
+    // and a close through the ticket is refused there.)
+    assert!(m.exit_by(SIDE_A, &[P10, STOP_LINE], t0, merged.value as i64, xk(&w.f), &on.s).is_err(), "no close of the whole through a ticket of two legs");
     let f = coin(&w.f, 389);
-    let (b, st, tk, _) = tb::bilateral_exit(&w.lib, &merged, &on, &w.script("KpfBiState"), SIDE_A, &[P10, STOP_LINE], t0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's close at row 2's price");
-    ok(&w, "a stranger's close of the merged position through A's ticket of P, at its leg's new place", &b);
-    assert_eq!((st.position, tk.skip), (m.hash(), 0), "every leg closes: a stop covers the legs merged in");
+    let (b, st, tk) = tb::bilateral_ticket_out(&w.lib, &merged, &on, &w.script("KpfBiState"), SIDE_A, &[P10, STOP_LINE], t0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's leg out at row 2's price");
+    ok(&w, "a stranger takes P's leg out of the merged position through A's ticket of P, at its leg's new place", &b);
+    assert_eq!((st.position, tk.leg_out()), (m.hash(), 2), "P's leg leaves alone: a stop is of its own market's leg, whoever merged");
 }
 
 // ---------------------------------------------------------------- carriers

@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 67 scripts (66 before the hand-over of T3, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS; one book a market; or, written before it, 60 or 59; before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 79 scripts (78 before the review line's sort's out was joined, 74 before O2, 67 before O1, 66 before the hand-over of T3, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS; the review line's own of 62 or 57; one book a market; or, written before it, 60 or 59; before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -531,10 +531,13 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     // already put in `spent/` by a loop that keeps the same folder, each seen by the others as the loop saw them.)
     let others: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
     let read: Vec<(PathBuf, &Loaded)> = spent.iter().map(|k| (f.items[*k].0.clone(), &f.items[*k].1)).chain(aside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
+    // (Review IR25-2: each under `unpanicked`: a number of a peer's object the model does not count leaves what it made
+    // unread, said in the line, and the object goes to `spent/` as every spent one: never the Indexer stopped on it.)
     for (p, l) in &read {
-        match candidates(tx, l, &others, walked) {
-            Ok((_, v)) => cands.extend(v),
-            Err(x) => why.push(format!("{}: {x}", p.display())),
+        match crate::bwatch::unpanicked(|| candidates(tx, l, &others, walked)) {
+            Ok(Ok((_, v))) => cands.extend(v),
+            Ok(Err(x)) => why.push(format!("{}: {x}", p.display())),
+            Err(x) => why.push(format!("{}: reading what it made panicked ({x})", p.display())),
         }
     }
     // (The option objects it spent: what each may have made, read as the loop reads it (`bwatch::option_candidates`); the
@@ -542,8 +545,16 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let oread: Vec<(PathBuf, &crate::option_cmds::OLoaded)> = ospent.iter().map(|k| (f.opts[*k].0.clone(), &f.opts[*k].1)).chain(oaside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
     let mut notes: Vec<(usize, kpf_protocol::committee::DayNote)> = vec![];
     let mut ends: Vec<OptionObj> = vec![];
+    // (As the bilateral objects', review IR25-2 joined to O1: each under `unpanicked`.)
     for (p, l) in &oread {
-        match crate::bwatch::option_candidates(tx, l) {
+        let read = match crate::bwatch::unpanicked(|| crate::bwatch::option_candidates(tx, l)) {
+            Ok(r) => r,
+            Err(x) => {
+                why.push(format!("{}: reading what it made panicked ({x})", p.display()));
+                continue;
+            }
+        };
+        match read {
             Ok((name, v)) => {
                 ocands.extend(v);
                 if name == "KpfStmtApply" {

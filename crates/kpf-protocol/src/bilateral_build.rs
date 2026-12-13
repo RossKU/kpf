@@ -26,7 +26,7 @@ use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT}
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
 use crate::bilateral::{anchor_bilateral_hash, both_paid, is_step, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, fee_leg_bytes};
-use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
+use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL, OUT};
 
 fn iv(v: i64) -> Arg {
     Arg::V(ArtifactValue::Int(v))
@@ -55,16 +55,17 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfStmtDispute", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose"];
 
 /// The scripts of a library of the live forms, in the order its genesis writes them: the ten shared scripts a live
-/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position and the thirty-one of a
-/// reserve on either side (60; 59 before the companion of a mark with both sides behind, docs/DESIGN-MARK-LIVE.md, "As
-/// built, step 3: both sides behind"), then the five of token collateral on the form of both margins in the position
-/// (`token_artifacts::TOKEN`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and the three of the 249 form
-/// (`token_artifacts::TOKEN_BEHIND`, "As built, T2"), and the two of a withdrawal of a token position of both margins
-/// (`token_artifacts::TOKEN_WITHDRAW`, "As built, T3") and the hand-over of a token position of the 249 form
-/// (`token_artifacts::TOKEN_HAND`), then the seven of options on the form of both margins (`option_artifacts::OPTION`,
-/// docs/DESIGN-OPTIONS.md, "As built, O1") and the four of merges of options and their legs (`option_artifacts::OPTION_LEGS`,
-/// "As built, O2"): 78 (74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2).
-/// Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
+/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position (the sort's out the
+/// last: docs/DESIGN-SORT-LIVE.md, "As built, S1") and the twenty-eight of a reserve on either side, then the five of
+/// token collateral on the form of both margins in the position (`token_artifacts::TOKEN`, docs/DESIGN-TOKEN-LIVE.md,
+/// "As built, T1") and the three of the 249 form (`token_artifacts::TOKEN_BEHIND`, "As built, T2"), and the two of a
+/// withdrawal of a token position of both margins (`token_artifacts::TOKEN_WITHDRAW`, "As built, T3") and the hand-over
+/// of a token position of the 249 form (`token_artifacts::TOKEN_HAND`), then the seven of options on the form of both
+/// margins (`option_artifacts::OPTION`, docs/DESIGN-OPTIONS.md, "As built, O1") and the four of merges of options and
+/// their legs (`option_artifacts::OPTION_LEGS`, "As built, O2"): 79 since the review line (the out among them) was joined
+/// to O2 (78 before, 74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2; the review line's
+/// own was 62). Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the
+/// 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
     pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).copied().collect()
 }
@@ -84,11 +85,11 @@ pub fn lib_has_option(scripts: &[LibScript]) -> bool {
 /// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
 /// the default library's 75 (the eighteen shared and the 171-byte family's fifty-seven), then the nineteen and the
 /// thirty (124; 122 before the two of a mark, and fewer before: `bilateral_lib_check`), without the companion of a mark
-/// with both sides behind, which came after (`SETTLE_BEHIND`), and the apply of a mark of several legs, after that
-/// (`LEGS_BEHIND`). The 75 are the last of `SCRIPTS`: with the feature
+/// with both sides behind, which came after (`SETTLE_BEHIND`), the apply of a mark of several legs, after that
+/// (`LEGS_BEHIND`), and the sort's out (`OUT`). The 75 are the last of `SCRIPTS`: with the feature
 /// `legacy` it holds the thin position family's twenty-six before them (review IR10-8).
 pub fn bilateral_lib_names_before() -> Vec<&'static str> {
-    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
+    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter().filter(|n| !OUT.contains(n))).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the companion of a mark with both sides behind
@@ -103,6 +104,12 @@ pub fn lib_has_settle(scripts: &[LibScript]) -> bool {
 /// position of one leg alone.
 pub fn lib_has_legs(scripts: &[LibScript]) -> bool {
     crate::either_artifacts::LEGS_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the sort's out (`KpfBiOut`, docs/DESIGN-SORT-LIVE.md, "As
+/// built, S1"): one written before it re-pairs no position.
+pub fn lib_has_out(scripts: &[LibScript]) -> bool {
+    OUT.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, "As
@@ -190,10 +197,20 @@ pub const FOUR_COPIES: [&str; 2] = ["KpfStmtDisputePoint", "KpfBiState"];
 
 /// The scripts of which the exit asks four copies (docs/DESIGN-EXIT-ONE.md, 2.9, "As built"): the two statements of the
 /// 249 form, so that a stop lands within its max delay on one of four, and the offer's script, which places, replaces and
-/// cancels every ticket, so that four users' tickets move in each block. The genesis holds no more (with three more of
-/// each its storage mass is 523,603 grams, above a block's 500,000): `library copy` writes three more of each after it
-/// (`bilateral_lib_copy`, k = 3).
-pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral"];
+/// cancels every ticket, so that four users' tickets move in each block. Since review IR22-6 the applies the W3 set runs
+/// through as well: `KpfStmtApply`, which applies every statement of the 183 form that stood (every step, part, close
+/// and withdrawal), and the two applies of a mark behind a reserve, `KpfBiApplyWithdrawBehind` and
+/// `KpfBiApplyWithdrawLegsBehind` (every mark, part and step behind a reserve, applied within one grid step or given back
+/// by anyone). `KpfBiState` has four from the genesis (`FOUR_COPIES`). The genesis holds no more (with three more of
+/// each of the first three its storage mass is 523,603 grams, above a block's 500,000): `library copy` writes three
+/// more of each after it (`bilateral_lib_copy`, k = 3), one transaction a script; no compiled byte moves.
+pub const EXIT_COPIES: [&str; 6] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
+
+/// The sort's out, of which `library create` writes three more copies after the genesis as it writes those of
+/// `EXIT_COPIES` (docs/DESIGN-SORT-LIVE.md 12.7, IR18-4): K's signature covers the copy's outpoint, so with one copy
+/// any out that lands first kills every other signed out of the library; with four, outs of different middles land side
+/// by side.
+pub const SORT_COPIES: [&str; 1] = ["KpfBiOut"];
 
 /// The scripts a match of a side behind a reserve runs, of which a library's genesis of one copy each writes two
 /// (review IR10-1): a match spends its copy and each take's only where it stood `QUIET_DAA` unspent, so that a copy
@@ -203,7 +220,9 @@ pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", 
 pub const RACE_COPIES: [&str; 2] = ["KpfOrderMatchBehind", "KpfResTakeLeg"];
 
 /// The least each copy of a library of the live forms holds for its genesis to be one transaction a block takes (as
-/// `lib_copy_least`): 7 KAS for the 60, as for the 59 (13 KAS for the 124 of a library written before 8 December 2026:
+/// `lib_copy_least`): 8 KAS for the 79 since the review line was joined (7.91), as for main's 78 and 74 before it; 7 KAS
+/// for main's 67 to 61 and the review line's 62 (6.40); 6 KAS for the 57 of the sort's out (5.96), as for the 56 and the
+/// 55 before it; 7 for the 60 and the 59 of three books (13 KAS for the 124 of a library written before 8 December 2026:
 /// docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
     // (The copies, a second of KpfPriceCite and of each of `RACE_COPIES` where there is one of each, three more of each
@@ -342,6 +361,9 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     // docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
     let either_legs = |n: &&str| crate::either_artifacts::LEGS_BEHIND.contains(n);
     let none_of_either_legs = !seen.iter().any(either_legs);
+    // (A library written before the sort's out has it not: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
+    let out = |n: &&str| OUT.contains(n);
+    let none_of_out = !seen.iter().any(out);
     // (A library written before the five of token collateral has none of them: docs/DESIGN-TOKEN-LIVE.md, "As built,
     // T1". Of the five, all or none; and none in a library written before 8 December 2026, whose `KpfStmtState`
     // writes notes no token script holds.)
@@ -394,7 +416,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n)) && !(none_of_option_legs && option_legs(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_out && out(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n)) && !(none_of_option_legs && option_legs(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {
@@ -824,6 +846,25 @@ pub fn bilateral_part_leg(lib: &[u8; 32], position: &OLive<Bilateral>, script: &
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_ticket_part(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
     let (st, tk) = position.s.part_by(side, a, t0, position.value as i64, stater, &note.s)?;
+    Ok((bilateral_state_exit(lib, position, note, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// A leg out (docs/DESIGN-LEG-OUT.md, 2): `side`'s own withdrawal (kind 2) that takes leg `k` out whole at the prices
+/// `a` of `t0`, taking out `amount` (nothing, or a payment up to what is above its floor on what stays), the model's
+/// `Bilateral::take_out`. No leg is shown: `KpfBiState` is shown the terms and the root.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_leg_out(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take_out(side, amount, k, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// A ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3): of `side` at the prices `a` of `t0` by `stater` (any key) through
+/// the side's exit note `note`, where a level that keeps nothing fires or its time has come, on a position of two legs
+/// or more: the note's leg k out whole, the note's fee the amount, paid to the stater at the apply out of the side's
+/// margin (the model's `Bilateral::out_by`); the note written again.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_ticket_out(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.out_by(side, a, t0, position.value as i64, stater, &note.s)?;
     Ok((bilateral_state_exit(lib, position, note, script, &st, &tk.said(), p)?, st, tk))
 }
 
@@ -1564,10 +1605,13 @@ pub fn bilateral_answer_row_fee(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilat
         return invalid("a row is the point 2i - 1");
     }
     let i = ((at + 1) / 2) as usize;
-    if i > on.legs.len() || i > tk.rows.len() {
+    // (Review IR26-4: the leg is the one after the chain `prev` shown, the row opened by its own chain whatever its place;
+    // the leg of its place where `prev` is no chain of the position's.)
+    let k = (0..on.legs.len()).find(|k| on.chain_before(*k) == *prev).unwrap_or(i.wrapping_sub(1));
+    if k >= on.legs.len() || i > tk.rows.len() {
         return invalid("the point is beyond the legs or the trace: KpfStmtAnswerRow answers it, with no leg");
     }
-    let (l, f) = (on.legs[i - 1], on.fee_of(i - 1).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
+    let (l, f) = (on.legs[k], on.fee_of(k).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
     let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
     let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
     let right = match (force, crate::bilateral::fee_row_judged_cut(prev, &l, &f, &before, &tk.rows[i - 1], leave, tk.cut_at(i - 1), c.t0)) {

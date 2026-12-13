@@ -237,13 +237,16 @@ contract KpfBiAnswerCloseTokenBehind(int init_version) {
         // the token row last. Its chain is the root, and its sums are those
         // of the other legs at the prices stated. Neither side's notional is
         // below zero, the count is n legs, no leg is named and nothing cut.
+        // The last row is read only where its chain is the root, and is zeros
+        // otherwise: no number of a trace not the position's is read.
         int ok = 1;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] row = z32 + z32 + z32 + z8 + z8 + z8 + z8 + z8 + z8 + z8 + z8;
         int n = rows.length / 112;
         if (rows.length == 112 * n && n >= 2) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (byte[32](last.slice(48, 80)) == root) { row = last; }
         } else {
             ok = 0;
         }

@@ -2,16 +2,16 @@ pragma silverscript ^0.1.0;
 
 // KpfOrderCancel cancels an order of a market's one book (tag 32) of a side
 // in the position. Its owner cancels it at any time, or anyone refunds it
-// after its expiry for a part of its tip. The owner is paid
-// at the order's own index, and nothing stays under its id. The order is the
-// one object of its id the transaction spends, so no reserve is spent beside
-// it (KpfResTakeLeg). An order that names a reserve is firm: its cancel and
-// its refund at its expiry run in a copy of KpfOrderMatchBehind, beside a
-// copy of the take and its reserve, each QUIET twice unspent, so that a jam of
-// what a take spends ends in neither (KpfOrderMatchBehind, review IR10-1);
-// here anyone refunds it only once it is IDLE_DAA old. The order's state is as
-// KpfOrderPlace writes it, or as a match writes what rests of it (its first
-// landing, the eleventh number, and its seed, the twelfth).
+// after its expiry for a part of its tip. The owner is paid at the order's own
+// index, and nothing stays under its id. The order is the one object of its id
+// the transaction spends, so no reserve is spent beside it (KpfResTakeLeg).
+// An order that names a reserve is firm. Its cancel and its refund at its
+// expiry run in a copy of KpfOrderMatchBehind, beside a copy of the take and
+// its reserve, each QUIET twice unspent. So a jam of what a take spends keeps
+// neither from ending. Here anyone refunds such an order only once it is
+// IDLE_DAA old. The order's state is as KpfOrderPlace writes it, or as a match
+// writes what rests of it: its first landing, the eleventh number, and its
+// seed, the twelfth.
 //
 // Entries:
 //   cancel(who, ageb, slotLen, tpl, owner, sid, direction, left, price,
@@ -30,8 +30,8 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: an order of tag 32. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-ONE-BOOK.md, 5; docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.3
-// and 9.
+// Design: docs/DESIGN-ONE-BOOK.md, 5.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.3 and 9.
 contract KpfOrderCancel(int init_version) {
     int version = init_version;
 

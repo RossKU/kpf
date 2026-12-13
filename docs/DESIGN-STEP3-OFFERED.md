@@ -522,7 +522,7 @@ stake)`.
 | Finding | Step 3 |
 |---|---|
 | T29-9, T32-7: a lie nobody disputes is applied; a broken position | the loop's duties 1 to 5 and 10; `offer place` and `offer take` refuse a broken position. Not closed: the period is the only clock |
-| T32-5: after a set-off a loser's false close stakes 0.20 KAS | the loop with `--keys` withdraws the surplus (as built); a delegate never sets off, and a delegated participant stays exposed while it sleeps. Not closed: step 4's bond |
+| T32-5: after a set-off a loser's false close stakes 0.20 KAS | the loop with `--keys` withdraws the surplus (as built; **corrected 10 December 2026: it does not**, the one pass `--jobs merge,net` alone takes `--withdraw-surplus`, and the loop accepts the flag and does not pass it on; the loop's default net therefore sets off nothing that leaves a surplus, and where `net` is named it says the surplus as an alarm: `DESIGN-SORT-LIVE.md`, "As built, the merge by default"); a delegate never sets off, and a delegated participant stays exposed while it sleeps. Not closed: step 4's bond |
 | T32-6: 2,700 DAA after one's own statement | the taking waits for it too: warning 3 |
 | T32-8: a stated side's key alone never merges | inherited by a taker (2.4); shown before `offer take`; the stayer may merge alone and end a note (2.5) |
 | T32-9 (unreviewed): the hold only where a position cooldown is carried | the taking carries the cooldown and writes none; its reviewer reads T32-9 and 2.4 together |

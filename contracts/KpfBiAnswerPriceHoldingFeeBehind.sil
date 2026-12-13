@@ -4,13 +4,13 @@ pragma silverscript ^0.1.0;
 // position of 249 bytes, a side or both behind a reserve, whose row i is of a
 // leg of 129 bytes, a futures leg with a holding fee. It is
 // KpfBiAnswerPriceBehind for such a leg, of one leg or several: the fixed part
-// of several legs closes the mark too. The price of row i is right when it
-// lies within the position's tolerance g of every price the committee's note
-// for the leg's market at the statement's time includes on the side against
-// the stater, and within the citation's spread of every one on the stater's
-// own side; wrong when it lies beyond them of every one. The fee is not read.
-// At place 1 of `who` stands a copy of KpfPriceCite spent by `cite`, held to
-// its script and to that entry by the head of its signature script.
+// of several legs closes the mark too. The price of row i is right when it lies
+// within the position's tolerance g of every price the committee's note for the
+// leg's market at the statement's time includes on the side against the stater,
+// and within the citation's spread of every one on the stater's own side. It is
+// wrong when it lies beyond them of every one. The fee is not read. At place 1
+// of `who` stands a copy of KpfPriceCite spent by `cite`, held to its script
+// and to that entry by the head of its signature script.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -264,14 +264,14 @@ contract KpfBiAnswerPriceHoldingFeeBehind(byte[37] CITE_SPK, int init_version) {
         }
 
         // The limits. The ends x and c are held to the market's price limit pm.
-        // Whose favour: the stater's own. A key of side A states for A, and
-        // one of side B for B, whatever side it names. A higher price favours
-        // a side long in the leg: side A where the leg's direction is 1, side
-        // B where it is not. On the side against the stater the price may lie
-        // as far as the tolerance g from its end of the band, hi rounded up; on
-        // its own side no further than the citation's spread, rounded inward. A
-        // stater that is neither side's key is held to the spread on both
-        // sides. hi is held to pm.
+        // Whose favour: the stater's own. A key of side A states for A, and one
+        // of side B for B, whatever side it names. A higher price favours a
+        // side long in the leg: side A where the leg's direction is 1, side B
+        // where it is not. On the side against the stater the price may lie as
+        // far as the tolerance g from its end of the band, hi rounded up. On
+        // its own side it may lie no further than the citation's spread,
+        // rounded inward. A stater that is neither side's key is held to the
+        // spread on both sides. hi is held to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
         if (x > pm) { x = pm; }
