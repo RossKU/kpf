@@ -544,7 +544,7 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the settlement's file")) else { panic!("a statement") };
     let tk = PosWithdraw::read(&said).expect("its words");
     assert_eq!((st.kind, tk.amount, tk.rows.len(), tk.rows[0].a), (KIND_WITHDRAW, 0, 2, 11 * KAS), "a withdrawal of nothing, the call at the note's 11");
-    let (end, risk) = kpf_protocol::option_build::end_names(st.kind, &tk);
+    let (end, risk) = kpf_protocol::option_build::end_names(st.kind, &tk, &on);
     assert_eq!((end, risk), ("KpfBiAnswerWithdrawOptionLegs", "KpfBiRiskOptionLegs"));
     assert!(os::end_right(&on, st.kind, st.t0, &tk, &st.stater_key, &st.outs, st.held, None), "its end is RIGHT");
     // Settled (the call entered again at the note's price): dropped beside its note, the futures leg alone left.

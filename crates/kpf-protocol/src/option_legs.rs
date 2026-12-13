@@ -12,20 +12,12 @@ use crate::committee::blake2b;
 use crate::cross::{SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
 use crate::option_artifacts::OPTION_LEGS_MAX;
-use crate::option_stmt::{corner, RiskHead, FEE_MIN, KIND_LIQUIDATE};
-use crate::options::{quote, Leg, OptionBilateral};
-use crate::state::{int8, BPS};
+use crate::bilateral::engine;
+use crate::option_stmt::{corner, moved, qe, rd, RiskHead, FEE_MIN, KIND_LIQUIDATE};
+use crate::options::{Leg, OptionBilateral};
+use crate::state::BPS;
 use crate::thin::P_PRICE;
 
-fn q(n: i64, sc: i64, p: i64) -> i64 {
-    quote(n, sc, p) as i64
-}
-fn rate_down(w: i64, r: i64) -> i64 {
-    (w / BPS) * r + ((w % BPS) * r) / BPS
-}
-fn worst_n(k: i64, gl: i64, gu: i64) -> i64 {
-    (k - gl).max(k - gu).max(0)
-}
 fn no<T>(why: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(why.into()))
 }
@@ -54,150 +46,165 @@ pub struct LegOf {
     pub co: [i64; 6],
 }
 
-/// `legOf` of `KpfBiRiskOptionLegs`.
+/// `legOf` of `KpfBiRiskOptionLegs`, by the engine's arithmetic in its order: `None` where the companion fails on it
+/// (review IR26-1, joined to the options: decision 70).
 #[allow(clippy::too_many_arguments)]
-pub fn leg_of(lg: &[u8], a: i64, s: i64, t0: i64, life: i64, rq: i64, rn: i64, mmr: i64) -> LegOf {
-    let int = |at: usize| int8(&lg[at..at + 8]);
+pub fn leg_of(lg: &[u8], a: i64, s: i64, t0: i64, life: i64, rq: i64, rn: i64, mmr: i64) -> Option<LegOf> {
+    use engine::{add, div, mul, rate_up, rem, sub};
+    let int = |at: usize| rd(lg, at);
     let len = lg.len();
-    let dir = int(94);
+    let dir = int(94)?;
     let (mut oc, mut ended, mut ln, mut kk, mut dk) = (0, 0, 0, 0, 0);
     if len == 138 {
-        oc = dir % 8;
-        kk = dir / 8;
-        if t0 >= int(112) {
+        oc = rem(dir, 8)?;
+        kk = div(dir, 8)?;
+        let day = int(112)?;
+        if t0 >= day {
             ended = 1;
-            dk = int(112);
+            dk = day;
         }
-        if t0 + life < int(112) {
-            ln = int(130);
+        if add(t0, life)? < day {
+            ln = int(130)?;
         }
     }
-    let (sc, size) = (int(67), int(85));
+    let (sc, size) = (int(67)?, int(85)?);
     let sg = if oc >= 5 { -1 } else { 1 };
     let ga = if dir != 1 { -1 } else { 1 };
-    let hs = if oc % 2 == 1 { 1 } else { 2 };
-    let wa = q(size, sc, a);
-    let wk = q(size, sc, kk);
-    let va = sg * (wa - wk);
+    let hs = if rem(oc, 2)? == 1 { 1 } else { 2 };
+    let wa = qe(size, sc, a)?;
+    let wk = qe(size, sc, kk)?;
+    let va = mul(sg, sub(wa, wk)?)?;
     let vc = va.max(0);
-    let pl = a * (BPS - rn) / BPS;
-    let pu = (a * (BPS + rn) + BPS - 1) / BPS;
-    let ps = [a * (BPS - rq) / BPS, (a * (BPS + rq) + BPS - 1) / BPS, pl, pu];
+    let (pl, pu) = moved(a, rn)?;
+    let (q0, q1) = moved(a, rq)?;
+    let ps = [q0, q1, pl, pu];
+    let open = sub(1, ended)?;
     let (mut xs, mut ys) = ([0; 4], [0; 4]);
     for (p, pp) in ps.iter().enumerate() {
-        let wp = q(size, sc, *pp);
-        let mut x = ga * (wp - wa);
-        let mut y = -x;
+        let wp = qe(size, sc, *pp)?;
+        let mut x = mul(ga, sub(wp, wa)?)?;
+        let mut y = sub(0, x)?;
         if oc != 0 {
-            let vp = (sg * (wp - wk)).max(0);
-            x = vc - vp;
-            y = ln * sg * (wp - wa);
+            let vp = mul(sg, sub(wp, wk)?)?.max(0);
+            x = sub(vc, vp)?;
+            y = mul(mul(ln, sg)?, sub(wp, wa)?)?;
             if hs == 1 {
                 y = x;
-                x = ln * sg * (wp - wa);
+                x = mul(mul(ln, sg)?, sub(wp, wa)?)?;
             }
         }
         if s == SIDE_B {
             (x, y) = (y, x);
         }
-        xs[p] = x * (1 - ended);
-        ys[p] = y * (1 - ended);
+        xs[p] = mul(x, open)?;
+        ys[p] = mul(y, open)?;
     }
-    let lo = (vc - ln * va) * (1 - ended);
+    let lo = mul(sub(vc, mul(ln, va)?)?, open)?;
     let (mut los, mut loo, mut ns) = (0, 0, 0);
     if oc != 0 {
         if hs == s {
             los = lo;
-        } else {
+        }
+        if hs != s {
             loo = lo;
-            let n = q(size, sc, kk + int(121) * (1 - oc / 5));
-            ns = ((n / BPS) * mmr + ((n % BPS) * mmr + BPS - 1) / BPS) * (1 - ended);
+            let n = qe(size, sc, add(kk, mul(int(121)?, sub(1, div(oc, 5)?)?)?)?)?;
+            ns = mul(rate_up(n, mmr)?, open)?;
         }
     }
-    let sa = i64::from(sg * (a - kk) > 0);
-    let sl = i64::from(sg * (pl - kk) > 0);
-    let su = i64::from(sg * (pu - kk) > 0);
-    let coef = |sv: i64| -> [i64; 6] {
-        let g = if sv == SIDE_B { -ga } else { ga };
-        if oc == 0 {
-            [-g, g, 0, g, 0, 0]
-        } else if hs == sv {
-            [-ln * sg, ln * sg, 0, ln * sg, 0, sg * (sa - ln)]
-        } else {
-            [sa * sg, -sl * sg, sg * (sl - sa), -su * sg, sg * (su - sa), 0]
+    let sa = i64::from(mul(sg, sub(a, kk)?)? > 0);
+    let sl = i64::from(mul(sg, sub(pl, kk)?)? > 0);
+    let su = i64::from(mul(sg, sub(pu, kk)?)? > 0);
+    let coef = |sv: i64| -> Option<[i64; 6]> {
+        let g = if sv == SIDE_B { sub(0, ga)? } else { ga };
+        let mut c = [sub(0, g)?, g, 0, g, 0, 0];
+        if oc != 0 {
+            c = [mul(sa, sg)?, sub(0, mul(sl, sg)?)?, mul(sg, sub(sl, sa)?)?, sub(0, mul(su, sg)?)?, mul(sg, sub(su, sa)?)?, 0];
+            if hs == sv {
+                c = [sub(0, mul(ln, sg)?)?, mul(ln, sg)?, 0, mul(ln, sg)?, 0, mul(sg, sub(sa, ln)?)?];
+            }
         }
+        Some(c)
     };
-    LegOf { open: 1 - ended, xs, ys, los, loo, ns, size, sc, a, kk, pl, pu, dk, cs: coef(s), co: coef(3 - s) }
+    let cs = coef(s)?;
+    let co = coef(add(s, mul(1, sub(sub(3, s)?, s)?)?)?)?;
+    Some(LegOf { open, xs, ys, los, loo, ns, size, sc, a, kk, pl, pu, dk, cs, co })
 }
 
 /// What m units of a leg gain the side of the multiples `c` at the line's two prices, and its line's part (the
-/// companion's evaluation of a cut).
+/// companion's evaluation of a cut, in plain arithmetic: the tool's, of the legs it states).
 pub fn eval_at(l: &LegOf, c: &[i64; 6], m: i64) -> (i64, i64, i64) {
+    let q = |n: i64, sc: i64, p: i64| crate::options::quote(n, sc, p) as i64;
     let (wa, wk, wl, wu) = (q(m, l.sc, l.a), q(m, l.sc, l.kk), q(m, l.sc, l.pl), q(m, l.sc, l.pu));
     (c[0] * wa + c[1] * wl + c[2] * wk, c[0] * wa + c[3] * wu + c[4] * wk, c[5] * (wa - wk))
 }
 
-/// A group's sums at the line's prices of s and of o, its count, its worse losses there of s and of o, then at the
-/// liquidation's of s and of o (`groupOf`).
-fn group_of(gs: &[i64; 9]) -> [i64; 9] {
-    let k = gs[8];
-    [gs[2], gs[3], gs[6], gs[7], k, worst_n(k, gs[2], gs[3]), worst_n(k, gs[6], gs[7]), worst_n(k, gs[0], gs[1]), worst_n(k, gs[4], gs[5])]
+/// `worstN`: the worse of nothing and a group's two losses, each a sompi a leg against the side.
+fn worst_n(k: i64, gl: i64, gu: i64) -> Option<i64> {
+    Some(engine::sub(k, gl)?.max(engine::sub(k, gu)?).max(0))
 }
 
-/// `KpfBiRiskOptionLegs`'s head of a statement of `kind` at `t0` saying `said` on `on` (as it binds it): two rows or
-/// more, `OPTION_LEGS_MAX` at the most, a row a leg. `None` where the companion refuses.
+/// A group's sums at the line's prices of s and of o, its count, its worse losses there of s and of o, then at the
+/// liquidation's of s and of o (`groupOf`).
+fn group_of(gs: &[i64; 9]) -> Option<[i64; 9]> {
+    let k = gs[8];
+    Some([gs[2], gs[3], gs[6], gs[7], k, worst_n(k, gs[2], gs[3])?, worst_n(k, gs[6], gs[7])?, worst_n(k, gs[0], gs[1])?, worst_n(k, gs[4], gs[5])?])
+}
+
+/// `KpfBiRiskOptionLegs`'s head of a statement of `kind` at `t0` saying `said` on `on` (as it binds it), a position of
+/// two legs to `OPTION_LEGS_MAX`, by the engine's arithmetic in the script's order: `None` where the companion fails
+/// whatever head it is given (review IR24-1 and IR26-1, joined to the options: decision 70). A row is read only where
+/// the trace has a row a leg and the row carries its leg's chain, the last row's gain and notionals only where it
+/// carries the root (review IR25-1: decision 71); a trace of another count is read as no row, and answered WRONG
+/// (decision 72).
 pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<RiskHead> {
-    let int = |b: &[u8], at: usize| int8(&b[at..at + 8]);
-    if said.len() < 340 || (said.len() - 116) % 112 != 0 {
+    use engine::{add, div, mul, rate_down, rem, sub};
+    if said.len() < 116 || (said.len() - 116) % 112 != 0 {
         return None;
     }
     let n = (said.len() - 116) / 112;
-    if n > OPTION_LEGS_MAX || n != on.legs.len() {
+    let c = rem(on.x.count, MARK)?;
+    if !(2..=OPTION_LEGS_MAX as i64).contains(&c) || c as usize != on.legs.len() {
         return None;
     }
-    let s = int(said, 0);
+    let c = c as usize;
+    let s = rd(said, 0)?;
     if s != SIDE_A && s != SIDE_B {
         return None;
     }
     let (mut u, mut kc) = (0, 1);
-    if int(said, 16) == 0 {
-        u = int(said, 108);
-        kc = int(said, 100);
+    if kind != crate::option_stmt::KIND_CLOSE && rd(said, 16)? == 0 {
+        u = rd(said, 108)?;
+        kc = rd(said, 100)?;
     }
-    if kc < 1 || kc > n as i64 {
+    if kc < 1 || kc > c as i64 {
         kc = 1;
     }
-    let last = &said[4 + 112 * n..116 + 112 * n];
-    let pot = on.x.a_margin + on.x.b_margin;
-    let raw = on.x.a_margin + int(last, 8);
-    let mut due_s = raw.clamp(0, pot);
-    let (mut ups, mut upo) = (raw - pot, -raw);
-    if s == SIDE_B {
-        due_s = pot - due_s;
-        (ups, upo) = (-raw, raw - pot);
-    }
-    let (ups, upo) = (ups.max(0), upo.max(0));
-    let wmax = int(last, 16).max(int(last, 24));
     let t = &on.x.t;
     let mmr = t.mmr_bps;
-    let rq = (mmr - t.g_bps).max(0);
-    let rn = mmr + t.g_bps;
-    let life = on.x.dispute_period.max(P_PRICE) + t.late_daa + on.x.dispute_period;
+    let rq = sub(mmr, t.g_bps)?.max(0);
+    let rn = add(mmr, t.g_bps)?;
+    let dp = on.x.dispute_period;
+    let life = add(add(dp.max(P_PRICE), t.late_daa)?, dp)?;
     // (acc: R of s and o at both rates, the lines' parts, what s wrote, whether the prices are fine.)
     let (mut rsq, mut rsn, mut roq, mut ron, mut esk, mut eok, mut wsv, mut fine) = (0, 0, 0, 0, 0, 0, 0, 1);
     let mut seen: Vec<(Vec<u8>, i64, i64, i64)> = vec![];
     let mut gs = [0i64; 9];
     let mut gsum: Vec<[i64; 9]> = vec![];
     let mut dsc: Vec<(LegOf, usize)> = vec![];
-    for i in 0..n {
+    let mut root = [0u8; 32];
+    for i in 0..c {
         let lg = on.legs[i].bytes();
-        let mut a = int(said, 116 + 112 * i);
+        root = blake2b(&[&root[..], &lg].concat());
+        let mut a = 0;
+        if n == c && said[164 + 112 * i..196 + 112 * i] == root[..] {
+            a = rd(said, 116 + 112 * i)?;
+        }
         let mut bad = 0;
         if a <= 0 {
             bad = 1;
             a = 1;
         }
-        let lr = leg_of(&lg, a, s, t0, life, rq, rn, mmr);
+        let lr = leg_of(&lg, a, s, t0, life, rq, rn, mmr)?;
         let mc = lg[..66].to_vec();
         for (m, ea, eo, ed) in &seen {
             if *m == mc && (*eo, *ed) == (lr.open, lr.dk) && *ea != a {
@@ -205,90 +212,144 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
             }
         }
         if i > 0 && seen[i - 1].0 != mc {
-            let f = group_of(&gs);
-            rsq += f[7];
-            rsn += f[5];
-            roq += f[8];
-            ron += f[6];
+            let f = group_of(&gs)?;
+            rsq = add(rsq, f[7])?;
+            rsn = add(rsn, f[5])?;
+            roq = add(roq, f[8])?;
+            ron = add(ron, f[6])?;
             gsum.push(f);
             gs = [0; 9];
         }
         seen.push((mc, a, lr.open, lr.dk));
         for p in 0..4 {
-            gs[p] += lr.xs[p];
-            gs[4 + p] += lr.ys[p];
+            gs[p] = add(gs[p], lr.xs[p])?;
+            gs[4 + p] = add(gs[4 + p], lr.ys[p])?;
         }
-        gs[8] += lr.open;
-        esk += lr.los;
-        eok += lr.loo;
-        wsv += lr.ns;
-        fine *= 1 - bad;
+        gs[8] = add(gs[8], lr.open)?;
+        esk = add(esk, lr.los)?;
+        eok = add(eok, lr.loo)?;
+        wsv = add(wsv, lr.ns)?;
+        fine = mul(fine, sub(1, bad)?)?;
         dsc.push((lr, gsum.len()));
     }
-    let f = group_of(&gs);
-    rsq += f[7];
-    rsn += f[5];
-    roq += f[8];
-    ron += f[6];
+    let f = group_of(&gs)?;
+    rsq = add(rsq, f[7])?;
+    rsn = add(rsn, f[5])?;
+    roq = add(roq, f[8])?;
+    ron = add(ron, f[6])?;
     gsum.push(f);
-    let es0 = (esk - ups).max(0);
-    let eo0 = (eok - upo).max(0);
-    let (mut csu, mut csv, mut cou) = (rsn + es0, rsn + es0, ron + eo0);
+    // (The margins, by the last row where it is read.)
+    let pot = add(on.x.a_margin, on.x.b_margin)?;
+    let mut raw = on.x.a_margin;
+    let mut wmax = 0;
+    if n == c {
+        let last = &said[4 + 112 * n..116 + 112 * n];
+        if last[48..80] == root[..] {
+            raw = add(raw, rd(last, 8)?)?;
+            wmax = rd(last, 16)?.max(rd(last, 24)?);
+        }
+    }
+    let mut due_s = raw.max(0);
+    if due_s > pot {
+        due_s = pot;
+    }
+    let (mut ups, mut upo) = (sub(raw, pot)?, sub(0, raw)?);
+    if s == SIDE_B {
+        due_s = sub(pot, due_s)?;
+        ups = sub(0, raw)?;
+        upo = sub(raw, pot)?;
+    }
+    let (ups, upo) = (ups.max(0), upo.max(0));
+    let es0 = sub(esk, ups)?.max(0);
+    let eo0 = sub(eok, upo)?.max(0);
+    let mut cut = [add(rsn, es0)?, add(rsn, es0)?, add(ron, eo0)?];
     if u != 0 {
         let (d, gi) = &dsc[kc as usize - 1];
         let g = &gsum[*gi];
         if d.open == 1 {
-            let mut v = vec![];
             for z in 0..3 {
-                let m = d.size - u + z % 2;
+                let m = add(sub(d.size, u)?, z % 2)?;
                 let o = z / 2 == 1;
-                let (c, full) = if o { (&d.co, (d.ys[2], d.ys[3], d.loo)) } else { (&d.cs, (d.xs[2], d.xs[3], d.los)) };
-                let (xl, xu, l) = eval_at(d, c, m);
-                let (gl, gu) = if o { (g[2], g[3]) } else { (g[0], g[1]) };
-                let mut r = worst_n(g[4], gl - full.0 + xl, gu - full.1 + xu);
-                let e = if o {
-                    r += ron - g[6];
-                    eok - full.2 + l - upo
-                } else {
-                    r += rsn - g[5];
-                    esk - full.2 + l - ups
-                };
-                v.push(r + e.max(0));
+                let cf = if o { &d.co } else { &d.cs };
+                let (wa, wk, wl, wu) = (qe(m, d.sc, d.a)?, qe(m, d.sc, d.kk)?, qe(m, d.sc, d.pl)?, qe(m, d.sc, d.pu)?);
+                let ca = mul(cf[0], wa)?;
+                let ((gl, gu), (fl, fu)) = if o { ((g[2], g[3]), (d.ys[2], d.ys[3])) } else { ((g[0], g[1]), (d.xs[2], d.xs[3])) };
+                let xl = add(add(add(sub(gl, fl)?, ca)?, mul(cf[1], wl)?)?, mul(cf[2], wk)?)?;
+                let xu = add(add(add(sub(gu, fu)?, ca)?, mul(cf[3], wu)?)?, mul(cf[4], wk)?)?;
+                let mut r = worst_n(g[4], xl, xu)?;
+                let ex = mul(cf[5], sub(wa, wk)?)?;
+                let mut e = sub(add(sub(esk, d.los)?, ex)?, ups)?;
+                r = sub(add(r, rsn)?, g[5])?;
+                if o {
+                    e = sub(add(sub(eok, d.loo)?, mul(cf[5], sub(wa, wk)?)?)?, upo)?;
+                    r = add(sub(sub(add(r, ron)?, rsn)?, g[6])?, g[5])?;
+                }
+                cut[z as usize] = add(r, e.max(0))?;
             }
-            (csu, csv, cou) = (v[0], v[1], v[2]);
         }
     }
     let mut found = 0;
     if kind == KIND_LIQUIDATE && u == 0 {
         let liq = t.liq_fee_bps;
-        let most = rate_down(wmax, liq);
+        let most = rate_down(wmax, liq)?;
         for (d, gi) in &dsc {
             let g = &gsum[*gi];
             let size = d.size;
-            if d.open != 1 || size < 2 {
-                continue;
+            let mut cs = vec![1, sub(size, 1)?];
+            let l0 = sub(g[4], g[0])?;
+            let u0 = sub(g[4], g[1])?;
+            let l1 = add(l0, d.xs[2])?;
+            let u1 = add(u0, d.xs[3])?;
+            for q in 0..5 {
+                let (cn0, cd0) = (sub(l0, u0)?, add(sub(sub(l0, u0)?, l1)?, u1)?);
+                let (cm, cn, cd) = match q {
+                    0 => (size, cn0, cd0),
+                    1 => (size, l0, sub(l0, l1)?),
+                    2 => (size, u0, sub(u0, u1)?),
+                    3 => (size, sub(esk, ups)?, d.los),
+                    _ => (d.sc, mul(FEE_MIN, BPS)?, mul(liq, d.a)?),
+                };
+                let c = corner(cm, cn, cd)?;
+                cs.extend([sub(c, 1)?, c, add(c, 1)?, add(c, 2)?]);
             }
-            let (l0, u0) = (g[4] - g[0], g[4] - g[1]);
-            let (l1, u1) = (l0 + d.xs[2], u0 + d.xs[3]);
-            let mut cs = vec![1, size - 1];
-            for (cm, cn, cd) in [(size, l0 - u0, l0 - u0 - l1 + u1), (size, l0, l0 - l1), (size, u0, u0 - u1), (size, esk - ups, d.los), (d.sc, FEE_MIN * BPS, liq * d.a)] {
-                let c = corner(cm, cn, cd);
-                cs.extend([c - 1, c, c + 1, c + 2]);
+            if d.open == 0 || size < 2 {
+                cs = vec![0];
             }
+            let sc = d.sc;
+            let (pa, pk, pl, pu) = (d.a, d.kk, d.pl, d.pu);
+            let (pad, pam, pkd, pkm, pld, plm, pud, pum) = (div(pa, sc)?, rem(pa, sc)?, div(pk, sc)?, rem(pk, sc)?, div(pl, sc)?, rem(pl, sc)?, div(pu, sc)?, rem(pu, sc)?);
+            let [ca, cl, kl, cu, ku, bt] = d.cs;
+            let bl = add(sub(g[4], g[0])?, d.xs[2])?;
+            let bu = add(sub(g[4], g[1])?, d.xs[3])?;
+            let be = sub(sub(esk, d.los)?, ups)?;
+            let bs = add(sub(due_s, rsn)?, g[5])?;
+            let mut hit = 0;
             for c in cs {
                 if c >= 1 && c < size {
-                    let (xl, xu, l) = eval_at(d, &d.cs, size - c);
-                    let r = worst_n(g[4], g[0] - d.xs[2] + xl, g[1] - d.xs[3] + xu);
-                    let e = (esk - d.los + l - ups).max(0);
-                    let fee = rate_down(q(c, d.sc, d.a), liq).max(FEE_MIN).min(most);
-                    if due_s - fee >= r + rsn - g[5] + e {
-                        found = 1;
+                    let (mq, mr) = (div(sub(size, c)?, sc)?, rem(sub(size, c)?, sc)?);
+                    let part = |p: i64, pd: i64, pm: i64| -> Option<i64> { add(add(mul(mq, p)?, mul(mr, pd)?)?, div(mul(mr, pm)?, sc)?) };
+                    let wa = part(pa, pad, pam)?;
+                    let wk = part(pk, pkd, pkm)?;
+                    let mut x = sub(sub(sub(bl, mul(ca, wa)?)?, mul(kl, wk)?)?, mul(cl, part(pl, pld, plm)?)?)?;
+                    let y = sub(sub(sub(bu, mul(ca, wa)?)?, mul(ku, wk)?)?, mul(cu, part(pu, pud, pum)?)?)?;
+                    if y > x {
+                        x = y;
+                    }
+                    let x = x.max(0);
+                    let e = add(be, mul(bt, sub(wa, wk)?)?)?.max(0);
+                    let w = add(add(mul(div(c, sc)?, pa)?, mul(rem(c, sc)?, pad)?)?, div(mul(rem(c, sc)?, pam)?, sc)?)?;
+                    let fee = rate_down(w, liq)?.max(FEE_MIN).min(most);
+                    if sub(bs, fee)? >= add(x, e)? {
+                        hit = 1;
                     }
                 }
             }
+            if hit == 1 {
+                found = 1;
+            }
         }
     }
-    Some(RiskHead { lsq: rsq + es0, lsn: rsn + es0, loq: roq + eo0, lon: ron + eo0, ws: wsv, csu, csv, cou, found, fine })
+    Some(RiskHead { lsq: add(rsq, es0)?, lsn: add(rsn, es0)?, loq: add(roq, eo0)?, lon: add(ron, eo0)?, ws: wsv, csu: cut[0], csv: cut[1], cou: cut[2], found, fine })
 }
 
 // ---------------------------------------------------------------- the merge (`KpfBiMergeOption`)

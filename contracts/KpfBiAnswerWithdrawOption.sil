@@ -212,18 +212,23 @@ contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
         require(who.slice(16, 24) == who.slice(8, 16));
         byte[] hd = headOf(int(byte[8](who.slice(8, 16))), j, blake2b(p33(position) + i9(kind) + i9(t0) + p33(blake2b(said))));
 
-        // The last row, or zeros where the trace has none.
+        // The last row. It is row n of the trace where its chain is the
+        // position's legs', and zeros where the trace has no row or another
+        // chain: no number of a trace not the position's is read, so that its
+        // end is answered wrong whatever the trace says, and no row of it is
+        // left that only its stater can open.
         byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         if (n >= 1) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (last.slice(48, 80) == rt) { row = last; }
         }
         int gain = int(byte[8](row.slice(8, 16)));
 
         // The legs. The trace has a row a leg and leaves no leg out, its
-        // chain is the position's, no notional is below zero, and the rows'
-        // prices keep one price a market and one a market and a day.
+        // chain is the position's (a trace of no row has none), no notional
+        // is below zero, and the rows' prices keep one price a market and one
+        // a market and a day.
         int ok = 1;
-        if (n < 1) { ok = 0; }
         if (skip != 0) { ok = 0; }
         if (row.slice(48, 80) != rt) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
@@ -251,9 +256,11 @@ contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
         // counter margins and the base are scaled to (N - w) / N rounded up,
         // and so is the other side's margin: the rest, `f`, is paid to its
         // key, no more than its due less its line after the cut, where it is
-        // a payment and the position keeps a note's least.
+        // a payment and the position keeps a note's least. The cut is read
+        // only of a trace found right so far (`ok` is 0 or 1).
         int u = int(byte[8](said.slice(108, 116)));
         if (skip != 0) { u = 0; }
+        u = u * ok;
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int bs = base;

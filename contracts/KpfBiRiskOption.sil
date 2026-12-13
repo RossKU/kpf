@@ -18,7 +18,8 @@ pragma silverscript ^0.1.0;
 //       `csu` and `csv` are s's line at the line's rate after u and u - 1,
 //       `cou` o's after u. Of a whole liquidation, `found` is 1 where some cut
 //       restores s. `fine` is 1 where the row's price is above nothing.
-//       `legs` is the leg, 111 or 138 bytes, or nothing with no row.
+//       `legs` is the leg, 111 or 138 bytes. A trace of another count, or
+//       whose row is of another chain, is read as no row: `fine` is 0.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -146,27 +147,31 @@ contract KpfBiRiskOption(int init_version) {
         byte[] mv = byte[](moving);
 
         // What is stated. The side said is s, 1 or 2. A cut is u units of
-        // the leg, where the statement names no leg. One row or none.
-        require(said.length == 116 || said.length == 228);
+        // the leg, where a withdrawal or a liquidation names no leg: a close
+        // that cuts is wrong at its end, which reads no cut of it here.
         int s = int(byte[8](said.slice(0, 8)));
         require(s == 1 || s == 2);
         int u = 0;
-        if (int(byte[8](said.slice(16, 24))) == 0) { u = int(byte[8](said.slice(108, 116))); }
+        if (kind != 4 && int(byte[8](said.slice(16, 24))) == 0) { u = int(byte[8](said.slice(108, 116))); }
 
         // The binding. The leg folds to the root, and `h` is the hash of the
         // position, the kind, the time and what is said: an end that reads
         // the head holds it to its own.
         int len = legs.length;
+        require(len == 111 || len == 138);
+        byte[32] root = blake2b(byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + legs);
         {
-            byte[32] root = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
-            if (said.length == 228) {
-                require(len == 111 || len == 138);
-                root = blake2b(byte[](root) + legs);
-            } else {
-                require(len == 0);
-            }
             byte[32] position = blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(root))) + mv);
             require(h == blake2b(p33(position) + i9(kind) + i9(t0) + p33(blake2b(said))));
+        }
+
+        // The row. It is read only where the trace is one row whose chain is
+        // the root, and is no row otherwise: no number of a trace not the
+        // position's is read (its end is wrong), so that this copy is spent
+        // whatever such a trace says.
+        int own = 0;
+        if (said.length == 228) {
+            if (byte[32](said.slice(164, 196)) == root) { own = 1; }
         }
 
         // The rates. The liquidation's is the maintenance less the
@@ -185,7 +190,7 @@ contract KpfBiRiskOption(int init_version) {
         // side is taken off what its line leaves out, as built.
         int pot = int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84)));
         int raw = int(byte[8](mv.slice(67, 75)));
-        if (len > 0) { raw = raw + int(byte[8](said.slice(124, 132))); }
+        if (own == 1) { raw = raw + int(byte[8](said.slice(124, 132))); }
         int dueS = raw;
         if (dueS < 0) { dueS = 0; }
         if (dueS > pot) { dueS = pot; }
@@ -202,29 +207,26 @@ contract KpfBiRiskOption(int init_version) {
         // The leg. Its price a, whether it has ended (an option at or after
         // its day adds nothing), and what it is: `lf` as legAt reads it.
         int fineV = 1;
-        int a = 1;
-        if (len > 0) { a = int(byte[8](said.slice(116, 124))); }
+        int a = 0;
+        if (own == 1) { a = int(byte[8](said.slice(116, 124))); }
         if (a <= 0) {
             fineV = 0;
             a = 1;
         }
-        int ended = 1;
-        int size = 0;
+        int ended = 0;
+        int size = int(byte[8](legs.slice(85, 93)));
         byte[] lf = mv.slice(0, 0);
-        int hs = 0;
+        int hs = 2;
         int oc = 0;
-        if (len > 0) {
+        {
             int dir = int(byte[8](legs.slice(94, 102)));
             int ln = 0;
-            ended = 0;
             if (len == 138) {
                 oc = dir % 8;
                 if (t0 >= int(byte[8](legs.slice(112, 120)))) { ended = 1; }
                 if (t0 + life < int(byte[8](legs.slice(112, 120)))) { ln = int(byte[8](legs.slice(130, 138))); }
             }
-            hs = 2;
             if (oc % 2 == 1) { hs = 1; }
-            size = int(byte[8](legs.slice(85, 93)));
             lf = byte[](oc as byte[8]) + byte[](dir as byte[8]) + byte[](hs as byte[8]) + byte[](ln as byte[8]) + legs.slice(67, 75) + byte[]((dir / 8) as byte[8]);
         }
 
@@ -339,8 +341,11 @@ contract KpfBiRiskOption(int init_version) {
         if (kind == 3 && u == 0 && ended == 0) {
             int sc = int(byte[8](lf.slice(32, 40)));
             int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
-            int wmax = int(byte[8](said.slice(132, 140)));
-            if (int(byte[8](said.slice(140, 148))) > wmax) { wmax = int(byte[8](said.slice(140, 148))); }
+            int wmax = 0;
+            if (own == 1) {
+                wmax = int(byte[8](said.slice(132, 140)));
+                if (int(byte[8](said.slice(140, 148))) > wmax) { wmax = int(byte[8](said.slice(140, 148))); }
+            }
             int most = (wmax / BPS) * liq + ((wmax % BPS) * liq) / BPS;
             int ek = 0;
             if (oc != 0 && hs == s) { ek = esk; }

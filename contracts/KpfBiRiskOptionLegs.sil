@@ -15,7 +15,8 @@ pragma silverscript ^0.1.0;
 //       legs one after the other, leg i of 138 bytes where bit i of `shape`
 //       is set, else of 111. `fine` is 1 where every row's price is above
 //       nothing and the rows keep one price a market and one a market and a
-//       day.
+//       day. A row is read only where the trace has a row a leg and the
+//       row's chain is its leg's: any other is no row, its `fine` 0.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -45,6 +46,8 @@ contract KpfBiRiskOptionLegs(int init_version) {
     int constant FAR = 4611686018427387904;
     // The most legs a position of options holds.
     int constant LEGS_MAX = 5;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
     // What is kept of a leg, and of a group, 8 bytes each number.
     int constant LEG_LEN = 208;
     int constant GROUP_LEN = 56;
@@ -208,52 +211,34 @@ contract KpfBiRiskOptionLegs(int init_version) {
         require(version == 1);
         byte[] tb = byte[](terms);
 
-        // What is stated. Two rows or more, LEGS_MAX at the most. The side
-        // said is s, 1 or 2. A cut is u units of leg kc, where the statement
-        // names no leg.
-        require(said.length >= 340);
+        // What is stated. The trace is n rows, and the position lc legs, two
+        // to LEGS_MAX. The side said is s, 1 or 2. A cut is u units of leg
+        // kc, where a withdrawal or a liquidation names no leg: a close that
+        // cuts is wrong at its end, which reads no cut of it here.
         int n = (said.length - 116) / 112;
         require(said.length == 116 + 112 * n);
-        require(n <= LEGS_MAX);
+        int lc = int(byte[8](byte[](moving).slice(157, 165))) % MARK;
+        require(lc >= 2);
+        require(lc <= LEGS_MAX);
         int s = int(byte[8](said.slice(0, 8)));
         require(s == 1 || s == 2);
         int u = 0;
         int kc = 1;
-        if (int(byte[8](said.slice(16, 24))) == 0) {
+        if (kind != 4 && int(byte[8](said.slice(16, 24))) == 0) {
             u = int(byte[8](said.slice(108, 116)));
             kc = int(byte[8](said.slice(100, 108)));
         }
-        if (kc < 1 || kc > n) { kc = 1; }
-
-        // The margins, by the last row. What a side is due is its margin and
-        // gain, between nothing and the pot. What the pot cannot pay a side
-        // is taken off what its lines leave out, as built.
+        if (kc < 1 || kc > lc) { kc = 1; }
         int dueS = 0;
         int ups = 0;
         int upo = 0;
         int wmax = 0;
-        {
-            byte[] last = said.slice(4 + 112 * n, 116 + 112 * n);
-            byte[] mv = byte[](moving);
-            int pot = int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84)));
-            int raw = int(byte[8](mv.slice(67, 75))) + int(byte[8](last.slice(8, 16)));
-            dueS = raw;
-            if (dueS < 0) { dueS = 0; }
-            if (dueS > pot) { dueS = pot; }
-            ups = raw - pot;
-            upo = 0 - raw;
-            if (s == 2) {
-                dueS = pot - dueS;
-                ups = 0 - raw;
-                upo = raw - pot;
-            }
-            if (ups < 0) { ups = 0; }
-            if (upo < 0) { upo = 0; }
-            wmax = int(byte[8](last.slice(16, 24)));
-            if (int(byte[8](last.slice(24, 32))) > wmax) { wmax = int(byte[8](last.slice(24, 32))); }
-        }
 
-        // The legs, each priced at its row, one after the other. Each
+        // The legs, each priced at its row, one after the other. A row is
+        // read only where the trace has a row a leg and its chain is its
+        // leg's, else its price is nothing: no number of a trace not the
+        // position's is read (its end is wrong), so that this copy is spent
+        // whatever such a trace says. Each
         // group's sums at the four prices, of s and of o, run on until the
         // next leg is of another market: then its worse losses are added up.
         // `acc` holds R of s and of o at both rates, the lines' parts and
@@ -278,10 +263,14 @@ contract KpfBiRiskOptionLegs(int init_version) {
             byte[] gs = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
             byte[] at = byte[](0 as byte[8]) + byte[](shape as byte[8]);
             byte[32] root = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
-            for (i, 0, n, LEGS_MAX) {
+            for (i, 0, lc, LEGS_MAX) {
                 int len = 111 + 27 * (int(byte[8](at.slice(8, 16))) % 2);
                 byte[] lg = legs.slice(int(byte[8](at.slice(0, 8))), int(byte[8](at.slice(0, 8))) + len);
-                int a = int(byte[8](said.slice(116 + 112 * i, 116 + 112 * i + 8)));
+                root = blake2b(byte[](root) + lg);
+                int a = 0;
+                if (n == lc) {
+                    if (byte[32](said.slice(164 + 112 * i, 196 + 112 * i)) == root) { a = int(byte[8](said.slice(116 + 112 * i, 124 + 112 * i))); }
+                }
                 int bad = 0;
                 if (a <= 0) {
                     bad = 1;
@@ -317,7 +306,6 @@ contract KpfBiRiskOptionLegs(int init_version) {
                 gs = byte[]((int(byte[8](gs.slice(0, 8))) + int(byte[8](lr.slice(8, 16)))) as byte[8]) + byte[]((int(byte[8](gs.slice(8, 16))) + int(byte[8](lr.slice(16, 24)))) as byte[8]) + byte[]((int(byte[8](gs.slice(16, 24))) + int(byte[8](lr.slice(24, 32)))) as byte[8]) + byte[]((int(byte[8](gs.slice(24, 32))) + int(byte[8](lr.slice(32, 40)))) as byte[8]) + byte[]((int(byte[8](gs.slice(32, 40))) + int(byte[8](lr.slice(40, 48)))) as byte[8]) + byte[]((int(byte[8](gs.slice(40, 48))) + int(byte[8](lr.slice(48, 56)))) as byte[8]) + byte[]((int(byte[8](gs.slice(48, 56))) + int(byte[8](lr.slice(56, 64)))) as byte[8]) + byte[]((int(byte[8](gs.slice(56, 64))) + int(byte[8](lr.slice(64, 72)))) as byte[8]) + byte[]((int(byte[8](gs.slice(64, 72))) + int(byte[8](lr.slice(0, 8)))) as byte[8]);
                 acc = acc.slice(0, 32) + byte[]((int(byte[8](acc.slice(32, 40))) + int(byte[8](lr.slice(72, 80)))) as byte[8]) + byte[]((int(byte[8](acc.slice(40, 48))) + int(byte[8](lr.slice(80, 88)))) as byte[8]) + byte[]((int(byte[8](acc.slice(48, 56))) + int(byte[8](lr.slice(88, 96)))) as byte[8]) + byte[]((int(byte[8](acc.slice(56, 64))) * (1 - bad)) as byte[8]);
                 dsc = dsc + lr.slice(96, 152) + byte[]((gsum.length / GROUP_LEN) as byte[8]) + lr.slice(160, 304);
-                root = blake2b(byte[](root) + lg);
                 at = byte[]((int(byte[8](at.slice(0, 8))) + len) as byte[8]) + byte[]((int(byte[8](at.slice(8, 16))) / 2) as byte[8]);
             }
 
@@ -337,6 +325,33 @@ contract KpfBiRiskOptionLegs(int init_version) {
             require(shape >= 0);
             byte[32] position = blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(root))) + mv);
             require(h == blake2b(p33(position) + i9(kind) + i9(t0) + p33(blake2b(said))));
+
+            // The margins, by the last row where it is read (its chain the
+            // root). What a side is due is its margin and gain, between
+            // nothing and the pot. What the pot cannot pay a side is taken
+            // off what its lines leave out, as built.
+            int pot = int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84)));
+            int raw = int(byte[8](mv.slice(67, 75)));
+            if (n == lc) {
+                byte[] last = said.slice(4 + 112 * n, 116 + 112 * n);
+                if (byte[32](last.slice(48, 80)) == root) {
+                    raw = raw + int(byte[8](last.slice(8, 16)));
+                    wmax = int(byte[8](last.slice(16, 24)));
+                    if (int(byte[8](last.slice(24, 32))) > wmax) { wmax = int(byte[8](last.slice(24, 32))); }
+                }
+            }
+            dueS = raw;
+            if (dueS < 0) { dueS = 0; }
+            if (dueS > pot) { dueS = pot; }
+            ups = raw - pot;
+            upo = 0 - raw;
+            if (s == 2) {
+                dueS = pot - dueS;
+                ups = 0 - raw;
+                upo = raw - pot;
+            }
+            if (ups < 0) { ups = 0; }
+            if (upo < 0) { upo = 0; }
         }
         int rsn = int(byte[8](acc.slice(8, 16)));
         int esk = int(byte[8](acc.slice(32, 40)));
@@ -394,7 +409,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
             int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
             int most = 0;
             { most = rateDown(wmax, liq); }
-            for (k, 0, n, LEGS_MAX) {
+            for (k, 0, lc, LEGS_MAX) {
                 byte[] d = dsc.slice(LEG_LEN * k, LEG_LEN * k + LEG_LEN);
                 byte[] g = gsum.slice(GROUP_LEN * int(byte[8](d.slice(56, 64))), GROUP_LEN * int(byte[8](d.slice(56, 64))) + GROUP_LEN);
                 int size = int(byte[8](d.slice(0, 8)));

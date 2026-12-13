@@ -17,7 +17,8 @@ built: "As built, O1"; the companion takes a position of one leg. Before O2, the
 the new committee), and O2 (the merge, a companion of several legs and its two ends, five legs at the most; a merged
 position's ended options settled and dropped at their day) are built: "As built: before O2, the migration, and O2".
 After live run 49, a day note spent and written again by a drop is followed by every folder that holds it, and two
-drops on one note go one after the other (decisions 67 to 69, at the end).
+drops on one note go one after the other (decisions 67 to 69, at the end). Reviews IR24 to IR26 are ported to the option
+forms once the review line was joined (decisions 70 to 75, at the end).
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -1792,10 +1793,105 @@ merged into main after O2. What changed of the options' side:
   `unpanicked` (a panic moves it aside to `spent/`, said), and so does the Indexer (`registry sync`). In a debug build the
   option model panics on 6 of 56 statements whose last row carries numbers at the edges of 64 bits (`risk_head`'s gain,
   `close_end`'s margin and gain): caught now (`bwatch::opt::tests::ir26_joined_an_option_statement_is_judged_without_a_panic`).
-- **Not done here (left for a review of the option forms)**: the option model's arithmetic as the scripts' (engine
-  arithmetic, `None` where a script fails whatever verdict: `risk_head`, `withdraw_end`, `close_end`); the option ends
-  reading their last row only on the root (`KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption`, `KpfBiRiskOption`,
-  review IR25-1's rule); a step's scale held below `SCALE_MAX` in `KpfBiStateOption` (review IR24-1: its piece at `u - 1`
-  may pass 64 bits); an option row opened by its own chain whatever its place and the loop's answer built before its
-  dispute (review IR26-3's `answer_first`). In a release build the model's arithmetic wraps where a debug one panics: its
-  verdict of such a statement may differ from the script's, and the loop may dispute or answer it wrongly.
+- **Not done here, done since** ("As built, reviews IR24 to IR26 on the option forms", below, decisions 70 to 75): the
+  option model's arithmetic as the scripts' (engine arithmetic, `None` where a script fails whatever verdict:
+  `risk_head`, `withdraw_end`, `close_end`) **done** (70); the option ends reading their last row only on the root
+  (`KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption`, `KpfBiRiskOption`, and O2's three, review IR25-1's rule)
+  **done** (71, 72, 73); a step's scale held below `SCALE_MAX` in `KpfBiStateOption` (review IR24-1: its piece at `u - 1`
+  may pass 64 bits) **done** (74); an option row opened by its own chain whatever its place and the loop's answer built
+  before its dispute (review IR26-3's `answer_first`) **done** (75). Before, in a release build the model's arithmetic
+  wrapped where a debug one panicked: its verdict of such a statement could differ from the script's, and the loop
+  could dispute or answer it wrongly.
+
+## As built, reviews IR24 to IR26 on the option forms (13 December 2026)
+
+Built from `0e24c99` (main, the review line joined) by one builder of the tool; nothing run on a node. What the
+section above left for the option forms: the option model counts as its scripts, the option ends and their companions
+read no number of a trace not the position's, a step's scale is held at the statement, and the option loop builds the
+answer of a point before it disputes it. The library keeps its **79 names**, 8 KAS a copy (a copy's cost is counted by
+outputs, which hold a script's hash: no name or output moves); every hash of the option scripts moves, so a new library
+is written for a node.
+
+| Piece | Where |
+|---|---|
+| The scripts: the ends read the last row only on the root, the withdrawal's end the cut only of a trace found right so far; the companions read a row only of its own chain where the trace has a row a leg, of the position's legs, and a cut only of a withdrawal or a liquidation; the statement holds a step's scale and cut | `contracts/KpfBiAnswerWithdrawOption.sil` (and `KpfBiAnswerWithdrawOptionLegs`), `KpfBiAnswerCloseOption.sil`, `KpfBiAnswerCloseOptionLegs.sil`, `KpfBiRiskOption.sil`, `KpfBiRiskOptionLegs.sil`, `KpfBiStateOption.sil`; pinned in `contracts/artifacts/option/` and `option2/` |
+| The model: the companions' heads by the engine's arithmetic (`risk_head`, `option_legs::risk_head_legs`, `leg_of`, `corner`, `qe`, `moved`); the ends' twins in their scripts' order (`withdraw_made`, `close_made`), their verdict `end_judged` (`None`: no verdict), `end_right` its `Some(true)`; `withdraw_end` and `close_end` the tool's, on the twins; the rows' verdict `row_judged` (`KpfBiAnswerRowOption`'s order, `thin::row_judged_cut` of a futures row), `row_right` by the place, `row_by_chain` and `opening` by the chain; `chain_wrong`, `wrong_row`; `line_written` without the tool's trace | `kpf_protocol::option_stmt`, `option_legs` |
+| The builders: the ends and the companion by the position's legs (`several(on)`, `end_names(kind, tk, on)`); a row answered by its own chain (`row_opening`, `row_answer_name`); an end no verdict answers not built but where a verdict is forced | `kpf_protocol::option_build` |
+| The loop: `exact` by `end_judged` and `row_by_chain`; `judged` names the first wrong row of a dead end (point 0 where none), then the chain check, then the rows and prices; `dispute` builds the answer first (`answer_first`), within a node's standard compute and storage masses; a disputed end or row no verdict answers left to lapse, said; `statement answer` at the command line opens a row by its chain | `crates/kpf-cli/src/bwatch_option.rs`, `option_cmds.rs` |
+| Tests | `crates/kpf-protocol/tests/auditIR26_options.rs` (4: `ir26_options_the_sweep_of_ends`, `ir25_1_an_option_trace_not_the_positions`, `ir26_4_an_option_trace_of_another_count`, `ir24_1_an_option_step_said_past_the_scale`); `kpf-cli`'s `bwatch::opt::tests::ir25_1_joined_an_option_trace_not_the_positions_is_disputed_where_it_is_answered`. Run against the pins before (the scripts as they were, the model as it is), the four engine tests fail: the made-up row and the trace of another count answered by neither verdict, the step at `SCALE_MAX` + 1 taken, the sweep's first dead end answered at the engine by neither verdict where the model says WRONG |
+
+**Bytes** (m: the manifests):
+
+| Script | Before | Now |
+|---|---|---|
+| `KpfBiStateOption` | 4,174 | 4,190 |
+| `KpfBiRiskOption` | 21,779 | 21,770 |
+| `KpfBiAnswerCloseOption` | 2,709 | 2,716 |
+| `KpfBiAnswerWithdrawOption` | 4,159 | 4,171 |
+| `KpfBiRiskOptionLegs` | 71,871 | 72,239 |
+| `KpfBiAnswerCloseOptionLegs` | 2,671 | 2,678 |
+| `KpfBiAnswerWithdrawOptionLegs` | 4,159 | 4,171 |
+
+**The end of several legs beside its companion** (m, `auditO2_merge`, size; compute mass; storage mass): of two legs
+77,837 to 79,290 bytes; 83,271 to 84,978; 17,524 to 34,417 (before: 78,908 to 78,910; 84,298 to 84,598; live run 49's
+on the node 78,911 and 84,301); of five, the most a position holds, 78,983 to 80,351; 86,003 to 86,838; 10,477 to
+27,253 (before 78,608 to 79,971; 85,798 to 86,261). Every one under the node's standard compute mass of 100,000 (13,000
+or more to spare), its fee at the floor still about 0.16 KAS by the transient mass (decision 75). An end of one leg
+beside `KpfBiRiskOption`: 28,454 bytes; 32,444; 34,102.
+
+**Decided while building:**
+
+70. **The option model counts as its scripts** (review IR24-1 and IR26-1). Each sum, difference, product and quotient
+    a verdict reaches is the engine's (`bilateral::engine`: past 64 bits, or the least number, or a division by nothing,
+    the script fails), in the script's order where the order matters (the companion of several legs' cut and search,
+    summed as the script sums them), and computed wherever the script computes it, taken branch or not (the corners of
+    a leg that is not cut, the price moved of an ended leg). `end_judged` is `None` where the end or its companion fails
+    whatever verdict it is given (the companion's head is the model's: a companion that fails has none), and the
+    outputs' bytes are the script's, the position after from the last row's second chain (`row.h`), not rebuilt from
+    the legs: a trace whose second chain is not the legs entered again is RIGHT at its end where the script says so (its
+    row is WRONG). The tool's own statements count in plain arithmetic at the prices it states. Over 512 statements
+    (the tool's eight on one leg and two, each number of a trace and the amount at eight edges of 64 bits) the model's
+    verdict is the engine's both ways: 227 RIGHT, 72 by neither verdict, the rest WRONG (`ir26_options_the_sweep_of_ends`).
+71. **No number of a trace not the position's is read** (review IR25-1). The three ends read the last row only where
+    its chain is the root, zeros otherwise, and `KpfBiAnswerWithdrawOption` the cut only of a trace found right so far
+    (`u` times `ok`: a row read as zeros has no notional to scale by). The companions read every row's price, so the
+    rule is theirs row by row: a row is read only where the trace has a row a leg and the row carries its leg's chain
+    (the fold of the legs to it), else its price is nothing (`fine` 0, the end WRONG); the last row's gain and notionals
+    only where it carries the root. So a trace of a leg of the stater's own, at any price and any sum, is WRONG at point
+    0 and no row of it is named; before, the companion failed on its price (2^62 x 10^4), and the withdrawal's end on
+    its gain, and nobody could answer it.
+72. **The companion of the position's legs, whatever rows are said** (review IR26-4's class). `KpfBiRiskOption` takes a
+    position of one leg and any trace (its one row read as 71 says), `KpfBiRiskOptionLegs` a position of two to five legs
+    (its count less the mark) and any trace; the end is chosen by the position's legs (`several(on)`). A trace of
+    another count is read as no row: WRONG at point 0, its count not the rows' (each end holds it). Before, the
+    companion of one leg took one row or none and that of several a row a leg, so that every trace of another count (a
+    row more than the legs, a close of no row) had both fail: its point 0 answered by neither verdict, a dispute that
+    lapsed and held the position. Decision 58's "each refuses the other's rows, so each point has one answer" stands as
+    "each refuses the other's positions": one end and one companion for each statement.
+73. **A close's cut is read by no companion** (review IR25-3's class). A companion reads the cut said (16..24 nothing,
+    100..116) only of a withdrawal or a liquidation; a close that says one is WRONG at its end (`cuts`), and its
+    companion no longer fails on units no state script holds (size - u past 64 bits).
+74. **A step's scale and cut at the statement** (review IR24-1, STEP). `KpfBiStateOption`, where it reads a piece (a part,
+    a step), holds the scale said to 1 to `SCALE_MAX` (`SCALE_MAX / sc > 0`) and the cut above nothing (`u > 0`), as
+    `KpfBiState`: then the end's piece at u - 1 is no more than the piece at u, which the statement computed. A cut past
+    the leg's units stays row k's to answer. 16 bytes.
+75. **Rows opened by their own chain, and the answer before the dispute** (reviews IR25-1, IR26-3 to IR26-5). A row is
+    opened by the position's chain that hashes to it, whatever its place (`opening`), its leg that chain's (an option's
+    by `KpfBiAnswerRowOption`, a futures leg's by `KpfStmtAnswerRow`); of the seed, wrong whatever is shown; of no
+    chain of the position, not answered. The loop judges the end first (its first wrong row, by the chain check then
+    in order, where no verdict answers it; point 0 where none is), then the chain check (the row after the last row of
+    another chain), then each row and price. It builds the answer of an end or a row before it disputes it, and disputes
+    the point only where that answer is WRONG within a node's standard compute and storage masses (an end's answer past
+    them: its first wrong row instead), point 0 of an end no verdict answers (it lapses), and nothing otherwise, said
+    with the last time to dispute by hand. A disputed end or row no verdict answers is left to lapse, said. The
+    transient mass is not held there, as review IR26-5 holds it on the other forms: an option end's answer carries its
+    companion (about 28,000 bytes of one leg, a transient mass about 114,000; about 79,000 of several), and the node
+    relayed such answers (live run 49: of two legs, transient 157,822, accepted); `SAID_MAX` holds `said` as there.
+
+**Totals** (release builds): `cargo test -p kpf-protocol`, 1,018 passed and none failed; `cargo test -p kpf-cli`, 409
+passed and none failed; `kpf-artifacts check` matches.
+
+**Not verified**: anything on a node. A library written before (its option scripts the old ones) is still read and its
+positions still answered by its own copies; the loop's model now counts as the new scripts, so on such a library a
+statement the old companion failed on is judged WRONG at point 0 where its old end could answer neither verdict (the
+loop's answer of it is then refused, and the dispute lapses as before).

@@ -867,16 +867,16 @@ fn answer_cmd(a: &Args) -> R<()> {
     let n = on.legs.len() as i64;
     let mut extra: Vec<OMade> = vec![];
     let (b, right, name) = if at == 0 {
-        // (Of two rows or more, the ends of several legs beside their companion: step O2.)
-        let (name, risk_name) = ob::end_names(st.kind, &tk);
+        // (Of a position of two legs or more, the ends of several legs beside their companion: step O2, decision 72.)
+        let (name, risk_name) = ob::end_names(st.kind, &tk, &on);
         let s = script_in(a, &l.lib, name, &mut node, net)?;
         let risk = crate::bilateral_cmds::script_in_as(a, &l.lib, risk_name, "risk-script", &mut node, net)?;
         let (b, r) = ob::option_answer_end(&l.lib, &obj, &on, &tk, &s, &risk, fk, p, None, None).map_err(e)?;
         extra.push(OMade::Script(2, risk_name));
         (b, r, name)
-    } else if at % 2 == 1 && at <= 2 * n {
-        let i = ((at + 1) / 2) as usize;
-        let name = if on.legs[i - 1].is_option() { "KpfBiAnswerRowOption" } else { "KpfStmtAnswerRow" };
+    } else if at % 2 == 1 {
+        // (A row opened by the position's chain that hashes to it, whatever its place: reviews IR26-3 and IR26-4.)
+        let name = ob::row_answer_name(&on, &tk, at).ok_or("the row carries a chain none of the position's: no chain of the position opens it (answer the row after it, or the end)")?;
         let s = script_in(a, &l.lib, name, &mut node, net)?;
         let (b, r) = ob::option_answer_row(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
         (b, r, name)
@@ -922,7 +922,7 @@ fn apply_cmd(a: &Args) -> R<()> {
     let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let mut made = vec![OMade::Script(1, "KpfStmtApply")];
     if st.kind == KIND_WITHDRAW || os::is_step(st.kind, &tk) {
-        let hd = os::risk_head(&on, st.kind, st.t0, &said).ok_or("the companion takes a position of one leg (O1)")?;
+        let hd = os::risk_head(&on, st.kind, st.t0, &said).ok_or("the companion fails on the statement's numbers: its end is answered by neither verdict, not applied by the tool")?;
         let line = os::line_written(&on, st.kind, &tk, &st.stater_key, st.t0);
         let (outs, after) = os::withdraw_end(&on, st.kind, st.t0, &tk, &st.stater_key, st.held, &hd, line).ok_or("the statement's end would answer it wrong: not applied by the tool")?;
         if outs != st.outs {

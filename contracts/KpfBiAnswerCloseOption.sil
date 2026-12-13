@@ -203,20 +203,25 @@ contract KpfBiAnswerCloseOption(byte[37] RISK_SPK, int init_version) {
         int lsn = int(byte[8](hd.slice(43, 51)));
         int loq = int(byte[8](hd.slice(52, 60)));
 
-        // The last row, or zeros where the trace has none.
+        // The last row. It is row n of the trace where its chain is the
+        // position's legs', and zeros where the trace has no row or another
+        // chain: no number of a trace not the position's is read, so that its
+        // end is answered wrong whatever the trace says, and no row of it is
+        // left that only its stater can open.
         byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         if (n >= 1) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (byte[32](last.slice(48, 80)) == root) { row = last; }
         }
         int worth = int(byte[8](row.slice(16, 24)));
         int worth2 = int(byte[8](row.slice(24, 32)));
 
-        // The legs. The trace has a row a leg, its chain is the position's,
-        // no notional is below zero, and the rows' prices keep one price a
-        // market and one a market and a day. The leg named is the one leg
-        // where there is one, and 0 where there are more.
+        // The legs. The trace has a row a leg, its chain is the position's
+        // (a trace of no row has none), no notional is below zero, and the
+        // rows' prices keep one price a market and one a market and a day.
+        // The leg named is the one leg where there is one, and 0 where there
+        // are more.
         int ok = 1 - cuts;
-        if (n < 1) { ok = 0; }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (worth < 0) { ok = 0; }
         if (worth2 < 0) { ok = 0; }

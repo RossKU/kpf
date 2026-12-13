@@ -1412,13 +1412,16 @@ const REGISTRY_GENESIS_BEFORE: &str = "74d51290a0c2f5106d35d3a13dcff6ae7157f4743
 // the first 28 and the five of token collateral; the joining's own: the 249 form's end of a token position reading its
 // last row only on the root, and three state scripts holding `said` to six rows) moves the first 28 (84f00a62), all 79 (7a4abfe1 of
 // the 78), the genesis (223fbd19) to 89 outputs, 7,922 bytes and 319,972 grams at 11 KAS, and the registry (88598ef4); the least
-// copy stays 8 KAS (7.91).)
+// copy stays 8 KAS (7.91). Reviews IR24 to IR26 ported to the option forms (docs/DESIGN-OPTIONS.md, decisions 70 to 75:
+// six option scripts and the companion's address in the ends) move all 79 (01287781; 7a4abfe1 before), the genesis
+// (8ddff8e9; 223fbd19 before) and the registry (add82ef9; 88598ef4 before); the first 28, the genesis's 89 outputs, its
+// bytes and grams and the least copy do not.)
 const LIB_29: &str = "84f00a62e92943fb3683cea7c32e2b91725f7526d284acac72b85bf9701d3094";
-const LIB_60: &str = "7a4abfe1a9c93d501a1ab504c2542e811f36df705016d8c3c99d124353135734";
-const LIB_GENESIS: &str = "223fbd190a0ba098f407afb2bc40cf4ca586eb85f54ac6c93147341b9d74b2c0";
+const LIB_60: &str = "01287781ac85e54ec14898f4c799a9ad9ea07e93937527223333b9af05eeff18";
+const LIB_GENESIS: &str = "8ddff8e9b201b9cd61eed47699e9356eb081001b720b0ead0f580ec01af537f8";
 const LIB_GENESIS_SIZE: u64 = 7_922;
 const LIB_GENESIS_STORAGE: u64 = 319_972;
-const REGISTRY_GENESIS: &str = "88598ef444184850781ba83a75c37de5aa388be54739e5724b909050c11d350b";
+const REGISTRY_GENESIS: &str = "add82ef9e238025bb04cbd09dd8d6faaa040cf79fe4ca05c6bf1b7c07b56a52d";
 /// The genesis at the tool's least copy, 8 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (7_922, 440_002);
 
