@@ -2026,6 +2026,11 @@ paid 5; the note applied brings 10.8 KAS into the reserve; the bond 3 KAS either
     `KpfOrderMatchOption`'s and orders that name none); the statements, answers and applies of this form are walked (the
     loop's walk, `WALKED_OPTION`).
 
+**Totals** (release builds): `cargo test -p kpf-protocol`, 1,025 passed and none failed (run in three batches of its
+binaries); `cargo test -p kpf-cli`, 411 passed and none failed; `kpf-artifacts check` matches. The library's pins of
+eleven test files moved with it (83 names, 93 outputs, 9 KAS a copy), and `bilateral_step1`'s list of scripts that take
+a moving part of any length holds the three of decision 84.
+
 **Not verified**: anything on a node (the match of about 5.8 kB, an end answered beside the companion of about 28 kB
 and a compute mass of about 32,000, the note's application); the loop's reading of the 249 form's objects on the chain
 (shown from files); the reserve owner's loop applying the note.
