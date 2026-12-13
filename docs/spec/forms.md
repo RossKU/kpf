@@ -828,11 +828,20 @@ its legs one after the other and its `shape` (bit i set where leg i is of 138 by
 price, spread and band), spent beside it by its own `read`: the option entered again at the note's price leaves, the
 count one less, all else as it was.
 
-**The companion of several legs** (`KpfBiRiskOptionLegs`): the head of `KpfBiRiskOption`, of two to five rows, shown the
-legs and their `shape`. Legs next to each other of one market and committee are a group priced at one pair of prices;
-`fine` is also 0 where two unended rows of one market and committee, or two ended rows of one market and one day,
-carry two prices. A statement of two rows or more is answered by `KpfBiAnswerCloseOptionLegs` or
-`KpfBiAnswerWithdrawOptionLegs` beside it, one of one row by O1's ends beside `KpfBiRiskOption`.
+**The companion of several legs** (`KpfBiRiskOptionLegs`): the head of `KpfBiRiskOption`, of a position of two to five
+legs (its count less the mark), shown the legs and their `shape`. Legs next to each other of one market and committee
+are a group priced at one pair of prices; `fine` is also 0 where two unended rows of one market and committee, or two
+ended rows of one market and one day, carry two prices. A statement on a position of two legs or more is answered by
+`KpfBiAnswerCloseOptionLegs` or `KpfBiAnswerWithdrawOptionLegs` beside it, one on a position of one leg by O1's ends
+beside `KpfBiRiskOption`, whatever rows it says (decision 72 of `docs/DESIGN-OPTIONS.md`).
+
+**What the option ends and companions read** (reviews IR24 to IR26 joined to the options, decisions 70 to 75): an end
+reads the last row only where its chain is the root (zeros otherwise), and `KpfBiAnswerWithdrawOption` the cut only of a
+trace found right so far (`u` times `ok`); a companion reads a row only where the trace has a row a leg and that row
+carries its leg's chain (else its price is nothing and `fine` 0), the last row's gain and notionals only where it
+carries the root, and a cut (16..24 nothing, 100..116) only of a withdrawal or a liquidation, never of a close. So a
+trace not the position's, or of another count, is WRONG at point 0. `KpfBiStateOption` holds the scale said of a part
+or a step to 1 to `SCALE_MAX` and its cut above nothing.
 
 ## The day table and the day note (step O1, the committee)
 

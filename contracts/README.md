@@ -264,12 +264,12 @@ of one option leg. Pinned in `artifacts/option/`; the library of the live forms 
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfOrderMatchOption.sil` | 3,620 | KpfOrderMatchOption matches two crossing orders of a series' book into a position of both margins with one option leg. |
-| `KpfBiStateOption.sil` | 4,161 | KpfBiStateOption states a change of a position of both margins with an option leg, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiStateOption.sil` | 4,190 | KpfBiStateOption states a change of a position of both margins with an option leg, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
 | `KpfBiAnswerRowOption.sil` | 3,455 | KpfBiAnswerRowOption answers a point 2i - 1 of a statement on a position of both margins with an option leg, where row i is of an option leg of 138 bytes. |
 | `KpfBiAnswerPriceOption.sil` | 2,293 | KpfBiAnswerPriceOption answers a point 2i of a statement on a position of both margins with an option leg: the price of row i, of a futures leg of 111 bytes or an option leg of 138. |
-| `KpfBiRiskOption.sil` | 21,779 | KpfBiRiskOption computes the risk number R of each side of a position of both margins with an option leg, at the price of a statement's row, for the ends that answer it. |
-| `KpfBiAnswerCloseOption.sil` | 2,709 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
-| `KpfBiAnswerWithdrawOption.sil` | 4,159 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
+| `KpfBiRiskOption.sil` | 21,770 | KpfBiRiskOption computes the risk number R of each side of a position of both margins with an option leg, at the price of a statement's row, for the ends that answer it. |
+| `KpfBiAnswerCloseOption.sil` | 2,716 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
+| `KpfBiAnswerWithdrawOption.sil` | 4,171 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
 
 ### Merges of options and their several legs (4)
 
@@ -282,9 +282,9 @@ at its day note's price dropped. Pinned in `artifacts/option2/`; the library of 
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfBiMergeOption.sil` | 5,819 | KpfBiMergeOption makes one position of options of two positions of both margins of the same two keys and the same terms, one of them at least a position of options; its `drop` takes an ended option entered again at its day note's price out of a position. |
-| `KpfBiRiskOptionLegs.sil` | 71,871 | KpfBiRiskOptionLegs computes the risk number R of each side of a position of both margins with option legs, of two legs or more, at the prices of a statement's rows, for the ends that answer it. |
-| `KpfBiAnswerCloseOptionLegs.sil` | 2,671 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
-| `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 4,159 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
+| `KpfBiRiskOptionLegs.sil` | 72,239 | KpfBiRiskOptionLegs computes the risk number R of each side of a position of both margins with option legs, of two legs or more, at the prices of a statement's rows, for the ends that answer it. |
+| `KpfBiAnswerCloseOptionLegs.sil` | 2,678 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 4,171 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 
