@@ -4,18 +4,18 @@ pragma silverscript ^0.1.0;
 // 249 bytes to the reserve behind one of its sides. It is
 // KpfResApplyLeftBilateral of two to six legs: each leaves the reserve's row
 // of its market from the side the reserve backs, up to four rows, and what
-// that row's legs were entered at loses the leg's. What
-// the note holds beyond its least comes into the reserve. The legs' floors
-// are paid at once, called or not. What it asks is paid whole where the
-// reserve holds it free of its floors and its claims, is not called, and
-// would hold free after it what every row it keeps on the side of any of the
-// legs, of any market, would ask at the note's own move beyond those rows'
-// floors, as KpfResApplyLeftBilateral counts it: to its key, or into the
-// payee's reserve by a note of that reserve with the same legs. Otherwise the
-// rest is a claim to the key or the payee, a note with no leg, and the
-// reserve is called, so that every claim takes its part by floor
-// (docs/DESIGN-IR-CORRECTIONS.md, review IR5-2; docs/DESIGN-RESERVE-SOUND.md).
-// A note with no key is owed to the reserve.
+// that row's legs are entered at loses the leg's. What the note holds beyond
+// its least comes into the reserve. The legs' floors are paid at once, called
+// or not. What it asks is paid whole where the reserve holds it free of its
+// floors and its claims, is not called, and would hold free after it what
+// every row it keeps on the side of any of the legs, of any market, would ask
+// at the note's own move beyond those rows' floors, as
+// KpfResApplyLeftBilateral counts it: to its key, or into the payee's reserve
+// by a note of that reserve with the same legs. Otherwise the rest is a claim
+// to the key or the payee, a note with no leg, and the reserve is called. So
+// every claim takes its part by floor (docs/DESIGN-IR-CORRECTIONS.md, 3,
+// fourth item, and docs/DESIGN-RESERVE-SOUND.md, 4.2). A note with no key is
+// owed to the reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, r, side,
@@ -132,12 +132,12 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
 
         // The legs. Two to LEGS_MAX futures legs of 111 bytes. The reserve's
         // units in a leg are its size where the side it backs is long, below
-        // zero where short. What the legs were entered at moves the same way.
+        // zero where short. What the legs are entered at moves the same way.
         // Their chain is `root`. Each leaves the row of its market, of its
         // scale and limit: the row `r` says, two bits a leg from the first. It
         // loses the reserve's units, its gross the size, not below nothing. A
         // row left with nothing is the empty row. `su` is the reserve's
-        // units in the legs, signed; `nn` is the legs' notional at their
+        // units in the legs, signed. `nn` is the legs' notional at their
         // entries, a sompi more each.
         byte[] lg = byte[](legs);
         int k = lg.length / 111;
@@ -212,11 +212,12 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         require(OpCovInputCount(id) == 2);
 
         // The ledger's sum of gross units loses the sizes, and what the legs
-        // were entered at leaves the basis.
+        // are entered at leaves the basis.
         gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
 
-        // The legs' floors leave the floors, each rounded down; they are nothing where no
-        // row keeps a unit (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        // The legs' floors leave the floors, each rounded down. They are
+        // nothing where no row keeps a unit
+        // (docs/DESIGN-RESERVE-SOUND.md, 4.1).
         int fl = iAt(gb, 19) - el;
         if (fl < 0 || iAt(gb, 1) == 0) { fl = 0; }
         int held = iAt(mv, 67);
@@ -244,7 +245,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // KpfResApplyLeftBilateral, the note's notional the sum of its
         // legs'). Otherwise the rest is a claim, counted in what the reserve
         // owes and in its basis, and the reserve is called: a mark at 130, not
-        // a time. No price is read: the note is the fact
+        // a time. No price is read. The note is the fact
         // (docs/DESIGN-RESERVE-SOUND.md, 4.2).
         int owedTo = iAt(mv, 85);
         int called = iAt(mv, 130);
@@ -262,7 +263,8 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
             int whole = 1;
             if (called != 0 || fr < 0) { whole = 0; }
             if (whole == 1) {
-                // (`dl`: a leg of the reserve's long; `ds`: one short.)
+                // `dl` is 1 where a leg is of the reserve's long and `ds` where
+                // a leg is of its short.
                 int dl = 0;
                 if (0 - su < size) { dl = 1; }
                 int ds = 0;
@@ -322,7 +324,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // The reserve goes on. Its first output of the id carries the new rows
         // and ledger (its floors at 19, the floors of claims not counted whole
         // at 37 and the asks of those counted whole at 45), and what it holds,
-        // owes, is owed and was entered at.
+        // owes, is owed and is entered at.
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 130) + byte[](called as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);

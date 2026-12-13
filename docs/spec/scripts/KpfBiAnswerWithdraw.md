@@ -94,3 +94,60 @@ the fee and u - 1 is not (two floors and two fees), the amount is the fee (the l
 0.0196 KAS at the least, the whole's fee at the most), and `outs` is the position after (the stater's time t0 + 701)
 with one entry of the fee and the stater's margin on the cut, or none below 0.1 KAS (the fee then in its margin). The
 stater's own line is not asked.
+
+## What the script is, and its entries
+
+The script answers the point 0 of a withdrawal (kind 2) on a bilateral position, the end of the trace. The end is right
+when the position has a leg a row and holds its pot, the last row's chain is its legs', the stater is the side's key (or,
+of a part, another key's through the side's ticket, the amount then its fee), the amount is a payment, no margin falls
+below zero, the side keeps its floor, neither side is below its maintenance less the tolerance (not the other side, which
+the stater liquidates instead, nor the side, which is the other side's to liquidate), and `outs` is exactly the position
+after the withdrawal and the amount to the stater.
+
+**A part** (`docs/DESIGN-LAYOUT-W3.md`, 3.1) cuts leg k by u units, the cut written in row k's second chain. The side's
+floor is of the notional that stays, N - wu, where wu is the piece, u at row k's price. Each counter margin is scaled to
+(N - wu) / N rounded up, and the amount may be nothing. The other side's margin is scaled the same, and the rest is paid
+to its key where it is a payment (review IR19-2).
+
+**A leg out** (`docs/DESIGN-LEG-OUT.md`) names leg k at 16..24 of a trace of two rows or more, its units B's in the leg
+(below nothing where A is long), and takes it out whole. It is answered as a part whose piece is the whole leg: u the
+size of the units said, k from 16..24 (`100..108 x (1 - o) + skip`), both lines held (WRONG where the other side stands
+below its line on the whole, or the stater below its own), the floor on what stays, the asks and the other side's margin
+scaled and `f` paid as a part's; the count of the position after is the bound one's less one. A leg named of a trace of
+one row, beyond the rows or below nothing, or with no units said, is WRONG; a trace found wrong before the piece reads
+no piece (`u` is then nothing), so that such an end is answered WRONG whatever its 100..116 say (review IR23-1: a leg
+beyond the rows made `k` the stater's pick, and an end that read it could not be answered). 3,972 bytes compiled (3,858
+before the leg out, 3,948 before review IR23-1, 3,964 before review IR25-1); the deepest stack by the compiler's count
+125 of 244, as before.
+
+**Where no verdict answers the end** (review IR24-1). The end computes the piece at `u - 1` beside the one at `u`, from
+the scale and the cut said; a scale or a cut a stater lies past 64 bits there (a scale of 10^18 and a cut of 10^18 at
+any price above 9 base units) failed the end for both verdicts, so that its dispute lapsed. `KpfBiState` now holds the
+scale said to 1 to `SCALE_MAX` and the cut to above nothing, and the piece at `u - 1` then stays within 64 bits. Numbers
+of a forged row past 64 bits (a notional, what a side keeps whole, a price) in a trace of the position's own chain can
+still fail the end; such a statement is wrong at a row the position's chain opens, and is answered WRONG there, on a
+dispute of point 0 too (`KpfStmtAnswerRow` answers a point other than the one disputed where it is WRONG): the model
+names that row (`Bilateral::end_judged` has no verdict, `wrong_point_band` names the first wrong row), and the loop
+disputes and answers it.
+
+**A trace not the position's** (review IR25-1). The last row is read only where its chain is the position's root, and
+is zeros otherwise; the piece is read only of a trace found right so far (`u` times `ok`). So no number of a trace whose
+last row carries another chain (a row made of a leg of the stater's own, which the stater alone opens) is read, and its
+end is answered WRONG whatever it says: a withdrawal whose made-up last row keeps 2^63 - 1 whole failed the floor's sum
+for both verdicts before. The amount stays read: `KpfBiState` holds it beside the margins (a withdrawal's a payment, a
+step's within `am + bm` less a note's least, its gain apart), so that the margins less it stay within 64 bits.
+
+**A step** (`docs/DESIGN-LAYOUT-W3.md`, 2; its rule in `docs/spec/forms.md`) is a liquidation that names no leg and cuts
+one, stated by the other side's key. It is right where the side is below its line, u is the least that leaves it at its
+floor after the fee, and `outs` is the position after and one entry to the stater.
+
+**Entries.**
+
+- `answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, stater, disputePeriod, maxDelay, held,
+  dkey, point, at, rkey, verdict)`. Anyone, and nobody signs. `at` is the point answered, and it is 0. `root` is the root
+  of the legs, 32 bytes: no statement shows a leg. `kind` is the statement's: 2, or 3 of a step alone. The verdict is 1
+  where the end is right and 0 where it is wrong. The dispute ends as the script's `ends` says.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**State.** A change with a point disputed (`KpfStmtDisputePoint`). The position it binds has the stater's time written
+(`KpfBiState`), and the end carries it. Layouts: `docs/spec/forms.md`.

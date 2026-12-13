@@ -242,12 +242,14 @@ impl ExitNote {
     }
 
     /// Whether a statement of `kind` passes the state scripts' trigger (docs/DESIGN-LAYOUT-W3.md, 4.2), row k's price
-    /// `a` at `t0`, the tolerance `g_bps`, `kp` nothing for a close and, of a part, the units it leaves leg k: a close
-    /// at or after `after`; or row k's price past a level by half the tolerance whose keep is `kp`. A product past 64
-    /// bits is no trigger, as the script's.
+    /// `a` at `t0`, the tolerance `g_bps`, `kp` nothing for a close or a leg out and, of a part, the units it leaves leg
+    /// k: at or after `after`, where `kp` is nothing (a close of one leg, or leg k out: docs/DESIGN-LEG-OUT.md, 2.3); or
+    /// row k's price past a level by half the tolerance whose keep is `kp`. A product past 64 bits is no trigger, as the
+    /// script's. (`kind` is the statement's; the trigger reads `kp` alone.)
     pub fn fires(&self, a: i64, t0: i64, g_bps: i64, kind: i64, kp: i64) -> bool {
+        let _ = kind;
         let q = room_bps(g_bps);
-        if kind == crate::thin::KIND_POSITION_CLOSE && self.after > 0 && t0 >= self.after {
+        if kp == 0 && self.after > 0 && t0 >= self.after {
             return true;
         }
         let Some(ab) = a.checked_mul(BPS) else { return false };
@@ -255,6 +257,12 @@ impl ExitNote {
             return true;
         }
         self.hi > 0 && self.hi.checked_mul(BPS + q).is_some_and(|h| ab >= h) && self.keep_hi == kp
+    }
+
+    /// Whether the ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3) fires at row k's price `a` and `t0`: what fires a close of
+    /// one leg, a level that keeps nothing or the time.
+    pub fn out_fires(&self, a: i64, t0: i64, g_bps: i64) -> bool {
+        self.fires(a, t0, g_bps, crate::thin::KIND_POSITION_WITHDRAW, 0)
     }
 
     /// The keep of a level that keeps units and fires at row k's price `a` (the low one first): what a part leaves leg
@@ -268,7 +276,8 @@ impl ExitNote {
         (self.hi > 0 && self.keep_hi > 0 && self.hi.checked_mul(BPS + q).is_some_and(|h| ab >= h)).then_some(self.keep_hi)
     }
 
-    /// Whether a close (kind 4) fires at row k's price `a` and `t0`: the time, or a level that keeps nothing.
+    /// Whether a close (kind 4) fires at row k's price `a` and `t0`: the time, or a level that keeps nothing. On a position
+    /// of several legs, where a leg out is built, the same trigger takes leg k out (`out_fires`).
     pub fn close_fires(&self, a: i64, t0: i64, g_bps: i64) -> bool {
         self.fires(a, t0, g_bps, crate::thin::KIND_POSITION_CLOSE, 0)
     }

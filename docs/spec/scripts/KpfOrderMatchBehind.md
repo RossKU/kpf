@@ -51,3 +51,50 @@ numbers once took it down; the ranges' block one book added took it from 129); t
 rebuild D and the exposure rule; their artifacts change with the take's address they hold. A match of two sides behind
 with both orders resting: 15,722 bytes, transient mass 62,888 of 100,000 (`exposure.rs`; 13,366 bytes before the
 floors and the rule).
+
+## What the script is, and its entries
+
+`KpfOrderMatchBehind` matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in
+which a side, or both, is behind a reserve, with a holding fee or without. Nobody signs. The long order's owner is A and
+the short's B. A side in the position brings its share of margin, at least the counter margin the other asked. A side
+behind brings no margin and one least. For each side behind, the reserve that backs it takes the leg in this
+transaction, by a copy of `KpfResTakeLeg` that checks the reserve's gate and the order's leave. The orders' terms are 201
+bytes, as for `KpfOrderMatch`.
+
+**The fee and the price** are `KpfOrderMatch`'s. The order that landed first rests, the long at one DAA score, by each
+order's first landing (what rests of an order carries the landing of the order it is a part of). The leg's fee is the one
+it asks and the price its limit; the other's number is the most it pays. A fee of nothing writes a leg of no fee. Another
+writes the leg of 129 bytes (its fee a unit a day, the price times the fee over a million rounded down and never
+nothing, counted from the later of the two orders' own landings), on a market whose limit is `PRICE_CAP` or below, and
+the count carries the flag 2 MARK.
+
+**The births.** Each side is born of its own order, as `KpfOrderMatch` writes it: its birth, A's at 138 to 147 of the
+moving part and B's at 147 to 156, is the first 8 bytes of the hash of that order's seed and the landing of that
+order's own output, and what rests of the order carries it as its seed. A side behind is born of its order alike, and no
+reserve is read for it (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH").
+
+**The quiet of the copies.** This copy and each take's stood `QUIET` unspent, as the reserve did. Whoever spends a copy
+just before the rest ends, and builds its own match on the copy written again, waits `QUIET` with every other taker, who
+sees that spend land. And an order behind a reserve, firm, ends here: its owner's cancel and anyone's refund at its
+expiry run in a copy of this script beside a copy of the take and its reserve, each `QUIET` twice unspent, so that
+whoever spends every copy of what a take runs, to hold the takes back, holds this end back too, and once it stops every
+take may land `QUIET` before the end may (`docs/RESEARCH-RESERVE-EXPOSURE.md`, its last section, "As built, the
+corrections of review IR10").
+
+Entries:
+
+- `match(who, ageb, slotLen, tpl, lk, lsid, lf, sk, ssid, sf, n, x, ta, tb)`. Anyone sends it. The long order is at
+  `who[0]` and the short one at `who[1]`. `lk` and `lsid` are the long's owner and reserve, and `lf` its twelve numbers
+  after the reserve, pushes of 8 bytes. The same for the short. Units `n` are matched at the price `x`, the resting
+  order's limit. `ta` and `tb` are the inputs of the takes for A and for B, read where that side is behind.
+- `end(who, ageb, slotLen, tpl, owner, sid, f, rshown, s)`. The firm end of an order of these terms that names a
+  reserve: the order at `who[0]`, its reserve at `who[1]` (`rshown` its 32 fixed bytes and its 171), a copy of the take
+  at `who[2]`. It runs no sooner than `REST` and `OPEN` after the order landed and `QUIET` twice after the reserve, this
+  copy and the take's did. Its owner signs (`s`) and is paid all the order holds (a cancel). Or `s` is nothing, and from
+  the order's expiry anyone sends it, keeping one min fill's share of the tip, the owner paid the rest, a note's least
+  at the least (a refund).
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+It reads two orders of tag 32. It writes the reserves first, by their takes, then the position, its moving part of 249
+bytes, then what rests of each order. Layouts: `docs/spec/forms.md`. Design: `docs/DESIGN-ONE-BOOK.md`, 3 to 5;
+`docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.4 and 9.

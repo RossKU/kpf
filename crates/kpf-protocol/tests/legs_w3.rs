@@ -57,11 +57,13 @@ const CLOCK: i64 = 500;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
 /// The two scripts' bytes, and the deepest stack each asked over this file's paths (build LEGS; the statement 4,577
-/// bytes and 126 deep since build STEP-LEGS, the step of several legs).
-const STATE_LEN: usize = 4_577;
-const APPLY_LEN: usize = 13_694;
-const STATE_STACK: usize = 126;
-const APPLY_STACK: usize = 193;
+/// bytes and 126 deep since build STEP-LEGS, the step of several legs; build OUT, docs/DESIGN-LEG-OUT.md, a leg out: the
+/// statement 4,767 bytes and 129 deep, the apply 14,048 and 195; the corrections of review IR23: the statement 4,773, the
+/// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
+const STATE_LEN: usize = 4_802;
+const APPLY_LEN: usize = 14_088;
+const STATE_STACK: usize = 129;
+const APPLY_STACK: usize = 195;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
 

@@ -23,6 +23,9 @@
 //! - `sizes_and_masses`: the two scripts' bytes and the deepest stack each asked; the masses.
 //! - `a_hand_over_of_a_token_position` (step T3.3): `KpfBiHandOver` hands A's side to C, its tokens with it; C's close
 //!   at 8.5 pays B 15 units and C the 85 left. B's side handed to C: C faces A's tokens.
+//! - `ir26_2_joined_the_sweep_of_token_withdrawals` and `ir26_5_joined_a_token_withdrawal_said_capped` (review IR26 joined
+//!   to T3.1): a withdrawal's end judged as its script counts it, held to the engine at the edges of 64 bits; `said`
+//!   held to six rows.
 
 #![allow(dead_code)]
 
@@ -626,3 +629,87 @@ fn a_hand_over_of_a_token_position() {
     }
 }
 
+
+/// Review IR26-2, joined to T3.1 when the review line met main: the end of a withdrawal of a token position is judged by
+/// `TokenPosition::end_judged` as `KpfBiAnswerWithdrawToken` computes it (`take_end_judged`), never by the ends of kinds 3
+/// and 4 (`core`, which has no verdict of a withdrawal: every withdrawal judged so had no verdict, and the loop disputed
+/// an honest one at point 0). The tool's withdrawals have their verdict, RIGHT; and every value at the edges of 64 bits
+/// at every field of the last row a stater writes (its gain, notionals, extras and price, the futures row's price, the
+/// amount), on the root's chain, of a plain withdrawal, a part and the token leg leaving, is judged without a panic, the
+/// verdict the model gives taken at the engine and the other refused, neither where it has none.
+#[test]
+fn ir26_2_joined_the_sweep_of_token_withdrawals() {
+    const EDGES: [i64; 8] = [0, 1, -1, 1_000_000_000, i64::MAX / 2, i64::MAX, -i64::MAX, i64::MAX / 10_000 + 1];
+    let calm = |what: &str, f: &mut dyn FnMut() -> Option<bool>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| panic!("{what}: the model panicked"));
+    let w = world();
+    let (mut n, mut dead, mut right) = (0, 0, 0);
+    let lines: [(i64, i64, i64, i64, i64, bool); 3] = [(SIDE_B, 15 * KAS, 900_000_000, 0, 0, false), (SIDE_A, 922_500_000, 1_050_000_000, 0, 0, true), (SIDE_A, 0, 940_000_000, 1, 5 * SC, false)];
+    for (side, amount, fx, k, u, out) in lines {
+        let d = deposit(&w, 20 * KAS, 20 * KAS, 100);
+        let held = d.pos.value as i64;
+        let (st, tk) = forged(&d.pos, side, amount, fx, CAP, k, u, out);
+        let on = d.pos.s.bound_by(st.kind, side, T0, &st.stater_key);
+        assert_eq!(on.end_judged(st.kind, &tk, &st.stater_key, &st.outs, held), Some(on.take_end_right(&tk, &st.stater_key, held)), "the withdrawal's own verdict");
+        for v in EDGES {
+            for place in 0..8 {
+                let mut t = tk.clone();
+                let last = t.rows.len() - 1;
+                match place {
+                    0 => t.rows[last].gain = v,
+                    1 => t.rows[last].wa = v,
+                    2 => t.rows[last].wb = v,
+                    3 => t.rows[last].ea = v,
+                    4 => t.rows[last].eb = v,
+                    5 => t.rows[last].a = v,
+                    6 => t.rows[0].a = v,
+                    _ => t.amount = v,
+                }
+                let what = format!("side {side}, out {out}, cut {u}: {v} at {place}");
+                let s2 = Statement { arg: t.arg(), ..st };
+                let verdict = calm(&what, &mut || on.end_judged(s2.kind, &t, &s2.stater_key, &s2.outs, held));
+                let live = OLive { s: s2, value: (held + s2.bond) as u64, id: d.pos.id, op: op(w.k()), daa: LANDED };
+                let fd = w.coin(&w.c);
+                let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 0, w.payer(&w.c, &fd)).expect("a dispute");
+                let q = nth(&w.ok("a point disputed", &bp), 0, q, LANDED + 10);
+                let taken = |v: bool| {
+                    let fc = w.coin(&w.f);
+                    let (b, _) = tkb::token_answer_take(&w.lib, &q, &on, &t, &w.script("KpfBiAnswerWithdrawToken"), xk(&w.f), w.payer(&w.f, &fc), Some(v)).expect("an answer");
+                    w.takes(&b)
+                };
+                let (yes, no) = (taken(true), taken(false));
+                match verdict {
+                    Some(r) => {
+                        assert_eq!((yes, no), (r, !r), "{what}: the model's verdict {r} taken at the engine, the other refused");
+                        right += r as usize;
+                    }
+                    None => {
+                        assert!(!yes && !no, "{what}: no verdict in the model, neither taken at the engine");
+                        dead += 1;
+                    }
+                }
+                n += 1;
+            }
+        }
+    }
+    println!("{n} token withdrawals judged and held to the engine: {right} RIGHT, {dead} answered by neither verdict, the rest WRONG");
+}
+
+/// Review IR26-5, joined to T3.1: `KpfBiStateTokenWithdraw` holds `said` to six rows (`SAID_MAX`, 788 bytes), as the
+/// review held the other state scripts: the model refuses a withdrawal's `said` padded to seven rows (900 bytes), and
+/// takes the tool's.
+#[test]
+fn ir26_5_joined_a_token_withdrawal_said_capped() {
+    let w = world();
+    let d = deposit(&w, 20 * KAS, 20 * KAS, 100);
+    let held = d.pos.value as i64;
+    let (st, tk) = forged(&d.pos, SIDE_B, 15 * KAS, 900_000_000, CAP, 0, 0, false);
+    assert_eq!(d.pos.s.take_refusal(T0, &tk.said(), &st.outs, &st.stater_key, held), None, "the tool's withdrawal is taken");
+    let mut rows = tk.rows.clone();
+    while rows.len() < 7 {
+        rows.insert(0, rows[0]);
+    }
+    let padded = PosWithdraw { rows, ..tk.clone() }.said();
+    assert_eq!(padded.len(), 900);
+    let why = d.pos.s.take_refusal(T0, &padded, &st.outs, &st.stater_key, held).expect("refused");
+    assert!(why.contains("six at the most"), "{why}");
+}

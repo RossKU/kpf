@@ -14,12 +14,12 @@ pragma silverscript ^0.1.0;
 //   handOver(who, ageb, slotLen, form, moving, side, to, margin, paid, f,
 //            res, s, t, u)
 //       The leaver's key signs (s), and so does the newcomer (t). Where the
-//       side's backing changes, a leaver behind a reserve, the side that
-//       stays signs too (u): it is asked whom it faces after, and with what.
-//       `form` is the terms and the root of the legs. A newcomer after a side
-//       behind brings `margin`. Input f landed at or after the side's time.
-//       A leaver behind shows its reserve at the second place, `res` its
-//       terms, rows, ledger and moving part (750 bytes); nothing otherwise.
+//       side's backing changes, a leaver behind a reserve, the side that stays
+//       signs too (u): it is asked whom it faces after, and with what. `form`
+//       is the terms and the root of the legs. A newcomer after a side behind
+//       brings `margin`. Input f landed at or after the side's time. A leaver
+//       behind shows its reserve at the second place, `res` its terms, rows,
+//       ledger and moving part (750 bytes). Otherwise `res` is nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //

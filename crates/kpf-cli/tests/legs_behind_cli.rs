@@ -94,14 +94,15 @@ fn a_mark_and_a_part_of_two_legs() {
     assert_eq!(p.x.legs.len(), 2);
     assert!(p.legs_markable());
     let st = s(&h, "KpfBiStateLegsBehind");
-    // One price for two markets, a leg that is not there, a cut of all of a leg's units: refused.
+    // One price for two markets, a leg that is not there, a cut of all of a leg's units: refused (all of them is the leg
+    // out, `position close --leg`: docs/DESIGN-LEG-OUT.md).
     let err = h.refused(&a, &["position", "mark", "--position", &pos, "--price", "12", "--t0", "31400", "--reserve", &r, "--script", &st]);
     assert!(err.contains("--prices"), "{err}");
     let xs = prices(&p, "12", "18");
     let err = h.refused(&a, &["position", "mark", "--position", &pos, "--prices", &xs, "--cut", "1", "--leg", "3", "--t0", "31400", "--reserve", &r, "--script", &st]);
     assert!(err.contains("--leg 3: the position has 2 legs"), "{err}");
     let err = h.refused(&b, &["position", "withdraw", "--position", &pos, "--side", "b", "--prices", &xs, "--cut", "10", "--leg", &leg_at(&p, 10 * UNIT).to_string(), "--amount", "0", "--t0", "31400", "--reserve", &r, "--script", &st]);
-    assert!(err.contains("all of them is a close"), "{err}");
+    assert!(err.contains("all of them is the leg out"), "{err}");
     // A (behind) marks a gain of 20 + 10 KAS at 12 and 18: R is paid it at the apply.
     let (d, out) = h.build(&a, &["position", "mark", "--position", &pos, "--prices", &xs, "--t0", "31400", "--reserve", &r, "--script", &st]);
     assert!(out.contains("A MARK OF 2 LEGS") && out.contains("side A takes nothing out; the reserve is paid 30 KAS"), "{out}");

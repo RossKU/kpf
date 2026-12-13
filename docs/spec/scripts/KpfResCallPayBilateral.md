@@ -79,3 +79,33 @@ for three), two copies at once, and its owners' counts each held to its claim: n
 **Sizes and stack.** `KpfResCallPayBilateral` 3,148 bytes (3,095 before review IR8's claim root; 2,181 before rebuild D;
 1,863 before the payee's claim shown; 1,843 before the sweep by age; 1,710 before the sweep and the end), 162 of 244 at
 its deepest in `auditIR8_rebuildD.rs` (159 before).
+
+## What the script is, and its entries
+
+`KpfResCallPayBilateral` pays a claim of a called reserve of a bilateral registry its part as due. A reserve is called by
+the note it cannot pay (`KpfResApplyLeftBilateral` and its twins). From then a note that asks it is paid its legs'
+floors at once and the rest is a claim. Each claim is paid what it asks where it is counted whole, else the same
+multiple of its floor as every other claim not counted whole, never more than it asks: the level, what the reserve
+holds beyond the floors of its open legs, with what the call has paid claims, less the asks counted whole, over the
+floors of the claims not counted whole and of the open legs. So every open leg is counted at its floor, and the claims
+are paid as due while rows are open: the level never falls, and no part is taken back. A claim the level covers is
+counted whole from then. The payment is never first come, and never from the floors (`docs/DESIGN-RESERVE-SOUND.md`,
+4.4). What a claim writes off is counted apart. The last claim paid or ended ends the call.
+
+**The entry `pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key, amount, croot, dpaid, dkey, damount,
+droot, s)`.** Anyone pays, or the claim's key ends its claim (`s`). The reserve is at place 0 of `who`, the claim at
+place 1, and place 2 repeats place 1 or shows a third input, the payee's own claim to this reserve. The claim asks
+`amount`, has been paid `paid`, and its root `croot` holds its floor, whether it is counted whole, and the call count at
+its writing: a claim written before the reserve was last brought back, with a call count below the reserve's, counts
+whole. The root is a claim's, not a chain of legs, so that a note a leg left is paid by the payer alone. A key is paid at
+its output, and a reserve by a note of coins. The claim is spent where it is whole or ended, and written again
+otherwise. Once no row has a unit, a part below a note's least ends the claim, unsigned, where nothing is owed to the
+reserve. Of a claim to a reserve it also ends at thirty days (`ageb`) where that payee alone owes this reserve: its
+claim to it (paid `dpaid` of `damount`, to `dkey`, its root `droot`, a claim's) is shown at place 2, as old, its rest at
+least what is owed to this reserve, and written again as it was.
+
+**The entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Numbers.** A script's numbers are of 64 bits. Above 3,000,000,000 sompi of floors, the level's two numbers are counted
+in a unit of a thousand, a million and so on, so that no product is beyond them: the floors rounded up and the claim's
+down, so that rounding only pays less.

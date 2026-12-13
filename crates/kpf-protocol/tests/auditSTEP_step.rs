@@ -64,13 +64,18 @@ const LANDED: u64 = 6_510;
 /// The project's budget of stack items (the engine holds 244).
 const BUDGET: usize = 230;
 
-// The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP").
-const STATE_LEN: usize = 3_858;
-const ANSWER_LEN: usize = 3_858;
-const CLOSE_LEN: usize = 4_077;
-const STATE_B_LEN: usize = 4_531;
-const ANSWER_B_LEN: usize = 4_322;
-const CLOSE_B_LEN: usize = 3_819;
+// The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP"; build OUT,
+// docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, KpfBiAnswerWithdrawBehind 4,322
+// to 4,512; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the
+// corrections of review IR24, the scale said and the cut held: KpfBiState 4,052 to 4,068, KpfBiStateBehind 4,531 to
+// 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
+// to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
+const STATE_LEN: usize = 4_081;
+const ANSWER_LEN: usize = 3_972;
+const CLOSE_LEN: usize = 4_088;
+const STATE_B_LEN: usize = 4_559;
+const ANSWER_B_LEN: usize = 4_535;
+const CLOSE_B_LEN: usize = 3_823;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

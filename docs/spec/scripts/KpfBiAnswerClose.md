@@ -58,3 +58,12 @@ script answers it neither way. A close that says a cut is wrong, so that its poi
 
 3,298 bytes compiled (2,412 before; the loop of six over the rows is about 730 of them). The most stack a run asked:
 122 of 244.
+
+**A trace not the position's** (review IR25-1). The last row is read only where its chain is the position's root, and
+is zeros otherwise; the legs' deepest step only of a trace found right so far (the block of the legs runs where
+`kind * ok` is 3, `ok` being 0 or 1). So no number of a trace whose last row carries another chain is read (a row made
+of a leg of the stater's own: its price, 2^62, made the deepest step of a leg of the position pass 64 bits, and a
+made-up gain of 2^63 - 2 its margin's sum), and its end is answered WRONG whatever it says; the check of a trace of no
+row goes, the zero row's chain making it. A trace whose last row is the position's and whose numbers fail the end is
+answered at a row the position's chain opens. 4,088 bytes compiled (4,077 before); the deepest stack by the compiler's
+count 122 of 244, as before.

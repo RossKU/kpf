@@ -5,10 +5,10 @@ pragma silverscript ^0.1.0;
 // margin and each counter margin is the sum. No price is read and no coin moves
 // between margins. A side's time is odd where it stated, as a statement writes
 // its stater's time odd. Nobody signs where every side's time is nothing or
-// even. One side signs alone where its own time is nothing or even in both: the
-// other's odd time is the other's doing. Both keys sign for positions of any
-// times. The legs are of one market, or both positions carry the mark: every
-// order behind them said that its position may be merged across markets.
+// even. One side signs alone where its own time is nothing or even in both.
+// Both keys sign for positions of any times. The legs are of one market, or
+// both positions carry the mark: every order behind them said that its
+// position may be merged across markets.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, moving2,
@@ -22,15 +22,6 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Where the second position's keys stand the other way round, it is read
-// turned: its sides swapped and each leg's direction turned. The one position
-// has the first's keys and periods, the first's legs and then the second's,
-// each margin and each counter margin summed, the counts summed and the mark,
-// and each side's birth from the position where its time is later, the
-// first's on a tie, with the later time, odd where either was, and 2 more
-// where that side signs.
-// Nothing is done on it at will for two max delays after either position
-// landed.
 // Reads: two bilateral positions, their moving parts of 183 bytes.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-STEP2-LEGS.md, 3.2 and its last section.

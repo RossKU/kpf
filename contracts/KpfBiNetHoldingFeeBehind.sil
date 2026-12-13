@@ -21,7 +21,7 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// One leg or more is left; where one is, the position has the fixed part of
+// One leg or more is left. Where one is, the position has the fixed part of
 // one leg. Reads: a position of 249 bytes of several legs.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.8 and "The holding fee".
@@ -197,11 +197,11 @@ contract KpfBiNetHoldingFeeBehind(int init_version) {
         require(f < tx.inputs.length);
         int fl = OpTxInputDaaScore(f);
 
-        // The fees. Each leg's fee a unit a day and its clock, nothing where
-        // it has none; input f landed at or after each clock. What each
-        // charges a day of the u units, above nothing where A pays: A pays a
-        // leg where it is long and the fee is above nothing, or short and the
-        // fee below. `rl` is the later clock.
+        // The fees. Each leg's fee a unit a day and its clock, nothing where it
+        // has none. Input f landed at or after each clock. What each charges a
+        // day of the u units, above nothing where A pays: A pays a leg where it
+        // is long and the fee is above nothing, or short and the fee below.
+        // `rl` is the later clock.
         {
             int fa = 0;
             int ka = 0;
@@ -268,13 +268,13 @@ contract KpfBiNetHoldingFeeBehind(int init_version) {
         }
 
         // The pieces. Each leg's `u` units at its own entry, with its fee and
-        // clock; their chain is the root of the note.
+        // clock. Their chain is the root of the note.
         byte[] pa = la.slice(0, 85) + byte[](u as byte[8]) + la.slice(93, la.length);
         byte[] pb = lb.slice(0, 85) + byte[](u as byte[8]) + lb.slice(93, lb.length);
         byte[32] root = blake2b(byte[](blake2b(z32 + pa)) + pb);
 
-        // What is left. Each of the two less `u`, gone where nothing is left
-        // of it; the others as they were. One leg or more is left.
+        // What is left. Each of the two less `u`, gone where nothing is left of
+        // it, and the others as they were. One leg or more is left.
         byte[32] g2 = byte[32](z32);
         int left = 0;
         off = 0;
@@ -349,12 +349,12 @@ contract KpfBiNetHoldingFeeBehind(int init_version) {
         }
         if (w2 > will) { will = w2; }
 
-        // The outputs. The id has the position and the note. The position
-        // goes on with what is left, its margins and its time, its count less
-        // the legs gone; its fixed part is of one leg where one is left. It
-        // holds what it held less what moved into the note. The note holds its
-        // least, what moved, and both behind a side's least for the note its
-        // payer writes.
+        // The outputs. The id has the position and the note. The position goes
+        // on with what is left, its margins and its time, its count less the
+        // legs gone. Its fixed part is of one leg where one is left. It holds
+        // what it held less what moved into the note. The note holds its least,
+        // what moved, and both behind a side's least for the note its payer
+        // writes.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 2);

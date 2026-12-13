@@ -8,20 +8,22 @@ pragma silverscript ^0.1.0;
 // only what the position itself holds, and a gain a reserve owes goes by a
 // statement, whose price anyone may dispute. Otherwise two signers, entered
 // at the market, could take a reserve's free coins in rounds with no price
-// (docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/RESEARCH-RESERVE-EXPOSURE.md,
-// section 4, F1).
+// (docs/DESIGN-RESERVE-SOUND.md, 4.3, and
+// docs/RESEARCH-RESERVE-EXPOSURE.md, 4).
 //
 // Entries:
 //   close(who, ageb, slotLen, fixed, moving, form, ns, asked, sa, sb)
 //       A signs (sa) and B signs (sb), each the whole transaction. The note is
-//       of the side `ns`, which is behind, asking `asked`, which is nothing. Its
-//       reserve, root, payee and key are the position's, as an end's are.
+//       of the side `ns`, which is behind, asking `asked`, which is nothing.
+//       Its reserve, root, payee and key are the position's, as an end's are.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a position of 249 bytes. `form` is its terms and the root of its
-// legs, 122 bytes. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.
+// legs, 122 bytes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.
+// Rationale: docs/spec/scripts/KpfBiCloseBothBehind.md.
 contract KpfBiCloseBothBehind(int init_version) {
     int version = init_version;
 

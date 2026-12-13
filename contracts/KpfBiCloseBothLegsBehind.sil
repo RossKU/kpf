@@ -6,19 +6,20 @@ pragma silverscript ^0.1.0;
 // signatures cover every output. What is written under its id is the one note
 // an end writes, so that the legs leave each reserve behind a side. The note
 // asks the reserve behind its side nothing, as KpfBiCloseBothBehind's: a gain a
-// reserve owes goes by a statement (docs/DESIGN-RESERVE-SOUND.md, rebuild D).
+// reserve owes goes by a statement (docs/DESIGN-RESERVE-SOUND.md, 4.3).
 //
 // Entries:
 //   close(who, ageb, slotLen, fixed, moving, form, ns, asked, sa, sb)
 //       A signs (sa) and B signs (sb), each the whole transaction. The note is
-//       of the side `ns`, which is behind, asking `asked`, which is nothing. Its
-//       reserve, root, payee and key are the position's, as an end's are.
+//       of the side `ns`, which is behind, asking `asked`, which is nothing.
+//       Its reserve, root, payee and key are the position's, as an end's are.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a position of 249 bytes of several legs. `form` is its terms and
 // the root of its legs, 122 bytes. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9 and "Several legs".
+// Rationale: docs/spec/scripts/KpfBiCloseBothBehind.md.
 contract KpfBiCloseBothLegsBehind(int init_version) {
     int version = init_version;
 

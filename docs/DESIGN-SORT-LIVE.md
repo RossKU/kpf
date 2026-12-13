@@ -1,8 +1,11 @@
 # Design: the sort on the live forms (8 December 2026, second writing)
 
 Status: a design on paper by one protocol designer, at branch `par/sort` from `b564d75` (first writing `d76727a`; this
-second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). Nothing compiled, run or sent
-to a node; no script or source changed. **Section 12 says what the second writing changed**; where the body was wrong it
+second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). **S1 is built** (10 December
+2026, branch `par/sorts1`): "As built, S1", at the end, holds over every section above it where they differ, and the
+body is corrected in place where the build found it wrong, each change marked "(As built, S1)". Run on no node. The loop's
+merge and net are on by default in the participant's own loop: "As built, the merge by default", after it. **Section
+12 says what the second writing changed**; where the body was wrong it
 is corrected in place, each change marked with its finding (IR18-n) or "12.3" for the gap found while correcting.
 `docs/PRINCIPLES.md` holds over this page. It answers the founder's model: a
 limit order is filled in parts by many participants, so a participant ends with many positions, each with its own
@@ -93,12 +96,17 @@ re-paired; `e_P`, `e_Q` the entries; `m` a margin (`m_KP` K's in P, and so on); 
    (fees 6 to 9, tickets 32 to 44, the stayers' part about 0.17 KAS an out) and free 11,600 to 14,700 KAS of margin:
    worth it by margins and by the 165 to 344 KAS of ticket coins fewer at the end, never by fees (12.6). **The
    genesis**: one name more, 61 names and 73 outputs, about 261,795 grams at 11 KAS a copy; the least copy stays 7 KAS
-   (it does to 78 outputs) (c); `library create` writes three more copies of `KpfBiOut` (four, IR18-4; 21 KAS).
+   (it does to 78 outputs) (c); `library create` writes three more copies of `KpfBiOut` (four, IR18-4; 21 KAS). *(As
+   built, S1: the live library was 56 names since one book a market, so 57 and 67 outputs, 239,978 grams at 11 KAS; the
+   least copy stays 6 KAS, and the three copies put 18 KAS away. An out is about 5 kB and 0.010 KAS, not 10.6 kB and
+   0.027.)*
 8. **First step (S1)**: `KpfBiOut`, the 183 form alone, one leg, no holding fee, K's signature (its loop's, at sending),
    the pot rule, the asks against R's floor, sizes equal or the larger split above a piece's least, R's leg held to its
    bound, the stayers' leave by the mark, four copies; the tool's `position out` and the loop's job `sort` for K's own
    positions. About 3,900 bytes by my reading, 8,500 to plan, stack 195 to 230 (e): it fits in bytes, and in the stack
-   only on the line, with a fallback said (12.8). The full list of what it checks is 12.2. Then: an Executor's
+   only on the line, with a fallback said (12.8). *(As built, S1: 3,027 bytes and a deepest stack of 182 of 244 (3,165 and
+   183 after review IR21), one
+   script; the fallback `KpfBiOutPart` is not needed.)* The full list of what it checks is 12.2. Then: an Executor's
    proposals that K's loop signs (S2, tool only); a middle in the position in both lines facing a stayer behind, with
    that stayer's signature (S3); fee legs of one fee (S4); both stayers behind with entries made one (S5). Twelve
    questions for the founder are in section 10.
@@ -169,7 +177,8 @@ signing.
 other side's (`KpfBiAnswerClose.sil` 349-358). So "no less at every price" holds less what that rule moves: X can lose
 the crumbs of K's due it would have been paid in P (up to 0.0985 KAS), the split stayer two pieces each just below 0.1
 where its whole was above (up to 0.149), and K can be paid up to 0.0989 above its lines' worth (the review's c, 1,068,829
-checks). The piece's least (2.3) puts the split stayer's band past nine tenths of each piece's margin: for any margin
+checks). *(As built, S1: 0.149 was the most the review's draws found, not a bound: two pieces each below 0.1 KAS lose
+under 0.2 KAS together, and `out_random_at_41_prices` found 0.183; X 0.0995 and K 0.0995, each under 0.1.)* The piece's least (2.3) puts the split stayer's band past nine tenths of each piece's margin: for any margin
 under 45 % of the notional, at prices where that stayer is already below its own line (the maintenance less the
 tolerance, 4.5 %) and its counterparty's to liquidate.
 
@@ -186,7 +195,9 @@ from 5 to 20 % of the notional, one price drawn within 40 %:
 K; Y's of X is its ask of K on the piece, rounded up), and **each stayer held to no more counter margin than before or
 than the floor a withdrawal asks at R's entry** (12.3: `a_X <= max(ceil(b_Y u / n_Q), M)` and `ceil(a_Y u / n_Q) <=
 max(b_X, M)`, `b` being K's asks of the stayers and `M` the maintenance with the tolerance of R's notional at `e_P`,
-rounded up; first written without `M`, which refused every out whose entries differ); no margin below nothing;
+rounded up; first written without `M`, which refused every out whose entries differ. *(Review IR21-1: each stayer's
+`M` at its own entry, Y's at `e_Q` on the piece: `e_P` is K's to choose, and X's ask held Y without bound. As built,
+"Review IR21".)*); no margin below nothing;
 K's pay not below nothing. The prices promised (183, one leg: read by no script) are X's carried and Y's written as a
 match writes them from its ask at `e_P`. The rule implies REST 4.3's promised-price check wherever that held for K.
 
@@ -281,7 +292,8 @@ K behind are struck.)*
 - **The rest.** The transaction's lock time is at least 600 DAA after P's landing and after Q's
   (`tx.daa >= OpTxInputDaaScore(j) + 600`, as the exposure rule's take reads its reserve's: `KpfResTakeLeg.sil`
   188-198), and at or after both position cooldowns. R and Q' are new outputs: they rest again. An addition re-lands a
-  position: the stayer's own act delays an out.
+  position: the stayer's own act delays an out. *(Review IR21-2: and at or after K's side time in P and in Q, as a
+  hand-over waits the side's: K's key leaves its letter. As built, "Review IR21".)*
 - **Times.** X's side time is carried. Y's (in R and in Q') is carried where its leg is unchanged (equal sizes and
   equal entries), and otherwise raised as (D) raises one: the later of it and the lock time, one more where the parity
   would change, and 2 (`DESIGN-EXIT-ONE.md` 2.2). A past time: it holds Y's next statement at most one grid time. K's
@@ -341,7 +353,7 @@ let its position be rearranged (the mark). Everywhere else a guarantee would nee
 |---|---|
 | worth at every price | its margin moved by exactly `diff` where struck again (2.1); less what the least payment moves, under 0.1 KAS a position and 0.15 for the split stayer (IR18-1, 2.2) |
 | counterparty's margin and line | (i), (ii): the new counterparty's worth no less at every price, so its line is no nearer |
-| ask (counter margin) and burden | carried; held to no more than before or than the floor at R's entry (12.3) |
+| ask (counter margin) and burden | carried; held to no more than before or than the floor at its own entry (12.3; review IR21-1: first written at R's entry for both) |
 | price it was promised | implied by (i) and (ii) wherever K kept it; Y's written as a match writes it |
 | holding fee terms | the first steps take no fee leg; S4 only one fee number on both sides (5.3) |
 | exit ticket | kept through the out for the stayer kept, ended at R's next merge (IR18-6); ended for the other and renewed by its loop (5.1) |
@@ -364,8 +376,8 @@ not under a statement, rested 600 DAA. **Groups**: one terms (201 bytes) and one
    leg (`KpfBiNet`). On the 249 form legs of one direction stay apart (`KpfBiNetBehind` joins none), so pairs are merged
    there only after the outs, which take one leg. **After K's withdrawals K's time is odd in those positions for good**
    (review IR11-9), so a merge or net of them is the stayer's key's alone or both: the stayer's own loop does it, by
-   its built job (`executor run --dir DIR --jobs merge,net` merges by "the key's alone (the other side stated)"), not
-   K's job `sort` (IR18-6). In the model 66 to 150 merges a market are such (12.6); without the stayers' loops the
+   its built job (`executor run --dir DIR --jobs merge,net` merges by "the key's alone (the other side stated)"; on by
+   default in the participant's own loop, "As built, the merge by default"), not K's job `sort` (IR18-6). In the model 66 to 150 merges a market are such (12.6); without the stayers' loops the
    sort's count of positions barely falls (309 to 483 left, against 244 to 333), its margins back are the same.
 2. **Middles.** For each K with long and short positions in a group, every pair (P, Q) with X not Y: compute (i), (ii),
    the burdens, the least, the bound, K's pay, and which stayer would lose its ticket. Order: **equal units first** (two
@@ -726,7 +738,9 @@ away). Each stands beside question 9, which it would reopen for a participant th
 - How many middles real books hold, and their margins against their stayers': the pass rates of 2.2 and 12.6 are of
   drawn margins, and the model's quoters fill half their orders by weight.
 - Whether stayers' loops run the built merge job (the sort's fewer positions rest on it: 12.6) and, on the 249 form,
-  are online enough to sign (S3).
+  are online enough to sign (S3). **Answered for the 183 form** (10 December 2026): the participant's own loop runs it
+  by default, one market at a time ("As built, the merge by default"); a delegate's does not, and the loop merges
+  nothing on the 249 form.
 - Whether a node relays an out of about 10.6 kB at the floor, as it relays the heaviest match (15,514 bytes, m:
   `DESIGN-MARK-LIVE.md` 10).
 - Whether chained transactions on one copy go one a block (0.1 s) or wait each for the one before to be accepted (3 to
@@ -764,7 +778,8 @@ script checks, so that S1 can be built from this page.
 length), not under a statement; a copy of `KpfBiOut` (one of four); a coin of K's paying the fee, and where `diff` is
 K's loss beyond its pay, the rest. **Arguments**, as `KpfBiMerge`'s twelve: `who, ageb, slotLen, terms, mp, lp, mq, lq,
 f, sk, sx, sy` (the moving parts of 183 bytes and the legs of P and Q, `f` the input whose landing is read, `sk`, `sx`,
-`sy` the signatures of K, X and Y of the whole, or 65 bytes of nothing). P is the position re-paired whole, `n_P <=
+`sy` the signatures of K, X and Y of the whole, or 65 bytes of nothing). *(As built, S1: eleven, no `f`: the lock time
+the rest asks holds the cooldowns too.)* P is the position re-paired whole, `n_P <=
 n_Q`, `u = n_P`; the sender orders the two.
 
 **Requires** (each a `require`; a sompi short refused, exact passed):
@@ -790,14 +805,21 @@ n_Q`, `u = n_P`; the sender orders the two.
 - **R**: P's fixed part (P's leg, terms and letters) with Y's key at K's letter; X's margin, ask, promised price and time
   as in P; Y's margin `floor(m_Y u / n_Q) - diff`, and K's pay where that is above nothing and below `PAY_MIN`; Y's ask
   of X `ceil(a_Y u / n_Q)`; Y's promised price written from its ask at `e_P` as a match writes it; Y's time Q's where Y's
-  leg, entry and letter are unchanged, else the later of it and `tx.daa`, its parity kept, and 2 ((D)); the count `1 +
+  leg, entry and letter are unchanged, else the later of it and `tx.daa`, its parity kept, and 2 ((D)) *(As built, S1:
+  Y's time is Q's, and its birth: build L retired (D), and the prices promised are retired for each side's birth, which
+  R takes as `docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH", rule 5 says; so Y's ticket on Q follows R where its
+  letter is kept)*; the count `1 +
   1000 m`, `m` 1 where both P and Q carried the mark; the position cooldown the later of P's and Q's and of each
   landing and two max delays, as `KpfBiMerge.sil` 243-251 writes it.
 - **Q'** (where `u < n_Q`): Q's fixed part with `n_Q - u` units at `e_Q`; K's and Y's margins less the pieces (the piece
   rounded down); each ask less the piece's ask (the piece's rounded up, so the two sum to the whole); both side times as
   in Q (K's odd time stays with Q'); Q's count and mark; the position cooldown as R's.
 - **K's pay**, `m_KP + floor(m_KQ u / n_Q) + diff`, to K's key where it is `PAY_MIN` or more; above nothing and below
-  it, into Y's margin in R; below nothing, paid into Y's margin in R from K's coin.
+  it, into Y's margin in R; below nothing, paid into Y's margin in R from K's coin. *(As built, S1: the script writes
+  no pay of K's. K signs the whole transaction, so where its coins go is its own; the tool adds the pay to K's change,
+  which carries K's coin too, so no output under 0.1 KAS is written and the crumbs stay K's. Y's margin in R is what R
+  holds beyond X's margin, at least its piece less `diff` and `m_KP`, so K's coins added to it are taken, as 2.2
+  says.)*
 - **The copy**, written again.
 
 **Signs.** K always, `SIGHASH_ALL`, by its loop at the moment it sends (12.4). A stayer whose position lacks the mark.
@@ -819,7 +841,9 @@ two positions were entered at one price, to the sompi. 2.1's own example is refu
 rule as first written lets no out through, at every weight (c). The review's "Checked 5" took the burdens to pass in the
 common case; they do not.
 
-**The correction.** An ask no higher than the floor a withdrawal asks at R's entry anyway is no burden there. With `M`
+*(Review IR21-1: for Y the floor is read at Q's entry, its own, not R's; P's entry is K's to choose, by a match of two
+keys of its own or a lie of its own on P, and the ask X carries into R then held Y without bound. As built, "Review
+IR21".)* **The correction.** An ask no higher than the floor a withdrawal asks at R's entry anyway is no burden there. With `M`
 the maintenance with the tolerance of R's notional at `e_P`, rounded up: `a_X <= max(ceil(b_Y u / n_Q), M)` and
 `ceil(a_Y u / n_Q) <= max(b_X, M)`. The asks are carried as before, each stayer's own. An ask is a floor on the other
 side's withdrawals (`if (ask > floor) { floor = ask; }`, `KpfBiAnswerWithdraw.sil` 314) and the least of that side's
@@ -1449,3 +1473,458 @@ participants keep watches, and whether strangers hunt lies for half a bond; ever
 first; how many middles real books hold whose loops are away (S1's run); whether Executors lock a tenth of the notional
 for a minute for a tip of about 0.1 KAS; the jump laws, which are the cover research's choices, not measurements (the
 51-hour log has no move near 4.5 %).
+
+## As built, S1 (10 December 2026)
+
+Built on branch `par/sorts1` from `72f3047`: `KpfBiOut` on the 183 form, one leg each, no holding fee, as 12.2 lists it
+with the departures below; the live library's 57th name; `position out`; the loop's job `sort`; the Indexer's reader.
+This section holds over every section above it where they differ. Run on no node.
+
+### What was built
+
+- **`contracts/KpfBiOut.sil`** (3,027 bytes as built, 3,165 after review IR21; 11 arguments: `who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy`).
+  Two inputs of one id and no third, each its slot's state of one leg; one terms; bytes 93..120 and the legs' 84 bytes
+  of head equal; each count 1 or 1,001. K is the key both share; X and Y apart; K long in one and short in the other.
+  The rest (`tx.daa` 600 after each landing) and both position cooldowns (and, after review IR21-2, K's side time in
+  each); `u <= n_Q`; the pieces of Q at
+  `n_Q / 2^31 + 1`; R's leg within its bound, its entry in `(0, lim]`; every margin read nothing or more and each input
+  holding its two; the pot rule ((i) and Y's margin at least its piece less `diff`, (ii) with K's piece rounded up); the
+  asks against `max(…, M)` (after review IR21-1, each stayer's `M` at its own entry: X's at P's, Y's at Q's on the
+  piece); K's signature always, X's where P lacks the mark, Y's where Q lacks it or a piece of a split
+  is below 1 KAS; R at the first output of the id and Q' at the second where `u < n_Q`, no other; the copy goes on. Its
+  page: `docs/spec/scripts/KpfBiOut.md`; its layout: `docs/spec/forms.md`, "The sort's out".
+- **The model and the builder** (`crates/kpf-protocol/src/sort.rs`): `middle_of`, `piece`, `out_diff`, `out_floor`,
+  `out_written` (what the script writes, its rules aside), `out` and `out_refusal` (its rules, in its order), `outs_of`
+  (the pairs of a middle's key, equal units first, then the largest, disjoint, rested), `out_lock`, `k_below_line`
+  (IR18-8), `bilateral_out` and `bilateral_out_as`: inputs P, Q, the copy, K's coins; outputs R, Q' (or the change), the
+  copy, the change.
+- **The library** (`bilateral_build.rs`, `bilateral_artifacts.rs`, `kpf-artifacts`): `KpfBiOut` the 19th of both margins
+  in the position (`BILATERAL`, `OUT`), the 29th of the live library, 57 names. A library written before it (56) is read
+  (`bilateral_lib_check`; `lib_has_out`); the list of a library written before 8 December 2026 holds none.
+  `SORT_COPIES`: `library create` writes three more copies after the genesis, as it writes those of `EXIT_COPIES`;
+  `library status` says where fewer than four stand.
+- **The tool.** `position out --long FILE --short FILE --price KAS [--script FILE]`: P the smaller (of equal units
+  `--long`'s); refused where K's line in either stands below its line at `--price` (IR18-8), where another key funds it
+  (its change carries K's pay), where `--long` is K's short position, and with `--units` or `--withdraw-first`; Y's
+  signature asked only where its key is given and a piece is below the least; told before it signs (R, Q', K's pay,
+  the tickets and offers, the rest's wait, and that a signed out is an option on K's limit, IR18-3). The help names it.
+- **The loop's job `sort`** (off unless named; a delegate is refused it): at the market's newest grid reading no older
+  than the max delay, the pair `outs_of` takes first, where both of K's lines stand above their lines there, by
+  `position out`, one out a round. With `--withdraw-first`, every position of a middle's that its key never stated on
+  (its time even) is withdrawn to its floor first where that frees 0.1 KAS or more, all at one grid time, and no out is
+  sent that round. After review IR21-3, each out sent is kept in the loop's state until it lands, and one that has not
+  by its reading's time and max delay while P and Q stand is killed (its coin spent to K's own key): "IR21-3 and IR21-4,
+  built", below.
+- **The Indexer**: a spend by `KpfBiOut` rebuilds R and Q' from the two positions it spent (either the one re-paired
+  whole), Y's margin read from what R holds.
+
+### Departures from the paper, and why
+
+1. **Y's time and birth are Q's** (12.2 said Y's time raised as (D) where its leg changed): build L retired (D), and
+   BIRTH's rule 5 has R take Y's 9 bytes and time from Q. Y's ticket on Q then follows R where Y's letter in R (K's in P)
+   is its letter in Q, the common case of fresh matches (the long is A), and Q' always.
+2. **K's pay is not written by the script.** K signs the whole transaction (`SIGHASH_ALL`), so its coins go where it
+   signs them to; the tool adds the pay to K's change, which also carries K's fee coin, so no output under 0.1 KAS is
+   ever written and the crumbs stay K's (12.2 put a pay under 0.1 KAS into Y's margin, a gift). Y's margin in R is read
+   from what R holds, held to at least its piece less `diff` and K's margin in P, so K's coins added to it are taken, as
+   2.2 says; the tool adds none.
+3. **No `f`.** The lock time the rest asks also holds both cooldowns: eleven arguments.
+4. **Bytes, stack, fees.** 3,027 bytes (12.8: 3,900 by reading, 8,500 to plan; 3,165 after review IR21) and a deepest
+   stack of 182 (195 to 230; 183 after IR21):
+   one script, and the fallback `KpfBiOutPart` is not built. An out of equal sizes is 4,986 bytes, a split 5,073, about
+   0.010 KAS at the relay floor (12.8: 10.6 kB and 0.027 KAS).
+5. **The library.** 56 names before the out, not 60: one book a market retired five order scripts and the paper's count
+   was older. So 57 names and 67 outputs; the least copy stays 6 KAS (5.96), not 7; the three copies put 18 KAS away.
+6. **The split stayer's limit.** Under 0.2 KAS over its two positions (each piece's due below 0.1 where the whole's was
+   above), 0.183 measured; 0.149 was the most the review's draws found (2.2, corrected in place).
+7. **The tool.** No `--units` (the script re-pairs the smaller whole) and no `--withdraw-first` on the command (the
+   loop's job has it; by hand, `position withdraw` of each position); the reading is `--price`, as `position withdraw`'s.
+   The job's `--rounds` is the loop's; `--top-up-max` is not built (the tool proposes no top-up); S2's `--proposers` and
+   `--tip-max` are not built (S2 is not S1).
+8. **One out a round.** The job sends one out a round, on the copy `--scripts` names; 4.2's several outs of disjoint
+   pairs in one round, each on its own copy, are not built (the four copies stand for outs of different middles).
+9. **Tests moved.** The Indexer's test is in `indexer_cli.rs` (its node and chain harness); X's and Y's tickets are held
+   by `exit::hu_183` on P, Q, R and Q' (the engine takes a ticket exactly where it says: `birth_w3.rs`), not by an
+   execution; the model of 12.6 as a test (`sort_model`) is not built: its numbers are the paper's `node` model, and S1's
+   run on testnet-10 is their measure (8, row 3).
+
+### Bytes and stacks (m)
+
+| | Bytes | Deepest stack (of 244; budget 230) | Compute mass | Transient | Storage | Fee at the floor |
+|---|---|---|---|---|---|---|
+| `KpfBiOut` | 3,027; 3,165 after review IR21 | 182; 183 after IR21 (`sort_engine.rs`, every letter of K, equal and split, marked and not) | | | | |
+| an out of equal sizes (2.1's) | 4,986; 5,124 after IR21 | | 8,386; 8,524 | 19,944; 20,496 | 5,195 | 997,200 sompi; 1,024,800 |
+| an out that splits Q (25 units) | 5,073; 5,211 after IR21 | | 8,943; 9,081 | 20,292; 20,844 | 6,918 | 1,014,600 sompi; 1,042,200 |
+| the live library's genesis, one copy each | 6,008 | | | | 239,978 at 11 KAS; 439,957 at 6 KAS | |
+
+Every mass of an out is under 100,000. The deepest stack of any script these tests ran is under 230.
+
+### Pins, old to new (m)
+
+| What | Before (`72f3047`) | After | Where |
+|---|---|---|---|
+| The 183 manifest | `b5038c4d` | `b491f3ab` | `either_engine` |
+| The 249, default and 171 manifests | `86d10bdf` and as pinned | unchanged | `either_engine` |
+| The live library: first 28; all | `5a99f5bd`; all 56 `9f829ed6` | first 28 unchanged; all 57 `a7f01376` | `either_engine` |
+| Its genesis at 11 KAS a copy | `cd6179cd`: 66 outputs, 5,921 bytes, 236,342 grams | `9b50a311`: 67 outputs, 6,008 bytes, 239,978 grams | `either_engine` |
+| Its registry of four anchors | `7864cd74` | `a249b446` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS, 433,291 grams | 6 KAS, 439,957 grams | `either_engine`, `sort_engine` |
+| A library written before (119) | as pinned | unchanged | `either_engine` |
+| The library's count of names | 56 | 57 | `bilateral_fee`, `bilateral_legs`, `bilateral_offer`, `bilateral_step1`, `auditT39_either`, `sort_engine`; the tool's `library create` (`57 scripts`) in seven test files of `kpf-cli`; the Indexer's scripts folder, 65 to 66 |
+
+`cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile": the bilateral manifest, its
+`SHA256SUMS` and `KpfBiOut.json` are new; no other artifact moved.
+
+### Tests
+
+- `crates/kpf-protocol/tests/sort_engine.rs`, 10 tests: `out_example_of_2_1` (2.1 to the sompi, equal and with Q of 25:
+  R, Q', K's pay 11.4, the coins 31.2 and 54.6 before and after; the asks as first written would refuse it),
+  `out_each_rule_at_its_edge` ((i), (ii) of a split rounded up, the asks against the floor and against K's asks, the
+  least on R and on Q', each a sompi short refused and exact passed; a piece below the least passed with Y's signature;
+  equal sizes take no least; K's top-up taken, a sompi short refused), `out_refusals` (every refusal of 2.6 at the
+  model and the engine: two legs, the fee flag, the periods, another market or limit, no key shared, X is Y, K long in
+  both, `n_P > n_Q`, R's leg past its bound, its entry nothing or above the limit, a margin below nothing, an input
+  short, the rest and a cooldown a DAA short, no signature of K or another key's, X's and Y's where the mark lacks, R not
+  under the id, a third output under it), `out_writes_and_copies` (a byte off of each birth of R and Q' refused, BIRTH's
+  rule 5; each time, the cooldown, the margins, the asks, the count, the key and Q''s units a unit off refused; R and Q'
+  a sompi short; the asks' pieces sum to the whole), `out_diff_both_ways_and_k_pays` (every letter of K, both entries'
+  orders; K's pay below nothing paid by its coin), `out_rest_and_cooldowns` (the lock time; R's cooldown; a stranger's
+  merge of R refused a DAA before two max delays after it lands and taken at them; Q' keeps Q's count and mark),
+  `out_tickets_follow` (X's, Y's and K's `h` on R and Q' as on P and Q; Y's ended where its letter changes),
+  `out_four_copies` (`library copy` writes three more; two outs of two middles on two copies share no input; two on one
+  copy spend one outpoint), `out_random_at_41_prices` (10,000 random pairs, 7,902 taken; at 41 prices X short by at most
+  0.0995 KAS, Y by 0.183 over its two, K above its lines by 0.0995; 400 at the engine, 328 taken, exactly as the model)
+  and `out_sizes_stacks_and_genesis` (the bytes and stack pinned; masses; the genesis of 57; a library of 56 read).
+- `crates/kpf-protocol/tests/either_engine.rs`: the pins above; a library of 56 written before the out is read.
+- `crates/kpf-cli/tests/sort_cli.rs`, 2 tests: `an_out_at_the_command_line` (told and written, the smaller long or short;
+  refused five ways; the help) and `the_loop_sorts_its_own_keys` (the out at a round's reading; none before the rest; `--withdraw-first` states
+  both withdrawals and no out; a delegate refused).
+- `crates/kpf-cli/tests/indexer_cli.rs`, `the_indexer_rebuilds_an_out`: the chain of four placements, two matches and
+  the out read by `registry sync`; R and Q' rebuilt to their scripts, P and Q spent.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+
+**Totals.** Every test binary of the default build run (`--no-fail-fast`, `--test-threads=2`): kpf-protocol 96 binaries,
+882 tests, and its library's 10; kpf-cli 49 binaries, 205 tests, and its library's 79; all pass. The first full runs
+failed 3 and 14 tests, each a count this build moves (the library's names, 56 to 57; the nineteenth size beside the
+four twins'; a parameter of 183 bytes of a new script, `mp` and `mq`; `library create`'s transactions, 5 to 6): each was
+moved and its binary run again. The binaries that ask the feature `legacy` (40 of kpf-protocol, 15 of kpf-cli) are not
+built without it. Against `72f3047` the build adds `sort_engine`'s 10 tests, `sort_cli`'s 2 and `indexer_cli`'s one.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+Section 10's questions have no recorded answer; the build takes each recommendation, as the founder said to.
+
+1. **Q1, the pot rule exact but for the least payment, a middle withdrawing first** (taken): the script holds (i) and
+   (ii); the tool proposes no top-up; the job's `--withdraw-first` withdraws first.
+2. **Q2, the middle alone signs on 183, at sending; stayers not where marked** (taken): `sk` always, `sx`/`sy` only
+   where the mark lacks; the tool and the loop sign only to send.
+3. **Q3, the mark as the stayers' leave, a split only above the least** (taken).
+4. **Q6, an out ends no ticket it can keep** (taken, and more than asked: with BIRTH, X's and Y's tickets follow R
+   where their letters are kept; nothing is paid for a renewal where the out re-pairs whole. Not so for a split,
+   review IR21-4: Y's one ticket fits both R and Q' and covers one, so Y's loop places one more on the other, 0.0834
+   KAS and 1 KAS of ticket coins; built, "IR21-3 and IR21-4, built" below).
+5. **Q7, a minute's rest and the merge's cooldown on R and Q'** (taken).
+6. **Q10, the piece's least of 1 KAS unless the split stayer signs** (taken).
+7. **Q11, the asks against the floor at R's entry** (taken; after review IR21-1, each stayer's floor at its own entry).
+8. **Q12, S1 as 12.2 lists it, then run on testnet-10 with P1 before run W3** (taken: built; the run is the next row).
+9. **Q4, Q5, Q8 and Q9** (taken by keeping S1 to them: the 183 form alone, the middle never behind a reserve, no fee
+   leg, and no out without the middle's loop).
+10. **Q13 to Q19, S2's optimistic out** (taken: not built; after S1's run, run W3 and S3).
+11. **New, K's crumbs** (recommended and taken): K's pay goes into K's change, not into Y's margin (departure 2); the
+    founder may ask for the paper's way back, which the script allows (Y's margin is what R holds).
+12. **New, one out a round in the job** (recommended and taken): simplest safe reading of 4.2's "each on a copy no
+    other out of K's own is using"; several a round is a tool change, no script's.
+
+### Review IR21, taken in (10 December 2026)
+
+Review IR21 (`docs/audit/REVIEW-IR21-sort-out.md`) attacked the out as built, as K, as a sender holding a signed out
+and as X or Y, at the engine. It found one medium and three low gaps, and two notes; the rest holds (its "Checked, no
+finding"). This section holds over the ones above it where they differ.
+
+1. **IR21-1 (medium), made: each stayer's floor at its own entry.** The asks compared both stayers' new burdens with
+   the floor at R's entry, P's. That is X's own entry, but not Y's, and K chooses it (a match of two keys of its own, or
+   a lie of its own on P nobody disputed, up to the limit). X's ask is carried into R and there holds Y's withdrawals
+   and is the least of Y's bond: K long 10 at 100 KAS a unit against X asking 55 KAS, short 10 at 10 against Y, was
+   taken; Y, due 10 KAS before and after, could take out 4.5 KAS before and nothing after, and its bond to state rose
+   from 1.12 to 11 KAS (m). Now X's ask is at most K's ask of Y on the piece or Y's floor at Q's entry on the piece,
+   `ceil(quoteAt(u, e_Q) (mmr + g) / BPS)`, and Y's ask on the piece at most K's ask of X or X's floor at P's entry, as
+   before (`KpfBiOut.sil` 277, 305-311; `sort::out_floor_y`). An out whose P entered more than about a tenth above Q's,
+   with asks at the maintenance, is refused, as one with Q above P already was; within 1 % nothing changes (7,902 of
+   10,000 in `out_random_at_41_prices`, as before).
+2. **IR21-2 (low), made: the out waits the middle's side times.** The lock time is at or after K's side time in P and in
+   Q (`KpfBiOut.sil` 212-213; `sort::out_k_time`, in `out_lock`), as a hand-over waits the side's (T29-2). As built,
+   K handed its letter to a key of its own through an out at the rest, and that key stated at once. After
+   `--withdraw-first` a middle's outs wait `t0 + 2,601` (its own statement's time), about two minutes more.
+3. **IR21-3 (low), not made in the review: the job `sort` kept no record of an out it sent and killed none.** 12.4's
+   spending of the coin of an out not landed within a round (IR12-7's way) was not built: an out a mempool holds and
+   does not mine stays valid until P, Q, the copy or K's coin moves. Recommended before S1's run on testnet-10; built
+   after the review ("IR21-3 and IR21-4, built", below).
+4. **IR21-4 (low), not made in the review: after a split Y's one ticket fits R and Q'.** The job `exits` counted a
+   position covered by any ticket that fits it and executed on the first, so the twin ran without a stop until Y's loop
+   read the ticket spent. Recommended: a ticket covers one position, the twin gets its own (0.0834 KAS and 1 KAS of
+   coins), and an execution tries the next position that holds the ticket. Built after the review (below).
+5. **Notes.** At `k` above 1 a piece can be the whole (Q' of one unit and no margin): the least refuses it unless Y
+   signs, and signed it is an output of no coin, which no block takes. Anyone holds a pair unsorted by an addition of
+   0.2 KAS a minute to P or Q.
+
+**Bytes, stacks, pins** (m). `KpfBiOut` 3,027 to 3,165 bytes, its deepest stack 182 to 183 of 244; an out of equal
+sizes 5,124 bytes (compute mass 8,524, transient 20,496, storage 5,195; 1,024,800 sompi), a split 5,211 (9,081,
+20,844, 6,918; 1,042,200 sompi). The 183 manifest `b491f3ab` to `e25ed848`; the live library's 57 `a7f01376` to
+`cd4086c3`; its genesis `9b50a311` to `b72a49fe` (67 outputs, 6,008 bytes, 239,978 grams, unchanged); its registry
+`a249b446` to `4841edc3`. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile".
+
+**Tests** (`sort_engine.rs`, 14 now): `ir21_1_y_held_to_its_floor_at_its_own_entry` and
+`ir21_2_the_out_waits_the_middles_side_times` (each failed before the fix, at the model and the engine, and passes
+after); `ir21_what_holds` (P named twice, Q's third place another, the slot's length off by one, the copy a sompi short
+of its fee, Q under another id, Q' before R, the pieces at `k` above 1); `ir21_random_far_and_extreme` (4,000 pairs far
+wider than the paper's model, 598 taken, 24,518 checks at 41 prices: X short by at most 0.0944 KAS, Y by 0.0613, K above
+its lines by 0.0944; the engine took what the model took, 19 of 64). `out_each_rule_at_its_edge` holds X's ask at Y's
+floor at its own entry (5.511 KAS on 2.1's example). Run with
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine`. Every test binary of the default build: kpf-protocol
+896 tests (four added), kpf-cli 284, all pass.
+
+**Decisions for the founder** (each with a recommendation, taken). (1) Each stayer's floor at its own entry: taken.
+(2) The out waits the middle's side times: taken. (3) The job's kill of a stalled out: recommended before S1's run;
+not built in the review, built after it (below). (4) One ticket a position after a split: recommended in the job
+`exits`; not built in the review, built after it (below).
+
+### IR21-3 and IR21-4, built (10 December 2026)
+
+Built on `par/sorts1` after the review line (its comment-only commit over the scripts and live run 38) was merged in;
+`KpfBiOut.sil`'s comments brought to `contracts/COMMENTS.md`'s rules in a commit of their own (no compiled byte moved).
+Pins moved (`either_engine`): the 183 manifest `e25ed848` to `7783940a` at the merge (the review line's ten sources'
+sums beside `KpfBiOut`'s; `00357751` on the review line alone), and to `ad1ef3af` with `KpfBiOut`'s comments; nothing
+else, the library's pins reading compiled bytes alone. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts
+match a fresh compile". IR21-3 and IR21-4 are of the tool alone. This section holds over the ones above it where they
+differ.
+
+**IR21-3: the loop kills an out that did not land** (`bwatch.rs`, `fn sort` and `fn outs_kept`; `sort_cmds.rs`,
+`OutSent`). `position out --no-wait` (the job's), once the node took it, hands the loop the out, P's and Q's addresses
+and outputs, the coin of K's its kill spends and the rate it paid. The job keeps it in the loop's state (`outs`) to a
+deadline, its reading's grid time and the max delay, and looks at it each later round with one call to the node:
+
+- R stands: landed. P or Q stands no more: another transaction took it first, and it never lands. Either way, done
+  with.
+- K's coin spent while P and Q stand: dead (its kill landed, or another send of K's took the coin). Its files go from
+  the out-dir to `dry-run/`, and the pair is sorted again in that round.
+- Within its deadline: left to land.
+- Past it, P, Q and the coin standing: killed, the coin spent to K's own key alone at a rate a sompi a gram above the
+  out's, as the replacement of the out where the node holds it waiting; kept until the kill lands.
+
+While one is kept the job sends no other out and no withdrawal. An out of 2.1's example split at 25 units is 5,211
+bytes and 0.010422 KAS; its kill 266 bytes, compute mass 1,626, 0.00164 KAS (m). Departures from 12.4: the kill waits
+the reading's time and max delay (ten seconds at the reference terms), not "a round", since a loop that listens rounds
+again within a second and a kill then races an out about to land; and the out is built again only once the kill has
+landed, not at once on another coin, which would be a second option on K's limit while the first may land. An out
+signed by hand (`position out` without `--no-wait`, or a dry run's file) is not kept: its line says that any send
+from K's key that spends its coin kills it, as before.
+
+**IR21-4: one ticket a position** (`bwatch.rs`, `fn exits` and `fn covers`). Each ticket covers one position: in the
+folder's order, the first that holds it, is not closing this round and is not covered for that side and key by a
+ticket before it. A ticket is executed on the position it covers, or on the next that holds it where that one is
+closing. After the round's executions and closes the cover is counted again, and a side of the loop's keys that no
+ticket covers gets one at the folder's levels ("of its own: the side's ticket that fits it covers its twin"). So Y's
+loop places a ticket on Q' in its first round after a split (0.0834 KAS and 1 KAS of ticket coins), and a reading past
+the stop executes both twins in one round, each through its own ticket. `position out` says it where Y's ticket
+follows both.
+
+**Tests** (`crates/kpf-cli/tests/sort_cli.rs`, 4 now): `ir21_3_the_loop_kills_an_out_that_did_not_land` (five rounds
+of the loop against a node of a script, in the process: kept, left within its time, killed past it as a replacement,
+dead once the kill landed and its four files moved, the pair sorted again on another coin, nothing kept once that out
+landed) and `ir21_4_one_ticket_a_position_after_a_split` (the ticket fits both twins; a quiet round places Q''s own; a
+reading past the line executes both twins in one round; with the one ticket executed on R, Q' is given its own in that
+round). The second failed before the change in `exits` (no ticket placed), and with the cover counted but the
+execution as before (one twin executed). Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+Every test binary of the default build (`--no-fail-fast`, `--test-threads=2`): kpf-protocol 96 binaries and its
+library, 896 tests, as after the review; kpf-cli 49 binaries, its library and its binary, 286 tests (284 before, the two
+above added); all pass. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile".
+
+**Decisions for the founder** (each with a recommendation, taken).
+
+1. **The kill's time: the reading's time and max delay** (taken), not the next round: see the departures above.
+2. **Nothing else while an out is kept** (taken): no other out and no withdrawal by the job, and the pair built again
+   only once the kill landed. Cost: a stalled out holds the middle's sort for its max delay and a kill's landing, about
+   twelve seconds at the reference terms.
+3. **A dead out's files to `dry-run/`** (taken): an R or Q' that never stood is never taken for a position.
+4. **A ticket whose own close took one twin covers the other** (taken): the side's own close (not through the ticket)
+   leaves the ticket standing; it covers the twin, and no second is placed.
+5. **A second ticket of a side is left standing** (taken): one that covers nothing is not spent, since the loop cannot
+   tell a stop the user meant from a spare; its coins come back when its position ends.
+
+## As built, the merge by default (10 December 2026)
+
+Built on `par/mergedef` from `1926360` (the tool alone: `crates/kpf-cli`; no script, no manifest and no protocol crate
+changed). It answers section 11's "Whether stayers' loops run the built merge job": **the participant's own loop does,
+by default.** This section holds over every section above it where they differ.
+
+**What is on.** `executor run --dir DIR --keys ...` with no `--jobs` runs `keep`, `watch`, `take`, `exits`, `settle`,
+`merge` and `net`; a delegate's (`--watch-for`) stays `keep`, `watch`, `exits`. An explicit `--jobs` list is the whole
+list, so one that names neither `merge` nor `net` turns them off: nothing new was added for that. A delegate asks them
+by name (`--jobs keep,watch,exits,merge`).
+
+**Why not the delegate.** A merge or a net ends the exit ticket of every position it takes (`DESIGN-EXIT-ONE.md` 2.9,
+review IR12-6), and only the participant's own key places a ticket again: the participant's loop does it in its next
+round (`exits`: 0.0834 KAS and 1 KAS of ticket coins a position). A delegate that merged would end tickets nobody renews
+where the participant's loop is off. By nobody's signature alone it also cannot take what the sort leaves, a position a
+side stated on, which the stayer's key alone merges (4.2, 1).
+
+### What a merge needs signed, form by form (as `merge_refusal` and `merges_of` have it)
+
+| Form | Signature | In the loop |
+|---|---|---|
+| 183, no mark (legs of one market) | nobody's where every side's time is even and each position either carries no position cooldown or landed two max delays before the input the transaction shows; else the key's side alone where the other side stated (the key's own time even); else both | by nobody, else the key's alone; one market |
+| 183, with the mark (an order's default) | the same; the script lets the legs be of any markets | **one market alone** (below); any markets since a ticket a market |
+| 183, a leg with a holding fee (the count's flag) | `KpfBiMerge` refuses it; `KpfBiMergeHoldingFee` asks both keys | passed by; by hand with `--both` |
+| 249 (a side behind a reserve) | `KpfBiMergeBehind`, who signs as the 183's | none: the loop's job reads positions of both margins in the position (`watch_dir`); by hand, `position merge` |
+| a delegate | by nobody alone | only where named |
+
+### Where it holds back (each a test)
+
+- **One market (review IR22-1).** The 183 loop liquidates and steps a position at one price, so a position of several
+  markets is one it never liquidates ("by hand"); marked orders let anyone merge two markets by nobody's signature. The
+  loop's job merges two positions only where every leg of both is of one market, whether it is on by default or named.
+  Across markets: `position merge` by hand, as it was. Until the 183 loop liquidates one price a market, which is
+  IR22-1's correction and not this build. *Since the corrections of review IR22 (below) the loop liquidates a position
+  of several markets; the restriction stays for the exit's ticket, which stands on leg 1 alone.* *Lifted since the loop
+  keeps a ticket a market (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job merges positions of any
+  markets, by default and where named, and makes none that would end a ticket of its keys it would not place again,
+  nor one across markets where a stop or a take on either input keeps nothing (merged, it would close the other
+  market's legs too).*
+- **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes; replaced by its full correction,
+  below).** The jobs `liquidate`, `sort`,
+  `offers`, `exits` and `close-both` run as commands, each funding from the funder's four largest coins as listed at a
+  node that lists a coin until its spender is in a block, and the loop records none of their spends; two in one round
+  collide. The merge or net does not add to it: it comes after every other duty, sends only in a round in which nothing
+  else was sent (the node's `submitTransaction` and `submitTransactionReplacement` counted around the round), and not
+  while a send of the loop's own waits at the node (`rt.sent`), while an out of the sort is kept (`state.outs`: its coin
+  and its two positions are the node's until it lands or is killed, IR21-3), or while its own last merge or net has
+  not been seen landed (`MERGE_WAIT`, 100 DAA; the library holds one copy of each of `KpfBiMerge` and `KpfBiNet`, so one
+  at a time, 12.7). It funds itself from **one coin** (written to `DIR/merge-coin.json`, a file the loop reads as no object) that no send of the loop's own spends, the smallest that landed
+  late enough and holds 1 KAS (`coin_for`), where the commands spend four: the loop's own disputes and answers take
+  the largest coin, and a merge that took it would have them refused in the next round. Where no coin of the funder
+  landed at or after the time the transaction shows (a position that carries a position cooldown asks one two max
+  delays after it landed; a position fresh from its match shows itself), it waits and says so once, and the funder's
+  next send of any kind writes one. What the node refuses because another send took a coin, a position or a copy is
+  no alarm: the duty is tried again soon. **Not fixed here:** a command job's send of an earlier round still in the
+  mempool is not known to the merge (it takes the node's refusal); the other command jobs still collide among
+  themselves. IR22-2's full correction (every job on its own coin, chained on the change, recorded) is a later build.
+- **A note that offers a side.** A merge or a net writes another position and the note is of none. A position whose side
+  a note of the loop's keys offers (an exit's ticket is no offer) is left as it is, in the one pass `--jobs merge,net`
+  too.
+- **`--bond-max`.** A merged position's bond is the two positions' summed, and the loop disputes no price point above a
+  said `--bond-max`: a merge that would lift a bond above it is not made. Where it is not said the loop's own bound
+  follows the largest bond it counts, and the funder holds the bonds of every position at once (the loop alarms where it
+  holds less).
+- **No call to the node for the folder.** The pass works on the positions the loop has read; before this the pass read
+  every file of the folder through the node each round. The pass is quiet where it finds nothing.
+
+### The net
+
+`net` is on, in a form that moves no fee and leaves no surplus. Where `net` is not named, the loop nets a position of
+two or more legs by nobody's signature or the key's alone only where it **combines two legs of one direction** (a merge
+leaves them: one leg a market, so that the 183 out, which takes one leg, is not stopped by a merge, and the six legs a
+position holds are not reached) or **sets off two legs that are all the position has** (the position ends and both are
+paid at once, which is the margin freed). It leaves two things to the participant's word, `--jobs ...,net`:
+
+- a **set-off that leaves the position smaller**. Its surplus is a margin only the participant's own withdrawal takes
+  out, and until it is out a false close stakes as little as the least bond against the whole pot (review T32-5);
+  `DESIGN-STEP3-OFFERED.md` says the loop withdraws it "as built", and it does not: the loop accepts `--withdraw-surplus`
+  and passes it on to nothing (the one pass `--jobs merge,net` takes it). A withdrawal is a statement that makes the
+  participant's time odd, after which its key alone never merges or nets that position again (T32-8), so the loop does
+  not send one for the job. Named, the net sets off and the loop says the surplus as an alarm;
+- a **position with a holding fee**: its net settles what the earlier leg's units owe up to the later clock, at once,
+  between the two margins, rounded against the payer unless the payee signs. Combining two legs of one direction moves
+  rounding dust (at most about one sompi a whole unit combined, against the long side) and nothing else.
+
+A delegate's net, named, is the same-way net by nobody's signature alone (unchanged).
+
+### Checked, no change
+
+- **Anyone may merge or net the participant's positions by nobody's signature** where the times are even; the loop doing
+  it first adds no exposure the protocol did not allow. A merge pools the two positions' margins into one pot (a hedge
+  is one position with what it hedges, T32-9), writes a position cooldown of two max delays, and ends both tickets; the
+  loop's `exits` renews them in its next round (the three-in-a-row bound of IR14-1 counts a side that has no ticket in
+  three rounds running, and a ticket that stands in a round resets it).
+- **A liquidation due** is not held back by a merge beyond the cooldown it writes (two max delays, 20 s at the reference
+  terms); `liquidate` is not on by default.
+
+### Tests
+
+`crates/kpf-cli/tests/merge_default_cli.rs`, 7 tests: `a_default_loop_merges_two_positions_of_one_counterparty` (the
+banner, a merge by nobody, the next round's combine, a set-off that leaves the position smaller left alone, and named,
+done with the alarm; two legs that are all the position has set off, the position ends),
+`a_delegate_and_an_explicit_list_do_not_merge_by_default`, `a_position_a_note_offers_is_not_merged`,
+`a_merge_does_not_lift_a_bond_above_bond_max`, `the_loop_merges_one_market_alone` (marked positions of two markets left
+by the default and the named job, merged by hand, two of the second market merged),
+`the_merge_funds_itself_from_one_late_coin` (a coin a DAA short waits and says so; the smallest coin that landed in time
+funds it alone; a coin older than two fresh positions still funds them) and `the_merge_yields_to_every_other_send` (a
+node of a script: the round where the sort sends its out sends nothing else; the round with the out kept sends nothing;
+once it landed the merge goes on one coin and the next round of the same loop, the positions still listed, sends no
+second; with the yield taken out the test fails). Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test
+merge_default_cli`.
+
+**Totals.** Every test binary of the default build (`--no-fail-fast`, `--test-threads=2`): kpf-cli 52 binaries (its library, its binary and 50 test files), 294 tests, all pass; the seven above are new. kpf-protocol is untouched and was not run again. No existing test assumed the old default.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+*(Items 4 and 5 are revised by "As built, the corrections of review IR22", after this section.)*
+
+1. **`merge` and `net` on by default in the participant's own loop** (taken; recommended). Fewer positions, one ticket
+   and one statement a counterparty; the sort's stayers' loops run it.
+2. **Not in a delegate's default** (taken; recommended): it would end tickets nobody renews.
+3. **Where `net` is not named, only a net that moves no fee and leaves no surplus** (taken; recommended). A set-off that
+   leaves the position smaller, and a net of a position with a holding fee, are named by `--jobs`. The other way, every
+   net by default, leaves T32-5's surplus in the pot with no withdrawal from the loop.
+4. **One market alone in the loop's merge until the 183 loop liquidates one price a market** (taken; IR22-1's word).
+5. **The merge is the last duty, only in a quiet round, one at a time, on one coin** (taken; the part of IR22-2 this job
+   needs). Cost: in a market where something is sent every round the merge waits for a quiet one.
+6. **A position whose side a note offers is left as it is; no merge above a said `--bond-max`** (taken; recommended).
+7. **The correction of `DESIGN-STEP3-OFFERED.md`'s "the loop withdraws the surplus (as built)"** (taken): it does not.
+   Whether the loop should (a statement that ends its own key's merging of that position, T32-8) is the founder's.
+
+## As built, the corrections of review IR22 (10 December 2026)
+
+Review IR22 (`docs/audit/REVIEW-IR22-cross-feature.md`, each finding's "As built") took the loop's jobs together. What
+it changed of this page's jobs:
+
+- **Every job of a round on a coin of its own (IR22-2).** The jobs that run as commands (`liquidate`, `sort` and its
+  `--withdraw-first`, `offers`, `exits`, `close-both`, the merge and the net) fund themselves from the round's record
+  (`ocmds::Ledger`): one coin each, the largest no send of the loop's own spends, chained on the change of the send
+  before where that is the largest, and none of the copies or objects those sends spend (`tcmds::found`). What each
+  sends is recorded with the loop's own sends (`bwatch::took`), followed until it lands or leaves the node
+  (`reconcile`), so that no two sends of the loop collide in a round or across rounds. `--withdraw-first` sends every
+  withdrawal of its round, all at one grid time (it stopped at its second).
+- **The merge beside the other sends.** The merge or net is still the round's last duty and one transaction, but no
+  longer waits for a quiet round: it funds itself from the round's coins (the smallest that landed late enough, given
+  to the command by the record: `DIR/merge-coin.json` is no more), takes no position a send of the loop's own spends
+  while it waits nor one an out of the sort holds, and waits for its own last merge or net to be seen landed
+  (`MERGE_WAIT`), now kept in `watch-state.json` (`merged`), so a loop started again sends no second.
+- **One market still (IR22-1).** The 183 loop now liquidates and steps a position of several markets at a price a
+  market of one grid time, each row moved against the stater by its own leg (IR22-5). The merge job keeps to one market
+  all the same: the loop keeps a side's exit ticket on leg 1, at that leg's market's levels (`DESIGN-LAYOUT-W3.md` 4.1),
+  and a merge across markets would leave the other market's leg with no stop. The merge job may go across markets once
+  the loop keeps a ticket a market. *Lifted since* (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job
+  `exits` keeps one ticket a market, and the merge job merges positions of any markets; it makes no merge, of any
+  markets, that would end a ticket of the loop's keys the loop would not place again, nor one across markets where a
+  stop or a take on either input keeps nothing.
+
+Tests: `merge_default_cli`'s `the_merge_goes_beside_every_other_send_on_a_coin_of_its_own` (in place of
+`the_merge_yields_to_every_other_send`: the out and the merge in one round, the merge on the out's change; the loop
+started again within the out's time sends nothing) and `the_merge_funds_itself_from_one_late_coin` (the coin said, not
+written to a file); `auditIR22_cli`'s `ir22_2_every_job_of_a_round_goes_on_its_own_coin` and
+`ir22_2_withdraw_first_states_every_withdrawal_at_one_time`, against a node of a script that refuses a double spend.
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli`.
+
+## As built, the review line joined to main (13 December 2026)
+
+This line (S1 and the corrections after it, to review IR26) was merged into main after main's T3, O1 and O2. The out
+stays the nineteenth of both margins in the position, the 29th name; the library is of **79 names** (62 on this line,
+78 on main before), 89 outputs at the genesis, 8 KAS a copy (7.91); `library create` writes seven `library copy`
+transactions, three more copies of `KpfBiOut` among them. The loop's jobs are `keep,watch,liquidate,merge,net,offers,
+take,exits,settle,close-both,days,sort` (main's `days` beside this line's `sort`), and `--withdraw-surplus` beside
+`--withdraw-first`. A token position is watched by the loop's token duties since main's T1 loop: the alarm "a token
+object, which the loop does not watch" is not said; the merge, the net and the out take no token position, as before.
+The corrections of reviews IR24 to IR26 carried to main's newer code are in `docs/DESIGN-TOKEN-LIVE.md`, "As built, the
+review line joined", and `docs/DESIGN-OPTIONS.md`, "As built, the review line joined".

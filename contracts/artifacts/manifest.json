@@ -62,7 +62,7 @@
       "artifact_sha256": "b31af2d879c2820ebae10eb6a947fc6881c70c5c153bee9971f821394983a2dd",
       "script_len": 1402,
       "source": "contracts/KpfPriceWrite.sil",
-      "source_sha256": "d0d49c32898d437f444c7d480fb2958c970ecb8287119eab3fd6ebf5c1063ebc"
+      "source_sha256": "953f63147cbaa8f3ccc008a4cc8724d48cb45d48987e86e7487ad3b0705a5d1a"
     },
     "KpfPriceWriteExpiry": {
       "artifact": "KpfPriceWriteExpiry.json",
@@ -139,7 +139,7 @@
       "artifact_sha256": "d7773d4c46a2b2acc31af9d2ec7381fc37d958d00c3ad2d8826200e392c2236a",
       "script_len": 1635,
       "source": "contracts/KpfStmtVoid.sil",
-      "source_sha256": "4dcb66ad666842bc74c5daeedb045b22dda98e83836e56ee1c7a303e3ebc1d0d"
+      "source_sha256": "9480d4b406ea9632a2c38d9a409e6aa5d08c3d86869ab499c8a71320f54b81f5"
     },
     "KpfStmtVoidWrongKind": {
       "artifact": "KpfStmtVoidWrongKind.json",

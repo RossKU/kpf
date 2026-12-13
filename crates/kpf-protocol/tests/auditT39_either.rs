@@ -600,7 +600,7 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 78, "the four of O2 after the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\") after 67: 56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\")");
+    assert_eq!(names.len(), 79, "the sort's out among the nineteen (the review line, joined), the four of O2 after the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\") after 67: 56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\")");
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let before = tb::bilateral_lib_names_before();
@@ -608,7 +608,7 @@ fn library_genesis_masses() {
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("56", &names, None), ("56 and a fee pool", &names, cmt), ("57 and a fee pool", &more, cmt), ("57", &more, None), ("119, written before", &before, None), ("119 and a fee pool, written before", &before, cmt)] {
+    for (what, list, committee) in [("57", &names, None), ("57 and a fee pool", &names, cmt), ("58 and a fee pool", &more, cmt), ("58", &more, None), ("119, written before", &before, None), ("119 and a fee pool, written before", &before, cmt)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

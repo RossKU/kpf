@@ -115,3 +115,85 @@ held to a part's outputs, the amount (the fee) out of the side's margin, with th
 fee and the stater's margin on the cut `f` one entry to the stater, or none where together below 0.1 KAS (`f` is then
 the fee's negative: the fee goes into the stater's margin); and the stater's time in the position after t0, the max
 delay, a dispute period and one, made odd.
+
+## A leg out (docs/DESIGN-LEG-OUT.md)
+
+A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind, and not below nothing) takes it
+out whole: one check, `require(count % 1000 >= lo + 3 / (lo + 2))`, holds the count's legs to `lo` at the least, and to
+two at the least where `lo` is 1 (`3 / (lo + 2)` is 1 where `lo` is 0 or 1 and nothing above), so that `lo` is one of
+the count's legs (review IR23-1: a leg beyond them named no row, and `k` and the drop of the count were the stater's to
+pick) of a position of two legs or more (review IR24-3: this page named two checks, which the script never had; the two
+measured 4,073 bytes and 141 deep, and say the same of every count a position holds, six legs at the most, where
+`(lo + 5) / 6` is 0 or 1); the units at 108..116 are B's in the leg (below nothing
+where A is long) and `u` their size, not nothing; `k` is `100..108 x (1 - o) + lo`, `o` 1 where `lo` names a leg. Its
+outputs are a part's of the whole leg (the piece w its notional at row k's price, both asks and the other side's margin
+scaled to `(N - w) / N` rounded up, `f` to the other side), with no piece least, and the count of the position after one
+less: `aft[138..157] + (count - o) + aft[165..183]`. Through the side's ticket: a kind 2 that names a leg is the
+ticket's k, its amount the fee, and fires where a level keeps nothing (`kp` nothing) or the note's time has come; a part
+keeps `kp` above nothing; a close (kind 4) through a ticket is taken only where the count's legs are 1. The time fires
+where `kp` is nothing, of a close of one leg or of a leg out.
+
+**Sizes.** 4,052 bytes compiled (3,858 before the leg out; 4,049 before review IR23-1's bound). The deepest stack by
+the compiler's count: 138 (131 before the leg out) of 244.
+
+## The scale said and the cut (review IR24-1)
+
+Where a piece is read (a part, a leg out or a step), the scale said at 91..99 is held to 1 to `SCALE_MAX`, 10^9, the
+most a leg's scale is (`KpfOrderMatch`): `require(SCALE_MAX / sc > 0)`, the least exact check (nothing at a scale
+of nothing or below, or above the most); and the cut `u` to above nothing, `require(u > 0)` (a leg out's units are
+their size already). So the piece at `u - 1` that the end computes beside the one at `u` stays within 64 bits:
+each of its products is no larger than the same product at `u`, than `x`, or than 10^18 (`(u - 1) % sc` times
+`x % sc`), and each of its sums no larger than the piece at `u`, which this script computes; and row k's `size - u`
+is within 64 bits too. Before, a scale of 10^18 and a cut of 10^18 were taken: the end then failed
+for both verdicts (`KpfBiAnswerWithdraw`'s piece at `u - 1`), and the counterparty's loop panicked judging it. A scale
+said that is not the leg's, or a cut past its size, stays row k's to answer WRONG. 16 bytes; the deepest stack is
+unchanged: **4,068 bytes**, 138 deep.
+
+## What is said, six rows at the most (review IR26-5)
+
+`said` is held to `SAID_MAX`, 788 bytes: its 116 and a row of 112 for each of six legs, the most a position holds
+(`require(said.length <= SAID_MAX)`). An end's answer carries what was said and the end's script with its arguments,
+about 100 bytes more than the statement: a trace padded near the standard masses (each of compute, transient and
+storage at most 100,000 grams, the transient four a byte) left an end whose answer no node relays, so that its dispute
+lapsed and the position was held at no cost. At the cap every end's answer of every form stays under each mass, the
+largest measured 8,175 bytes (`KpfBiAnswerCloseToken`, transient 32,700): the arithmetic is in
+`docs/audit/REVIEW-IR26-dead-ends.md`, IR26-5's "Fixed". A fixed cap, not a row a leg of the count: a trace of another
+count stays WRONG at point 0, and no honest statement is refused. 13 bytes; the deepest stack is unchanged: **4,081
+bytes**, 138 deep. `KpfBiStateBehind`, `KpfBiStateLegsBehind` and `KpfBiStateToken` hold the same.
+
+## What the script is, and its entries
+
+The script's header says this in short and points here.
+
+`KpfBiState` states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a
+close (kind 4). The stater says what the position becomes and why. Of a withdrawal, the outputs are held to what its end
+computes from its last row, so that a withdrawal nobody disputes writes no other state. A withdrawal may cut one leg k by
+u of its units: a part (`docs/DESIGN-LAYOUT-W3.md`, 3.1), the cut written in row k's second chain, the counter margins
+scaled by the notional that stays. A liquidation that names no leg and cuts one is a step (`docs/DESIGN-LAYOUT-W3.md`,
+2): its outputs are held as a part's, the fee its amount. A withdrawal that names leg k of a position of two legs or more
+is a leg out (`docs/DESIGN-LEG-OUT.md`): a part whose piece is the whole leg, the count one less. Nothing else stated is computed here. A key's own time is
+written into the position the statement binds, so it stays whatever becomes of the statement. A point of it is disputed
+(`KpfStmtDisputePoint`) and answered, it is applied (`KpfStmtApply`), or it is voided as late (`KpfStmtVoid`). A close or
+a part of a side may be stated by anyone who spends that side's exit note, where its trigger holds
+(`docs/DESIGN-LAYOUT-W3.md`, 4). The note is written again as it was: an execution takes nothing of its coins, and what
+becomes of the statement moves none of them.
+
+**Entry `state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater, form, xn, s)`.** The stater signs (`s`).
+For kinds 2 and 4 it is the key of the side said, and for kind 3 the other side's key. `t0` is a multiple of 100 DAA.
+`said` and `outs` are shown, and the statement keeps their hashes. Where the second and third places of `who` name an
+input that is not the position, it is the side's exit note (an offer note of tag 31 to `EXIT_MARK` and a time), shown by
+`xn`: its low and high levels, its time, its expiry, its gift (the fee), its leg k and the units each level keeps of leg
+k (8 bytes each), then the chain before leg k and leg k. With it the statement is a part (kind 2) of leg k where the
+fired level keeps units, or, where it keeps nothing or at or after the time, leg k's leg out (kind 2 naming it) of a
+position of several legs and the close (kind 4) of a position of one, stated by any key at row k's price past a level by
+half the tolerance. A close's fee is the last entry of `outs`,
+to the stater, paid out of the side's own due when the close is applied (`KpfBiAnswerClose`). A part's fee is its
+amount. The note is written again under the id, as it was. The side's own key writes the side's time, the other side's
+key its own, and a stranger none.
+
+**Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads and writes.** It reads a bilateral position, its moving part of 183 bytes; `form` is its terms and the root of
+its legs, 122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it.
+Design: `docs/DESIGN-BILATERAL-STEP2.md`, 2 and 10; `docs/DESIGN-LAYOUT-W3.md`, 2, 3.1 and 4; `docs/DESIGN-LEG-OUT.md`,
+2 to 4.

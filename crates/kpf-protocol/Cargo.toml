@@ -636,8 +636,36 @@ name = "steplegs_w3"
 path = "tests/steplegs_w3.rs"
 
 [[test]]
+name = "legout_w3"
+path = "tests/legout_w3.rs"
+
+[[test]]
+name = "auditIR23_legout"
+path = "tests/auditIR23_legout.rs"
+
+[[test]]
+name = "auditIR24_scale"
+path = "tests/auditIR24_scale.rs"
+
+[[test]]
+name = "auditIR25_dead"
+path = "tests/auditIR25_dead.rs"
+
+[[test]]
+name = "auditIR26_behind"
+path = "tests/auditIR26_behind.rs"
+
+[[test]]
+name = "auditIR26_dead"
+path = "tests/auditIR26_dead.rs"
+
+[[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
+
+[[test]]
+name = "sort_engine"
+path = "tests/sort_engine.rs"
 
 [[test]]
 name = "auditTK1_token"

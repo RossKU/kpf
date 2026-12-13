@@ -1716,3 +1716,33 @@ library of 78 (`library create --form bilateral`).
 - **The protective put.** P holds Q's puts and is long futures against Q; merged the same way. P's loop writes its line
   exercised where P stands below its line on the worthless one (decision 37 on the merged position: the hedge counted),
   and adds coins before D - T where the credit lapses (decision 38); at the day the put settled and dropped as above.
+
+## As built, the review line joined (13 December 2026)
+
+The review line (`review/2026-12-07`: the sort's out S1, the leg out, reviews IR22 to IR26 and their corrections) was
+merged into main after O2. What changed of the options' side:
+
+- **The library is of 79 names** (78 before): the sort's out `KpfBiOut` is the nineteenth of both margins in the position
+  (the 29th name), so every name after it moves one place; the eleven of token collateral and the eleven of options
+  follow as before. 89 outputs at the genesis, 7,922 bytes and 319,972 grams at 11 KAS a copy, 440,002 at the least copy;
+  (79 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 7.91 KAS: **8 KAS a copy** still. `library create` writes seven `library copy`
+  transactions after the genesis (three more copies each of the exit's three, the three applies of review IR22-6 and
+  `KpfBiOut`). A library of 78 written before the joining is read (`bilateral_lib_check`); it re-pairs no position
+  (`lib_has_out`). Every hash of the library moves: a new library is written for a node.
+- **`KpfBiStateOption`** holds `said` to six rows (`SAID_MAX`, 788 bytes), as review IR26-5 holds the other state
+  scripts: an end's answer carries the statement.
+- **The loop on option positions** (`bwatch_option.rs`), as reviews IR25-2 and IR26-1/2 had the other forms: its judging
+  runs under `unpanicked`, and a statement whose judging failed is never applied by it (written among what it judged
+  wrong) nor disputed or answered; each point's own verdict is under `unpanicked`; the option duties of the round (the
+  committees followed, the notes, the day duties, the duties, the closes and keeps) run under `unpanicked`, so that an
+  option object the model does not count never stops the round; the chain's walk reads a spent option object under
+  `unpanicked` (a panic moves it aside to `spent/`, said), and so does the Indexer (`registry sync`). In a debug build the
+  option model panics on 6 of 56 statements whose last row carries numbers at the edges of 64 bits (`risk_head`'s gain,
+  `close_end`'s margin and gain): caught now (`bwatch::opt::tests::ir26_joined_an_option_statement_is_judged_without_a_panic`).
+- **Not done here (left for a review of the option forms)**: the option model's arithmetic as the scripts' (engine
+  arithmetic, `None` where a script fails whatever verdict: `risk_head`, `withdraw_end`, `close_end`); the option ends
+  reading their last row only on the root (`KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption`, `KpfBiRiskOption`,
+  review IR25-1's rule); a step's scale held below `SCALE_MAX` in `KpfBiStateOption` (review IR24-1: its piece at `u - 1`
+  may pass 64 bits); an option row opened by its own chain whatever its place and the loop's answer built before its
+  dispute (review IR26-3's `answer_first`). In a release build the model's arithmetic wraps where a debug one panics: its
+  verdict of such a statement may differ from the script's, and the loop may dispute or answer it wrongly.

@@ -84,7 +84,8 @@ its reserve (the 249 form, step T2):
    and `statement void` (one that landed beyond its max delay: the token position again). Its end pays the token side's
    coins first, then what it owes beyond them in its tokens at the same price and haircut, to the other side's key; a
    token price of 0 in a close by either side's key is right with no citation. A
-   token position is liquidated whole, and is not merged, netted, offered, exited or closed by both. `position hand-over
+   token position is liquidated whole, at one --price (no --prices), and is not merged, netted, offered, exited,
+   closed by both or taken out of the middle (`position out`). `position hand-over
    --side a|b --to KEY [--price KAS]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
    on the 249 form the side in the position alone (the token's), to a newcomer in the position. On the form of
    both margins `position withdraw --side a|b [--amount KAS | --leave KAS] [--cut UNITS [--leg K]] [--token-out]` with
@@ -102,8 +103,13 @@ its reserve (the 249 form, step T2):
    position's file where not given).)
 ";
 
-/// The commands this module answers where the file they are given is a token object's, and their refusals.
-const ON_POSITION: [&str; 10] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net", "offer place"];
+/// The commands this module answers where the file they are given is a token object's, and their refusals. The sort's
+/// out (`position out`, docs/DESIGN-SORT-LIVE.md, "As built, S1") is among them: `KpfBiOut` opens a position of one
+/// futures leg and no mark of the fixed part, so it never takes a token position, at P or at Q.
+const ON_POSITION: [&str; 11] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net", "offer place", "position out"];
+/// The flags of a position's file each of them reads: `--position`, and the merge's second `--with`, the out's
+/// `--long` and `--short`.
+const POSITION_FLAGS: [&str; 4] = ["position", "with", "long", "short"];
 const ON_STATEMENT: [&str; 7] = ["statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss", "statement kill"];
 
 fn is_token_file(a: &Args, flag: &str) -> bool {
@@ -123,8 +129,10 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     if crate::args::FLAG_CHECK.with(|c| c.get()) {
         return None;
     }
-    if ON_POSITION.contains(&cmd) && is_token_file(a, "position") {
+    if ON_POSITION.contains(&cmd) && POSITION_FLAGS.iter().any(|f| is_token_file(a, f)) {
         return Some(match cmd {
+            _ if !is_token_file(a, "position") || cmd == "position out" => Err(format!("REFUSED: `{cmd}` with a token position is not built (docs/DESIGN-TOKEN-LIVE.md, step T1: a token position is not merged, netted or taken out of the middle by the sort's out; its scripts refuse a marked fixed part)")),
+            "position close" | "position liquidate" if a.has("prices") => Err("REFUSED: --prices (a price a market) of a token position is not built in T1: its futures legs are of one market, stated at one --price beside --token-price (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\")".into()),
             "position close" if a.has("both") => Err("REFUSED: a close by both of a token position ends it with no vault note: its vault's tokens would stay owned by the vault for good (docs/DESIGN-TOKEN-LIVE.md 2.5). Close it by a statement (`position close --token-price`)".into()),
             "position close" => state_cmd(a, KIND_POSITION_CLOSE),
             "position liquidate" => state_cmd(a, KIND_POSITION_LIQUIDATE),

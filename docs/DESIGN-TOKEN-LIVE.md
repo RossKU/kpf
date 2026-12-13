@@ -2,9 +2,11 @@
 
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
 to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
-"As built, T1" holds over the sections above it where they differ, and so does each "As built" section after it over
-those before it. Step T2 (section 4) is built since: "As built, T2". Step T3 is designed in "T3 design" and built in
-part ("As built, T3", the last section). It answers the founder's decision of
+"As built, T1" and "The merge of T1 with the review line" hold over the sections above them where they differ, and so
+does each "As built" section after them over those before it. Step T2 (section 4) is built since: "As built, T2". Step
+T3 is designed in "T3 design" and built in part ("As built, T3"). The review line's corrections of review IR26 on the
+token form came after T1 on that line and were joined to T3 and O2 later ("The corrections of review IR26 on the token
+form", the last section, and "As built, the review line joined" in docs/DESIGN-OPTIONS.md). It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -537,6 +539,56 @@ Masses at the engine (P183-T): the deposit 6,681 bytes, compute 13,791, storage 
 kB and 124,873); a statement 5,229 bytes, storage 4,738; the apply 2,691 bytes, storage 45,016 (the vault note's output
 among it); a point's answer with a citation about 8,600 bytes, the token row's 3,941; the payment 5,864 bytes, storage
 82,852 (the paper's 5.6 kB).
+
+## The merge of T1 with the review line (10 December 2026)
+
+`main` at `4e9fbf1` (T1) merged into the review line at `15dbe4e` (S1 of the sort, `KpfBiOut`, with review IR21; the
+loop's merge and net on by default; review IR22's corrections). This section holds over the ones above it where they
+differ. Run on no node.
+
+**Conflicts.** 22 files, each a count or a list both lines grew; no script conflicted and no compiled byte of either line
+moved. The library's names (`bilateral_build.rs`: `lib_has_out` beside `lib_has_token`, both in `bilateral_lib_check`'s
+all-or-none rule); the help and comments of `bilateral_cmds.rs` and `bsync.rs`, and `contracts/README.md`; the command
+list of `lib.rs` (`position out` beside `position deposit-token` and `vault pay`); both crates' test targets in
+`Cargo.toml`; the library's count in eight test files of `kpf-cli` and six of `kpf-protocol` (`two_forms_apart`: the
+out's `mp` and `mq` beside the three token scripts that take 183 bytes); `either_engine`'s count and pins. Moved beside them, not
+in conflict: the count in `sort_engine`, `sort_cli`, `merge_default_cli`, `auditIR22_cli` and `token_cli`; the help of
+`library create`, which still said 56 scripts, 6 KAS and three copy transactions.
+
+**The library.** 62 names: the ten shared, the nineteen of both margins in the position (`KpfBiOut` the 29th), the
+twenty-eight of a reserve on either side, the five of token collateral last. 72 outputs at its genesis. The least copy:
+(62 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.40 KAS, so 7 KAS a copy (6 with the out alone, 7 with T1 alone); the genesis
+at it is 6,443 bytes and 405,695 grams of a block's 500,000. `library create` writes nine transactions, as on the review
+line (the genesis, the registry, seven `library copy`: the exit's three, IR22-6's three applies, `KpfBiOut`); no token
+script is copied, and `token_cli`'s library counts the nine. A library of 56, of 57 (the out), of 61 (T1 alone) and of
+62 is read; four of the five is refused. Pins (`either_engine`, from the merged compile): the 183, 249 and default
+manifests unchanged; the first 28 `5a99f5bd` unchanged; all 62 `3d429579` (`cd4086c3` of the 57, `8edb0937` of T1's
+61); the genesis `822fd84b` (6,443 bytes, 258,159 grams at 11 KAS); the registry `76b8b19e`. `kpf-artifacts write` from
+the merged sources rewrote every artifact byte for byte, and `kpf-artifacts check` passes. The rules of
+`contracts/COMMENTS.md` hold over the five and `KpfBiOut` with no error and no warning: no comment changed.
+
+**Where a token position meets the review line** (each a recommendation, taken):
+
+1. **The sort's out.** `KpfBiOut` opens P and Q from one 111-byte leg with no mark of the fixed part, so a token position
+   at either place, shown its plain twin's moving part or its own, is refused at the script, where the out of the twin,
+   holding the same 1 KAS more, is taken. `position out` with a token position at `--long` or `--short` is refused, said.
+2. **The merge and the net on by default.** The loop reads objects of both margins in the position alone: its merge, net,
+   sort, exits and liquidation never take a token position. On chain a merge or a net by nobody's signature of one is
+   refused at `KpfBiMerge` and `KpfBiNet` (T1 left this unshown at the engine). `position merge --with` a token position
+   is refused, said (T1 read `--position` alone). New: the loop says each token position or end stated on one in its
+   folder, each round, as an alarm, since nothing of it watches one: such a statement is disputed and answered by hand.
+3. **The coin record of IR22-2.** The jobs fund from the funder's own coins; a token holding or a vault is none, and no
+   job sends anything of a token position: nothing changed.
+4. **`--prices`.** A token position is closed or liquidated at one `--price` beside `--token-price` (T1 refuses several
+   markets); `--prices` of one is refused, said, not read as an unknown flag. To lift with the loop's token jobs (T3).
+
+Tests: `sort_engine`'s `a_token_position_is_never_sorted_merged_or_netted` (items 1 and 2 at the engine) and
+`token_cli`'s `a_token_position_and_the_sort_the_merge_and_prices` (the loop's default merge and its job `sort` take the
+plain twin and leave the token position, saying so; the refusals of items 1, 2 and 4). Run as
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test token_cli`. Every test of the default build
+(`--no-fail-fast`, `--test-threads=2`): kpf-protocol 99 targets, 908 tests (896 and T1's eleven and the one above);
+kpf-cli 55 targets, 305 tests (301 and T1's three and the one above); all pass, each first run.
 
 ### The tokens a run takes (10 December 2026)
 
@@ -1207,3 +1259,62 @@ token leaves: the vault note's output among it).
 - The loop states no withdrawal of a token position of its own (no `--withdraw-surplus` of one).
 - Not run on testnet-10.
 
+
+### The corrections of review IR26 on the token form (11 December 2026)
+
+`docs/audit/REVIEW-IR26-dead-ends.md` found the token form without the treatment reviews IR24 and IR25 gave the other
+forms (IR26-2, IR26-3); `docs/DESIGN-LEG-OUT.md`, "The corrections of review IR26", has the whole, here what changed of
+this form.
+
+- **`KpfBiAnswerCloseToken`** reads the last row only where its chain is the root, zeros otherwise, as the five ends of
+  review IR25-1: a trace whose last row is not the position's is WRONG at point 0 whatever it says (5,689 to 5,705
+  bytes). **`KpfBiStateToken`** holds `said` to six rows (`SAID_MAX`, 788 bytes: review IR26-5; 3,103 to 3,116 bytes).
+- **The model.** `TokenPosition::core` counts as the script does, by the engine's arithmetic: `None` where a number
+  passes 64 bits (the script then fails whatever verdict it is given), never a panic on what a stater wrote (a gain of
+  -(2^63 - 1) in the token row panicked it, outside the loop's `unpanicked`, so that the loop's process ended at every
+  round). `end_judged` is the dead-end verdict (no verdict there); `chain_wrong` and `wrong_row` name the row after the
+  last row of another chain, then each row in order, a row the position's own chains open; `opening` and `row_by_chain`
+  open a row by its own chain whatever its place, the token row by the chain of the other legs and the token leg
+  (`token_build::row_opened`, which `token_answer_point` and `point_verdict` use).
+- **The loop** (`bwatch_token.rs`). Its judging runs under `unpanicked`, and a statement whose judging failed is never
+  applied by it (review IR26-1's rule); the end first (point 0, or of an end no verdict answers its first wrong row,
+  point 0 where none is), then the chain check, then each row and its price in order. The answer of an end or a row is
+  built before its dispute (`answer_first`): disputed only where it is WRONG within a node's standard masses, an end's
+  answer past them disputed at its first wrong row instead; a row opened by its chain (a futures leg's by
+  `KpfStmtAnswerRow`, the root's by `KpfBiAnswerPriceToken`, the seed's with no leg). `token::duties` runs under
+  `unpanicked` in the round.
+- **Not built**: a dispute of point 0 of a dead token end by another key is not answered at its row here (the bilateral
+  loop answers it so): it lapses, both bonds back.
+- **Tests**: `crates/kpf-protocol/tests/auditIR26_dead.rs` (`ir26_2_a_token_end_past_64_bits`,
+  `ir26_3_a_token_row_of_another_chain`, and the token form's answer at the cap in
+  `ir26_5_said_capped_and_the_answers_masses`);
+  `bwatch::token::tests::ir26_2_and_3_a_token_statement_is_judged_without_a_panic_and_by_its_chain`.
+  Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR26_dead`.
+
+## As built, the review line joined (13 December 2026)
+
+The review line's corrections of review IR26 on the token form (the section above) were written on T1's form alone.
+Joined to T2 and T3, they hold there too:
+
+- **A withdrawal's end (T3.1).** `TokenPosition::end_judged` sends a withdrawal (kind 2) to `take_end_judged`, which
+  counts as `KpfBiAnswerWithdrawToken` does, by the engine's arithmetic (`None` where a number passes 64 bits), its last
+  row read only where its chain is the root; `take_end_right` is its verdict. Before, the joined `end_judged` asked the
+  ends of kinds 3 and 4 (`core`), which have no verdict of a withdrawal: every withdrawal would have been judged dead and
+  an honest one disputed at point 0. The loop's answer of a withdrawal's end stays `KpfBiAnswerWithdrawToken`, of the
+  249 form's end `KpfBiAnswerCloseTokenBehind` (`tkb::close_answer_of`), a row opened by its own chain.
+- **The 249 form's end (T2).** `core_behind` counts as `KpfBiAnswerCloseTokenBehind` does, by the engine's arithmetic,
+  never a panic; and the script reads its last row only where its chain is the root, zeros otherwise, as review IR25-1
+  had the five ends read it (a trace whose last row is not the position's is WRONG at point 0).
+- **`said` of six rows at the most** (`SAID_MAX`, review IR26-5) in `KpfBiStateTokenBehind` and
+  `KpfBiStateTokenWithdraw`, and in their models (`state_refusal` of the 249 form, `take_refusal`).
+- **The loop.** The token walk of the chain reads a spent token object under `unpanicked` (moved aside, said), as the
+  bilateral objects' walk does since review IR25-2; the Z7 shield of a token statement stays (main's), its verdicts now
+  `Ok`/`Err` of `unpanicked`.
+- **Tests**: `auditTK3_token.rs`, `ir26_2_joined_the_sweep_of_token_withdrawals` (the tool's withdrawals RIGHT by
+  `end_judged`; every value of the edges of 64 bits at every field of the last row and the amount, of a plain
+  withdrawal, a part and the token leg leaving, judged without a panic and held to the engine: the model's verdict taken,
+  the other refused, neither where it has none); `auditTK2_token.rs`, `ir26_2_joined_the_sweep_of_token_ends_249` (the
+  same of A's close, B's liquidation of A and B's close on the 249 form, and a last row of another chain WRONG): 192
+  withdrawals (106 RIGHT, 20 of no verdict) and 216 ends of the 249 form (116 RIGHT, 6 of no verdict), the model and the
+  engine agreeing on every one; `ir26_5_joined_a_token_withdrawal_said_capped` and
+  `ir26_5_joined_a_249_token_end_said_capped` (a `said` of seven rows refused, the tool's taken).

@@ -1058,7 +1058,7 @@ fn offer_library() {
     // (59 since 8 December 2026, nothing of the 171 family; 124 before; 60 with the companion of a mark; 55 since one book a market.)
     // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 61 with token collateral, T1; 64 with T2;
     // 66 and 67 with T3, at which 6 KAS a copy no longer fits a block.)
-    assert_eq!(bilateral_lib_names().len(), 78, "78 with the seven of options (O1) and the four of O2");
+    assert_eq!(bilateral_lib_names().len(), 79, "78 with the seven of options (O1) and the four of O2, 79 with the sort's out (S1) of the review line joined");
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 8 * KAS as u64, "(74 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 7.47 KAS: 8 KAS a copy (6.84 and 7 KAS for the 67 before O1; (6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral)");
