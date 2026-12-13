@@ -312,6 +312,11 @@ fn note_paths(w: &impl NoteHome) -> Vec<String> {
     paths.into_iter().filter(|p| read_json(p).is_ok_and(|v| v.get("dayNote").is_some())).collect()
 }
 
+/// The folder's day note files as objects (decision 67: one a file of the folder read and wrote again goes to `spent/`).
+pub(super) fn note_objs(w: &Watch) -> Vec<Obj> {
+    note_paths(w).into_iter().filter_map(|p| crate::ccmds::day_note_fields(&p).ok().map(|(f, _)| Obj { path: p, op: f.op, redeem: f.redeem, daa: f.daa })).collect()
+}
+
 /// The day notes of the folder (a day note's file, `day write`'s or a member's loop's, its fields held to its script)
 /// of the leg's committee, market and day, under the committee's id. A file that says no DAA (written before its
 /// transaction landed) is read once the loop's node has confirmed it and written its facts into it (`notes_found`).
@@ -465,15 +470,17 @@ fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::n
     // (A note's file given to the folder that says no DAA, as a member's loop writes it before its transaction lands:
     // confirmed at the node, standing under the committee's id, and the node's facts written into it.)
     for (p, note) in &notes_unlanded(w, &want) {
+        let op = crate::ccmds::day_note_fields(p).ok().map(|(f, _)| f.op);
         match crate::ccmds::day_note_standing(n, note, w.home_net()) {
-            Ok(Some(l)) => {
+            // (Decision 67: its own output, not another writing of the same note.)
+            Ok(Some(l)) if Some(l.op) == op => {
                 let (_, v) = crate::ccmds::day_note_file(&l, w.home(), w.home_net());
                 match write_json(Path::new(p), &v) {
                     Ok(()) => println!("the day note file {p} said no DAA: the node shows the note standing at {}:{} under its committee's id since DAA {}, written into the file", l.op.transaction_id, l.op.index, l.daa),
                     Err(x) => alarms.push(format!("the day note file {p} says no DAA and the node's facts were not written into it: {x}")),
                 }
             }
-            Ok(None) => println!("the day note file {p} says no DAA and stands at no output under its committee's id at the node (its transaction not landed, or never sent): not read yet"),
+            Ok(_) => println!("the day note file {p} says no DAA and its output is not listed at the node (its transaction not landed, or never sent): not read yet"),
             Err(x) => println!("the day note file {p} says no DAA and was not looked for at the node: {x}"),
         }
     }
@@ -549,8 +556,94 @@ fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::n
 /// committees of `--committee` followed, and written into the folder; what is not found said (an alarm `NOTE_LATE` after
 /// the day).
 pub(crate) fn notes_found_in<T: crate::node::Transport>(home: &impl NoteHome, n: &mut crate::node::Node<T>, want: Vec<Leg>, now: i64, alarms: &mut Vec<String>) {
+    notes_followed(home, n, None, alarms);
     let writes = notes_found_at(home, n, want, now, alarms, &[], &mut |_| Err("this folder writes no day note".to_string()));
     debug_assert!(writes.is_empty(), "nothing of `may`: no note is built");
+}
+
+// ---------------------------------------------------------------- a day note spent and written again (live run 49)
+
+/// Decision 67 (live run 49): the folder's day note files followed to where each note stands now. Every reading of a
+/// note (a drop, `KpfBiMergeOption.drop`, decision 59; an answer by the note) spends it and writes it again, of the same
+/// fields, at the same address under the same id; a folder's file of it then names an output spent, and a transaction
+/// built on it is refused as an orphan (the run: 84 refusals). With a node, each round (and where a send of the loop was
+/// refused for one of `only`'s outputs): the folder's note files (of `only`'s outputs alone where given) listed at their
+/// addresses, one listing. A file whose output is listed has the node's landing written into it where it said none. A
+/// file whose output is not listed, and whose transaction does not wait at the node: the note of its fields standing at
+/// another output (`ccmds::day_note_standing`, its newest writing) is written into the folder as `day write` writes it
+/// (`note_written`), and the old file moved to `spent/`; none standing, the file is kept and said (its fields still the
+/// day's price; a drop or an answer that would spend the note finds none at the node and is not built). The count
+/// moved.
+pub(crate) fn notes_followed<T: crate::node::Transport>(home: &impl NoteHome, n: &mut crate::node::Node<T>, only: Option<&HashSet<TransactionOutpoint>>, alarms: &mut Vec<String>) -> usize {
+    let net = home.home_net();
+    let files: Vec<(String, crate::files::ObjFile, DayNote)> = note_paths(home).into_iter().filter_map(|p| crate::ccmds::day_note_fields(&p).ok().map(|(f, note)| (p, f, note))).filter(|(_, f, _)| only.is_none_or(|o| o.contains(&f.op))).collect();
+    if files.is_empty() {
+        return 0;
+    }
+    let mut addrs: Vec<String> = files.iter().map(|(_, f, _)| p2sh_address(&f.redeem, net)).collect();
+    addrs.sort();
+    addrs.dedup();
+    let listed: HashMap<TransactionOutpoint, u64> = match n.utxos(&addrs) {
+        Ok(l) => l.into_iter().map(|u| (u.op, u.daa)).collect(),
+        Err(x) => {
+            println!("the folder's day notes were not looked for at the node: {x}");
+            return 0;
+        }
+    };
+    let mut moved = 0;
+    for (p, f, note) in files {
+        let at = format!("{}:{}", f.op.transaction_id, f.op.index);
+        if let Some(d) = listed.get(&f.op) {
+            if f.daa.is_none() {
+                let written = read_json(&p).and_then(|mut v| {
+                    v["daa"] = json!(d);
+                    write_json(Path::new(&p), &v)
+                });
+                match written {
+                    Ok(()) => println!("the day note file {p} said no DAA: the node lists its output {at} landed at DAA {d}, written into the file"),
+                    Err(x) => alarms.push(format!("the day note file {p} says no DAA and the node's ({d}) was not written into it: {x}")),
+                }
+            }
+            continue;
+        }
+        if f.daa.is_none() && n.waiting(&f.op.transaction_id.to_string()).unwrap_or(true) {
+            continue;
+        }
+        match crate::ccmds::day_note_standing(n, &note, net) {
+            Ok(Some(l)) if l.op != f.op => match note_written(home, &l) {
+                Ok(np) => {
+                    if super::moved_into(home.home(), &p, "spent") {
+                        moved += 1;
+                        println!("the day note file {p} names {at}, which stands no more: a reading of the note (a drop or an answer) spent it and wrote it again, and the note of the same fields stands at {}:{} since DAA {}; followed, written to {np}, the old file moved to spent/ (docs/DESIGN-OPTIONS.md decision 67)", l.op.transaction_id, l.op.index, l.daa);
+                    }
+                }
+                Err(x) => alarms.push(format!("the day note file {p} names {at}, which stands no more, and the note standing at {}:{} was not written to the folder: {x}", l.op.transaction_id, l.op.index)),
+            },
+            Ok(Some(_)) => {}
+            // (None stands: the file is kept, its fields still the day's price; a transaction that would spend the note
+            // finds none at the node and is not built.)
+            Ok(None) if f.daa.is_some() => println!("the day note file {p} names {at}, which the node does not list, and no output of the note stands at its address under the committee's id: kept for its price, and no transaction reads it (docs/DESIGN-OPTIONS.md decision 67)"),
+            Ok(None) => {}
+            Err(x) => println!("the day note file {p} names {at}, which the node does not list, and the note was not looked for there: {x}"),
+        }
+    }
+    moved
+}
+
+/// Decision 68: the file of the day note `note` that a transaction `tx` of the loop's (or of `position drop --dir`) read
+/// and wrote again, into `dir`, as `day write` writes it: of no landing (read once the node lists it,
+/// `notes_followed`), saying what `tx` spent. Its path, where `tx` writes the note.
+pub(crate) fn note_again(tx: &kaspa_consensus_core::tx::Transaction, note: &DayNote, dir: &Path, net: Network) -> R<Option<String>> {
+    let redeem = kpf_protocol::committee_build::CObj::DayNote(*note).redeem();
+    let spk = kpf_protocol::tx::p2sh_spk(&redeem);
+    let Some(i) = tx.outputs.iter().position(|o| o.script_public_key == spk && o.covenant.is_some_and(|c| c.covenant_id.as_bytes() == note.committee)) else { return Ok(None) };
+    let o = &tx.outputs[i];
+    let f = crate::files::ObjFile { op: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: None, covenant_id: o.covenant.map(|c| c.covenant_id).unwrap_or_default(), redeem };
+    let (p, mut v) = crate::ccmds::day_note_file_of(&f, note, dir, net);
+    v["spends"] = json!(tx.inputs.iter().map(|x| crate::files::outpoint_json(&x.previous_outpoint)).collect::<Vec<_>>());
+    write_json(&p, &v)?;
+    println!("written: {} (the day note written again)", p.display());
+    Ok(Some(p.display().to_string()))
 }
 
 // ---------------------------------------------------------------- what stands no more (live run 45)
@@ -947,7 +1040,10 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, o
         if !allow(right) {
             return Err(format!("the day note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
         }
-        send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption")])?;
+        let sg = send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption")])?;
+        if send_args(w).has("submit") && node.is_some() {
+            note_again(&sg.tx, &note.s, &w.dir, w.net)?;
+        }
         return Ok(format!("answer: the day's price of {} (point {}) by the day note {path} of DAA {} (read and written again): {}", en.path, q.point, l.day, verdict(right)));
     }
     let xl = os::as_xleg(&l);
@@ -1511,7 +1607,7 @@ fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, e
     let price_of = |l: &Leg| notes.iter().find(|(day, _)| *day == l.day).map(|(_, x)| *x).unwrap_or(0);
     if let Some(k) = p.legs.iter().position(|l| l.is_option() && l.entry == price_of(l)) {
         // (Settled: the option leaves the position, `KpfBiMergeOption.drop` beside its day note.)
-        if let Err(x) = dropped(w, node, state, pool, en, p, k, now) {
+        if let Err(x) = dropped(w, node, state, pool, en, p, k, now, retry) {
             alarms.push(format!("the ended option {} of {} was not dropped: {x}", k + 1, en.path));
             unfinished.push(format!("the drop of an ended option of {}", en.path));
         }
@@ -1552,9 +1648,28 @@ fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, e
 /// Decision 59: the settled option at leg `k` (from 0) of `p` dropped beside the day note of its day in the folder, on
 /// a coin of the funder. Sent and not waited for, as an addition.
 #[allow(clippy::too_many_arguments)]
-fn dropped(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, k: usize, now: i64) -> R<()> {
+fn dropped(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, k: usize, now: i64, retry: &mut Vec<u64>) -> R<()> {
     let l = p.legs[k];
-    let (_, note) = day_notes(w, &l).into_iter().find(|(_, n)| n.s.price == l.entry).ok_or("no day note of the leg's price in the folder")?;
+    let (path, note) = day_notes(w, &l).into_iter().find(|(_, n)| n.s.price == l.entry).ok_or("no day note of the leg's price in the folder")?;
+    // (Decision 69: the note where it stands now, which another drop or an answer may have spent and written again since
+    // the folder's file was written; one a waiting transaction spends is read once that lands, never by two at once.)
+    let note = match node.as_mut() {
+        None => note,
+        Some(n) => match crate::ccmds::day_note_free(n, &note.s, w.net)? {
+            crate::ccmds::NoteAt::Free(x) => {
+                if x.op != note.op {
+                    println!("the day note {path} names {}:{}, spent and written again since: the drop reads it where it stands now, {}:{} (docs/DESIGN-OPTIONS.md decision 69)", note.op.transaction_id, note.op.index, x.op.transaction_id, x.op.index);
+                }
+                x
+            }
+            crate::ccmds::NoteAt::Busy(x) => {
+                println!("the ended option {} of {} is not dropped this round: its day note at {}:{} is spent by a transaction waiting at the node (another drop, or an answer that reads it); the drop reads the note written again once that lands (docs/DESIGN-OPTIONS.md decision 69)", k + 1, en.path, x.op.transaction_id, x.op.index);
+                retry.push((now + RETRY_DAA) as u64);
+                return Ok(());
+            }
+            crate::ccmds::NoteAt::None => return Err(format!("the day note {path} stands at no output under its committee's id at the node")),
+        },
+    };
     let _ = coin_of(w, pool);
     let need = DISPUTE_FEES.saturating_add(COIN_SLACK);
     let coin = {
@@ -1568,6 +1683,9 @@ fn dropped(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     println!("dropped: the ended option {} of {} (entered again at its day note's price {} KAS) leaves it, {} leg(s) left (docs/DESIGN-OPTIONS.md, decision 59)", k + 1, en.path, fmt_kas(l.entry as i128), next.legs.len());
     let sg = send(w, node, "position drop (the loop's, an ended option)", b, None, &lib, &[OMade::Obj(0, OptionObj::Position(next.clone())), OMade::Script(2, "KpfBiMergeOption")])?;
     kept_send(w, node, state, &sg, &lib, &next.hash(), en, &coin, now + p.x.t.late_daa * 6);
+    if send_args(w).has("submit") && node.is_some() {
+        note_again(&sg.tx, &note.s, &w.dir, w.net)?;
+    }
     Ok(())
 }
 

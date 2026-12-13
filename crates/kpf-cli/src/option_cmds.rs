@@ -71,9 +71,11 @@ series a book of its own; a position of both margins with one option leg, its ri
                    futures position or another of options, of the same two keys and terms, made one (KpfBiMergeOption):
                    the legs side by side, five at the most; the margins and the bases summed, the counter margins summed
                    or with --both each the greater; a futures leg of another committee than the options' refused
-  position drop    --position FILE --leg K --day-note N.json [--script FILE]   (O2) an option ended and entered again
-                   at its day note's price leaves a position of two legs or more, by anyone (its payoff is in the
-                   margins: the loop settles it by a withdrawal of no amount at its day, then drops it)
+  position drop    --position FILE --leg K --day-note N.json [--script FILE] [--dir DIR]   (O2) an option ended and
+                   entered again at its day note's price leaves a position of two legs or more, by anyone (its payoff is
+                   in the margins: the loop settles it by a withdrawal of no amount at its day, then drops it). With a
+                   node, the note is read where it stands now (each drop writes it again); --dir (with --submit) writes
+                   the position left and the note written again into the loop's folder
   position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
                    close, at or after the option's day (before it the side sells its side, or both sign a close)
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
@@ -1133,21 +1135,50 @@ fn merge_cmd(a: &Args) -> R<()> {
 /// K of a position of options, an option entered again at the price of its day note, leaves it, by anyone
 /// (`KpfBiMergeOption.drop`, the note spent beside it by its own `read`). Refused where the option was not entered again
 /// at its note's price (settle it first: `position withdraw --amount 0` at the day note's price), where the leg is a
-/// futures leg, or where it is the position's last.
+/// futures leg, or where it is the position's last. Decisions 67 to 69 (live run 49): with a node, the note of the file's fields
+/// where it stands now, refused where a waiting transaction spends it; with `--dir` (a sent drop), the files of the
+/// position it leaves and of the note it wrote again in that folder.
 fn drop_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "leg", "day-note", "script"])?;
+    let net = opts(a, &["position", "leg", "day-note", "script", "dir"])?;
+    if a.has("dir") && !(a.has("submit") && a.has("node")) {
+        return Err("--dir DIR writes the files of a drop sent into the loop's folder: give --submit --node URL".into());
+    }
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let k = int_or(a, "leg", 0)?;
     if k < 1 {
         return Err(format!("--leg is 1 to {}", p.legs.len()));
     }
-    let note = crate::ccmds::day_note_of(a.need("day-note")?, &mut node, net)?;
+    // (Decision 69: with a node, the note where it stands now: a drop or an answer by anyone spends it and writes it
+    // again, so the file given may name an output spent.)
+    let (nf, ns) = crate::ccmds::day_note_fields(a.need("day-note")?)?;
+    let note = match node.as_mut() {
+        None => crate::ocmds::live_of(&nf, ns)?,
+        Some(n) => match crate::ccmds::day_note_free(n, &ns, net)? {
+            crate::ccmds::NoteAt::Free(x) => {
+                if x.op != nf.op {
+                    println!("the day note of --day-note names {}:{}, spent and written again since: read where it stands now, {}:{} (docs/DESIGN-OPTIONS.md decision 69)", nf.op.transaction_id, nf.op.index, x.op.transaction_id, x.op.index);
+                }
+                x
+            }
+            crate::ccmds::NoteAt::Busy(x) => return Err(format!("REFUSED: the day note stands at {}:{}, which a transaction waiting at the node spends (another drop, or an answer that reads it): send the drop again once that lands, and it reads the note written again (docs/DESIGN-OPTIONS.md decision 69)", x.op.transaction_id, x.op.index)),
+            crate::ccmds::NoteAt::None => return Err("the day note stands at no output under its committee's id at the node".into()),
+        },
+    };
     let script = script_in(a, &l.lib, "KpfBiMergeOption", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let live = OLive { daa: l.f.known_daa()?, ..olive(&l, p.clone()) };
     let (b, one) = ob::option_drop_tx(&l.lib, &live, &script, k as usize, &note, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
     println!("leg {k}, an option ended and entered again at its day note's price {} KAS, leaves the position: {} leg(s) left, the margins as they were (A {} KAS, B {} KAS)", fmt_kas(note.s.price as i128), one.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128));
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "position drop", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")]).map(|_| ())
+    let made = [OMade::Obj(0, OptionObj::Position(one)), OMade::Script(2, "KpfBiMergeOption")];
+    sent(a, "position drop", &sg, net, &mut node, &l.lib, &made)?;
+    // (Decision 68: into the loop's folder, the position the drop leaves and the note it wrote again; what they spent
+    // goes to its `spent/` once they land, decision 41.)
+    if let Some(dir) = a.get("dir") {
+        let dir = std::path::Path::new(dir);
+        write_made(&sg.tx, &made, &l.lib, net, dir)?;
+        crate::bwatch::note_again(&sg.tx, &note.s, dir, net)?;
+    }
+    Ok(())
 }

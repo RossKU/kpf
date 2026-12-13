@@ -16,6 +16,8 @@ day at a day note's price; not the day note's writing, the roll, the coins befor
 built: "As built, O1"; the companion takes a position of one leg. Before O2, the migration (a futures market's book on
 the new committee), and O2 (the merge, a companion of several legs and its two ends, five legs at the most; a merged
 position's ended options settled and dropped at their day) are built: "As built: before O2, the migration, and O2".
+After live run 49, a day note spent and written again by a drop is followed by every folder that holds it, and two
+drops on one note go one after the other (decisions 67 to 69, at the end).
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -1716,6 +1718,57 @@ library of 78 (`library create --form bilateral`).
 - **The protective put.** P holds Q's puts and is long futures against Q; merged the same way. P's loop writes its line
   exercised where P stands below its line on the worthless one (decision 37 on the merged position: the hedge counted),
   and adds coins before D - T where the credit lapses (decision 38); at the day the put settled and dropped as above.
+
+## After live run 49: a day note spent and written again (13 December 2026)
+
+Live run 49 (testnet-10): two merged positions, a covered call and a protective put, of one market and day, each in its
+own folder holding the day note's file (`0559ba7b-out1-day-note.json`), both settled at the note's price. The covered
+call's loop dropped its call (decision 59): the drop spent the note and wrote it again at its output 1. The loop wrote
+that note's file into its out dir alone, not into its folder, and left the old file there. The protective put's two loops
+then built their drops on the old note's output: the node refused 84 sends as "an orphan where orphan is disallowed",
+tried again up to 40 DAA apart, until a person copied the new note's file into the folder and moved the old one to
+`spent/`; the drop then landed at once. Decision 42's look at a refused send's inputs took no day note for a folder
+object. In `bwatch_option.rs` (`notes_followed`, `note_again`, `dropped`), `bwatch.rs` (the round, `refused_aside`,
+`spent_by_folder`), `ccmds.rs` (`day_note_free`) and `option_cmds.rs` (`position drop --dir`); no script changed. Tests:
+`crates/kpf-cli/tests/live49_drop_cli.rs` (`two_drops_on_one_day_note_are_sent_one_after_the_other`,
+`position_drop_reads_the_note_where_it_stands_now`), on a node of a chain run in the process. Not run on a node.
+
+67. **A day note's file followed to where the note stands.** Every spend of a day note is a reading that writes it again
+    (2.8, 3; decision 59), of the same fields, so at the same address and under the same id: the note's newest writing
+    is what the node lists at that address, whoever spent it (a drop of another folder's position, an answer, anyone's).
+    It is followed by that listing, not by reading its spender. With a node, each round of the loop (before the day
+    notes are looked for, decision 31), at each reading of a registry's folder that looks for notes (decision 53), and
+    for a send of the loop the node refused as spending what is not there (decision 42, b; of the notes it read): the
+    folder's note files are listed at their addresses, one listing. A file whose output is listed has the node's landing
+    written where it said none. A file whose output is not listed, and whose transaction does not wait at the node: the
+    note of its fields standing at another output is written into the folder as `day write` writes it (decision 31's
+    file, its landing the node's), and the old file goes to `spent/`, said; where none stands, the file is kept and that
+    said (not to `gone/`: its fields are still the day's price a close states, and a drop or an answer that would spend
+    the note finds none at the node and is not built). So a note found spent at the loop's first reading, or later, is
+    found where it stands, and so is a note found on chain (decision 31 lists its address: its current output, the
+    newest writing, not the original). The confirmation of a note's file of no landing (decision 31) writes the node's
+    facts only where its own output is listed (before: any output of the note, after a drop another writing's). Without
+    a node, decision 41: a note's file goes to `spent/` where a file of the folder whose landing is known says its
+    transaction spent it. Its
+    cost: one listing a round of the folder's note addresses.
+68. **A transaction that writes a note again writes its file into the folder.** The loop's drop (decision 59) and its
+    answer of an ended price by the note (decision 23), sent with `--submit` and a node, write the file of the note
+    written again into the loop's folder as well as the out dir: of no landing, saying what the transaction spent (as
+    every object file since live run 45); read once the node lists it (67). The old file stays until the transaction
+    lands (then 67 or 41 moves it): a round between reads the old file's fields, which are the same; only the output
+    moved. `position drop --dir DIR` (with `--submit` and `--node`; refused otherwise) writes the files of the position
+    left and of the note written again into DIR, the loop's folder.
+69. **One reading of a note at a time; none on a spent note.** A drop, the loop's or `position drop`'s with a node,
+    reads the note where it stands now (`ccmds::day_note_free`): an output at its address under the committee's id that
+    no transaction waiting at the node spends, whatever output the folder's file names (said where it differs). Where
+    every output listed is spent by a waiting transaction (another drop, or an answer that reads the note), the loop
+    sends nothing on it that round, said, and looks again 20 DAA later (`RETRY_DAA`); the command refuses, saying to send
+    again once that lands. So two drops of different positions on one note are sent one after the other, the second on
+    the first's writing once it has landed (a round or more apart), never both on one output, and none is built again
+    on an output spent. A drop is not chained on the waiting transaction's output: a chain on another's waiting
+    transaction falls with it. The loop's answer by the note keeps reading the output no waiting transaction spends
+    where there is one, else the one listed (`day_note_at`); one refused is tried again the next round on the note as it
+    then stands (an answer has its dispute's deadline, so it does not wait a round where it need not).
 
 ## As built, the review line joined (13 December 2026)
 
