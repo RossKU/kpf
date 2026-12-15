@@ -1180,8 +1180,16 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &Opt
         println!("apply: {} stood its dispute period ({whose}): the option position goes on, A {} KAS, B {} KAS", en.path, fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
         made.insert(0, OMade::Obj(0, OptionObj::Position(after)));
     } else {
-        let pays: Vec<String> = st.outs.list().iter().map(|o| format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net))).collect();
+        let pays: Vec<String> = st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the holder's reserve", fmt_kas(o.value as i128)) }).collect();
         println!("apply: {} stood its dispute period ({whose}): the option position ends: {}", en.path, pays.join(", "));
+        // (Step O3a: the note of no legs an end writes to the holder's reserve, its file of the 249 form's family, which
+        // the reserve's loop applies as it applies any note of its reserve: `reserve apply-note` by hand.)
+        if on.behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+            let n = ob::holder_note_of(on);
+            if let Some(at) = b.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&lib, &n.hash())) {
+                made.push(OMade::Either(at, kpf_protocol::either::EitherObj::Note { n, legs: vec![], fees: vec![] }, None));
+            }
+        }
     }
     send(w, node, "statement apply", b, None, &lib, &made).map(|_| ())
 }
@@ -1566,9 +1574,10 @@ fn liquidate(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
 fn stated(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, s: &os::Stated, on: OptionBilateral, deadline: i64, title: &str) -> R<()> {
     let lib = en.l.lib;
     let coin = coin_for(w, pool, s.st.bond.saturating_add(DISPUTE_FEES))?;
-    let script = script(w, &lib, "KpfBiStateOption", node)?;
+    let name = crate::option_cmds::state_name(p);
+    let script = script(w, &lib, name, node)?;
     let b = ob::option_stated(&lib, &olive(&en.l, p.clone()), &script, s, payer(w, &coin)).map_err(e)?;
-    let sg = send(w, node, title, b, Some(Bound::Land(deadline)), &lib, &[OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, "KpfBiStateOption")])?;
+    let sg = send(w, node, title, b, Some(Bound::Land(deadline)), &lib, &[OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, name)])?;
     kept_statement(w, node, state, &sg, &lib, &s.st, en, &coin, deadline);
     Ok(())
 }
@@ -1646,7 +1655,7 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             continue;
         }
         let key = p.key_of(mine).expect("a side");
-        let pays: Vec<String> = s.st.outs.list().iter().map(|o| format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net))).collect();
+        let pays: Vec<String> = s.st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the holder's reserve", fmt_kas(o.value as i128)) }).collect();
         println!("close at the day: the option position {} by side {} at DAA {t0}, its options at their day note's price {} KAS: {}", en.path, side_word(mine), fmt_kas(prices[0] as i128), pays.join(", "));
         let on = p.bound_by(KIND_CLOSE, mine, t0, &key);
         if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position close (the loop's, at the day)") {
@@ -1857,7 +1866,8 @@ pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         }
         let held = en.l.f.amount as i64;
-        let holds = p.legs.iter().any(|l| l.is_option() && l.holder() == mine && !l.ended(now));
+        // (Step O3a: a holder behind its reserve is never measured, adds no coins and writes no line.)
+        let holds = !p.behind() && p.legs.iter().any(|l| l.is_option() && l.holder() == mine && !l.ended(now));
         let writes = p.legs.iter().any(|l| l.is_option() && l.holder() != mine && !l.ended(now));
         // ---- coins before D - T (decision 38), at the newest reading moved against the side.
         if holds {
@@ -1999,7 +2009,18 @@ pub(super) fn days_duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut
 fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
     let (all, _) = super::folder(w);
     for en in all.iter().filter(|en| en.l.v.get("series").is_some()) {
-        let BilateralObj::Order(o) = &en.l.obj else { continue };
+        // (Step O3a: a holder's order naming its reserve is ended at its expiry by KpfOrderMatchBehindOption.end, its
+        // owner's key, or anyone's from the expiry; `KpfOrderCancel` takes it only after ninety days.)
+        let eo = match &en.l.obj {
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Order(x)) if x.behind() => Some(*x),
+            _ => None,
+        };
+        let plain = match &en.l.obj {
+            BilateralObj::Order(o) => Some(*o),
+            _ => None,
+        };
+        let Some(o) = plain.or_else(|| eo.and_then(|x| x.in_position().or(Some(kpf_protocol::bilateral::BilateralOrder { tpl: x.tpl, owner: x.owner, direction: x.direction, left: x.left, price: x.price, margin: x.margin, tip: x.tip, counter_margin: x.counter_margin, margin_cap: x.margin_cap, min_fill: x.min_fill, expiry: x.expiry, fee: x.fee, first: x.first, seed: x.seed })))) else { continue };
+        let o = &o;
         if o.expiry <= 0 {
             continue;
         }
@@ -2048,6 +2069,21 @@ fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyU
         }
         let own = w.keys.has(&o.owner);
         let lib = en.l.lib;
+        if let Some(x) = eo {
+            let r = (|| -> R<()> {
+                let series = en.l.v.get("series").and_then(Value::as_str).and_then(|h| kpf_protocol::error::from_hex(h).ok()).ok_or("its file keeps no series")?;
+                let s = script(w, &lib, "KpfOrderMatchBehindOption", node)?;
+                let c = coin_of(w, pool)?;
+                let (b, k) = ob::option_order_end_tx(&lib, &series, &live(&en.l, x), &s, own, payer(w, &c)).map_err(e)?;
+                println!("the series' order {} naming a reserve expired at DAA {}: ended by {} (KpfOrderMatchBehindOption.end), {} KAS back to its owner (docs/DESIGN-OPTIONS.md 2.2, 4.2)", en.path, o.expiry, if own { "its owner's key" } else { "the loop, anyone's from its expiry" }, fmt_kas((en.l.f.amount as i64 - k) as i128));
+                super::send(w, node, "order end (the loop's, a series' order naming a reserve at its expiry)", b, None, &lib, &[Made2::Script(1, "KpfOrderMatchBehindOption")]).map(|_| ())
+            })();
+            match r {
+                Ok(()) => mark_done(state, what, now),
+                Err(x) => alarms.push(format!("the series' order {} naming a reserve expired at DAA {} and was not ended: {x}", en.path, o.expiry)),
+            }
+            continue;
+        }
         let r = (|| -> R<()> {
             let s = script(w, &lib, "KpfOrderCancel", node)?;
             let b = if own {
@@ -2326,7 +2362,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
     match &l.obj {
         OptionObj::Position(p) => match name {
             // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature.)
-            "KpfBiStateOption" => {
+            "KpfBiStateOption" | "KpfBiStateOptionBehind" => {
                 let a = args_of(name).ok_or("its arguments are not read")?;
                 if a.len() == 13 {
                     let (kind, t0) = (num(&a[4]).unwrap_or(-1), num(&a[5]).unwrap_or(-1));

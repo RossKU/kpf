@@ -702,3 +702,7 @@ path = "tests/auditO1_statements.rs"
 [[test]]
 name = "auditO2_merge"
 path = "tests/auditO2_merge.rs"
+
+[[test]]
+name = "auditO3_options_249"
+path = "tests/auditO3_options_249.rs"

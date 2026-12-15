@@ -1882,7 +1882,7 @@ fn legs_match_mark() {
 fn two3_library() {
     let w = world();
     // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 57 with the sort's out, S1, on the review line; 61 with token collateral, T1; 64 with T2.)
-    assert_eq!(bilateral_lib_names().len(), 79, "67, the seven of options (O1), the four of O2 and the sort's out (S1, of the review line joined)");
+    assert_eq!(bilateral_lib_names().len(), 83, "67, the seven of options (O1), the four of O2, the four of O3a and the sort's out (S1, of the review line joined)");
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];

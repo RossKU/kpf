@@ -896,14 +896,29 @@ pub fn writer_least(n_s: i64, ask_bps: i64, mmr_bps: i64) -> i64 {
 /// A position of the 183 form with option legs as the chain holds it (2.3 to 2.5): the moving part of 183 bytes as any
 /// position of both margins (`x`, its futures legs unused), its legs of 111 or 138 bytes, and the bond's base in its
 /// fixed part, `blake2b(push8(38) + push8(base) + terms(90) + push(root))`.
+///
+/// On the 249 form (step O3a, 4.2): the holder, side A, behind its reserve `sid_a` (no margin in the position, which
+/// holds one least for it), the writer, side B, in the position; the moving part the 183 bytes and `push(sid_a)` and 32
+/// zero bytes pushed. `sid_a` is 32 zero bytes on the 183 form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionBilateral {
     pub x: crate::bilateral::Bilateral,
     pub legs: Vec<Leg>,
     pub base: i64,
+    pub sid_a: [u8; 32],
 }
 
 impl OptionBilateral {
+    /// Whether side A, the holder, is behind its reserve: the 249 form (step O3a).
+    pub fn behind(&self) -> bool {
+        self.sid_a != [0; 32]
+    }
+
+    /// What its output holds at the least: the margins, and one least for a side behind (`either::BEHIND_LEAST`).
+    pub fn holds(&self) -> i64 {
+        self.x.pot() + if self.behind() { crate::either::BEHIND_LEAST } else { 0 }
+    }
+
     /// The root of the legs' chain: `g_0` 32 zero bytes, `g_i = blake2b(g_(i-1) + leg_i)`.
     pub fn legs_root(&self) -> [u8; 32] {
         self.legs.iter().fold([0u8; 32], |g, l| blake2b(&[&g[..], &l.bytes()].concat()))
@@ -914,9 +929,9 @@ impl OptionBilateral {
         blake2b(&[i9(OPTION_MARK), i9(self.base), self.x.terms(), [&[0x20][..], &self.legs_root()[..]].concat()].concat())
     }
 
-    /// The state's hash: the push of the fixed part and the 183 bytes.
+    /// The state's hash: the push of the fixed part and the moving part (183 bytes, or 249 with the holder behind).
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[&[0x20][..], &self.fixed_hash()[..], &self.x.moving()].concat())
+        blake2b(&[&[0x20][..], &self.fixed_hash()[..], &self.moving()].concat())
     }
 
     /// The position as the model of R reads it (2.6).
@@ -1034,5 +1049,5 @@ pub fn option_match(s: &Series, long: &crate::bilateral::BilateralOrder, long_va
         fees: vec![],
     }
     .stamped(match_stamp(landed[0].max(0) as u64, landed[1].max(0) as u64));
-    Ok(OptionMatched { position: OptionBilateral { x: x183, legs: vec![s.leg(n, x)], base }, premium, tips: lf + sf, long: lrest, short: srest })
+    Ok(OptionMatched { position: OptionBilateral { x: x183, legs: vec![s.leg(n, x)], base, sid_a: [0; 32] }, premium, tips: lf + sf, long: lrest, short: srest })
 }

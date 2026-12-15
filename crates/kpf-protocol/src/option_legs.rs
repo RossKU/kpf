@@ -367,7 +367,7 @@ impl OptionBilateral {
             return no("a position of a holding fee is not merged with options (docs/DESIGN-OPTIONS.md 2.5)");
         }
         let legs = x.legs.iter().map(|l| Leg::futures(l.market, l.committee, l.scale, l.size, l.dir == crate::state::LONG, l.entry).with_limit(l.price_max)).collect();
-        Ok(OptionBilateral { x: Bilateral { legs: vec![], fees: vec![], ..x.clone() }, legs, base: 0 })
+        Ok(OptionBilateral { x: Bilateral { legs: vec![], fees: vec![], ..x.clone() }, legs, base: 0, sid_a: [0; 32] })
     }
 
     /// The hash of the position with its built fixed part (`blake2b(terms + push(root))`, no mark): a futures
@@ -381,7 +381,7 @@ impl OptionBilateral {
     /// turned (3 - way), an option's code 3 or 5 made 4 or 6 and the reverse.
     pub fn turned(&self) -> OptionBilateral {
         let legs = self.legs.iter().map(|l| Leg { dir: if l.is_option() { l.dir + 2 * (l.dir % 2) - 1 } else { 3 - l.dir }, ..*l }).collect();
-        OptionBilateral { x: self.x.turned(), legs, base: self.base }
+        OptionBilateral { x: self.x.turned(), legs, base: self.base, sid_a: [0; 32] }
     }
 }
 
@@ -502,7 +502,7 @@ pub fn option_merge(x1: &MergeIn, x2: &MergeIn, f_landed: i64, by: impl Into<By>
         ..a.x.clone()
     };
     let base = a.base.checked_add(o.base).ok_or_else(|| Error::Invalid("the base overflows".into()))?;
-    Ok(OptionBilateral { x, legs, base })
+    Ok(OptionBilateral { x, legs, base, sid_a: [0; 32] })
 }
 
 // ---------------------------------------------------------------- an ended option dropped (`KpfBiMergeOption.drop`)

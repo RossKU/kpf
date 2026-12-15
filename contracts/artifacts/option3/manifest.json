@@ -1,0 +1,35 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfBiAnswerCloseOptionBehind": {
+      "artifact": "KpfBiAnswerCloseOptionBehind.json",
+      "artifact_sha256": "dace4232a8c884eec05cc3eca27e911d49631dac419204ffb661d3e03fbf11af",
+      "script_len": 2423,
+      "source": "contracts/KpfBiAnswerCloseOptionBehind.sil",
+      "source_sha256": "b8bc2a9c655b2863d57f8ef55b2f1e3ee64c7d6831fcf388153a8824323409bb"
+    },
+    "KpfBiAnswerWithdrawOptionBehind": {
+      "artifact": "KpfBiAnswerWithdrawOptionBehind.json",
+      "artifact_sha256": "a86f08941b38a1b908cbd0ab73070681c16d3069c532df2e4b90db09a3e3fa87",
+      "script_len": 3478,
+      "source": "contracts/KpfBiAnswerWithdrawOptionBehind.sil",
+      "source_sha256": "5f88d3bdc61024377c55e8c1ee56b47a77754f3d8b6c75a5d1c383d91bb61c09"
+    },
+    "KpfBiStateOptionBehind": {
+      "artifact": "KpfBiStateOptionBehind.json",
+      "artifact_sha256": "f15b43102624800dc8ed2511b71f0a7481d8c3eb04ea27832bab43cd7f678936",
+      "script_len": 2831,
+      "source": "contracts/KpfBiStateOptionBehind.sil",
+      "source_sha256": "6f6686b5117eae918381dff91771dfb5c7ce67f094a5cc91d471ceb3b2c7f7b2"
+    },
+    "KpfOrderMatchBehindOption": {
+      "artifact": "KpfOrderMatchBehindOption.json",
+      "artifact_sha256": "e8c1e1b73a39ea51d217bf822d9010e4684f9884c2fa61f2a68abfc1d2592f1a",
+      "script_len": 4196,
+      "source": "contracts/KpfOrderMatchBehindOption.sil",
+      "source_sha256": "ed03108f48e91370f1fdf93a1a34c6cb298d1adb5868c2a498f3bd1aed696000"
+    }
+  },
+  "format": "kpf-artifacts/option3-1",
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write"
+}

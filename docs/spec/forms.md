@@ -843,6 +843,46 @@ carries the root, and a cut (16..24 nothing, 100..116) only of a withdrawal or a
 trace not the position's, or of another count, is WRONG at point 0. `KpfBiStateOption` holds the scale said of a part
 or a step to 1 to `SCALE_MAX` and its cut above nothing.
 
+## A position of 249 bytes with an option leg, the holder behind its reserve (step O3a)
+
+Design: `docs/DESIGN-OPTIONS.md` (4.2 and "As built, O3a"). `KpfOrderMatchBehindOption.match` writes it from a holder's
+order of a series' book that names its reserve and a writer's that names none; `KpfBiStateOptionBehind` states a change
+of it, `KpfBiAnswerCloseOptionBehind` and `KpfBiAnswerWithdrawOptionBehind` answer its end beside `KpfBiRiskOption`; its
+rows and prices are O1's (`KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfStmtAnswerRow`), which, with the
+companion, take a moving part of 183 or 249 bytes and read its first 183. Pinned in `contracts/artifacts/option3/`.
+
+**The position**: the fixed part of O1, `blake2b(push8(38) + push8(base) + terms(90) + push(root))`, one leg of 138 bytes;
+the moving part the 249 bytes of the form, A the holder behind its reserve (`sid A` at 183..216, A's margin nothing), B
+the writer in the position (`sid B` 32 zero bytes, its margin its share and the premium), the count `1 + 1000 m`. Its
+output holds B's margin and one least (`BEHIND_LEAST`, 1 KAS) for A. The leg is never entered again: its entry stays K.
+
+**The match** shows the series' 228 bytes, the holder's owner, reserve and twelve numbers, the writer's owner and
+twelve numbers: the holder's order brings the premium `x n` at the scale and one least out of its margin (what rests of
+it keeps a least or more), the writer its share; the asks and the base as O1's; no take, no rest and no quiet. Its `end`
+(`end(who, ageb, slotLen, tpl(228), owner, sid, f, s)`) ends a series' order that names a reserve: its owner's signature
+at any time of a holder's (direction 1), from its landing and 1,200 DAA of a writer's; anyone from its expiry, keeping
+one min fill's share of the tip. The owner is paid at the order's index; nothing of the id is written.
+
+**A statement** (`state(who, ageb, slotLen, moving(249), kind, t0, said, outs, stater, base, form(122), leg, s)`): the
+writer's withdrawal (kind 2, one row, no cut, an amount of 0.1 KAS or more): `outs` the position as it is bound, B's
+margin less the amount, holding the amount less, then the amount to the stater. A liquidation of the writer by the
+holder's key (kind 3): a step (no leg named, the cut u of the leg at 108..116, its scale at 91..99, `leg` the leg shown):
+the position with the leg u units fewer at its entry, the asks and the base scaled to `(N - w) / N` rounded up, the
+stater's time `t0 + max delay + dispute period + 1` made odd, B's margin less the payment, holding it less, then the
+payment to the stater where there is one; a whole liquidation or a close (kind 4, either side's own key): `outs` the note
+of A's reserve first (flag 0, kind 33 with no legs, side, payee or key, asking nothing:
+`blake2b(i9(12) + push(sid A) + i9(33) + push(32 zero bytes) + i9(0) + push(32 zero bytes) + push(32 zero bytes) +
+i9(0))`), holding the least and what B pays, then B's due at its key where it is a payment. The bond is O1's.
+
+**Its ends**: `KpfBiAnswerWithdrawOptionBehind` (`answer(... verdict, leg)`): A's due its gain at the row's price between
+nothing and B's margin, B's the rest; a withdrawal keeps the greatest of B's line at the line's rate, W and A's ask, no
+more than B's due, B not below its line at the liquidation's rate (A's line not asked); a step's u the least that
+restores B after its fee (FEE_MIN 1,960,000), the payment A's due scaled as the cut, `due - ceil(due (N - w) / N)`, and the
+fee, where together 0.1 KAS or more. `KpfBiAnswerCloseOptionBehind` (`answer(... verdict, ob)`): a liquidation of B below
+its line at the liquidation's rate, its fee the liquidation rate of the greater notional or B's due, WRONG where a cut
+restores B and the whole's fee is above FEE_MIN; a close of B at its line at the line's rate, of A unmeasured; the note
+holds `BEHIND_LEAST` and A's due and the fee (and B's due below a payment), B paid the rest at its key.
+
 ## The day table and the day note (step O1, the committee)
 
 Design: `docs/DESIGN-OPTIONS.md` (2.8 and "As built, O1"). Objects of the committee that writes day tables

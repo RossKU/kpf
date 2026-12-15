@@ -181,7 +181,7 @@ fn build_as(w: &W, t: &[u8], long: &OLive<BilateralOrder>, short: &OLive<Bilater
         b_cooldown: 0,
         fees: vec![],
     };
-    let m = OptionMatched { position: kpf_protocol::options::OptionBilateral { x: x183, legs: vec![leg], base: 0 }, premium: 0, tips: 0, long: rest(long, am), short: rest(short, bm) };
+    let m = OptionMatched { position: kpf_protocol::options::OptionBilateral { x: x183, legs: vec![leg], base: 0, sid_a: [0; 32] }, premium: 0, tips: 0, long: rest(long, am), short: rest(short, bm) };
     let mut b = option_match_as(&w.lib, t, long, short, &w.script, n, x, &m, w.payer(&f)).expect("built");
     let spk = hash_spk(&w.lib, &m.position.hash());
     let i = b.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the position's output");

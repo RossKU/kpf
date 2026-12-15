@@ -56,8 +56,13 @@ impl OptionBilateral {
         self.x.terms()
     }
 
+    /// The moving part: the 183 bytes, and on the 249 form (the holder behind) `push(sid_a)` and 32 zero bytes pushed.
     pub fn moving(&self) -> Vec<u8> {
-        self.x.moving()
+        if self.behind() {
+            [self.x.moving(), p33(&self.sid_a), p33(&[0; 32])].concat()
+        } else {
+            self.x.moving()
+        }
     }
 
     /// What a statement shows (`KpfBiStateOption`'s `form`): the terms and the root of the legs, 122 bytes.
@@ -641,6 +646,11 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
 /// (`withdraw_made`), never a panic.
 #[allow(clippy::too_many_arguments)]
 pub fn withdraw_end(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64, hd: &RiskHead, line: Option<(i64, i64)>) -> Option<(Outs, OptionBilateral)> {
+    if on.behind() {
+        // (The holder behind its reserve, step O3a: `KpfBiAnswerWithdrawOptionBehind`, the leg never entered again.)
+        let (ok, due2, after) = crate::option_behind::withdraw_made(on, kind, t0, tk, stater_key, held, hd)?;
+        return if ok { Some((Outs::read(&due2)?, after)) } else { None };
+    }
     let m = withdraw_made(on, kind, t0, tk, stater_key, held, hd)?;
     if !m.ok {
         return None;
@@ -802,6 +812,12 @@ pub fn close_end(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_key: 
     if tk.skip == 0 && tk.cut() != 0 {
         return None;
     }
+    if on.behind() {
+        // (The holder behind, step O3a: what the note to its reserve holds beyond its least, the writer's due and the
+        // fee; `close_outs` writes them so.)
+        let (ok, c, due, fee) = crate::option_behind::close_made(on, kind, tk, stater_key, held, hd)?;
+        return ok.then_some((c, due, fee));
+    }
     let m = close_made(on, kind, tk, stater_key, held, hd, None)?;
     m.ok.then_some((m.am, m.bm, m.fee))
 }
@@ -810,6 +826,11 @@ pub fn close_end(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_key: 
 /// payment; of a close through the side's exit note, its fee `exit` the last, out of the side's due (`None` where that
 /// due cannot pay it so).
 pub fn close_outs(on: &OptionBilateral, side: i64, (am, bm, fee): (i64, i64, i64), stater_key: &[u8; 32], exit: Option<i64>) -> Option<Outs> {
+    if on.behind() {
+        // (Step O3a: `close_end` gave what the note holds beyond its least and the writer's due; no exit note.)
+        let _ = fee;
+        return if exit.is_some() { None } else { crate::option_behind::close_outs(on, am, bm) };
+    }
     let (mut am, mut bm) = (am, bm);
     if let Some(x) = exit {
         let ds = if side == SIDE_A { am } else { bm };
@@ -851,6 +872,9 @@ pub fn is_step(kind: i64, tk: &PosWithdraw) -> bool {
 /// its trace (`wrong_row`).
 pub fn end_judged(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<bool> {
     let hd = risk_head(on, kind, t0, &tk.said())?;
+    if on.behind() {
+        return crate::option_behind::end_judged(on, kind, t0, tk, stater_key, outs, held, &hd);
+    }
     if kind == KIND_WITHDRAW || is_step(kind, tk) {
         let m = withdraw_made(on, kind, t0, tk, stater_key, held, &hd)?;
         return Some(m.ok && m.due2 == outs.bytes());
@@ -1158,6 +1182,9 @@ impl OptionBilateral {
         if a.len() != self.legs.len() {
             return no("a price a leg");
         }
+        if self.behind() && (side != SIDE_B || cut.1 != 0 || line.is_some() || amount < PAY_MIN) {
+            return no("with the holder behind its reserve the writer alone withdraws, an amount of 0.1 KAS or more and no part, and no line is written: the leg is never entered again (docs/DESIGN-OPTIONS.md 4.2)");
+        }
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
         let bound = self.bound_by(KIND_WITHDRAW, side, t0, &key);
         let ln = line.map(|l| (side, l));
@@ -1199,7 +1226,11 @@ impl OptionBilateral {
         let due = if side == SIDE_A { due_a } else { pot - due_a };
         let ask = self.x.counter_margin_of(side);
         let floor = hd.lsn.max(hd.ws).max(ask).min(due);
-        if pot - due < hd.loq || due < hd.lsq {
+        // (With the holder behind its reserve the writer alone withdraws, and the holder is never measured.)
+        if self.behind() && side != SIDE_B {
+            return 0;
+        }
+        if (!self.behind() && pot - due < hd.loq) || due < hd.lsq {
             return 0;
         }
         (due - floor).max(0)
@@ -1388,7 +1419,21 @@ fn option_position_bytes(p: &OptionBilateral) -> Vec<u8> {
     v
 }
 
-fn option_position_read(b: &[u8]) -> Result<(OptionBilateral, usize)> {
+fn option_position_read(b: &[u8], wide: bool) -> Result<(OptionBilateral, usize)> {
+    let bad = |why: &str| Error::Decode(format!("not the state of an option object: {why}"));
+    let (p, at) = option_position_read183(b)?;
+    if !wide {
+        return Ok((p, at));
+    }
+    // (The 249 form, step O3a: the holder's reserve pushed, and 32 zero bytes pushed for the writer in the position.)
+    let tail = b.get(at..at + 66).ok_or_else(|| bad("the 249 form's two ids"))?;
+    if tail[0] != 0x20 || tail[33] != 0x20 || tail[34..66] != [0; 32] || tail[1..33] == [0; 32] {
+        return Err(bad("the 249 form of an option position: the holder's reserve, and none for the writer"));
+    }
+    Ok((OptionBilateral { sid_a: tail[1..33].try_into().expect("32"), ..p }, at + 66))
+}
+
+fn option_position_read183(b: &[u8]) -> Result<(OptionBilateral, usize)> {
     let bad = |why: &str| Error::Decode(format!("not the state of an option object: {why}"));
     let base = crate::state::int8(b.get(90..98).ok_or_else(|| bad("its base"))?);
     let k = *b.get(98).ok_or_else(|| bad("its legs"))? as usize;
@@ -1404,7 +1449,7 @@ fn option_position_read(b: &[u8]) -> Result<(OptionBilateral, usize)> {
     if legs.is_empty() || legs.len() > 6 || x.count % MARK != legs.len() as i64 || base < 0 {
         return Err(bad("one to six legs, its count's, and a base not below nothing"));
     }
-    Ok((OptionBilateral { x, legs, base }, at + 183))
+    Ok((OptionBilateral { x, legs, base, sid_a: [0; 32] }, at + 183))
 }
 
 impl OptionObj {
@@ -1425,19 +1470,25 @@ impl OptionObj {
     }
 
     /// Kind 1 an option position; 2 a statement on one (the position as it binds it, the statement, the words); 3 the
-    /// same disputed at a point (the disputer's key and the point before the words).
+    /// same disputed at a point (the disputer's key and the point before the words). Of a position of the 249 form (the
+    /// holder behind its reserve, step O3a), 11, 12 and 13, its moving part of 249 bytes.
     pub fn encode(&self) -> Vec<u8> {
+        let wide = |p: &OptionBilateral, k: u8| if p.behind() { k + 10 } else { k };
         match self {
-            OptionObj::Position(p) => [vec![1], option_position_bytes(p)].concat(),
-            OptionObj::Statement { on, st, said } => [vec![2], option_position_bytes(on), crate::bilateral::stated_bytes(st), said.clone()].concat(),
-            OptionObj::Pointed { on, q, said } => [vec![3], option_position_bytes(on), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
+            OptionObj::Position(p) => [vec![wide(p, 1)], option_position_bytes(p)].concat(),
+            OptionObj::Statement { on, st, said } => [vec![wide(on, 2)], option_position_bytes(on), crate::bilateral::stated_bytes(st), said.clone()].concat(),
+            OptionObj::Pointed { on, q, said } => [vec![wide(on, 3)], option_position_bytes(on), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
         }
     }
 
     pub fn decode(b: &[u8]) -> Result<OptionObj> {
         let bad = |why: &str| Error::Decode(format!("not the state of an option object: {why}"));
         let (kind, rest) = b.split_first().ok_or_else(|| bad("empty"))?;
-        let (on, at) = option_position_read(rest)?;
+        if *kind > 13 {
+            return Err(bad("unknown kind"));
+        }
+        let (on, at) = option_position_read(rest, *kind > 10)?;
+        let kind = &(kind % 10);
         match kind {
             1 if at == rest.len() => Ok(OptionObj::Position(on)),
             2 | 3 => {
@@ -1472,10 +1523,12 @@ impl OptionBilateral {
         let mut x = self.clone();
         if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral {
             if let Some((_, _, credit)) = st.void_split_shown(landed, &shown) {
-                if st.stater_key == self.x.a_key {
-                    x.x.b_margin += credit;
-                } else {
-                    x.x.a_margin += credit;
+                // (On the 249 form the side behind has no margin: `KpfStmtVoid` credits the side in the position alone
+                // where it did not state, `thin::void_credit_at`.)
+                match crate::thin::void_credit_at(&shown, &st.stater_key) {
+                    Some(at) if at == crate::thin::SHOWN_A_MARGIN_AT => x.x.a_margin += credit,
+                    Some(_) => x.x.b_margin += credit,
+                    None => {}
                 }
             }
         }

@@ -439,7 +439,7 @@ fn the_companion_is_the_model() {
 #[test]
 fn sizes_and_the_library() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 79, "the library of the live forms holds 79 scripts (78 before the review line was joined, 74 before O2)");
+    assert_eq!(names.len(), 83, "the library of the live forms holds 83 scripts (79 before O3a, 78 before the review line was joined, 74 before O2)");
     assert_eq!(&names[68..75], &kpf_protocol::option_artifacts::OPTION, "the seven before the four of O2");
     let least = tb::bilateral_lib_copy_least(1);
     println!("a copy of the library holds {} KAS a script", least as f64 / 1e8);

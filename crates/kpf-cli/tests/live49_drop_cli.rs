@@ -494,7 +494,7 @@ fn merged(w: &World) -> (String, String, String, Mini) {
         let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, units * call.scale, false, 10 * KAS as i64).with_limit(call.price_max);
         let mut x = p.x.clone();
         (x.a_margin, x.b_margin, x.count) = (x.a_margin + units * KAS as i64, x.b_margin + units * KAS as i64, x.count + 1);
-        let m = OptionBilateral { x, legs: vec![call, fut], base: p.base };
+        let m = OptionBilateral { x, legs: vec![call, fut], base: p.base, sid_a: [0; 32] };
         write_option(&w.pos, &OptionObj::Position(m.clone()), &fake_op(n), m.pot() as u64, 30_700, &w.h.p(path))
     };
     let (p1, p2) = (one(10, "covered-position.json", 1), one(20, "other-position.json", 2));
@@ -671,7 +671,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("79 scripts"), "{out}");
+        assert!(out.contains("83 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
