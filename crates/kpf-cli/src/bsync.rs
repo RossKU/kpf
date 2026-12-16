@@ -1113,20 +1113,22 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     let count = |k: &str| f.items.iter().filter(|(_, l)| l.obj.kind() == k).count();
     let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).chain(f.opts.iter().map(|(_, l)| l.f.daa)).collect();
     let (op_n, os_n, oq_n, so_n, se_n, dn_n) = opt::counts(&f);
+    // A series' order is of a side in the position or names a reserve (decision 115): each is taken off its own kind's count.
+    let so_of = |k: &str| f.items.iter().filter(|(_, l)| opt::is_series_order(l) && l.obj.kind() == k).count();
     let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above: read on, `registry sync` again in a moment; a loop that keeps it reads on in a round soon)", owes.keep.len()) };
     println!(
         "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); of options {} series' order(s) of {} series, {} option position(s), {} option statement(s), {} disputed, {} day note(s); {}; {} copies of the library's scripts (in {}); {owing}",
         f.dir.display(),
         count("bilateral position"),
         if locked > 0 { format!(" ({locked} side(s) LOCKED, said above)") } else { String::new() },
-        count("bilateral order") - so_n,
+        count("bilateral order") - so_of("bilateral order"),
         count("bilateral statement"),
         count("disputed bilateral statement"),
         count("offered side") - live - dead,
         live + dead,
         count("bilateral anchor"),
         count("either reserve"),
-        count("either order"),
+        count("either order") - so_of("either order"),
         count("either position"),
         count("either statement") + count("either pointed"),
         count("either note"),
