@@ -995,6 +995,19 @@ pub(super) fn reserve_in<'a>(all: &'a [Entry], sid: &[u8; 32]) -> Option<(&'a En
     })
 }
 
+/// Whether a taker says that the order of the hash `aim` is not taken for what is left of its budget, `left`, or for its
+/// reserve, whose output is at `at` (live run 54, its first finding: an ALARM every round of an order nothing failed
+/// on): the first time in the loop's process, and again only where one of the three changed since it was said.
+pub(super) fn told_once(w: &Watch, aim: &str, at: &TransactionOutpoint, left: i64) -> bool {
+    let told = format!("{}:{}:{left}", at.transaction_id, at.index);
+    let mut m = w.rt.takes_told.borrow_mut();
+    if m.get(aim) == Some(&told) {
+        return false;
+    }
+    m.insert(aim.to_string(), told);
+    true
+}
+
 /// The loop's duties on the objects of this form in the folder (`all`), after a bilateral position's (3.2).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
@@ -2326,8 +2339,11 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         };
         let fits = |n: i64| o.filled(en.l.f.amount as i64, n).is_ok();
         let Some(pl) = plan(&t, k, o, &rs, row, p, left, &fits, now) else {
-            let whole = plan_at(&t, k, o, &rs, row, p, o.left, o.price, now).map(|x| fmt_kas(x.cost as i128)).unwrap_or_else(|| "more".into());
-            alarms.push(format!("{said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it at its limit, the price every match of it writes, that brings in more than the least the loop takes ({whole} KAS for all of it; it is taken whole only or in parts that keep a least)", fmt_kas(left as i128), fmt_kas(budget as i128)));
+            // (Live run 54, its first finding: no failure; said once, a plain line, as the option taker says it.)
+            if told_once(w, &hex(o), &ren.l.f.op, left) {
+                let whole = plan_at(&t, k, o, &rs, row, p, o.left, o.price, now).map(|x| fmt_kas(x.cost as i128)).unwrap_or_else(|| "more".into());
+                println!("take: {said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it at its limit, the price every match of it writes, that brings in more than the least the loop takes ({whole} KAS for all of it; it is taken whole only or in parts that keep a least; said again where the order, its reserve or what is left of the budget changes)", fmt_kas(left as i128), fmt_kas(budget as i128));
+            }
             continue;
         };
         let how = if pl.n == o.left { "at its own limit, to take it".to_string() } else { "at its own limit, to take as much of it as --take-budget covers".to_string() };

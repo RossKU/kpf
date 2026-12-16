@@ -438,6 +438,23 @@ fn the_indexer_keeps_the_options_behind_a_reserve() {
     assert_eq!((opts[1]["kind"].as_str(), opts[1]["units"].as_i64(), opts[1]["daa"].as_u64()), (Some("option match"), Some(1_000_000_000), Some(31_300)));
     let shown = h.ok(&["book", "--series", &sf, "--dir", &dir]);
     assert!(shown.contains("1 buying (holders), 1 selling (writers)") && shown.contains("the writer behind its reserve") && shown.contains("the holder behind its reserve"), "{shown}");
+    // Live run 54, its third finding: the copy of the take the match spent, given by hand (the library's own), gives way
+    // to the one the match wrote, found at the node; with no --take-script, the same is found there. A copy of the match
+    // spent likewise.
+    let stale = (s(&h, "KpfResTakeOption"), s(&h, "KpfOrderMatchBehindOption"));
+    let op = |f: &str| kpf_cli::files::ObjFile::load(f).unwrap().op;
+    for given in [true, false] {
+        let fund = h.funding_at(100_000, 0);
+        let out = h.p(&format!("stale-{given}"));
+        let mut args: Vec<String> = ["order", "cancel", "--order", &rest_b, "--reserve", &rb2, "--script", &stale.1, "--node", "ws://fake:1", "--funder", &b, "--funding", &fund, "--out-dir", &out].iter().map(|x| x.to_string()).collect();
+        if given {
+            args.extend(["--take-script".to_string(), stale.0.clone()]);
+        }
+        run_args(args, ch.node(32_600)).unwrap();
+        let spent: Vec<TransactionOutpoint> = tx_in(&format!("{out}/dry-run")).inputs.iter().map(|i| i.previous_outpoint).collect();
+        assert!(spent.contains(&op(&tcopy)) && spent.contains(&op(&mcopy)), "the copies the match wrote, found at the node: {spent:?}");
+        assert!(!spent.contains(&op(&stale.0)) && !spent.contains(&op(&stale.1)), "not the copies the match spent");
+    }
     // B's rest ended firm by its owner: its reserve shown and written again as it was.
     let (d, said) = h.build(&b, &["order", "cancel", "--order", &rest_b, "--reserve", &rb2, "--script", &mcopy, "--take-script", &tcopy]);
     assert!(said.contains("ended by its owner, firm"), "{said}");

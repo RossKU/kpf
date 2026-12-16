@@ -137,7 +137,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve apply-note --note N --reserve R [--counter C]   the note an end wrote, applied to its reserve; of a claim
                    of a called reserve, its share; a claim to a reserve swept by age shows --counter C, that payee's
                    own claim to the reserve, which must hold all the reserve is owed (review IR4-1)
-  reserve deposit --reserve R --amount KAS   its owner adds to what it holds (KpfBackedDeposit, its signature)
+  reserve deposit --reserve R --amount KAS   its owner adds to what it holds, 0.2 KAS at the least (KpfBackedDeposit,
+                   a shared script of the library, its signature): with orders resting on it, called or not, its rows
+                   and floors as they were; a take of an order on it waits 20 DAA after it lands, a firm end 40
   reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond the most each leg's
                    other side can gain (a short leg at its market's limit) and thirty days of every fee it pays, while
                    it owes nothing (no gain of its own is counted). Nobody states anything on such a reserve
@@ -699,8 +701,10 @@ fn withdraw(a: &Args) -> R<()> {
     done(a, "reserve withdraw (KpfResWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
 }
 
-/// `reserve deposit` of a reserve of this form: its owner adds `--amount` to what it holds, by the 171 family's
-/// `KpfBackedDeposit`, which asks its signature (review T39-5).
+/// `reserve deposit` of a reserve of this form: its owner adds `--amount` to what it holds, by `KpfBackedDeposit`, which
+/// asks its signature (review T39-5). It is one of the ten shared scripts of the library of the live forms (the 171
+/// family took it too): it raises what the reserve holds and nothing else, so its rows, floors, claims and call stand as
+/// they were (live run 54, its second finding).
 fn deposit_reserve(a: &Args) -> R<()> {
     let net = net_of(a, &["reserve", "amount", "script"])?;
     let mut node = connect(a)?;
@@ -708,6 +712,9 @@ fn deposit_reserve(a: &Args) -> R<()> {
     let delta = price(a, "amount")?;
     if delta <= 0 {
         return Err("REFUSED: --amount is above nothing".into());
+    }
+    if delta < kpf_protocol::reserve::NOTE_MIN {
+        return Err(format!("REFUSED: a reserve is added to by {} KAS at the least, a note's least (KpfBackedDeposit)", fmt_kas(kpf_protocol::reserve::NOTE_MIN as i128)));
     }
     let s = bc::script_in(a, &g.lib, "KpfBackedDeposit", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -2093,7 +2100,8 @@ fn deposit(a: &Args) -> R<()> {
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
     if p.behind(side) {
-        return Err(format!("REFUSED: side {} is behind reserve {}: it keeps no margin in the position (its reserve backs it: `reserve deposit` is not built at the command line, the reserve's owner holds it)", if side == SIDE_A { "A" } else { "B" }, &to_hex(&p.sid_of(side))[..16]));
+        // (Live run 54, its second finding: this line said the reserve's addition was not built; it is.)
+        return Err(format!("REFUSED: side {} is behind reserve {}: it keeps no margin in the position (its reserve backs it: its owner adds to the reserve, `reserve deposit --reserve R.json --amount KAS`)", if side == SIDE_A { "A" } else { "B" }, &to_hex(&p.sid_of(side))[..16]));
     }
     let delta = price(a, "amount")?;
     let s = bc::script_in(a, &g.lib, "KpfBiDepositBehind", &mut node, net)?;

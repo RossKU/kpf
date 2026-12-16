@@ -633,22 +633,48 @@ pub(crate) fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut
 }
 
 /// `script_in` of the copy the flag `flag` names (a second script of a command: `--settle-script` of a mark with both
-/// sides behind), or found at the node.
+/// sides behind, `--take-script` of a writer's order's match or end), or found at the node. With a node, a copy given
+/// that the node does not hold gives way to one found there, said in one line, as an anchor does (live run 54, its third
+/// finding: every use of a copy writes it again, so a copy's file is stale after the next use of it by anyone).
 pub(crate) fn script_in_as(a: &Args, lib: &[u8; 32], name: &'static str, flag: &str, node: &mut N, net: Network) -> R<LibScript> {
+    let Some(path) = a.get(flag) else { return script_at_node(lib, name, flag, node, net, "") };
+    match script_file_in(path, flag, lib, name, node, net)? {
+        Some(c) => Ok(c),
+        None => {
+            println!("--{flag} {path} is not at the node (spent, or not yet in a block: each use of a copy writes it again): another copy of {name} is looked for there");
+            script_at_node(lib, name, flag, node, net, " in its place")
+        }
+    }
+}
+
+/// A copy of `name` in the library `lib` found at the node (`found`: none a transaction waiting there spends where
+/// another is free), said with `said` after it.
+fn script_at_node(lib: &[u8; 32], name: &'static str, flag: &str, node: &mut N, net: Network, said: &str) -> R<LibScript> {
     let code = tb::code_of(name).map_err(e)?.to_vec();
-    let Some(path) = a.get(flag) else {
-        let f = found(node, net, code, lib, &format!("copy of the script {name}"), "script")?;
-        println!("script {name}: the copy at {}:{}, found at the node", f.op.transaction_id, f.op.index);
-        return Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) });
-    };
-    let f = with_node_facts(ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let f = found(node, net, code, lib, &format!("copy of the script {name}"), flag)?;
+    println!("script {name}: the copy at {}:{}, found at the node{said}", f.op.transaction_id, f.op.index);
+    Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+}
+
+/// The copy of `name` in the library `lib` that the file `path` (of `--{flag}`) gives, held to this tool's bytes and to
+/// the library; with a node, as the node holds it. `None` where the node does not hold it (spent, or not yet in a
+/// block): the caller looks for another (`script_in_as`, the loop's `quiet_copy`).
+pub(crate) fn script_file_in(path: &str, flag: &str, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<Option<LibScript>> {
+    let code = tb::code_of(name).map_err(e)?;
+    let mut f = ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?;
     if f.redeem != code {
         return Err(format!("--{flag} is not a copy of {name} (this command's script) as this tool compiles it: a copy of another version's bytes is not taken, a library is operated only by the tool of its own scripts' bytes (review IR17-2)"));
+    }
+    // (With a node, its covenant id is the node's, whatever the file says.)
+    if let Some(n) = node.as_mut() {
+        if !at_node(n, &mut f, net)? {
+            return Ok(None);
+        }
     }
     if f.covenant_id.as_bytes() != *lib {
         return Err(format!("--{flag} is a copy in another library than the object's"));
     }
-    Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+    Ok(Some(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) }))
 }
 
 /// A bilateral object read from its file.

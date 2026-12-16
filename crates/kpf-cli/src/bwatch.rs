@@ -406,6 +406,10 @@ struct Runtime {
     /// The latest DAA an execution the loop's own key of no side stated this round may be applied by (review IR22-3):
     /// the round keeps it as `State::executor_until`.
     executed: std::cell::Cell<i64>,
+    /// The orders behind a reserve that a taker (of options or of futures) passed for its budget or their reserve, as
+    /// said (live run 54, its first finding): by the order's hash, its reserve's output and what was left of the
+    /// budget; said again only where one of these changed, a plain line and not an alarm.
+    takes_told: RefCell<HashMap<String, String>>,
 }
 
 impl Watch {
@@ -1049,7 +1053,9 @@ fn fresh_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, skip:
 /// A copy of `name` for a match of a side behind a reserve (review IR10-1): one that stood `QUIET_DAA` unspent by the
 /// DAA `by` (the match's script holds its copy and each take's to it), that no send of the loop's, none of `skip` and,
 /// where the node says it, no waiting transaction spends; chosen at random among them, so that no copy is the one every
-/// taker builds on. Of the files of `--scripts DIR`, or found at the node. `None` where none is so this moment.
+/// taker builds on. Of the files of `--scripts DIR` the node holds, else found at the node (live run 54, its third
+/// finding: every use of a copy writes it again, so the folder's files may all be of copies spent since; the take's is
+/// looked for as every other script is). `None` where none is so this moment.
 fn quiet_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, by: i64, skip: &[TransactionOutpoint]) -> Option<LibScript> {
     let quiet = kpf_protocol::either::QUIET_DAA;
     let spent: Vec<TransactionOutpoint> = w.rt.spent.borrow().iter().copied().chain(skip.iter().copied()).collect();
@@ -1059,15 +1065,15 @@ fn quiet_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, by: i
         let mut files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
         files.sort();
         for f in files {
-            let mut s = w.a.with_only(&["node", "network"]);
-            s.set("script", &f.display().to_string());
-            if let Ok(c) = crate::bilateral_cmds::script_in(&s, lib, name, node, w.net) {
+            if let Ok(Some(c)) = crate::bilateral_cmds::script_file_in(&f.display().to_string(), "scripts", lib, name, node, w.net) {
                 if !spent.contains(&c.op) && c.daa as i64 + quiet <= by {
                     free.push(c);
                 }
             }
         }
-    } else if let Some(n) = node.as_mut() {
+    }
+    if free.is_empty() {
+        let Some(n) = node.as_mut() else { return None };
         let at = p2sh_address(tb::code_of(name).ok()?, w.net);
         let taken = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
         free = n.utxos(&[at]).ok()?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*lib) && !spent.contains(&u.op) && !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)) && u.daa as i64 + quiet <= by).map(|u| LibScript { s: name, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }).collect();
@@ -1153,9 +1159,7 @@ fn other_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, taken
         let mut files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
         files.sort();
         for f in files {
-            let mut s = w.a.with_only(&["node", "network"]);
-            s.set("script", &f.display().to_string());
-            if let Ok(c) = crate::bilateral_cmds::script_in(&s, lib, name, node, w.net) {
+            if let Ok(Some(c)) = crate::bilateral_cmds::script_file_in(&f.display().to_string(), "scripts", lib, name, node, w.net) {
                 if c.op != *taken {
                     return Some(c);
                 }
@@ -7082,5 +7086,67 @@ mod guards_other_tests {
         assert!(!guards_other(&[a, b], a, &a, &b, &a));
         // A stater neither side's key: judged elsewhere (anyone's close), not here.
         assert!(!guards_other(&[a, b], f, &a, &b, &x));
+    }
+}
+
+#[cfg(test)]
+mod quiet_copy_tests {
+    use super::*;
+    use crate::node::{Node, Wire, WsTransport};
+    use kaspa_consensus_core::tx::TransactionId;
+    use kaspa_consensus_core::Hash;
+    use std::collections::VecDeque;
+    use std::time::Duration;
+
+    /// A node that lists `listed` at every address asked and holds nothing waiting.
+    struct Listing {
+        listed: Vec<Value>,
+        replies: VecDeque<String>,
+    }
+
+    impl Wire for Listing {
+        fn send(&mut self, text: &str) -> Result<(), String> {
+            let v: Value = serde_json::from_str(text).map_err(|x| x.to_string())?;
+            let p = match v["method"].as_str().unwrap_or("") {
+                "getUtxosByAddresses" => json!({ "entries": self.listed }),
+                "getMempoolEntriesByAddresses" => json!({ "entries": [] }),
+                m => json!({ "error": format!("the test's node answers no {m}") }),
+            };
+            self.replies.push_back(json!({"id": v["id"], "method": v["method"], "params": p}).to_string());
+            Ok(())
+        }
+        fn recv(&mut self, _: Duration) -> Result<Option<String>, String> {
+            Ok(self.replies.pop_front())
+        }
+    }
+
+    fn op(n: u8) -> TransactionOutpoint {
+        TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 1 }
+    }
+
+    /// Live run 54, its third finding, in the loop: the take's copy of `--scripts DIR` that the node no longer holds (a
+    /// match spent it and wrote another) gives way to the copy the node holds, quiet, as with no `--scripts`; offline the
+    /// folder's file serves as it stands.
+    #[test]
+    fn a_spent_copy_of_the_folder_gives_way_to_the_nodes() {
+        let net = Network::Testnet10;
+        let lib = [0x77u8; 32];
+        let code = tb::code_of("KpfResTakeOption").expect("the take").to_vec();
+        let dir = std::env::temp_dir().join(format!("kpf-bwatch-quiet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let stale = crate::files::ObjFile { op: op(1), amount: 20_000_000, daa: Some(100), covenant_id: Hash::from_bytes(lib), redeem: code.clone() };
+        write_json(&dir.join("01010101-out1-script-KpfResTakeOption.json"), &stale.to_json(net)).expect("written");
+        let spk = kpf_protocol::network::p2sh_address(&code, net);
+        let live = json!({"address": spk, "outpoint": {"transactionId": op(2).transaction_id.to_string(), "index": 1}, "utxoEntry": {"amount": 20_200_000u64, "blockDaaScore": 200, "covenantId": Hash::from_bytes(lib).to_string(), "scriptPublicKey": kpf_protocol::tx::spk_hex(&kpf_protocol::bilateral_build::bilateral_script_spk("KpfResTakeOption").expect("its address"))}});
+        let a = Args::parse(&["executor".to_string(), "run".to_string(), "--scripts".to_string(), dir.display().to_string()]).expect("args");
+        let w = Watch::bare(&a, net, &dir, true);
+        let mut node: N = Some(Node::new(WsTransport::with_wire(Box::new(Listing { listed: vec![live], replies: VecDeque::new() }), "ws://fake:1")));
+        let c = quiet_copy(&w, &lib, "KpfResTakeOption", &mut node, 1_000, &[]).expect("a copy at the node");
+        assert_eq!((c.op, c.daa), (op(2), 200), "the copy the node holds, not the folder's spent one");
+        assert!(quiet_copy(&w, &lib, "KpfResTakeOption", &mut node, 210, &[]).is_none(), "the node's copy not quiet yet: none");
+        let c = quiet_copy(&w, &lib, "KpfResTakeOption", &mut None, 1_000, &[]).expect("the folder's file offline");
+        assert_eq!(c.op, op(1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

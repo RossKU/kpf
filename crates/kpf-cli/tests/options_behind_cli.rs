@@ -255,12 +255,83 @@ fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
     let (_, said) = buy(&mut h, "31000", &f10, Some(&vol));
     assert!(said.contains("passed over:") && said.contains("its premium is not below that value by more than 0.1 KAS for 10 units") && said.contains("the order rests"), "{said}");
     let (d, said) = buy(&mut h, "31000", &f106, Some(&vol));
-    assert!(said.contains("taken: the writer's order") && said.contains("below it by 1") && said.contains("the match waits for your order's landing") && said.contains("--take-script FILE"), "{said}");
+    assert!(said.contains("taken: the writer's order") && said.contains("below it by 1") && said.contains("the match waits for your order's landing") && said.contains("--node URL` (the copies of the match and of the take found at the node)") && !said.contains("--take-script FILE"), "{said}");
     let long = h.obj(&d, "series order", 31_100);
     assert_eq!(read(&long)["state"].as_str().map(|x| x.contains("direction: 31")), Some(true), "the buy's order faces a reserve");
     // Once landed, the match the buy names.
     let (_, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&h, "KpfOrderMatchBehindOption"), "--take-script", &take]);
     assert!(said.contains("5 KAS out of the holder's order into the writer's reserve") && said.contains("A (the holder) in the position with 0.2 KAS"), "{said}");
+}
+
+/// Live run 54, its second finding: a writer behind its reserve that wants more room adds to that reserve (`reserve
+/// deposit`, `KpfBackedDeposit`, one of the library's shared scripts), not by opening another. B's reserve of 1 KAS
+/// does not take its writer's order of 12 calls at K 10 (a WARNING at its placing; the match of 10 refused). With the
+/// order resting on it B adds 49 KAS (A's key refused: the owner alone), its id as it was; the match then takes 10 with
+/// the reserve as the addition wrote it, the premium into it, 2 units resting. A second addition after the take leaves
+/// the call's row and the floors as they were, and the rest's firm end counts from the reserve's new landing (an
+/// addition ends no order sooner). `position deposit` of B's side, behind, points to `reserve deposit`.
+#[test]
+fn a_writers_reserve_is_added_to_by_its_owner() {
+    let mut h = H::new("o3-deposit");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
+    assert!(out.contains("86 scripts") && out.contains("KpfBackedDeposit"), "{out}");
+    let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+    let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
+    let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
+    let s = |h: &H, name: &str| h.obj(&lib, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "1", "--lib", &lib_tx, "--anchor", &anchors[0], "--registry", &registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let rb = h.obj(&d, "either-reserve", 30_050);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = read(&sf)["day"].as_i64().unwrap();
+    let last = (day - 2_500).to_string();
+    let place = s(&h, "KpfOrderPlace");
+    let (d, said) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    assert!(said.contains("WARNING: its reserve does not take the whole order as it stands") && said.contains("coins added to the reserve"), "{said}");
+    let short = h.obj(&d, "series-order-behind", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let long = h.obj(&d, "series order", 30_100);
+    let (mscript, take) = (s(&h, "KpfOrderMatchBehindOption"), s(&h, "KpfResTakeOption"));
+    let said = h.refused(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &mscript, "--take-script", &take]);
+    assert!(said.contains("the reserve does not take the option"), "{said}");
+    // B adds 49 KAS with its order resting on the reserve; A's key adds nothing to B's reserve.
+    let add = s(&h, "KpfBackedDeposit");
+    let said = h.refused(&a, &["reserve", "deposit", "--reserve", &rb, "--amount", "49", "--script", &add]);
+    assert!(said.contains("by its owner alone"), "{said}");
+    let said = h.refused(&b, &["reserve", "deposit", "--reserve", &rb, "--amount", "0.1", "--script", &add]);
+    assert!(said.contains("0.2 KAS at the least"), "{said}");
+    let (d, said) = h.build(&b, &["reserve", "deposit", "--reserve", &rb, "--amount", "49", "--script", &add]);
+    assert!(said.contains("the owner adds 49 KAS; the reserve holds 50 KAS") && said.contains("KpfBackedDeposit"), "{said}");
+    let rb2 = h.obj(&d, "either-reserve", 30_150);
+    assert_eq!((read(&rb2)["sid"].clone(), read(&rb2)["held"].as_u64()), (read(&rb)["sid"].clone(), Some(50 * KAS)), "the same reserve, 49 KAS more");
+    let add = h.obj(&d, "script-KpfBackedDeposit", 30_150);
+    // The match takes the order with the reserve the addition wrote.
+    let (d, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb2, "--script", &mscript, "--take-script", &take]);
+    assert!(said.contains("5 KAS out of the holder's order into the writer's reserve") && said.contains("its floors 5.25 KAS"), "{said}");
+    let rb3 = h.obj(&d, "either-reserve", 30_800);
+    let rest = h.obj(&d, "series-order-behind", 30_800);
+    let pos = h.obj(&d, "option position", 30_800);
+    let (mscript, take) = (h.obj(&d, "script-KpfOrderMatchBehindOption", 30_800), h.obj(&d, "script-KpfResTakeOption", 30_800));
+    let before = h.ok(&["show", "--object", &rb3]);
+    // A second addition: the call's row and the floors as they were; the rest's firm end from the new landing.
+    let (d, said) = h.build(&b, &["reserve", "deposit", "--reserve", &rb3, "--amount", "10", "--script", &add]);
+    assert!(said.contains("the reserve holds 65 KAS"), "{said}");
+    let rb4 = h.obj(&d, "either-reserve", 32_100);
+    let after = h.ok(&["show", "--object", &rb4]);
+    let kept = |x: &str| x.lines().filter(|l| l.starts_with("  row ") || l.starts_with("its rows require")).map(String::from).chain(x.lines().filter_map(|l| l.strip_prefix("its floors: ")).map(|l| l.split(';').next().unwrap_or("").to_string())).collect::<Vec<_>>();
+    assert!(!kept(&before).is_empty() && kept(&before) == kept(&after), "the rows and floors as they were:\n{before}\n{after}");
+    let (_, said) = h.build(&b, &["order", "cancel", "--order", &rest, "--reserve", &rb4, "--script", &mscript, "--take-script", &take]);
+    assert!(said.contains("ended by its owner, firm") && said.contains("from DAA 32140"), "{said}");
+    // A side behind its reserve keeps nothing in the position: its addition is the reserve's.
+    let said = h.refused(&b, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "1"]);
+    assert!(said.contains("reserve deposit --reserve R.json --amount KAS"), "{said}");
 }
 
 fn read(f: &str) -> Value {

@@ -196,6 +196,22 @@ fn the_171_family_is_refused_in_one_line() {
         said(run(&words), c);
     }
     FORM_HINT.with(|h| h.set(None));
+    // (A reserve's command is given a file that is read and is of no form of 249 bytes: here one of no kind. Live run
+    // 54, its second finding: a file not read is said so, not taken for the family's.)
+    let other = std::env::temp_dir().join(format!("kpf-help-171-{}.json", std::process::id()));
+    std::fs::write(&other, "{\"format\": \"kpf-object/1\"}").unwrap();
+    let other = other.display().to_string();
+    for w in [
+        &["reserve", "deposit", "--reserve", &other, "--amount", "1"][..],
+        &["reserve", "withdraw", "--reserve", &other],
+        &["reserve", "apply-note", "--note", &other, "--reserve", &other],
+        &["reserve", "back", "--reserve", &other],
+    ] {
+        said(run(w), &w.join(" "));
+        let gone: Vec<&str> = w.iter().map(|x| if *x == other { "no-such-file.json" } else { x }).collect();
+        let x = run(&gone).expect_err("no such file");
+        assert!(x.starts_with("REFUSED: ") && x.contains("is not read") && x.contains("newest file") && !x.contains("171-byte family"), "{}: {x}", gone.join(" "));
+    }
     // (A flag of the family.)
     for w in [
         &["buy", "--reserve", "no-such-file.json", "--market", "m.json", "--units", "1", "--price", "1"][..],
@@ -204,17 +220,13 @@ fn the_171_family_is_refused_in_one_line() {
         &["book", "--form", "reserve-backed", "--dir", ".", "--market", "m.json"],
         &["library", "create"],
         &["reserve", "open", "--market", "m.json", "--held", "10"],
-        &["reserve", "deposit", "--reserve", "no-such-file.json", "--amount", "1"],
-        &["reserve", "withdraw", "--reserve", "no-such-file.json"],
-        &["reserve", "apply-note", "--note", "no-such-file.json", "--reserve", "no-such-file.json"],
-        &["reserve", "back", "--reserve", "no-such-file.json"],
         &["executor", "run", "--reserve", "no-such-file.json", "--dir", "."],
         &["price", "write", "--statement", "no-such-file.json"],
         // (With flags of the family's own that no live command takes: still the one line.)
         &["buy", "--reserve", "no-such-file.json", "--into", "mine.json", "--pay-max", "5"],
         &["reserve", "open", "--market1", "m.json", "--lib", "g.json", "--dispute-period", "600"],
-        &["reserve", "apply-note", "--reserve", "no-such-file.json", "--ledger-note", "n.json"],
-        &["reserve", "withdraw", "--reserve", "no-such-file.json", "--prices", "p.json", "--t0", "6500"],
+        &["reserve", "apply-note", "--reserve", &other, "--ledger-note", "n.json"],
+        &["reserve", "withdraw", "--reserve", &other, "--prices", "p.json", "--t0", "6500"],
         &["executor", "run", "--reserve", "no-such-file.json", "--jobs", "all", "--take-max", "5"],
     ] {
         // (The feature `legacy` keeps `price write --statement` for the 171 family's tests: it is not refused there.)
@@ -223,6 +235,7 @@ fn the_171_family_is_refused_in_one_line() {
         }
         said(run(w), &w.join(" "));
     }
+    let _ = std::fs::remove_file(&other);
     // (The live kinds are not refused: a bilateral library is made, an order of tag 32 is placed; here each stops at a
     // file it is not given.)
     for w in [&["library", "create", "--form", "bilateral"][..], &["order", "place", "--reserve", "no-such-file.json"]] {

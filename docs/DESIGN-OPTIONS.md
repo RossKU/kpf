@@ -2293,7 +2293,7 @@ the Indexer's rebuild about 120.
     rest not ended, no volatility, a line of another sampling or too old, no price, not below its value), and the buy
     takes the next crossing order or rests its own. An order in the position is taken at its limit as before. Its own
     order then faces a reserve (`--takes-behind`, direction 31) and is matched beside a copy of the take
-    (`--take-script`). A match reads its orders' landings, so the buy's own order is matched once it is in a block:
+    (found at the node, or `--take-script`: decision 117). A match reads its orders' landings, so the buy's own order is matched once it is in a block:
     waited for thirty seconds where it was sent to a node, as the futures `buy` waits; else the match is said, to send
     once it landed (O1's `buy --series` built the match at once and was refused for the landing unknown).
 110. **The loop's taker** (job take, on by default where the loop holds the participant's keys): every writer's order of
@@ -2323,11 +2323,11 @@ the Indexer's rebuild about 120.
     form's duty on a note into a reserve of the keys (`bwatch_either`, as any note of no legs): a loop's test shows it
     now. Two loops on one funder build the same apply; the node's own copy is counted sent (LIVE-53, 1).
 113. **The owner's writer's orders off the market.** With job keep, the keys' own writer's order behind their reserve
-    that a taker would take at the present (the same value and margin: the market moved since it was placed) is ended by
-    its owner's key, firm (decision 103: its reserve shown, a copy of the take beside), from its firm time (its rest, its
-    open minute and twice the quiet after the reserve and the copies landed: during the minute the exposure rule keeps it
-    open to anyone, the takers' minute); before it, said and looked at again then. Nothing is ended where the loop holds
-    no volatility log of its market, nor an order past its expiry (job days ends it).
+    that a taker would take at the present (the same value and margin: placed so, or the market moved since; decision
+    119) is ended by its owner's key, firm (decision 103: its reserve shown, a copy of the take beside), from its firm
+    time (its rest, its open minute and twice the quiet after the reserve and the copies landed: during the minute the
+    exposure rule keeps it open to anyone, the takers' minute); before it, said and looked at again then. Nothing is
+    ended where the loop holds no volatility log of its market, nor an order past its expiry (job days ends it).
 114. **At its expiry** (job days): a writer's order naming a reserve is ended firm, its reserve's file the folder's and a
     copy of the take beside, by its owner's key or by anyone's (the sender keeping one min fill's share of the tip). O3a's
     loop ended it by the plain end, which O3b's script refuses for a writer's order (decision 103): a gap of O3b's.
@@ -2356,3 +2356,84 @@ M.json=DIR/volatility.jsonl --anchor A.json --registry REGISTRY-tx.json` places 
 rest's end and matches it at it; B's loop with `--jobs keep,days --vol-log ...` ends a writer's order a taker would take
 from its firm time, ends one at its expiry, and applies the written note at the close's apply. `registry sync` beside them
 rebuilds both matches, the rests and the reserve.
+
+## As built, after live run 54: the reserve's addition, the take's copy at the node, the taker's lines (17 December 2026)
+
+Built from `9a9935c` (main: O3c, live run 54) by one builder of the tool; nothing run on a node. Three findings of
+docs/LIVE-54.md ("What the run found", 1 to 4). **No script, no library and no pinned artifact changed**: the library
+stays of 86 names at 9 KAS a copy; every transaction is one the library of 86 already takes.
+
+| Finding | What was so | Now | Where |
+|---|---|---|---|
+| 2: "a reserve of the 249 form takes no deposit" | The addition was built (`reserve deposit`, `KpfBackedDeposit`, review T39-5), but three refusals said otherwise: `position deposit` of a side behind said "`reserve deposit` is not built at the command line", and of an option position "not built" with no pointer; a reserve's command given a file it could not read (a path moved to `spent/` or never written) answered "of the 171-byte family". Which of them the run met is not recorded | The two `position deposit` refusals name `reserve deposit --reserve R.json --amount KAS`; a file not read is said so, with why; an addition below 0.2 KAS refused with the least said (the builder refused it in other words) | `either_cmds.rs` (`deposit`, `deposit_reserve`, the help), `option_cmds.rs` (`route`), `lib.rs` |
+| 3: the take's script passed by hand, a stale copy refused | A copy given by a file was refused where the node no longer held it (`UTXO ... is not at the node`); the help and `buy`'s line named `--take-script FILE` as if needed | A copy given that the node does not hold gives way to one found there, said in one line; with no file it is found there as before; the help and `buy`'s line no longer ask for one; the loop's take looks at the node where its `--scripts` files give no copy the node holds | `bilateral_cmds.rs` (`script_in_as`, `script_file_in`), `bwatch.rs` (`quiet_copy`, `other_copy`), `option_cmds.rs` |
+| 1: an ALARM every round for an order the budget cannot take | `alarms.push` each round, about every 100 DAA | Said once, a plain line, and again only where it changed; of the futures taker too | `bwatch_option_take.rs`, `bwatch_either.rs` (`told_once`), `bwatch.rs` (`Runtime::takes_told`) |
+| 4: the owner's line | "the market moved since it was placed", of an order that may have been placed below its value | What is so now | `bwatch_option_take.rs` (`own_orders`) |
+
+**Decided while building:**
+
+116. **The reserve's addition is `reserve deposit`, by `KpfBackedDeposit`** (one of the ten shared scripts every library
+    of the live forms holds, the 86 among them; the 171 family took it too: it reads a moving part of 171 bytes, which a
+    reserve of the 249 form is). Its owner's key alone, 0.2 KAS at the least (a note's least, the script's), the
+    reserve's id kept. It raises what the reserve holds and nothing else, so what it must not break stands: **its rows
+    and floors** as they were (an option's row, the call's floor at K and the premium, the gate's requirement: a test
+    shows them the same before and after); **a called reserve** stays called, its claims as they were, and is brought
+    back by anyone's `reserve back` once it holds what they ask (a test shows both); **orders resting on it**: the addition
+    spends and writes the reserve's output, so a take of an order on it waits `QUIET_DAA` (20 DAA) after the addition
+    lands, and the order's firm end `2 x QUIET_DAA` (`firm_until`): an addition ends no order sooner, and an owner that
+    adds every two seconds holds its orders off the takers no more than a withdrawal or any spend of the reserve already
+    could (the jam the exposure rule names; its own end waits as long). The loop and the Indexer read the addition
+    (`KpfBackedDeposit`'s arguments, review T39-5). The writer of live run 54 that wanted more room behind its orders adds
+    to the reserve its takers face; it needs no second reserve. Not built: an addition by the loop (at the command line
+    only, as the brief asks); a deposit into the position of a side behind (it keeps no margin there).
+117. **A script's copy at the node.** Every use of a copy writes it again at a new output, so a copy's file is stale
+    after the next use of that script by anyone (live run 53's match spent the library's `KpfResTakeOption`, and live run
+    54's match, given that file, was refused). With a node, a copy given by a file (`--script`, `--take-script`,
+    `--settle-script`, `--risk-script`, the files of the loop's `--scripts DIR`) that the node does not hold gives way to
+    a copy of the same script under the same library found at the node (`tcmds::found`: none a waiting transaction
+    spends where another is free), said in one line ("--take-script FILE is not at the node ...: script
+    KpfResTakeOption: the copy at TXID:I, found at the node in its place"), as an anchor gives way (live run 38). Every
+    copy of a script under one library is the same bytes under the same id, so nothing but the outpoint changes; a file
+    of another script's bytes or another library's is refused as before. Without a node a file is taken as it stands.
+    The loop's take (`quiet_copy`) looks at the node, for a copy that stood `QUIET_DAA`, where the folder's files give
+    none the node holds; `other_copy` skips a file the node does not hold. The help, `buy --series`'s line of a match to
+    send later and the owner's ALARM name no `--take-script FILE`.
+118. **The taker's line of an order it cannot take.** Where what is left of `--take-budget`, or the reserve, covers no
+    take of a writer's order below its value (the option taker) or of a reserve's order off the market (the futures
+    taker), it is said once, a plain line `take: ...: not taken: ...`, not an ALARM: nothing failed. It is said again
+    only where the order (its hash: a part filled writes another), its reserve's output or what is left of the budget
+    changed (`told_once`, kept in the loop's process: a loop started again says it once more). An ALARM stays for what
+    failed or waits on someone: an order or a match not sent, a cancel not sent, a reserve's file the folder lacks, a
+    reserve with no row for the series.
+119. **The owner's line says what is so now.** The loop knows the market's present, not the market at the order's
+    placing: "its premium is below that value now by X KAS for all its units, so a taker takes it" (decision 113 so
+    worded: placed below its value, or the market moved since).
+
+**Sizes** (m): the addition to a reserve of the 249 form, 1,716 bytes, compute mass 4,816 (0.004816 KAS at the relay
+floor; the same whatever rows the reserve keeps: the script reads its moving part and the hash of its fixed part).
+Nothing else on chain changed. The Rust: the lookup some 40 lines, the once-said line 15, the refusals 15.
+
+**Tests**: `options_behind_cli.rs` (`a_writers_reserve_is_added_to_by_its_owner`: B's reserve of 1 KAS does not take
+its writer's order of 12 calls, B adds 49 KAS with the order resting on it, the match then takes 10, a second addition
+leaves the row and floors as they were and the rest's firm end counts from the new landing, A's key and 0.1 KAS
+refused, `position deposit` of B's side behind pointing to `reserve deposit`); `either_cli.rs`
+(`an_addition_to_a_called_reserve`: called by a note, `reserve back` refused, 30 KAS added, still called with its claim of
+25, then brought back); `options_indexer_cli.rs` (in
+`the_indexer_keeps_the_options_behind_a_reserve`: a writer's order's firm end against the test's node, given the
+library's spent copies of the match and the take or no take at all, spending the copies the match wrote);
+`bwatch.rs` (`a_spent_copy_of_the_folder_gives_way_to_the_nodes`); `options_loop_cli.rs`
+(`the_option_taker_says_once_an_order_its_budget_cannot_take`: two rounds of one process, one line and no ALARM; the
+owner's line in `the_reserve_owner_ends_its_writers_order`); `help_cli.rs` (a reserve's command of a file not read).
+
+**Totals** (debug builds, which hold every sum to overflow): `cargo test -p kpf-protocol`, 1,030 passed and none
+failed (`legout_w3` alone 2,466 s, the last 36 binaries beside it); `cargo test -p kpf-cli`, 421 passed and none failed
+(417 and the four new: a unit test and three of the command line, beside the asserts added to four); `kpf-artifacts
+check` matches (no artifact changed); `tools/check-words.py` 0; `tools/check-sil-comments.py` 0 errors of 96 files (no
+script changed).
+
+**Not verified**: anything on a node (the addition to a reserve with orders on it, a match whose take's file is stale,
+the loop's lines over many rounds).
+
+**For the node** (run by the founder): B adds to its reserve of live run 54 while a writer's order rests on it
+(`reserve deposit --reserve R.json --amount 30 --node URL --submit`), and A's `buy --series` takes it with no
+`--take-script`; A's loop with `--take-budget 8` facing a 10-unit order says it once.

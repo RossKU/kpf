@@ -13,8 +13,8 @@
 //!    at its day; it is counted in the budget until then.
 //! 2. Job keep (`owner_duties`): a written option's note of the folder (`written-note`) applied to its reserve
 //!    (`KpfResApplyLeftOptionBilateral`) where the reserve is of the keys or the note pays one of them, the reserve's file
-//!    in the folder; and the keys' own writer's order behind their reserve that a taker would take (the market moved
-//!    since it was placed) ended firm (decision 103) from its firm time.
+//!    in the folder; and the keys' own writer's order behind their reserve that a taker would take at the present
+//!    (placed below its value, or the market moved since) ended firm (decision 103) from its firm time.
 
 use std::collections::HashMap;
 
@@ -327,7 +327,11 @@ pub(crate) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         }
         let Some(n) = sized(s, o, en.l.f.amount as i64, &rs, row, &v, now, left) else {
-            alarms.push(format!("{said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it that its reserve takes and that gains more than {} KAS", fmt_kas(left as i128), fmt_kas(budget as i128), fmt_kas(VALUE_LEAST as i128)));
+            // (Live run 54, its first finding: no failure, an order the budget cannot take; said once, a plain line, and
+            // again only where the order, its reserve's output or what is left of the budget changed.)
+            if super::super::either::told_once(w, &aim, &ren.l.f.op, left) {
+                println!("take: {said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it that its reserve takes and that gains more than {} KAS (said again where the order, its reserve or what is left of the budget changes)", fmt_kas(left as i128), fmt_kas(budget as i128), fmt_kas(VALUE_LEAST as i128));
+            }
             continue;
         };
         let (margin, cost) = take_cost(s, n, o.price).unwrap_or((0, i64::MAX));
@@ -442,9 +446,9 @@ fn written_notes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyU
 
 /// Decision 113: each writer's order of the keys' behind their reserve (a series' order of the folder, before its
 /// expiry: job days ends it then) that a taker would take at the present (`valued`, `Series::below_value` above
-/// `VALUE_LEAST` for all its units: the market moved since it was placed) ended by its owner's key, firm (decision 103:
-/// its reserve shown, a copy of the take beside), from its firm time; before it, said and looked at again then. Nothing
-/// where no volatility log of its market is held.
+/// `VALUE_LEAST` for all its units: placed below its value, or the market moved since) ended by its owner's key, firm
+/// (decision 103: its reserve shown, a copy of the take beside), from its firm time; before it, said and looked at again
+/// then. Nothing where no volatility log of its market is held.
 #[allow(clippy::too_many_arguments)]
 fn own_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
     for en in all {
@@ -462,9 +466,11 @@ fn own_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo
         if gain <= VALUE_LEAST as i128 {
             continue;
         }
-        let said = format!("your writer's order {} behind your reserve {}: {}: a taker takes it below that value by {} KAS (the market moved since it was placed)", en.path, &to_hex(&o.sid)[..16], value_said(&s, &v, now), fmt_kas(gain));
+        // (Live run 54, its fourth finding: the order may have been below its value when placed; nothing here knows the
+        // market of then, so the line says what is so now.)
+        let said = format!("your writer's order {} behind your reserve {}: {}: its premium is below that value now by {} KAS for all its units, so a taker takes it", en.path, &to_hex(&o.sid)[..16], value_said(&s, &v, now), fmt_kas(gain));
         let Some((reserve, seed)) = super::writer_reserve(w, node, &o.sid) else {
-            alarms.push(format!("{said}; its end is firm, its reserve shown, and the reserve's file is not in the folder: end it by hand (`order cancel --order FILE --reserve R.json --take-script FILE`)"));
+            alarms.push(format!("{said}; its end is firm, its reserve shown, and the reserve's file is not in the folder: end it by hand (`order cancel --order FILE --reserve R.json --node URL`: the copies of the match and the take are found at the node)"));
             continue;
         };
         let lib = en.l.lib;

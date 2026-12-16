@@ -449,6 +449,48 @@ fn a_part_withdrawn_while_a_leg_is_open() {
     assert_eq!(read(&after)["held"], json!(305 * KAS));
 }
 
+/// Live run 54, its second finding (docs/DESIGN-OPTIONS.md, "As built, after live run 54", decision 116): an addition
+/// to a called reserve. R (A's reserve, 12 KAS) short 10 at 10 against B; B closes at 13 and the note calls R (5 KAS paid,
+/// a claim of 25). `reserve back` is refused while R holds less than its claim asks; A adds 30 KAS (`reserve deposit`):
+/// R stays called, its claim as it was; then anyone brings it back.
+#[test]
+fn an_addition_to_a_called_reserve() {
+    let mut h = H::new("called-add");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market();
+    let lib = h.lib(&funder, 4);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "12", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let ra = h.obj(&d, "either-reserve", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let short = h.obj(&d, "either-order", 30_200);
+    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
+    let long = h.obj(&d, "either-order", 30_200);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
+    let ra2 = h.obj(&d, "either-reserve", 30_300);
+    let (d, _) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "13", "--t0", "30400", "--script", &s(&h, "KpfBiStateBehind")]);
+    let st = h.obj(&d, "either-statement", 30_410);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
+    let note = h.obj(&d, "either-note", 31_100);
+    let (d, out) = h.build(&c, &["reserve", "apply-note", "--note", &note, "--reserve", &ra2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("CALLED") && out.contains("the rest, 25 KAS, is a claim"), "{out}");
+    let rc = h.obj(&d, "either-reserve", 31_200);
+    let back = s(&h, "KpfResWithdrawBilateral");
+    let err = h.refused(&c, &["reserve", "back", "--reserve", &rc, "--script", &back]);
+    assert!(err.contains("holds less than its claims ask"), "{err}");
+    let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &rc, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
+    assert!(out.contains("the owner adds 30 KAS"), "{out}");
+    let rc2 = h.obj(&d, "either-reserve", 31_300);
+    let (was, now) = (read(&rc)["state"].as_str().unwrap().to_string(), read(&rc2)["state"].as_str().unwrap().to_string());
+    let called = |x: &str| x.split("called: ").nth(1).and_then(|t| t.split(',').next()).map(String::from);
+    let owed = |x: &str| x.split("owed: ").nth(1).and_then(|t| t.split(',').next()).map(String::from);
+    assert!(called(&now).is_some_and(|t| t != "0") && called(&now) == called(&was) && owed(&now) == owed(&was), "still called, its claim as it was:\n{was}\n{now}");
+    let (_, out) = h.build(&c, &["reserve", "back", "--reserve", &rc2, "--script", &back]);
+    assert!(out.contains("is brought back: not called") && out.contains("its claims (25 KAS)"), "{out}");
+}
+
 /// A hand-over and an offered side at the command line (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered
 /// side"): A behind its reserve and B in the position. Rebuild D: a newcomer behind a reserve takes no side by hand-over
 /// or offer, so B's side to C behind C's reserve (`position hand-over --reserve --take`) is refused, as is `offer take

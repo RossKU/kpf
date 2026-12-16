@@ -64,10 +64,11 @@ series a book of its own; a position of both margins with one option leg, its ri
                    not spent (the holder never liquidated, its payoff into its reserve at the end by a note of no legs,
                    `reserve apply-note`); `order cancel` of such an order by its owner at any time, `order refund` by
                    anyone from its expiry (KpfOrderMatchBehindOption.end). Of a writer's order naming its reserve (O3b):
-                   --reserve R.json the reserve, --take-script FILE a copy of KpfResTakeOption; the reserve takes the
-                   option's row, the premium into it, the holder in the position. A writer's order naming its reserve
-                   ends firm: `order cancel`/`order refund --reserve R.json --take-script FILE`, from its rest and open
-                   minute
+                   --reserve R.json the reserve, [--take-script FILE] a copy of KpfResTakeOption (found at the node
+                   where not given; every use writes the copy again, so a file the node no longer holds gives way to
+                   one found there, said); the reserve takes the option's row, the premium into it, the holder in the
+                   position. A writer's order naming its reserve ends firm, from its rest and open minute:
+                   `order cancel`/`order refund --reserve R.json [--take-script FILE]`
   order cancel | order refund --order FILE [--series S.json --market M.json]   an order of a series' book taken off
                    by its owner's key, all it holds back to it (`order refund`: by anyone from its expiry, as any order
                    that names no reserve); --series where the order's file keeps none, --market held to its terms
@@ -80,8 +81,8 @@ series a book of its own; a position of both margins with one option leg, its ri
                    three quarters of the volatility of --vol-log (`tools/feed/volatility.py --sample 300`, its newest
                    line two hours old at the most), the market's price of --price-file or --feed-log, the present of
                    --daa or --node, by more than 0.1 KAS for its units; else passed over, said. Its own order then
-                   faces a reserve (direction 31), matched beside a copy of KpfResTakeOption (--take-script) once
-                   it landed (waited for 30 s where sent to a node; else the match is said)
+                   faces a reserve (direction 31), matched beside a copy of KpfResTakeOption (found at the node, or
+                   --take-script) once it landed (waited for 30 s where sent to a node; else the match is said)
   book             --series S.json --dir DIR   the orders of the series' book in DIR, best first
   position withdraw --position P.json --side a|b [--amount KAS] [--units U] [--leg K] --price KAS [--day-note N.json]
                    (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
@@ -195,7 +196,8 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
             "position close" if a.has("both") => Err("REFUSED: a close by both of an option position is not built at the command line in O1 (`KpfBiCloseBoth` takes it, docs/DESIGN-OPTIONS.md 3.2; the tool's close by both reads a futures position's file)".into()),
             "position close" => state_cmd(a, KIND_CLOSE),
             "position liquidate" => state_cmd(a, KIND_LIQUIDATE),
-            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over, offer and exit by the built scripts)")),
+            // (Live run 54, its second finding: a side behind its reserve adds to the reserve, which is built.)
+            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over, offer and exit by the built scripts){}", if cmd == "position deposit" { "; a side behind its own reserve adds to the reserve: `reserve deposit --reserve R.json --amount KAS`" } else { "" })),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_option_file(a, "statement") {
@@ -952,7 +954,7 @@ fn buy_pick(a: &Args, dir: &str, s: &Series, shorts: Vec<(String, kpf_protocol::
 /// `buy`/`sell --series`: an order placed, then matched with the best order of the other way in `--dir` that crosses it;
 /// a `sell`'s order, the writer's, held to its line at a price given as `order place --direction short` holds it. A
 /// `buy` takes a writer's order behind its reserve as `buy_pick` says, its own order facing a reserve
-/// (`--takes-behind`), matched beside a copy of `KpfResTakeOption` (`--take-script`).
+/// (`--takes-behind`), matched beside a copy of `KpfResTakeOption` (found at the node, or `--take-script`).
 fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa", "take-script"])?;
     let s = series_of(a)?;
@@ -984,11 +986,12 @@ fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         ready = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |n| landed(n))?;
     }
     if !ready {
+        // (Live run 54, its third finding: no copy's file is named, the take's is found at the node as the match's is.)
         let how = match &reserve {
-            Some(r) => format!(" --reserve {r} --take-script FILE"),
-            None => String::new(),
+            Some(r) => format!(" --reserve {r} --node URL` (the copies of the match and of the take found at the node)"),
+            None => "`".to_string(),
         };
-        println!("the match waits for your order's landing (a match reads it): once it is in a block, `order match --series {} --long {} --short {}{how}`", a.need("series")?, if buy { &mine } else { &theirs }, if buy { &theirs } else { &mine });
+        println!("the match waits for your order's landing (a match reads it): once it is in a block, `order match --series {} --long {} --short {}{how}", a.need("series")?, if buy { &mine } else { &theirs }, if buy { &theirs } else { &mine });
         return Ok(());
     }
     let mut ma = a.clone();

@@ -597,7 +597,18 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         // (A reserve of the 249 form is served by `either_cmds::route`; any other file is refused: a reserve of the
         // 171-byte family.)
         "reserve open" => refuse_171(|| either_cmds::reserve_flags(cmd, a), "`reserve open` with no --form bilateral"),
-        "reserve deposit" | "reserve withdraw" | "reserve apply-note" | "reserve back" => refuse_171(|| either_cmds::reserve_flags(cmd, a), &format!("`{cmd}` of this file (not a reserve or a note of the 249 form)")),
+        "reserve deposit" | "reserve withdraw" | "reserve apply-note" | "reserve back" => {
+            // (Live run 54, its second finding: a file not read, a path of a file moved or never written, is said so and
+            // not taken for a file of the 171-byte family.)
+            if !args::FLAG_CHECK.with(|c| c.get()) {
+                for flag in ["reserve", "note"] {
+                    if let Some(Err(x)) = a.get(flag).map(files::read_json) {
+                        return Err(format!("REFUSED: `{cmd}`: --{flag} is not read ({x}): give the newest file of the reserve or the note (each transaction that spends one writes its file again)"));
+                    }
+                }
+            }
+            refuse_171(|| either_cmds::reserve_flags(cmd, a), &format!("`{cmd}` of this file (not a reserve or a note of the 249 form)"))
+        }
 
         "executor run" => executor_run(a),
 

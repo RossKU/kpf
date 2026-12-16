@@ -629,6 +629,29 @@ fn the_option_taker_takes_a_writers_order_below_its_value() {
     assert!(ok && out.contains("it aimed at is gone") && out.contains("== order cancel (the option taker's)"), "{err}\n{out}");
 }
 
+/// Live run 54, its first finding: A's loop (job take) facing B's writer's order of 10 calls below its value, with a take
+/// budget of 0.5 KAS that covers no unit of it. Over two rounds of one process the order is said once, a plain line and no
+/// ALARM; a process started again says it once more; a budget that covers it takes it.
+#[test]
+fn the_option_taker_says_once_an_order_its_budget_cannot_take() {
+    let (mut w, pos, rb, second) = writer_world("o3c-budget");
+    let a = w.a.clone();
+    let market = w.market.clone();
+    let (anchor, reg) = (w.lib.anchors[0].clone(), w.lib.registry.clone());
+    let volf = format!("{}={}", market, vol(&w.h, "vol.jsonl", 31_000, 0.676));
+    let f = format!("{}={}", market, log(&w.h, "b0.jsonl", &[(31_500, "10.6")]));
+    let dir = folder(&w.h, "b0", &[&pos, &rb, &second]);
+    let line = "not taken: what is left of --take-budget, 0.5 KAS";
+    let take = |w: &mut World, rounds: &str, budget: &str| looped(w, &a, &dir, 31_550, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg, "--take-budget", budget, "--rounds", rounds, "--loop", "1"]);
+    let (ok, out, err) = take(&mut w, "2", "0.5");
+    assert!(ok && out.contains("== round 2") && out.matches(line).count() == 1 && !out.lines().any(|l| l.contains("ALARM") && l.contains("take-budget")), "{err}\n{out}");
+    assert!(out.contains("take: the reserve") && !out.contains("== order place"), "{out}");
+    let (ok, out, err) = take(&mut w, "1", "0.5");
+    assert!(ok && out.matches(line).count() == 1, "{err}\n{out}");
+    let (ok, out, err) = take(&mut w, "1", "100");
+    assert!(ok && !out.contains("not taken:") && out.contains("your holder's order facing it is placed") && out.contains("== order place (the option taker's)"), "{err}\n{out}");
+}
+
 /// Step O3c (decisions 113 and 114): B's loop over its second writer's order behind its reserve. At the market's 10.6 a
 /// taker would take it (worth 0.6 a unit exercised against its 0.5): within its firm minute, said; from its firm time
 /// (32,200) ended by B's key, firm, the reserve shown. At the market's 10 nothing. From its expiry, job days ends it firm.
@@ -641,7 +664,8 @@ fn the_reserve_owner_ends_its_writers_order() {
     let dir = folder(&w.h, "o0", &[&rb, &second]);
     let f = format!("{}={}", market, log(&w.h, "o0.jsonl", &[(31_600, "10.6")]));
     let (ok, out, err) = looped(&mut w, &b, &dir, 31_650, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--vol-log", &volf]);
-    assert!(ok && out.contains("a taker takes it below that value") && out.contains("it is firm until DAA 32200") && !out.contains("== order cancel"), "{err}\n{out}");
+    // (Live run 54, its fourth finding: the line says what is so now, not that the market moved since it was placed.)
+    assert!(ok && out.contains("its premium is below that value now by") && out.contains("so a taker takes it") && !out.contains("market moved") && out.contains("it is firm until DAA 32200") && !out.contains("== order cancel"), "{err}\n{out}");
     let f = format!("{}={}", market, log(&w.h, "o1.jsonl", &[(32_300, "10.6")]));
     let (ok, out, err) = looped(&mut w, &b, &dir, 32_350, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--vol-log", &volf]);
     assert!(ok && out.contains("ended by your key, firm") && out.contains("== order cancel (the loop's, a writer's order a taker would take)"), "{err}\n{out}");
