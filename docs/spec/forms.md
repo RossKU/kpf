@@ -883,6 +883,72 @@ its line at the liquidation's rate, its fee the liquidation rate of the greater 
 restores B and the whole's fee is above FEE_MIN; a close of B at its line at the line's rate, of A unmeasured; the note
 holds `BEHIND_LEAST` and A's due and the fee (and B's due below a payment), B paid the rest at its key.
 
+## A position of 249 bytes with an option leg, the writer behind its reserve (step O3b)
+
+Design: `docs/DESIGN-OPTIONS.md` (4.3 and "As built, O3b"). `KpfOrderMatchBehindOption.write` writes it beside
+`KpfResTakeOption.take`; `KpfBiStateOptionBehind` states a change of it, its ends are O3a's two (their cell b), its mark is
+applied by `KpfBiApplyWithdrawOptionBehind` with the writer's reserve, and its end's note by
+`KpfResApplyLeftOptionBilateral`. Pinned in `contracts/artifacts/option3/`.
+
+**The position**: O1's fixed part, one leg of 138 bytes; the moving part the 249 bytes, A the holder in the position (its
+margin its share less the premium), B the writer behind its reserve (`sid B` at 216..249, B's margin nothing), `sid A` 32
+zero bytes, the count `1 + 1000 m`. Its output holds A's margin and one least for B. The base is A's cap of N_s, the
+maintenance at the least.
+
+**The option's row in the writer's reserve**: `push(market) + i9(D) + i9(of) + i9(K)`, `of` 1 calls and 2 puts, then the
+leg's scale and limit; its net units a written call's below nothing and a put's above, its gross, and its entries. The
+reserve counts the option at its entry held to the strike's side (ê: a call's at K at the least, a put's at K at the
+most): the basis below nothing by ê n of a call and above by ê n of a put, the row's entries ê n, F the floor's rate of
+(ê + x) n of a call and ê n of a put. So the owner's withdrawal (`KpfResWithdrawBilateral`) keeps of a call the limit less
+ê of each unit and of a put ê of each unit: what the option can still owe.
+
+**The match** (`write(who, ageb, slotLen, tpl(228), lk, lf, sk, ssid, sf, n, x, tb)`): the holder's order names no reserve
+and faces a side behind (direction 21 or 31), its share holds the premium `x n` at the scale; the writer's names its
+reserve and brings one least; the take at input `tb` pays to `TAKE_SPK` (the match's constructor's), the copies and the
+reserve each `QUIET` unspent. Under the id: the reserve after its take (its output holding the premium more), the
+position, what rests of the holder's order, of the writer's. **The take** (`take(who, ageb, slotLen, tpl(228), rows,
+gbook, smoving, seed, moving(249), base, r, jo, of, n, x)`): the reserve not called, of the series' terms and committee
+(its id), the writer's order at `jo` placed by its owner naming it, `REST` unspent, its expiry `REST + OPEN` after its
+landing at the least, asking the maintenance at the most; the position output the match writes rebuilt from the leg;
+the row the series' (or one of no market); the gate (the row at K + x of a call, K of a put; every other row at its
+entries) and F with the option's floor covered by what the reserve holds less what it owes, the premium among it.
+
+**The end of a writer's order naming its reserve** (`end(who, ageb, slotLen, tpl, owner, sid, f, rshown(203), s)`): firm,
+as `KpfOrderMatchBehind.end`: its reserve at `who[1]` (its state shown, of the owner and the id, a dispute period of
+nothing, written again as it was, the id's one output), a copy of `KpfResTakeOption` at `who[2]` (written again), no
+sooner than the order's landing and 1,200 DAA and twice `QUIET` after the reserve, the take's copy and this copy
+landed. A holder's order's `end` is O3a's, `rshown` 203 zero bytes.
+
+**A statement** (`state(who, ageb, slotLen, moving(249), kind, t0, said, outs, stater, base, form(122), leg, rfixed,
+rmoving(171), s)`), `who[1]` the writer's reserve shown (`who[2]` repeats it; both `who[0]` where none), written again
+at the id's second output: the holder's mark (kind 2, A's key, one row, no cut, an amount nothing or 0.1 KAS and up),
+`outs` one entry of flag 3: `0x03`, the position as it goes on (the root the row's second chain, A's margin its margin
+and gain less the amount, A's time written), holding `held` and the gain, less the amount. A close (kind 4) by either
+side's own key, or of B's side by any key with B's reserve shown called, `said`'s 16..24 then 1,001 (the called mark);
+`outs` the note of B's reserve first, `blake2b(i9(12) + push(sid B) + i9(33) + push(root) + i9(2) + push(32 zero bytes) +
+push(A key) + i9(asked))`, asked A's gain where it won, holding the least and A's loss as far as A's margin goes, then
+A's due at its key where it is a payment. The bond: O1's, and, where the stater is not B's key, the note's ask no more
+than the reserve holds where shown; above the bond's other parts and the position's coins, the reserve is shown.
+
+**Its ends** (O3a's, their cell b): `KpfBiAnswerWithdrawOptionBehind` of the mark: A's due its margin and gain between
+nothing and its margin, keeping the greater of its line at the line's rate and B's ask; `KpfBiAnswerCloseOptionBehind` of
+a close, measured by nobody, its `said` 16..24 read less the called mark: the note and A's due as above.
+
+**The mark's apply** (`KpfBiApplyWithdrawOptionBehind.apply(who, ageb, slotLen, base, terms, leg(138), moving(249), t0,
+said, outs, bond, stater, maxDelay, held, rows, gbook, rmoving, r)`): inputs 0 the statement, 1 the copy, 2 the reserve;
+outputs 0 the position, 1 the copy, 2 the reserve, the stater its amount and bond at the last. Applied where the row
+states the holder's gain and the leg entered again at its price with the line worthless, the reserve not called,
+holding what it owes and F after it (the option's floor at its old ê out, at its new in) and passing the test of its
+other rows; its held and basis less the gain, its row's entries by the move of ê n. Else given back with the stater's
+time. `back(who, ageb, slotLen, base, terms, root, moving, t0, said, outs, bond, stater, maxDelay, held, ender)` one grid
+step after its first time.
+
+**The note's payer** (`KpfResApplyLeftOptionBilateral.apply(who, ageb, slotLen, terms, rows, gbook, moving, leg(138), r,
+key, asked)`): inputs 0 the reserve, 1 the copy, 2 the note; outputs 0 the reserve, 1 the copy, then the claim; the key
+paid at the last. The option out of its row at ê (a call's basis rounded up), its floor out rounded down and paid at once,
+called or not, as far as the note asks; the whole ask where the reserve, not called, holds it free of its floors and
+claims and passes the note's own move over the rows of the option's side, else the rest a claim (as
+`KpfResApplyLeftBilateral` writes one) and the reserve called.
 ## The day table and the day note (step O1, the committee)
 
 Design: `docs/DESIGN-OPTIONS.md` (2.8 and "As built, O1"). Objects of the committee that writes day tables

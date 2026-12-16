@@ -95,8 +95,8 @@ series a book of its own; a position of both margins with one option leg, its ri
                    the position left and the note written again into the loop's folder
   position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
                    close, at or after the option's day (before it the side sells its side, or both sign a close). With
-                   the writer behind its reserve (O3b): its note asks the reserve the holder's gain (`reserve apply-note
-                   --note FILE --reserve R.json`, KpfResApplyLeftOptionBilateral); --called --side b --reserve R.json:
+                   the writer behind its reserve (O3b): its note asks the reserve the holder's gain (`reserve apply-note`
+                   of the note's file, KpfResApplyLeftOptionBilateral); --called --side b --reserve R.json:
                    anyone's close of the writer's side behind a called reserve, before the day too
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
                    other side's key: the least step that restores the side, else the whole
