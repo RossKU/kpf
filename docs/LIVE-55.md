@@ -44,3 +44,19 @@ The release build of `7fb7820`. The loops of folder c stopped; the lost statemen
 | The loops again | the holder's loop, the statement past its dispute period, **gave the mark back with the writer's reserve** (the reserve does not pay it); the position followed again, its next mark stated |
 
 A loop's sends now leave `DIR/sending/TXID.json` before the node is asked; none was left by these loops.
+
+The registry's folder of live run 54 (`run/w3/o3c-reg`, its reading stopped at DAA 651,052,800), `registry sync
+--catch-up` on the same build (decision 122):
+
+| Pass | What it read | The cursor file |
+|---|---|---|
+| 1 | 64 answers, 119,040,785 bytes, 42,795 chain blocks; three answers over the limit (16,928,757 and 17,363,173 bytes) asked again within windows of 150, 4,800 and 1,200 blue score on a new connection; short of the present | 302,979,222 bytes |
+| 2 | to the node's present: walked and pruned | **468,654 bytes** |
+
+What it then holds agrees with folder c where both followed the same objects (the position and reserve `2001a450`);
+it does not hold the positions whose lineage began before its first reading (it began from one take of live run 54),
+and it holds A's holder's order of the buy of order 8, which rests and which folder c never kept. Three outputs under
+the registry are owed as "not rebuilt: whoever holds its file has it" (decision 121: a written note applied to its
+reserve does not show the note's value).
+
+Not built: while a catch-up runs, its store keeps every accepted id of its backlog (the 303 MB above).
