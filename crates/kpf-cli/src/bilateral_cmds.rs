@@ -858,8 +858,14 @@ pub(crate) enum Made2 {
 
 /// The files of what `tx` made, in `dir`: their paths, in the order of `made`.
 pub(crate) fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network, dir: &Path) -> R<Vec<String>> {
+    crate::files::write_named(dir, bilateral_files(tx, made, lib, net)?)
+}
+
+/// The files `write_bilateral` writes, each its name and its contents (decision 120: kept in a send's record before it
+/// is sent).
+pub(crate) fn bilateral_files(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network) -> R<Vec<(String, Value)>> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
-    let mut paths = vec![];
+    let mut files = vec![];
     for m in made {
         let (i, name, v) = match m {
             Made2::Obj(i, o, t) => {
@@ -892,12 +898,9 @@ pub(crate) fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
                 (*i, format!("script-{n}"), v)
             }
         };
-        let p = dir.join(format!("{tag}-out{i}-{name}.json"));
-        write_json(&p, &v)?;
-        println!("written: {}", p.display());
-        paths.push(p.display().to_string());
+        files.push((format!("{tag}-out{i}-{name}.json"), v));
     }
-    Ok(paths)
+    Ok(files)
 }
 
 /// The names of the library's scripts whose copies `tx` spends (each input whose last push is a script's code), in the
@@ -920,6 +923,9 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
         return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
     }
     let submit = a.has("submit");
+    if submit && !a.has("no-save") {
+        crate::sending::plan(&sg.tx, &out_dir(a, false), bilateral_files(&sg.tx, made, lib, net)?);
+    }
     let r = finish_signed(a, title, sg, net, node, submit);
     let mut paths = vec![];
     if !a.has("no-save") {

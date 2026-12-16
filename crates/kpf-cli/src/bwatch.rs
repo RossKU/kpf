@@ -90,7 +90,7 @@ mod token;
 #[path = "bwatch_option.rs"]
 mod opt;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
-pub(crate) use opt::{behind_made as option_behind_made, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
+pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -835,8 +835,14 @@ struct Entry {
 /// The objects of the folder, read with no node, and the files that look like bilateral objects of a watched key and
 /// are not read (`unread`).
 fn folder(w: &Watch) -> (Vec<Entry>, Vec<String>) {
+    folder_at(&w.dir, w.net)
+}
+
+/// `folder` of the folder `dir` (decision 124: `registry read-tx` reads it, and its `gone/`).
+fn folder_at(dir: &Path, net: Network) -> (Vec<Entry>, Vec<String>) {
     let mut out = vec![];
     let mut unread = vec![];
+    let w = SpentHome { dir: dir.to_path_buf(), net };
     let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
     paths.sort();
@@ -1117,6 +1123,10 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
         None => b.sign(&w.keys).map_err(e)?,
     };
     took(w);
+    // (Decision 120: the folder's files of it in its record, written before it is sent.)
+    if sa.has("submit") && node.is_some() {
+        crate::sending::plan(&sg.tx, &w.dir, crate::bilateral_cmds::bilateral_files(&sg.tx, made, lib, w.net)?);
+    }
     if let Err(x) = sent(&sa, title, &sg, w.net, node, lib, made) {
         return Err(refused_aside(w, node, &sg.tx, x));
     }
@@ -4719,7 +4729,7 @@ pub(crate) fn asks_read<T: crate::node::Transport>(dir: &Path, net: Network, n: 
 }
 
 /// The transaction `want` that a chain block of the store's map accepted: fetched from the blocks that block merged.
-fn fetch_accepted<T: crate::node::Transport>(n: &mut crate::node::Node<T>, map: &HashMap<String, (usize, String)>, want: &str) -> R<Option<ChainTx>> {
+pub(crate) fn fetch_accepted<T: crate::node::Transport>(n: &mut crate::node::Node<T>, map: &HashMap<String, (usize, String)>, want: &str) -> R<Option<ChainTx>> {
     let Some((_, acc)) = map.get(want) else { return Ok(None) };
     let (b, _) = n.block(acc, false)?;
     let daa = b.get("header").and_then(|h| h.get("daaScore")).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("a chain block without its DAA score")?;
@@ -4785,13 +4795,22 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
     // the token statement, which the folder's token objects follow (`token::made_of`). docs/DESIGN-TOKEN-LIVE.md, "As
     // built, T2".)
     let token_beside = name == "KpfBiStateTokenBehind" && matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }));
+    // (Decision 121: a reserve that an option transaction of O3a or O3b spent (a statement of the cell b showing it, the
+    // holder's mark applied with it, a writer's order's firm end or match naming it): what else it made under the id is
+    // the option objects (a statement, a position, a series' order's rest), which the folder's option files follow
+    // (`opt::made_of`); the reserve after it must be rebuilt.)
+    let reserve = matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }));
+    let option_beside = reserve && matches!(name, "KpfBiStateOptionBehind" | "KpfBiApplyWithdrawOptionBehind" | "KpfOrderMatchBehindOption" | "KpfResTakeOption");
     let mut out = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
-            None if shown_again(i) || token_beside => {}
+            None if shown_again(i) || token_beside || option_beside => {}
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
+    }
+    if option_beside && !out.iter().any(|(_, o)| matches!(o, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }))) {
+        return Err(format!("{name} wrote the reserve again under the id and it is not rebuilt from what the transaction shows"));
     }
     Ok(out)
 }
@@ -4820,7 +4839,23 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
     let mut cands: Vec<BilateralObj> = vec![];
     // (A reserve on either side: `bwatch_either.rs`.)
     if let BilateralObj::Either(o) = &l.obj {
-        return Ok((name, either::candidates(tx, l, o, name, args.as_ref(), others)));
+        let mut v = either::candidates(tx, l, o, name, args.as_ref(), others);
+        // (Decision 121: a writer's order behind this reserve taken by a match of a series' book
+        // (`KpfOrderMatchBehindOption.write` beside `KpfResTakeOption`): the reserve after its take, as the Indexer
+        // rebuilds it, at the two orders' landings.)
+        if matches!(o, kpf_protocol::either::EitherObj::Reserve { .. }) && matches!(name, "KpfResTakeOption" | "KpfOrderMatchBehindOption") {
+            let mut items = vec![l];
+            items.extend(others.iter().copied());
+            let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
+            for i in &tx.inputs {
+                if let Some((_, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, p)| *n == "KpfOrderMatchBehindOption" && p.len() == 12) {
+                    if let Some(m) = opt::behind_made(tx, &p, take.as_deref(), &l.lib, order_landings(tx, &p, &items, walked)) {
+                        v.extend(m.objs.into_iter().filter(|x| matches!(x, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }))));
+                    }
+                }
+            }
+        }
+        return Ok((name, v));
     }
     match &l.obj {
         BilateralObj::Position(x) => match name {
@@ -5229,7 +5264,10 @@ fn gone_said(path: &str, op: &TransactionOutpoint, why: &str) -> String {
 /// lists (`live`) is never moved. The count moved.
 fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) -> usize {
     let mut by: HashMap<TransactionOutpoint, String> = HashMap::new();
-    for (d, top) in [(w.dir.clone(), true), (w.dir.join("spent"), false)] {
+    // (Decision 123: and `gone/`, where a file says its landing: what made it landed, whatever became of it since. Live
+    // run 54: the position a mark's apply wrote went to `gone/`, spent by a statement nobody read, and the mark it spent
+    // stayed and was applied again every round.)
+    for (d, top) in [(w.dir.clone(), true), (w.dir.join("spent"), false), (w.dir.join("gone"), true)] {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for p in rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")) {
             let path = p.display().to_string();
@@ -5408,6 +5446,13 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         alarms.push(follow::gap_said(g, "the watch's folder"));
         return Ok(Chain::Stopped);
     }
+    // (Decision 120: the records of sends whose process stopped between their submit and their files, resolved at the
+    // node and against the chain just read, before the folder is listed: their files written where they wait or
+    // landed.)
+    if !crate::sending::records(&w.dir).is_empty() {
+        let map = st.map();
+        crate::sending::resolve_all(&w.dir, n, Some(&map), alarms);
+    }
     // 2. Where the copies stand, and the watched objects' outputs (the folder read again: an undo moves files).
     let (all, _) = folder(w);
     let watched: Vec<&Entry> = all.iter().filter(|en| is_watched(w, &en.l.obj)).collect();
@@ -5558,7 +5603,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         }
     }
     let walked: Vec<(TransactionId, u64)> = spenders.iter().filter_map(|(at, t)| at.as_ref().map(|(d, _)| (t.id(), *d))).collect();
-    let mut rd = Spent { w, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![] };
+    let home = SpentHome { dir: w.dir.clone(), net: w.net };
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![] };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in gone {
         rd.bilateral(en, &others)?;
@@ -5628,12 +5674,19 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     Ok(if whole { Chain::Whole } else { Chain::Unfinished })
 }
 
+/// The folder a reading of spenders writes into, and its network: the loop's (`read_chain`), or the one `registry
+/// read-tx` reads a transaction into (decision 124).
+struct SpentHome {
+    dir: PathBuf,
+    net: Network,
+}
+
 /// What a round's reading applies of the objects gone (`read_chain`): each followed to its spender (waiting at the node,
 /// or read from the chain with its landing and the block that accepted it), what that made written with the chain's
 /// landing, the object moved to `spent/`, and what was done kept under that block. `made`: the outputs of what was
 /// written, which a spender read this round may spend in turn.
 struct Spent<'a> {
-    w: &'a Watch,
+    w: &'a SpentHome,
     spenders: &'a [(Option<(u64, String)>, Transaction)],
     walked: &'a [(TransactionId, u64)],
     place: &'a follow::Place,
@@ -5774,7 +5827,7 @@ impl<'a> Spent<'a> {
                 println!("the series' order {} stands no more and its spender is not read yet: read in a round soon", en.path);
             }
             None => {
-                if moved_to(self.w, &en.path, "spent") {
+                if moved_into(&self.w.dir, &en.path, "spent") {
                     println!("the series' order {} landed and stands no more, its spender not read (a match of the series' book, whose script's copies the loop does not walk, or a spend before its reading began): moved to spent/", en.path);
                 }
             }
@@ -5833,17 +5886,162 @@ impl<'a> Spent<'a> {
         match read {
             Ok(made) => {
                 let before = follow::Shot::of(&w.dir);
-                let m: Vec<crate::option_cmds::OMade> = made.iter().map(|(i, o)| crate::option_cmds::OMade::Obj(*i, o.clone())).collect();
+                let mut m: Vec<crate::option_cmds::OMade> = made.iter().map(|(i, o)| crate::option_cmds::OMade::Obj(*i, o.clone())).collect();
+                // (Decision 121: the note an end wrote to a reserve, beside the option objects, as the loop writes it.)
+                let beside = opt::beside_of(t, &en.l);
+                m.extend(beside.iter().map(|(_, b)| b.clone()));
                 let paths = crate::option_cmds::write_made(t, &m, &en.l.lib, w.net, &w.dir)?;
                 token::landed_at(&paths, daa)?;
                 self.done(&en.path, &before, t, daa, &acc);
-                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }));
-                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
+                self.made.extend(made.iter().map(|(i, _)| *i).chain(beside.iter().map(|(i, _)| *i)).map(|i| TransactionOutpoint { transaction_id: id, index: i as u32 }));
+                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len() + beside.len());
             }
+            // (Decision 123: a statement, or a disputed one, whose spender was read is dead whatever that made: moved aside
+            // to `spent/` and said, as a bilateral statement is (review IR25-2), and no duty tries it again. Live run 54: a
+            // mark applied, its apply's files the loop's own, stayed and was applied again every round, "the writer's
+            // reserve's file is not in the folder".)
+            Err(x) if matches!(en.l.obj, kpf_protocol::option_stmt::OptionObj::Statement { .. } | kpf_protocol::option_stmt::OptionObj::Pointed { .. }) => self.aside(&en.path, op, t, daa, x),
             Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
         }
         Ok(())
     }
+}
+
+/// `registry read-tx` (decision 124): one transaction read into the folder `--dir` as the loop's reading of the chain
+/// reads a spender (`Spent`), its landing given: the folder's objects it spent (of the folder, and of its `gone/`, where
+/// an object whose spender was not found went) followed to it, what it made rebuilt from what it shows and written with
+/// that landing, and they moved to `spent/`. The transaction is `--tx FILE` (a transaction's file of this tool, or the
+/// node's JSON of it) at `--daa`, or `--txid ID` fetched from the node: from the chain block `--block HASH` (the block
+/// that accepted it, its landing that block's DAA; or the block that holds it, its landing `--daa`, else that block's
+/// own), or from the chain the stores of the folder and of `--store CURSOR.json` read. With no transaction named, the
+/// records of the folder's sends (`DIR/sending`, decision 120) are resolved at the node.
+pub fn read_tx_cmd(a: &Args) -> R<()> {
+    a.only(&["dir", "tx", "txid", "block", "store", "daa", "node", "network"])?;
+    let net = crate::cmds::network(a)?;
+    let dir = PathBuf::from(a.need("dir")?);
+    let mut node = crate::cmds::connect(a)?;
+    let maps = |a: &Args| -> HashMap<String, (usize, String)> {
+        let mut m = HashMap::new();
+        for p in std::iter::once(dir.join(CURSOR)).chain(std::iter::once(dir.join("cursor.json"))).chain(a.all("store").into_iter().map(PathBuf::from)) {
+            if let Some(s) = Store::open(&p) {
+                m.extend(s.map());
+            }
+        }
+        m
+    };
+    if !a.has("tx") && !a.has("txid") {
+        let n = node.as_mut().ok_or("the records of DIR/sending are resolved at the node: give --node URL (or name a transaction: --tx FILE --daa DAA, --txid ID)")?;
+        let map = maps(a);
+        let mut alarms = vec![];
+        let k = crate::sending::resolve_all(&dir, n, Some(&map), &mut alarms);
+        println!("{k} record(s) of sends resolved in {}; {} left", dir.display(), crate::sending::records(&dir).len());
+        for x in alarms {
+            println!("ALARM: {x}");
+        }
+        return Ok(());
+    }
+    let daa_said = a.get("daa").map(|d| d.parse::<u64>().map_err(|_| format!("--daa `{d}` is not a DAA score"))).transpose()?;
+    let (tx, daa, acc) = if let Some(f) = a.get("tx") {
+        let v = read_json(f)?;
+        let tx = kpf_protocol::tx::tx_from_rpc_json(v.get("transaction").unwrap_or(&v)).map_err(|x| format!("{f}: not a transaction: {x}"))?;
+        let daa = daa_said.ok_or("--tx FILE: give its landing, --daa DAA (the DAA score of the chain block that accepted it)")?;
+        (tx, daa, String::new())
+    } else {
+        let id = a.need("txid")?.to_string();
+        let n = node.as_mut().ok_or("--txid: the transaction is fetched from the node, --node URL")?;
+        match a.get("block") {
+            Some(b) => {
+                let one: HashMap<String, (usize, String)> = [(id.clone(), (0, b.to_string()))].into_iter().collect();
+                match fetch_accepted(n, &one, &id)? {
+                    Some(t) => (t.tx, daa_said.unwrap_or(t.daa), b.to_string()),
+                    None => {
+                        let (blk, _) = n.block(b, true)?;
+                        let own = blk.get("header").and_then(|h| h.get("daaScore")).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+                        let t = blk.get("transactions").and_then(Value::as_array).and_then(|ts| ts.iter().find(|t| t.get("verboseData").and_then(|v| v.get("transactionId")).and_then(Value::as_str) == Some(id.as_str()))).ok_or_else(|| format!("the block {b} neither holds nor accepted the transaction {id}"))?;
+                        let daa = daa_said.or(own).ok_or("the block names no DAA score: give --daa")?;
+                        if daa_said.is_none() {
+                            println!("the block {b} holds the transaction: its own DAA score, {daa}, is taken for the landing (the chain block that accepted it is a little later; --daa says it)");
+                        }
+                        (crate::node::chain_tx(t, daa)?.tx, daa, String::new())
+                    }
+                }
+            }
+            None => {
+                let map = maps(a);
+                if !map.contains_key(&id) {
+                    return Err(format!("the transaction {id} is not in the chain the stores read ({} and the --store files): give the block that accepted it or holds it, --block HASH (an explorer of testnet-10 says it), or its file, --tx FILE --daa DAA", dir.join(CURSOR).display()));
+                }
+                let t = fetch_accepted(n, &map, &id)?.ok_or_else(|| format!("the transaction {id} is not in the blocks its accepting block merged"))?;
+                let acc = map.get(&id).map(|(_, b)| b.clone()).unwrap_or_default();
+                (t.tx, daa_said.unwrap_or(t.daa), acc)
+            }
+        }
+    };
+    read_tx_into(&dir, net, &tx, daa, &acc)
+}
+
+/// The transaction `t`, landed at `daa` (accepted by the chain block `acc`, where known), read into the folder `dir`
+/// (`read_tx_cmd`).
+fn read_tx_into(dir: &Path, net: Network, t: &Transaction, daa: u64, acc: &str) -> R<()> {
+    let id = t.id();
+    let spends = |op: &TransactionOutpoint| t.inputs.iter().any(|i| i.previous_outpoint == *op);
+    let gone = dir.join("gone");
+    let (mut all, _) = folder_at(dir, net);
+    all.extend(folder_at(&gone, net).0);
+    let mut tall = token::folder_at(dir, net).0;
+    tall.extend(token::folder_at(&gone, net).0);
+    let mut oall = opt::folder_at(dir, net).0;
+    oall.extend(opt::folder_at(&gone, net).0);
+    let hit = all.iter().filter(|en| spends(&en.l.f.op)).count() + tall.iter().filter(|en| spends(&en.l.f.op)).count() + oall.iter().filter(|en| spends(&en.l.f.op)).count();
+    println!("the transaction {id} ({}), landed at DAA {daa}: it spends {hit} object(s) of {} and its gone/", copies_named(t).join(", "), dir.display());
+    std::fs::create_dir_all(dir.join("spent")).map_err(|x| format!("{}: {x}", dir.display()))?;
+    // (What was done is kept under its accepting block where the folder's store holds it, to be undone by a reorganization
+    // as any reading; else in a store of this command alone, not saved.)
+    let mut st = Store::open(&dir.join(CURSOR)).filter(|s| s.blocks.iter().any(|b| b.hash == acc)).unwrap_or_else(|| Store::begin(&dir.join("read-tx-unsaved.json"), acc, daa));
+    let spenders = vec![(Some((daa, acc.to_string())), t.clone())];
+    let walked = vec![(id, daa)];
+    let place = follow::Place::default();
+    let home = SpentHome { dir: dir.to_path_buf(), net };
+    let mut alarms = vec![];
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![] };
+    let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
+    for en in all.iter().filter(|en| spends(&en.l.f.op)) {
+        if is_series_order(en) {
+            rd.order(en);
+        } else {
+            rd.bilateral(en, &others)?;
+        }
+    }
+    for en in tall.iter().filter(|en| spends(&en.l.f.op)) {
+        rd.token(en)?;
+    }
+    for en in oall.iter().filter(|en| spends(&en.l.f.op)) {
+        rd.option(en)?;
+    }
+    if st.blocks.iter().any(|b| b.hash == acc) && dir.join(CURSOR).is_file() {
+        st.save()?;
+    }
+    // (A record of this send in the folder is resolved by this reading.)
+    for p in crate::sending::records(dir) {
+        if p.file_stem().and_then(|s| s.to_str()) == Some(id.to_string().as_str()) {
+            let _ = std::fs::remove_file(&p);
+            println!("the record of this send in {} is resolved by this reading", p.display());
+        }
+    }
+    for x in &alarms {
+        println!("ALARM: {x}");
+    }
+    if hit == 0 {
+        return Err(format!("nothing of {} nor of its gone/ is spent by the transaction {id}: read it into the folder that holds what it spent", dir.display()));
+    }
+    Ok(())
+}
+
+/// The names of the library's scripts whose copies a transaction spends, said.
+fn copies_named(t: &Transaction) -> Vec<&'static str> {
+    let mut v = crate::bilateral_cmds::copies_spent(t);
+    v.dedup();
+    v
 }
 
 /// The most outpoints one round's walk of the chain reads once every watched object's spender was read (review T35-3):

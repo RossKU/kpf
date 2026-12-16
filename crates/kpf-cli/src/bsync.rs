@@ -569,8 +569,13 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let oread: Vec<(PathBuf, &crate::option_cmds::OLoaded)> = ospent.iter().map(|k| (f.opts[*k].0.clone(), &f.opts[*k].1)).chain(oaside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
     let mut notes: Vec<(usize, kpf_protocol::committee::DayNote)> = vec![];
     let mut ends: Vec<OptionObj> = vec![];
+    // (Decision 121: the note an end of an option position behind a reserve wrote to it, as the loop writes it.)
+    let mut beside: Vec<(usize, OMade)> = vec![];
     // (As the bilateral objects', review IR25-2 joined to O1: each under `unpanicked`.)
     for (p, l) in &oread {
+        if let Ok(b) = crate::bwatch::unpanicked(|| crate::bwatch::option_beside(tx, l)) {
+            beside.extend(b);
+        }
         let read = match crate::bwatch::unpanicked(|| crate::bwatch::option_candidates(tx, l)) {
             Ok(r) => r,
             Err(x) => {
@@ -602,7 +607,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             made.push((*i, c.clone()));
         } else if let Some(c) = ocands.iter().find(|c| *spk == hash_spk(&f.lib, &c.hash())) {
             omade.push((*i, c.clone()));
-        } else {
+        } else if !beside.iter().any(|(k, _)| k == i) {
             unread.push(*i);
         }
     }
@@ -642,6 +647,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         m2.push(Made2::Obj(*i, o.clone(), terms));
     }
     o2.extend(omade.iter().map(|(i, o)| OMade::Obj(*i, o.clone())));
+    o2.extend(beside.into_iter().map(|(_, m)| m));
     let mut paths = write_bilateral(tx, &m2, &f.lib, f.net, &f.dir)?;
     if !o2.is_empty() {
         paths.extend(crate::option_cmds::write_made(tx, &o2, &f.lib, f.net, &f.dir)?);
