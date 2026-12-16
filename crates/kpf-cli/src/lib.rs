@@ -33,6 +33,7 @@ mod reserve_cmds;
 mod ncmds;
 mod next_grid;
 mod posts;
+pub mod sending;
 pub mod series_cmds;
 pub mod option_cmds;
 mod cfollow;
@@ -163,7 +164,15 @@ The registry (the library of the live forms and its registry: `library create --
                    position its match writes and every option object after it, as the loop reads them; a match and a
                    close at the day lines of DIR/options.jsonl (the series, units, premium or the day's price, DAA); the
                    day note an answer read written to DIR, and with --epoch-table or --committee the notes of the days
-                   passed found on chain as the loop finds them; the series and the day notes kept in DIR/listing.json
+                   passed found on chain as the loop finds them; the series and the day notes kept in DIR/listing.json.
+                   An answer of the chain larger than the connection takes (16 MiB) is read again in pieces
+  registry read-tx --dir DIR (--tx TX.json --daa DAA | --txid ID [--block HASH] [--store CURSOR.json...] [--daa DAA])
+                   [--node URL]   one transaction read into a folder (a loop's or a registry's) as the loop reads a
+                   spender from the chain: what it spent of DIR and of DIR/gone moved to DIR/spent, what it made
+                   rebuilt from what it shows and written, landed at its DAA (the block that accepted it: --block, or
+                   the chain DIR's store and the --store files read; else --daa). With no transaction named: the
+                   records of sends a process stopped between their submit and their files (DIR/sending) resolved at
+                   the node, their files written where they wait or landed
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
@@ -296,7 +305,7 @@ pub const COMMANDS: &[&str] = &[
     "executor run",
     "market create", "market check", "market candles",
     "series create", "series show", "series check", "series days",
-    "library create", "library copy", "library check", "library status", "registry sync",
+    "library create", "library copy", "library check", "library status", "registry sync", "registry read-tx",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "day write", "day retire", "day show",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
@@ -629,6 +638,7 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         "library create" if a.has("form") => Err("--form is bilateral".into()),
         "library create" => Err(entrance::legacy_171("`library create` with no --form (the default library)")),
         "registry sync" => xcmds::registry_sync_cmd(a),
+        "registry read-tx" => bwatch::read_tx_cmd(a),
 
         "committee create" => ccmds::committee_create_cmd(a),
         "committee check" => ccmds::committee_check_cmd(a),

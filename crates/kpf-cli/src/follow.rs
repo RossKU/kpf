@@ -78,6 +78,15 @@ pub const OWED_ROUNDS: u32 = 3;
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// A windowed answer should come in about this long: the window halves above it and doubles below half of it.
 const TARGET: Duration = Duration::from_secs(2);
+/// An answer should be about this large at the most (decision 122): the window opens, or halves, above it, and doubles
+/// only below half of it. The connection refuses a message above 16 MiB (`tungstenite`'s frame); live run 54's catch-up
+/// was refused one answer of 16.9 MB (2,480 chain blocks of some 52 accepted ids each, about 70 bytes an id).
+pub const BYTES_TARGET: usize = 4 << 20;
+
+/// Whether the connection refused an answer for its size (`tungstenite`: "Space limit exceeded: Message too long").
+pub fn too_large(x: &str) -> bool {
+    x.contains("Message too long") || x.contains("Space limit exceeded")
+}
 /// Where the reader writes its trades.
 pub const TRADES: &str = "trades.jsonl";
 /// Where a bilateral registry's reader writes the matches of series' orders and the closes of option positions at their
@@ -213,11 +222,13 @@ impl Window {
         self.timeout_at = u64::MAX;
     }
 
-    fn on_success(&mut self, took: Duration, bounded: bool) {
+    /// An answer came in `took` of `bytes`: the window halves where it took longer than the target or was larger than
+    /// `BYTES_TARGET`, and doubles, bounded, where it took less than half the target and was less than half that size.
+    fn on_success(&mut self, took: Duration, bounded: bool, bytes: usize) {
         self.moved();
-        if took > TARGET {
+        if took > TARGET || bytes > BYTES_TARGET {
             self.cur = (self.cur / 2).max(1);
-        } else if bounded && took < TARGET / 2 {
+        } else if bounded && took < TARGET / 2 && bytes < BYTES_TARGET / 2 {
             self.cur = self.cur.saturating_mul(2).min(Self::MAX);
         }
     }
@@ -559,8 +570,10 @@ impl Store {
     /// Pushes an answer's added blocks, with the ids each accepted.
     fn push(&mut self, step: &IdStep, linked: bool, seen: u64) -> Result<(), String> {
         let ids: HashMap<&str, &Vec<String>> = step.groups.iter().map(|(h, v)| (h.as_str(), v)).collect();
+        // (One set of the stored hashes an answer, not a scan of the store a block: live run 54's store held 42,091.)
+        let held: HashSet<String> = self.blocks.iter().map(|b| b.hash.clone()).collect();
         for (k, h) in step.hashes.iter().enumerate() {
-            if self.blocks.iter().any(|b| b.hash == *h) {
+            if held.contains(h) || step.hashes[..k].contains(h) {
                 return Err(format!("the node added the chain block {h}, which the store holds already"));
             }
             self.blocks.push(Block { hash: h.clone(), ids: Some(ids.get(h.as_str()).map(|v| (*v).clone()).unwrap_or_default()), acts: vec![], seen, linked: k > 0 || linked });
@@ -886,6 +899,21 @@ pub fn read<T: Transport>(n: &mut Node<T>, s: &mut Store, dir: &Path, b: &Budget
                 let _ = s.save();
                 return r;
             }
+            // (Decision 122: an answer larger than the connection takes. The window opens, or narrows, as after a timeout,
+            // and the reading goes on in pieces on a new connection: the refused frame's bytes are still on the old one.)
+            Err(x) if too_large(&x) => {
+                let w = s.window.get_or_insert_with(Window::new);
+                w.on_timeout(span);
+                let cur = w.cur;
+                r.answers += 1;
+                println!("the chain's answer from {at} was larger than the connection takes ({x}): asked again within a window of {cur} blue score, on a new connection");
+                if let Err(y) = n.reopen() {
+                    r.stop = Some(Stop::Retry(format!("{x}; the node was not connected again: {y}")));
+                    let _ = s.save();
+                    return r;
+                }
+                continue;
+            }
             Err(x) => {
                 if x.contains("did not answer") {
                     let w = s.window.get_or_insert_with(Window::new);
@@ -941,7 +969,11 @@ pub fn read<T: Transport>(n: &mut Node<T>, s: &mut Store, dir: &Path, b: &Budget
             let _ = s.save();
         }
         if let Some(w) = s.window.as_mut() {
-            w.on_success(t0.elapsed(), bounded);
+            w.on_success(t0.elapsed(), bounded, step.bytes);
+        } else if step.bytes > BYTES_TARGET && !step.uncut() {
+            // (Decision 122: an answer asked whole that came larger than the target, short of the present: the next ones
+            // are asked within a window, so that none passes what the connection takes.)
+            s.window = Some(Window::new());
         }
         if !bounded && step.uncut() {
             // (Asked whole and answered within the target at the present: the window is no longer needed, and its two
@@ -1022,6 +1054,7 @@ mod tests {
                     Ok(json!({ "block": { "header": { "blueScore": 7_000, "daaScore": 7_000 } } }))
                 }
                 "getSinkBlueScore" => Ok(json!({ "blueScore": self.sink_blue })),
+                "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": 7_000, "sink": self.chain.last() })),
                 m => Err(format!("no answer for {m}")),
             }
         }
@@ -1272,6 +1305,43 @@ mod tests {
         assert!(r.reached && s.read_to() == "c1", "{r:?}");
         assert_eq!(n.t.conf.last(), Some(&Value::Null), "the sink within the window: asked whole");
         assert!(s.window.is_none(), "the window given up at the present");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 122 (live run 54: `registry sync --catch-up` refused "Space limit exceeded: Message too long: 16928758 >
+    /// 16777216" at the same answer every time, its store growing): an answer larger than the connection takes opens the
+    /// window as a timeout does, the connection is taken again, and the same reading goes on in pieces to the present. An
+    /// answer asked whole of more than `BYTES_TARGET`, short of the present, opens the window for the next ones; one of a
+    /// window above it halves it.
+    #[test]
+    fn an_answer_too_large_for_the_connection_is_read_in_pieces() {
+        let dir = tmp("large");
+        let mut n = node(&["c0", "c1", "c2"]);
+        n.t.sink_blue = 9_000;
+        let mut s = Store::begin(&dir.join("cursor.json"), "c0", 7_000);
+        n.t.script.push_back(Err("node ws://x: Space limit exceeded: Message too long: 16928758 > 16777216".into()));
+        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
+        assert!(r.reached && r.stop.is_none() && s.read_to() == "c2", "read on to the present in the same reading: {r:?}");
+        assert_eq!(n.t.conf.get(1), Some(&json!(9_000 - 7_150)), "the next answer asked within a window of 150 blue score");
+        // (A large answer asked whole, short of the present: the next ones within a window.)
+        let ids: Vec<String> = (0..70_000).map(|k| format!("{k:064x}")).collect();
+        let many: Vec<String> = (0..9).map(|k| format!("m{k}")).collect();
+        let mut n = node(&["c0", "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "c9"]);
+        n.t.sink_blue = 9_000;
+        let groups: Vec<Value> = many.iter().enumerate().map(|(k, h)| json!({ "acceptingBlockHash": h, "acceptedTransactionIds": if k == 0 { ids.clone() } else { vec![] } })).collect();
+        n.t.script.push_back(Ok(json!({ "removedChainBlockHashes": [], "addedChainBlockHashes": many, "acceptedTransactionIds": groups })));
+        let mut s = Store::begin(&dir.join("cursor2.json"), "c0", 7_000);
+        let one = Budget { answers: 1, ..ROUND };
+        let r = read(&mut n, &mut s, &dir, &one, &mut HashSet::new(), 7_000);
+        assert!(r.bytes > BYTES_TARGET && !r.reached && s.read_to() == "m8", "{r:?}");
+        assert!(s.window.is_some(), "the next answers asked within a window");
+        let mut w = Window::new();
+        w.on_success(Duration::from_millis(10), true, BYTES_TARGET + 1);
+        assert_eq!(w.cur, 300, "an answer of a window above the target halves it");
+        w.on_success(Duration::from_millis(10), true, BYTES_TARGET / 2 + 1);
+        assert_eq!(w.cur, 300, "nor grows while above half of it");
+        w.on_success(Duration::from_millis(10), true, 1_000);
+        assert_eq!(w.cur, 600, "and doubles below half of it, quick");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

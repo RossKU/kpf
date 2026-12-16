@@ -73,6 +73,11 @@ pub trait Transport {
     }
     /// The network was checked on this connection.
     fn mark_checked(&mut self) {}
+    /// A new connection to the same node in place of this one (decision 122: an answer refused for its size leaves its
+    /// bytes on the connection). A transport that keeps no connection (a test's) goes on as it is.
+    fn reopen(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// One text frame each way: the websocket, or a test's fake.
@@ -731,6 +736,14 @@ impl Transport for WsTransport {
     fn mark_checked(&mut self) {
         self.s.borrow_mut().checked = true;
     }
+
+    fn reopen(&mut self) -> Result<(), String> {
+        // (The old connection is failed for whoever kept it, and let go: `kept` gives it to nobody again.)
+        self.s.borrow_mut().answered = None;
+        let fresh = WsTransport::connect(&self.url)?;
+        self.s = fresh.s;
+        Ok(())
+    }
 }
 
 /// Which of `len` things alike a command takes, from the clock's nanoseconds and the process's number: every
@@ -806,6 +819,12 @@ impl<T: Transport> Node<T> {
         let d = present_of(&p)?;
         self.t.mark_checked();
         Ok(d)
+    }
+
+    /// A new connection to the same node (decision 122), its network checked again.
+    pub fn reopen(&mut self) -> Result<(), String> {
+        self.t.reopen()?;
+        self.check_network().map(|_| ())
     }
 
     /// A parameterless call, for `node daa`.

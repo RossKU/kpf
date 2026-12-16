@@ -27,6 +27,18 @@ pub fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The files `files` (each its name and its contents) written into `dir`, each said: their paths, in order.
+pub fn write_named(dir: &Path, files: Vec<(String, Value)>) -> Result<Vec<String>, String> {
+    let mut paths = vec![];
+    for (n, v) in files {
+        let p = dir.join(n);
+        write_json(&p, &v)?;
+        println!("written: {}", p.display());
+        paths.push(p.display().to_string());
+    }
+    Ok(paths)
+}
+
 /// The files `write_json` wrote in this process, the last of them at the end: a follower asks what was written since a
 /// mark (`write_mark`, `written_since`), which a file's modified time cannot tell it. A clock moves in steps (about 16 ms
 /// on Windows), so a file written again within a step at the same length looks untouched; and a file written again with

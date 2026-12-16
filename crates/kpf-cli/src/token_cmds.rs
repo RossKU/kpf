@@ -42,7 +42,7 @@ use crate::args::{fmt_kas, fmt_units, Args};
 use crate::bilateral_cmds::{load, live, script_in};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::fees::{sign_bound, Bound};
-use crate::files::{read_json, write_json, ObjFile};
+use crate::files::{read_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, only, out_dir, rate};
 use crate::tcmds::{file_of, side_of, N};
 
@@ -214,6 +214,9 @@ pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut
         return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
     }
     let submit = a.has("submit");
+    if submit && !a.has("no-save") {
+        crate::sending::plan(&sg.tx, &out_dir(a, false), made_files(&sg.tx, made, lib, net)?);
+    }
     let r = finish_signed(a, title, sg, net, node, submit);
     let mut paths = vec![];
     if !a.has("no-save") {
@@ -226,8 +229,14 @@ pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut
 /// order of `made`. A token object's file says the copies of the library's scripts the transaction spent (`by`), as a
 /// bilateral object's does.
 pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir: &std::path::Path) -> R<Vec<String>> {
+    crate::files::write_named(dir, made_files(tx, made, lib, net)?)
+}
+
+/// The files `write_made` writes, each its name and its contents (decision 120: kept in a send's record before it is
+/// sent).
+pub(crate) fn made_files(tx: &kaspa_consensus_core::tx::Transaction, made: &[Made], lib: &[u8; 32], net: Network) -> R<Vec<(String, Value)>> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
-    let mut paths = vec![];
+    let mut files = vec![];
     for m in made {
         let (i, name, v) = match m {
             Made::Obj(i, o) => {
@@ -248,16 +257,13 @@ pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[Mad
             }
             Made::Tokens(i, t) => (*i, "tokens".to_string(), file_of(tx.id(), None, tx, *i, t.redeem(), net)),
             Made::Bil(i, o) => {
-                paths.extend(crate::bilateral_cmds::write_bilateral(tx, &[crate::bilateral_cmds::Made2::Obj(*i, o.clone(), None)], lib, net, dir)?);
+                files.extend(crate::bilateral_cmds::bilateral_files(tx, &[crate::bilateral_cmds::Made2::Obj(*i, o.clone(), None)], lib, net)?);
                 continue;
             }
         };
-        let p = dir.join(format!("{tag}-out{i}-{name}.json"));
-        write_json(&p, &v)?;
-        println!("written: {}", p.display());
-        paths.push(p.display().to_string());
+        files.push((format!("{tag}-out{i}-{name}.json"), v));
     }
-    Ok(paths)
+    Ok(files)
 }
 
 fn word(side: i64) -> &'static str {

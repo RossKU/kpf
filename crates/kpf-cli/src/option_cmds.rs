@@ -36,7 +36,7 @@ use crate::args::{fmt_kas, parse_amount, Args};
 use crate::bilateral_cmds::{anchor_bilateral_of, copies_spent, fresh_seed, lib_of, load, live, script_in};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::fees::{sign_bound, Bound};
-use crate::files::{read_json, write_json, ObjFile};
+use crate::files::{read_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, now, only, out_dir, rate};
 use crate::tcmds::{file_of, side_of, N};
 
@@ -255,6 +255,7 @@ pub(crate) fn olive<T>(l: &OLoaded, s: T) -> OLive<T> {
 }
 
 /// What a transaction made that a later command takes as a file.
+#[derive(Clone)]
 pub(crate) enum OMade {
     Obj(usize, OptionObj),
     Order(usize, BilateralOrder, Series),
@@ -330,8 +331,14 @@ pub(crate) fn state_name(p: &OptionBilateral) -> &'static str {
 
 /// The files of what `tx` made, in `dir`: their paths, in the order of `made`.
 pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMade], lib: &[u8; 32], net: Network, dir: &std::path::Path) -> R<Vec<String>> {
+    crate::files::write_named(dir, made_files(tx, made, lib, net)?)
+}
+
+/// The files `write_made` writes, each its name and its contents (decision 120: kept in a send's record before it is
+/// sent).
+pub(crate) fn made_files(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMade], lib: &[u8; 32], net: Network) -> R<Vec<(String, Value)>> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
-    let mut paths = vec![];
+    let mut files = vec![];
     for m in made {
         let (i, name, v) = match m {
             OMade::Obj(i, o) => {
@@ -390,12 +397,9 @@ pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMa
                 (*i, format!("script-{n}"), v)
             }
         };
-        let p = dir.join(format!("{tag}-out{i}-{name}.json"));
-        write_json(&p, &v)?;
-        println!("written: {}", p.display());
-        paths.push(p.display().to_string());
+        files.push((format!("{tag}-out{i}-{name}.json"), v));
     }
-    Ok(paths)
+    Ok(files)
 }
 
 /// How far ahead of the node's DAA score a transaction's lock may be for the tool to wait for it before it sends, DAA:
@@ -433,6 +437,9 @@ pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut
     }
     let submit = a.has("submit");
     wait_lock(a, sg, node)?;
+    if submit && !a.has("no-save") {
+        crate::sending::plan(&sg.tx, &out_dir(a, false), made_files(&sg.tx, made, lib, net)?);
+    }
     let r = finish_signed(a, title, sg, net, node, submit);
     let mut paths = vec![];
     if !a.has("no-save") {
@@ -1690,7 +1697,7 @@ fn merge_cmd(a: &Args) -> R<()> {
     let legs: Vec<&kpf_protocol::options::Leg> = x1.live.s.legs.iter().chain(x2.live.s.legs.iter()).collect();
     let committees: Vec<[u8; 32]> = legs.iter().filter(|l| l.is_option()).map(|l| l.committee).collect();
     if let Some(l) = legs.iter().find(|l| !l.is_option() && !committees.contains(&l.committee)) {
-        return Err(format!("REFUSED: a futures leg of the committee {}… beside options of another committee: R nets a leg with the options of its market and committee alone, and a futures market options stand on has its book on the committee that writes day tables (`market create --from`, docs/DESIGN-OPTIONS.md 10; decision 57). Close that position and enter again on the new book. Nothing is sent", &to_hex(&l.committee)[..16]));
+        return Err(format!("REFUSED: a futures leg of the committee {}窶ｦ beside options of another committee: R nets a leg with the options of its market and committee alone, and a futures market options stand on has its book on the committee that writes day tables (`market create --from`, docs/DESIGN-OPTIONS.md 10; decision 57). Close that position and enter again on the new book. Nothing is sent", &to_hex(&l.committee)[..16]));
     }
     let script = script_in(a, &x1.lib, "KpfBiMergeOption", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

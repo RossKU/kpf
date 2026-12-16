@@ -55,9 +55,14 @@ pub(super) struct TEntry {
 
 /// The token objects of the folder, read with no node, and the files that look like token objects and are not read.
 pub(super) fn folder(w: &Watch) -> (Vec<TEntry>, Vec<String>) {
+    folder_at(&w.dir, w.net)
+}
+
+/// `folder` of the folder `dir` (decision 124).
+pub(super) fn folder_at(dir: &std::path::Path, net: Network) -> (Vec<TEntry>, Vec<String>) {
     let mut out = vec![];
     let mut unread = vec![];
-    let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
+    let Ok(rd) = std::fs::read_dir(dir) else { return (out, unread) };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
     paths.sort();
     for p in paths {
@@ -66,7 +71,7 @@ pub(super) fn folder(w: &Watch) -> (Vec<TEntry>, Vec<String>) {
         if v.get("token").is_none() {
             continue;
         }
-        match crate::token_cmds::tload(&path, &mut None, w.net) {
+        match crate::token_cmds::tload(&path, &mut None, net) {
             Ok(l) => out.push(TEntry { path, l }),
             Err(x) => unread.push(format!("{path}: {x}")),
         }
@@ -393,6 +398,10 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
     };
+    // (Decision 120: the folder's files of it in its record, written before it is sent.)
+    if sa.has("submit") && node.is_some() {
+        crate::sending::plan(&sg.tx, &w.dir, crate::token_cmds::made_files(&sg.tx, made, lib, w.net)?);
+    }
     if let Err(x) = crate::token_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
         return Err(super::refused_aside(w, node, &sg.tx, x));
     }

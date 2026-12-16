@@ -509,6 +509,8 @@ fn finish_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, n
 
 /// The tail of `finish`: prints, verifies, writes and submits a signed transaction.
 pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut Option<Node<WsTransport>>, submit: bool) -> R<()> {
+    // (Decision 120: the files planned for this send, taken whatever comes of it.)
+    let plan = crate::sending::take_plan(&sg.tx);
     let v = verify(&sg.tx, &sg.entries);
     println!("== {title}");
     println!("txid {}  fee {} KAS  compute mass {}  storage mass {}  bytes {}", sg.tx.id(), fmt_kas(sg.fee as i128), sg.mass.compute, sg.mass.storage, sg.mass.size);
@@ -555,9 +557,20 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         let n = node.as_mut().ok_or("--submit needs --node <ws-url>")?;
         // Files at the top level of the out-dir are those of submitted transactions only: a refused submission leaves its
         // files under `dry-run/`.
+        // (Decision 120: the send's record, written before the node is asked, in each folder its files go to; deleted
+        // once they are written, or once the node refused it. A process stopped in between leaves it, and the next
+        // reader of that folder resolves it: `sending::resolve`.)
+        let mut dirs: Vec<PathBuf> = plan.iter().map(|(d, _, _)| d.clone()).collect();
+        if !a.has("no-save") {
+            dirs.push(out_dir(a, false));
+        }
+        dirs.sort();
+        dirs.dedup();
+        let records = crate::sending::written(&dirs, title, sg, net, &plan)?;
         let r = if a.has("replace") { n.submit_replacement(&rpc_json(&sg.tx)) } else { n.submit(&rpc_json(&sg.tx)) };
         match r {
             Ok(id) => {
+                crate::sending::test_stop_point();
                 println!("SUBMITTED: node accepted {id}{}", if a.has("replace") { " as a replacement of the waiting transaction it conflicts with" } else { "" });
                 // (Inside the participant's loop, recorded in its round: review IR22-2.)
                 ledger_record(&sg.tx, false);
@@ -565,8 +578,11 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
                 if !a.has("no-save") {
                     save(false)?;
                 }
+                crate::sending::write_planned(&plan)?;
+                crate::sending::done(&records);
             }
             Err(x) => {
+                crate::sending::done(&records);
                 if !a.has("no-save") {
                     save(true)?;
                 }

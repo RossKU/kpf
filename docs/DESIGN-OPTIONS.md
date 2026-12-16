@@ -23,7 +23,9 @@ scripts, O1's row, price and companion taking the 249 bytes), is built: "As buil
 O3b, the writer behind its reserve (4.3: three scripts and the match's `write`, the four of O3a taking its cell), is
 built: "As built, O3b", decisions 92 to 106, at the end; and what it left, the taker that values a writer's order, the
 reserve owner's loop on its written options and the Indexer's reading of O3a and O3b, with no script: "As built, O3c",
-decisions 107 to 115.
+decisions 107 to 115. A send kept from its submit to its files, the chain's reading of the 249 form's option statements and
+their applies, a catch-up read in pieces, and one transaction read into a folder by hand, after live run 54's lost mark:
+"As built, after the lost statement", decisions 120 to 124.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -2437,3 +2439,121 @@ the loop's lines over many rounds).
 **For the node** (run by the founder): B adds to its reserve of live run 54 while a writer's order rests on it
 (`reserve deposit --reserve R.json --amount 30 --node URL --submit`), and A's `buy --series` takes it with no
 `--take-script`; A's loop with `--take-budget 8` facing a 10-unit order says it once.
+
+## As built, after the lost statement (17 December 2026)
+
+Built from `4811e8f` by one builder of the tool; nothing run on a node. Live run 54's follow-up: A's loop (job keep, the
+holder's key) stated the holder's mark on a position of O3b (`KpfBiStateOptionBehind`: the position at input and output
+0, the writer's reserve shown at 2), the node took it (it landed at DAA 651,168,782), and the process was stopped (by
+its PID, to swap binaries) after the submit and before it wrote the transaction's files. Every folder then lost the
+statement, the position and the reserve: the restarted loops said both files "spent by the transaction ...
+KpfBiStateOptionBehind made an object under the id at output 0 that is not rebuilt", later "its spender was not
+found"; `registry sync --catch-up` of a registry's folder stopped 198 minutes was refused one answer of the chain over
+16 MiB, and its cursor file had grown to 39 MB (169 MB by the time it was looked at); and a mark already applied stayed
+in the folder, its apply tried every round ("the writer's reserve's file is not in the folder"). **No script, no
+library and no pinned artifact changed**: the library stays of 86 names at 9 KAS a copy.
+
+| Finding | What was so | Now | Where |
+|---|---|---|---|
+| A send lost between its submit and its files | `finish_signed` submitted, then the command (or the loop's `send`) wrote the files; nothing was written before the node was asked | A record of the send is written first, in every folder its files go to (`DIR/sending/TXID.json`: the transaction, the addresses of what it spends and writes, the files planned); deleted once they are written, or once the node refused it. The loop's next reading of the chain, or `registry read-tx --dir DIR --node URL`, resolves a record left behind (decision 120) | `sending.rs` (new), `ocmds.rs` (`finish_signed`), the `sent` of `bilateral_cmds.rs`, `option_cmds.rs`, `token_cmds.rs` (their files computed apart: `bilateral_files`, `made_files`), the loop's sends (`bwatch.rs`, `bwatch_option.rs`, `bwatch_token.rs`), `files.rs` (`write_named`) |
+| A statement of the 249 form not read from the chain | The reading of `KpfBiStateOption` and `KpfBiStateOptionBehind` took thirteen arguments; the 249 form's copy shows fifteen (the writer's reserve's fixed part's hash and moving part), so no statement of O3a or O3b was ever rebuilt by anyone's reading; the reserve it shows, written again, was an output "not rebuilt" for both files; nor was a mark's apply (`KpfBiApplyWithdrawOptionBehind`), an end's note to a reserve, or a writer's order's firm end or match read for its reserve | Rebuilt: the statement (fifteen arguments, its outputs read as the 249 form's, its bond what its output holds beyond the position's coins, bound or of a stranger), the reserve shown written again as it was, the mark applied or given back and the reserve after it (from the apply's arguments), the written option's note and the holder's note of an end, the reserve of a firm end and after a match's take (decision 121) | `bwatch_option.rs` (`candidates`, `made_of`, `beside_of`), `bwatch_either.rs` (`candidates`, `mark_written_of`), `bwatch.rs` (`candidates`, `made_of`, `Spent::option`), `bsync.rs` (the Indexer's notes) |
+| A catch-up refused at one answer, its cursor growing | An answer over the connection's 16 MiB refused the reading, at the same answer every time; nothing read was walked, and each run kept every accepted id it read | The window of blue score opens or narrows as after a timeout, the connection is taken again, and the reading goes on in the same run; an answer over 4 MiB opens or halves the window (decision 122) | `follow.rs` (`read`, `Window`, `too_large`, `BYTES_TARGET`), `node.rs` (`reopen`) |
+| A statement applied, applied again | Its spender was read but not rebuilt (the apply of the cell b): the file stayed, an alarm; the position its apply wrote went to `gone/`, whose files said nothing to `spent_by_folder` | An option statement or a disputed one whose spender was read is moved to `spent/` whatever that made (said, as a bilateral statement is); a file of `gone/` that says its landing says what its transaction spent (decision 123) | `bwatch.rs` (`Spent::option`, `spent_by_folder`) |
+| No way to read one transaction by hand | A human was told to "read that transaction and dispute by hand" | `registry read-tx`: one transaction read into a folder as the loop reads a spender, the folder's objects it spent (and those of its `gone/`) followed to it, what it made written at its landing (decision 124) | `bwatch.rs` (`read_tx_cmd`, `read_tx_into`, `SpentHome`), `lib.rs` |
+
+**Decided while building:**
+
+120. **A send is written down before it is sent.** Every submission goes through `ocmds::finish_signed`, so the record is
+    written there: with `--submit`, before the node is asked, `DIR/sending/TXID.json` in each folder the send's files go
+    to (the out dir, and the loop's folder for its own sends), holding the transaction (`kpf-tx/1`'s), the address of
+    each input and output, and the files of what it made as the command would write them, each planned by the command
+    for this transaction alone (`sending::plan`, `take_plan`: a plan of another transaction is dropped). The node took
+    it: the files are written, then the record deleted; refused: the record deleted. A process stopped in between
+    leaves the record, and a reader of that folder with a node resolves it (`sending::resolve`): the transaction waits
+    at the node, its files written of no landing; an output of it is listed, or its id is in the chain the reader read,
+    its files written with that landing; it waits no more and an input of it stands, it did not land and cannot now, the
+    record deleted and nothing written; none of these, the record kept and said, with the command that reads it by
+    hand. The loop resolves its folder's records each reading of the chain, after the chain is read and before the
+    folder is listed, so the files of a send its last process lost are read in the same round as any other. A command
+    run by hand leaves its record in its out dir; `registry read-tx --dir OUT-DIR --node URL` resolves it. The cost: a
+    file a submission, of about twice the transaction's size, written and deleted.
+121. **The 249 form's option transactions are read from the chain.** `KpfBiStateOptionBehind`'s copy shows fifteen
+    arguments (decision 99's reserve: its fixed part's hash and moving part, zeros where none is shown); a statement is
+    rebuilt from them as O1's is, its outputs read as the 249 form's (`Outs::read_249`: a mark's one entry), its bond
+    O1's or what the statement's output holds beyond the position's coins (decision 99 counts the ask, and the
+    reserve's coins where shown, which nothing else shows), bound by its stater's time where its key is the side's, and
+    as it is where a stranger closes the writer's side behind a called reserve; each held to the output's script. The
+    reserve it shows is written again as it was (its moving part the arguments' fourteenth): the reserve's file is read
+    to that output, and the option file to the statement, each skipping what the other follows. The holder's mark
+    applied (`KpfBiApplyWithdrawOptionBehind`, `apply` or `back`): the position its end leaves or given back, and the
+    reserve after it, rebuilt from the apply's arguments (the position as the mark binds it, the statement, the words,
+    the reserve's parts: `option_behind::mark_written_applied`). An end applied of the cell b writes the written option's
+    note, and of the cell a the holder's note of no legs: both rebuilt and written as the loop's apply writes them
+    (`beside_of`), by the loop and by the Indexer. A writer's order's firm end shows its reserve and writes it again as
+    it was, and a match's `write` the reserve after its take (`behind_made`, at the two orders' landings). A reserve read
+    to an option transaction must be rebuilt among what it made, or the reading says so. Not read from the chain: a
+    written option's note applied to its reserve (`KpfResApplyLeftOptionBilateral`): what the note held is not shown by
+    the transaction, and the reserve after it hangs on it; the reserve owner's loop writes it when it sends it, and its
+    record keeps it from a stop (decision 120).
+122. **A catch-up in pieces.** The connection takes a message of 16 MiB at the most (`tungstenite`'s frame); the node
+    answers `getVirtualChainFromBlock` with up to 2,480 chain blocks and every id they accepted, and on testnet-10 in the
+    run some 52 ids a chain block made one answer 16.9 MB. An answer refused for its size ("Space limit exceeded:
+    Message too long") opens the window of blue score the reading asks within (`minConfirmationCount`, as after a
+    timeout: a quarter of 600 at first), the connection is taken again (the refused frame's bytes are still on the old
+    one: `Node::reopen`, its network checked again), and the reading goes on in the same run. An answer over
+    `BYTES_TARGET` (4 MiB) asked whole short of the present opens the window; one of a window halves it, and the window
+    doubles only below half of that and half the time target. Why the cursor grew: a reading short of the present walks
+    nothing (the walk holds the chain read to the node's list at the present), so every block read keeps every id it
+    accepted, which the walk needs to find a transaction; each run of the catch-up stopped at the same refused answer,
+    kept what it had read, and asked again from there. The run's store held 42,091 chain blocks, 41,091 not walked, with
+    2,124,277 ids. Now the reading reaches the present, walks, and prunes the store to its newest 1,000 blocks and 20,000
+    ids (`DENSE`, `RECENT_IDS`); while a catch-up is under way its store holds the ids of what it read, and no more. A
+    store's check of a block added already is one set an answer, not a scan of the store a block.
+123. **A statement whose output is spent is not tried again.** An option statement, or a disputed one, whose spender
+    the loop read is moved to `spent/` whatever its spender made, and said where it is not rebuilt, as a bilateral
+    statement is (review IR25-2): an output spent is spent, and no duty of it can be sent. And a file of `gone/` that
+    says its landing says what its transaction spent (`spent_by_folder`): the run's apply wrote the position, which a
+    loop put in `gone/` once the lost mark spent it, and the mark that apply had spent stayed and was applied every
+    round.
+124. **`registry read-tx`.** One transaction read into a folder (a loop's or a registry's) as the loop's reading reads a
+    spender (`Spent`, its folder its own: `SpentHome`): the folder's objects it spent, of the folder and of its `gone/`,
+    each followed to it, what it made rebuilt and written at its landing, and they moved to `spent/`; kept under its
+    accepting block where the folder's store holds that block. The transaction: `--tx FILE --daa DAA` (a file of this
+    tool, or the node's JSON of it); `--txid ID --block HASH` (the chain block that accepted it, its landing that block's
+    DAA; or a block that holds it, its landing `--daa`, else that block's own); `--txid ID` with the stores of the folder
+    and of `--store CURSOR.json` (another folder's, a registry's) holding its accepting block. With no transaction named,
+    the folder's records of sends are resolved (decision 120). A transaction that spends nothing of the folder is said
+    and refused.
+
+**Sizes** (m): nothing new on chain. The record of a send: the transaction's JSON (the mark: 6,249 bytes, some 13 kB as
+JSON) and its files (about 2 to 4 kB each), written and deleted at each submission. The Rust: the record and its
+resolving some 230 lines (a new module), the readings of decision 121 some 150, the window 30, the command 150.
+
+**Tests**: `lost_statement_cli.rs` (new, on a node of a chain in this process; P249-W):
+`a_mark_sent_by_a_stopped_loop_is_written_again_and_read_by_the_other` (A's loop marks, the node takes it, the process
+stops before its files (a test's stop, `sending::set_test_stop`): its record stands and nothing is written; the node puts
+it in a block at 31,035 and A's loop started again writes its files landed there, the position and the reserve to
+`spent/`, no second mark; B's loop, its folder holding the position and the reserve alone, reads the mark from the chain:
+the statement, the reserve written again as it was); `a_transaction_is_read_into_a_folder_by_hand` (`registry read-tx`
+of the mark, the position in `gone/`, and of its apply: the position the mark leaves and the reserve after it, the
+loop's own files; read again, refused; a folder holding the statement and its apply's position in `gone/`: the
+statement to `spent/`, no apply sent). `follow.rs` (`an_answer_too_large_for_the_connection_is_read_in_pieces`),
+`sending.rs` (`a_plan_is_taken_once_by_its_own_transaction`).
+
+**Totals** (debug builds): `cargo test -p kpf-cli`, 425 passed and none failed, twice (421 and the four new); the
+protocol's tests are not run (nothing of `kpf-protocol` changed). `kpf-artifacts check` is not run (no artifact changed); `tools/check-words.py` 0;
+`tools/check-sil-comments.py` 0 errors (no script changed).
+
+**Not verified**: anything on a node (a record resolved after a real stop, a catch-up read in pieces on testnet-10's
+chain, `registry read-tx` of the lost mark).
+
+**For the node** (run by the founder's operator): the lost mark of live run 54. Stop the loops of `run/w3/o1/c` first.
+Then `kpf registry read-tx --dir run/w3/o1/c --txid TXID --store run/w3/o3c-reg/cursor.json --node URL` (TXID the
+spender of the loop's ALARM line; the registry's store read the chain over DAA 651,052,800 to 651,173,213, which holds
+its accepting block); else `--txid TXID --block HASH --daa 651168782 --node URL`, HASH the block that accepted it or
+holds it (an explorer of testnet-10 says it). It says how many objects of the folder and of its `gone/` it spends (the
+position and the writer's reserve: 2), writes the statement and the reserve written again at DAA 651,168,782, and
+moves the two to `spent/`. Then start the loops again: the mark stood long ago, and the holder's loop applies it with
+the writer's reserve (or anyone gives it back a grid step after its first time). `kpf registry sync --dir
+run/w3/o3c-reg --lib ... --registry ... --node URL --catch-up` reads on in pieces, run again until it says it is at the
+present.

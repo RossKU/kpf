@@ -92,9 +92,14 @@ pub(super) struct OEntry {
 
 /// The option objects of the folder, read with no node, and the files that look like option objects and are not read.
 pub(super) fn folder(w: &Watch) -> (Vec<OEntry>, Vec<String>) {
+    folder_at(&w.dir, w.net)
+}
+
+/// `folder` of the folder `dir` (decision 124).
+pub(super) fn folder_at(dir: &std::path::Path, net: Network) -> (Vec<OEntry>, Vec<String>) {
     let mut out = vec![];
     let mut unread = vec![];
-    let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
+    let Ok(rd) = std::fs::read_dir(dir) else { return (out, unread) };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
     paths.sort();
     for p in paths {
@@ -103,7 +108,7 @@ pub(super) fn folder(w: &Watch) -> (Vec<OEntry>, Vec<String>) {
         if v.get("option").is_none() {
             continue;
         }
-        match crate::option_cmds::oload(&path, &mut None, w.net) {
+        match crate::option_cmds::oload(&path, &mut None, net) {
             Ok(l) => out.push(OEntry { path, l }),
             Err(x) => unread.push(format!("{path}: {x}")),
         }
@@ -895,6 +900,10 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
     };
+    // (Decision 120: the folder's files of it in its record, written before it is sent.)
+    if sa.has("submit") && node.is_some() {
+        crate::sending::plan(&sg.tx, &w.dir, crate::option_cmds::made_files(&sg.tx, made, lib, w.net)?);
+    }
     if let Err(x) = crate::option_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
         return Err(super::refused_aside(w, node, &sg.tx, x));
     }
@@ -2488,14 +2497,52 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
     }
     let (name, cands) = candidates(tx, &en.l)?;
     let fits = |i: usize, o: &OptionObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
+    // (Decision 121: beside the option objects, an object of the 249 form's family it wrote under the id. The writer's
+    // reserve a statement of the cell b shows, written again as it was at the script of the input it spent; the writer's
+    // reserve after the holder's mark applied (`KpfBiApplyWithdrawOptionBehind`, its output 2): each a reserve's file's
+    // own reading writes (`bwatch::made_of`), and nothing an option file follows. The note an end wrote to a reserve:
+    // `beside_of`.)
+    let shown_again = |i: usize| tx.inputs.iter().any(|x| kpf_protocol::thin_read::pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
+    let beside: Vec<usize> = beside_of(tx, &en.l).iter().map(|(i, _)| *i).collect();
     let mut out = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
+            None if beside.contains(&i) => {}
+            None if name == "KpfBiStateOptionBehind" && shown_again(i) => {}
+            None if name == "KpfBiApplyWithdrawOptionBehind" && i == 2 => {}
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
     }
     Ok(out)
+}
+
+/// Decision 121: what a transaction that spent the option object `l` wrote under its id beside the option objects, as
+/// the loop writes it when it sends it (`apply`): the note an end of the cell b wrote to the writer's reserve (a written
+/// option's note, its leg kept), and the note of no legs an end of the cell a wrote to the holder's reserve; each held
+/// to an output's script. Its index and what is written of it.
+pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
+    let OptionObj::Statement { on, st, said } = &l.obj else { return vec![] };
+    if !on.behind() || st.outs.list().first().is_none_or(|o| o.key) {
+        return vec![];
+    }
+    let at = |h: [u8; 32]| tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&l.lib, &h));
+    let mut v = vec![];
+    if on.writer_behind() {
+        let Some(tk) = PosWithdraw::read(said) else { return vec![] };
+        if let Some((_, _, asked)) = os::risk_head(on, st.kind, st.t0, said).and_then(|hd| os::close_end(on, st.kind, &tk, &st.stater_key, st.held, &hd)) {
+            let n = ob::written_note_of(on, asked);
+            if let (Some(i), Some(leg)) = (at(n.hash()), on.legs.first()) {
+                v.push((i, OMade::WrittenNote(i, n, *leg)));
+            }
+        }
+    } else if on.holder_behind() {
+        let n = ob::holder_note_of(on);
+        if let Some(i) = at(n.hash()) {
+            v.push((i, OMade::Either(i, kpf_protocol::either::EitherObj::Note { n, legs: vec![], fees: vec![] }, None)));
+        }
+    }
+    v
 }
 
 /// What a transaction that spent the option object `l` may have made under its id (`made_of`), each to be held to an
@@ -2511,16 +2558,35 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
     let mut cands: Vec<OptionObj> = vec![];
     match &l.obj {
         OptionObj::Position(p) => match name {
-            // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature.)
+            // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature; on
+            // the 249 form (`KpfBiStateOptionBehind`, steps O3a and O3b) the writer's reserve's fixed part's hash and its
+            // moving part before the signature, fifteen: decision 121. As built the reading took thirteen alone, and no
+            // statement of the 249 form was read from the chain: live run 54's lost mark.)
             "KpfBiStateOption" | "KpfBiStateOptionBehind" => {
                 let a = args_of(name).ok_or("its arguments are not read")?;
-                if a.len() == 13 {
+                if a.len() == 13 || (name == "KpfBiStateOptionBehind" && a.len() == 15) {
                     let (kind, t0) = (num(&a[4]).unwrap_or(-1), num(&a[5]).unwrap_or(-1));
                     let said = a[6].clone();
-                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), Outs::read(&a[7]), <[u8; 32]>::try_from(&a[8][..])) {
-                        let on = p.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: p.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 };
-                        cands.push(OptionObj::Statement { on, st, said });
+                    let outs = if p.behind() { Outs::read_249(&a[7]) } else { Outs::read(&a[7]) };
+                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), outs, <[u8; 32]>::try_from(&a[8][..])) {
+                        let held = l.f.amount as i64;
+                        // (The bond: O1's, or, on the 249 form, what the statement's output holds beyond the position's
+                        // coins (decision 99's counts the ask and the reserve shown): held to the output's script as all.)
+                        let mut bonds = vec![p.bond_of(stater_of(kind, tk.side))];
+                        bonds.extend(under_id(tx, &l.f.covenant_id).iter().map(|i| tx.outputs[*i].value as i64 - held).filter(|b| *b > 0));
+                        bonds.dedup();
+                        // (As it binds it: its stater's time written where the stater is the side's key; anyone's close of
+                        // the writer's side behind a called reserve writes none.)
+                        let mut ons = vec![p.bound_by(kind, tk.side, t0, &stater_key)];
+                        if p.behind() && !ons.contains(p) {
+                            ons.push(p.clone());
+                        }
+                        for on in ons {
+                            for bond in &bonds {
+                                let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: *bond, stater_key, held };
+                                cands.push(OptionObj::Statement { on: on.clone(), st, said: said.clone() });
+                            }
+                        }
                     }
                 }
             }
@@ -2548,6 +2614,15 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
             if let Some(tk) = PosWithdraw::read(said) {
                 if let Some(after) = left_by(on, st, said, &tk) {
                     cands.push(OptionObj::Position(after));
+                }
+                // (Decision 121: the holder's mark of the cell b applied with the writer's reserve
+                // (`KpfBiApplyWithdrawOptionBehind.apply`: the position its end leaves, the line worthless), or given back
+                // (`back`, or the apply where the reserve does not pay): as `apply_mark_written` writes it.)
+                if name == "KpfBiApplyWithdrawOptionBehind" {
+                    if let Some(after) = os::risk_head(on, st.kind, st.t0, said).and_then(|hd| os::withdraw_end(on, st.kind, st.t0, &tk, &st.stater_key, st.held, &hd, None)).map(|(_, a)| a) {
+                        cands.push(OptionObj::Position(after));
+                    }
+                    cands.push(OptionObj::Position(kpf_protocol::option_behind::given_back(on, &st.stater_key, st.t0)));
                 }
             }
             cands.push(OptionObj::Position(on.voided(st, landed as u64)));

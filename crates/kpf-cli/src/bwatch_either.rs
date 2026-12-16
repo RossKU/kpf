@@ -461,8 +461,23 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                 v.extend(mark_legs_applied_of(p, &[&[l][..], others].concat()));
             }
             // (A firm order's end, in a copy of the match, shows the reserve it names and writes it again as it was: reviews
-            // IR9-1 and IR10-1.)
-            if name == "KpfOrderMatchBehind" {
+            // IR9-1 and IR10-1; of a series' book too, `KpfOrderMatchBehindOption.end`, decision 121.)
+            if name == "KpfOrderMatchBehind" || name == "KpfOrderMatchBehindOption" {
+                v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
+            }
+            // (Decision 121: an option statement of the cell b showing it (`KpfBiStateOptionBehind`: the holder's mark, a
+            // close whose note asks it more than the position holds, anyone's close of the writer's side behind it,
+            // called), written again as it was, its moving part the arguments' fourteenth. Live run 54's lost mark.)
+            if name == "KpfBiStateOptionBehind" && args.is_some_and(|p| p.len() == 15 && p[13] == r.moving()) {
+                v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
+            }
+            // (Decision 121: the holder's mark applied with it, `KpfBiApplyWithdrawOptionBehind.apply`: the reserve after
+            // it, or as it was where the mark is given back, from the position, the statement and the words its arguments
+            // show.)
+            if name == "KpfBiApplyWithdrawOptionBehind" {
+                if let Some(after) = args.and_then(|p| mark_written_of(p, r)) {
+                    v.push(either(EitherObj::Reserve { r: after, seed: *seed }));
+                }
                 v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
             }
             if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
@@ -495,6 +510,24 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         }
     }
     v
+}
+
+/// Decision 121: the writer's reserve `r` after `KpfBiApplyWithdrawOptionBehind.apply` of the holder's mark, from its
+/// arguments `p` (`option_build::option_mark_apply_as`: who, ageb, slotLen, the position's base, terms, leg and moving
+/// part as the mark binds it, the statement's time, words, outputs, bond, stater, max delay and what it held, the
+/// reserve's rows, books and moving part, the row): the position and the statement rebuilt and held to each other, then
+/// `option_behind::mark_written_applied`. `None` where they are not read.
+fn mark_written_of(p: &[Vec<u8>], r: &Reserve) -> Option<Reserve> {
+    use kpf_protocol::option_stmt::{OptionObj, KIND_WITHDRAW};
+    if p.len() < 18 || p[4].len() != 90 || p[6].len() != 249 || p[16] != r.moving() {
+        return None;
+    }
+    let leg = &p[5];
+    let bytes = [vec![11u8], p[4].clone(), kpf_protocol::state::sm8(num(&p[3])?).to_vec(), vec![1u8, u8::try_from(leg.len()).ok()?], leg.clone(), p[6].clone()].concat();
+    let OptionObj::Position(on) = OptionObj::decode(&bytes).ok()? else { return None };
+    let tk = PosWithdraw::read(&p[8])?;
+    let st = Statement { position: on.hash(), dispute_period: on.x.dispute_period, max_delay: num(&p[12])?, kind: KIND_WITHDRAW, t0: num(&p[7])?, arg: kpf_protocol::committee::blake2b(&p[8]), outs: kpf_protocol::thin::Outs::read_249(&p[9])?, bond: num(&p[10])?, stater_key: b32(&p[11])?, held: num(&p[13])? };
+    kpf_protocol::option_behind::mark_written_applied(&on, &tk, &st, r).ok().map(|m| m.reserve)
 }
 
 /// What `KpfBiApplyWithdrawBehind.apply` may have written, from its arguments `p` (the position as the mark binds it:

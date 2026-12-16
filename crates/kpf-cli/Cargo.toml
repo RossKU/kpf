@@ -362,3 +362,7 @@ path = "tests/options_indexer_cli.rs"
 [[test]]
 name = "options_merge_cli"
 path = "tests/options_merge_cli.rs"
+
+[[test]]
+name = "lost_statement_cli"
+path = "tests/lost_statement_cli.rs"
