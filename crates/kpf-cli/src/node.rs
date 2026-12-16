@@ -770,6 +770,19 @@ pub fn spender_named(refusal: &str) -> Option<String> {
     (id.len() == 64).then_some(id)
 }
 
+/// The id of the very transaction a refusal says the node holds already (`is already in the mempool`, `was already
+/// accepted by the consensus`): the same transaction sent before, by this tool or another loop that built it the same
+/// (LIVE-53, 1), which is sent, not refused. A refusal of another transaction spending the same outputs names its own
+/// words (`already spent by transaction`) and is not this.
+pub fn held_already(refusal: &str) -> Option<String> {
+    if !(refusal.contains("is already in the mempool") || refusal.contains("was already accepted by the consensus")) {
+        return None;
+    }
+    let rest = refusal.split("Rejected transaction ").nth(1)?;
+    let id: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    (id.len() == 64 && rest[64..].starts_with(": transaction ") && rest[78..].starts_with(&id)).then_some(id)
+}
+
 /// Node operations on any transport.
 pub struct Node<T: Transport> {
     pub t: T,
@@ -915,7 +928,16 @@ impl<T: Transport> Node<T> {
 
     /// Submits a transaction (`RpcTransaction` JSON) and returns the id the node reports.
     pub fn submit(&mut self, rpc_tx: &Value) -> Result<String, String> {
-        let p = self.t.call("submitTransaction", json!({ "transaction": rpc_tx, "allowOrphan": false }))?;
+        let p = match self.t.call("submitTransaction", json!({ "transaction": rpc_tx, "allowOrphan": false })) {
+            Ok(p) => p,
+            Err(x) => match held_already(&x) {
+                Some(id) => {
+                    eprintln!("the node holds this transaction already ({}): sent before, by this tool or another that built it the same", &id[..16]);
+                    json!({ "transactionId": id })
+                }
+                None => return Err(x),
+            },
+        };
         let id = p.get("transactionId").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("no transactionId in {p}"))?;
         SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(id)
@@ -1231,6 +1253,12 @@ mod tests {
         let refusal = format!("the node refused the transaction (its files, if any, are under x): node rejected the request: output ({}, 1) already spent by transaction {} in the mempool", "ab".repeat(32), "cd".repeat(32));
         assert_eq!(spender_named(&refusal), Some("cd".repeat(32)));
         assert_eq!(spender_named("transaction x is an orphan where orphan is disallowed"), None);
+        // LIVE-53, 1: the very transaction held already is sent; another's spending the same output is not.
+        let (a, c) = ("ab".repeat(32), "cd".repeat(32));
+        assert_eq!(held_already(&format!("node rejected the request: Rejected transaction {a}: transaction {a} is already in the mempool")), Some(a.clone()));
+        assert_eq!(held_already(&format!("node rejected the request: Rejected transaction {a}: transaction {a} was already accepted by the consensus")), Some(a.clone()));
+        assert_eq!(held_already(&format!("node rejected the request: Rejected transaction {a}: transaction {c} is already in the mempool")), None);
+        assert_eq!(held_already(&refusal), None);
         let slept = std::cell::Cell::new(0u32);
         let sleep = |d: Duration| {
             assert_eq!(d, SPENT_ASK, "no more often than every 2 s");

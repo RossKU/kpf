@@ -819,10 +819,10 @@ now is: the day note is the committee's). Token legs ran on a node (T2, live run
   with a companion of several legs and its two ends, five legs at the most, and the ended options of a merged position
   settled and dropped at their day; the run waits for the founder.
 - **O3a**: the holder behind its reserve (4.2), four scripts; a run. **Built** (decisions 76 to 91: "As built, O3a"),
-  of one option leg, the leg never entered again, the library of 83 at 9 KAS a copy; the run waits for the founder.
+  of one option leg, the leg never entered again, the library of 83 at 9 KAS a copy; ran on the node (live run 52).
 - **O3b**: the writer behind its reserve (4.3), three scripts, once O0's volatility log gives the taker a value; a run.
   **Built** (decisions 92 to 106: "As built, O3b"), of one option leg, the library of 86 at 9 KAS a copy, but for the
-  taker that values a writer's order (decision 106); the run waits for the founder.
+  taker that values a writer's order (decision 106); ran on the node (live run 53).
 - **Later, each on its own word**: both behind; a token leg beside an option leg; several option legs behind a reserve
   in one position beyond what O3 takes.
 
