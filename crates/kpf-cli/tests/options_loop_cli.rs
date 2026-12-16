@@ -548,6 +548,98 @@ fn the_loop_on_the_writer_behind_its_reserve() {
     assert!(ok && !out.contains("== reserve apply-note") && out.contains("whose file the folder does not hold"), "{err}\n{out}");
 }
 
+/// The file of the reserve of `like` written again with `f` done to it (a test's change, as a forger writes one).
+fn reserve_changed(like: &str, path: &str, f: impl FnOnce(&mut kpf_protocol::reserve::Reserve)) -> String {
+    use kpf_protocol::bilateral::BilateralObj;
+    use kpf_protocol::either::EitherObj;
+    let mut v = read(like);
+    let lib: [u8; 32] = from_hex(v["library"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let BilateralObj::Either(EitherObj::Reserve { mut r, seed }) = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a reserve") };
+    f(&mut r);
+    let o = BilateralObj::Either(EitherObj::Reserve { r, seed });
+    v["bilateral"] = json!(to_hex(&o.encode()));
+    v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib, &o.hash())));
+    v["state"] = json!(format!("{o:?}"));
+    std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    path.to_string()
+}
+
+/// Live run 55 (decision 125): A's loop (job keep) on P249-W, B's reserve of 55 KAS behind the written call. At the
+/// market's 15 the holder's gain, 50 KAS, is more than the reserve pays (its floors after the mark with it): no mark is
+/// stated, and over two rounds of one process the line is said once, a plain line, saying why and what stays kept for the
+/// holder. At 14 (a gain of 40 the reserve pays) the mark is stated. With no file of the reserve, a mark that must show it
+/// is refused by the tool: an ALARM said once over two rounds. On B's side, `--withdraw-surplus` says nothing of a
+/// writer behind its reserve.
+#[test]
+fn the_holder_states_no_mark_the_reserve_does_not_pay() {
+    let (mut w, pos, rb, _second) = writer_world("o3b-unpaid");
+    let (a, b) = (w.a.clone(), w.b.clone());
+    let market = w.market.clone();
+    let dir = folder(&w.h, "u0", &[&pos, &rb]);
+    let f = format!("{}={}", market, log(&w.h, "u15.jsonl", &[(31_000, "15")]));
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f, "--rounds", "2", "--loop", "1"]);
+    let line = "the holder's mark of";
+    assert!(ok && out.contains("== round 2") && out.matches(line).count() == 1 && !out.contains("== position withdraw"), "{err}\n{out}");
+    assert!(out.contains("would give it back (it holds 55 KAS; the mark asks") && out.contains("KAS short)") && out.contains("is kept for you whatever its owner does") && !out.lines().any(|l| l.contains("ALARM") && l.contains("mark")), "{out}");
+    let dir = folder(&w.h, "u1", &[&pos, &rb]);
+    let f = format!("{}={}", market, log(&w.h, "u14.jsonl", &[(31_000, "14")]));
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f]);
+    assert!(ok && out.contains("the holder's mark:") && out.contains("the reserve's file in the folder pays it") && out.contains("== position withdraw (the loop's, the holder's mark)"), "{err}\n{out}");
+    // B's loop, the reserve's owner, applies it with its reserve less 20 KAS since (as another counterparty's close paid
+    // whole leaves it): given back, and B told why, once.
+    let mark = made(&dir, "option statement").expect("the mark's file");
+    let mut v = read(&mark);
+    v["daa"] = json!(31_040);
+    let mark2 = w.h.p("mark-unpaid.json");
+    std::fs::write(&mark2, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let rb_again = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).find(|p| p.ends_with("-out2-either-reserve.json")).expect("the reserve written again");
+    let less = reserve_changed(&rb_again, &w.h.p("reserve-less.json"), |r| r.held -= 20 * KAS);
+    let mut v = read(&less);
+    v["amount"] = json!(v["amount"].as_i64().unwrap() - 20 * KAS);
+    v["daa"] = json!(31_040);
+    std::fs::write(&less, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "u1b", &[&mark2, &less]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 33_000, &["--jobs", "keep", "--key", &b]);
+    assert!(ok && out.contains("given back (the reserve does not pay it)") && out.contains("your reserve") && out.contains("does not pay the holder's mark of") && out.contains("KAS short") && out.contains("== statement apply (the holder's mark)"), "{err}\n{out}");
+    let dir = folder(&w.h, "u2", &[&pos]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f, "--rounds", "2", "--loop", "1"]);
+    assert!(ok && out.contains("== round 2") && out.matches("is not stated: the tool refuses it").count() == 1 && !out.contains("== position withdraw"), "{err}\n{out}");
+    let dir = folder(&w.h, "u3", &[&pos, &rb]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_030, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--withdraw-surplus"]);
+    assert!(ok && !out.contains("the writer's surplus") && !out.contains("== position withdraw"), "{err}\n{out}");
+}
+
+/// Decision 126 (4.3; decisions 98 and 104): B's reserve called (its file written so, as a note it could not pay leaves
+/// it). A's loop (job keep) states no mark (a mark is given back while the reserve is called) and closes the writer's side
+/// before the day by the called mark, the funder stating it and the reserve shown; B's loop finds nothing wrong in it.
+#[test]
+fn the_holder_closes_the_writer_behind_a_called_reserve() {
+    let (mut w, pos, rb, _second) = writer_world("o3b-called");
+    let (a, b) = (w.a.clone(), w.b.clone());
+    let market = w.market.clone();
+    let called = reserve_changed(&rb, &w.h.p("reserve-called.json"), |r| r.called = 31_000);
+    let dir = folder(&w.h, "c0", &[&pos, &called]);
+    let f = format!("{}={}", market, log(&w.h, "c12.jsonl", &[(31_000, "12")]));
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f]);
+    assert!(ok && out.contains("is called: the writer's side of") && out.contains("by the called mark") && out.contains("== position close (the loop's, the writer's side behind a called reserve)") && !out.contains("the holder's mark:"), "{err}\n{out}");
+    let close = made(&dir, "option statement").expect("the close's file");
+    let OptionObj::Statement { st, said, .. } = option_of(&close) else { panic!("a statement") };
+    assert_eq!(st.kind, KIND_CLOSE);
+    let tk = PosWithdraw::read(&said).unwrap();
+    assert_eq!((tk.side, tk.skip), (2, os::CALLED + 1), "the writer's side, the called mark said");
+    let mut v = read(&close);
+    v["daa"] = json!(31_040);
+    let close2 = w.h.p("close-called.json");
+    std::fs::write(&close2, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let dir = folder(&w.h, "c1", &[&close2]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_060, &["--jobs", "watch,keep", "--key", &b, "--feed-log", &f]);
+    assert!(ok && !out.contains("WRONG") && !out.contains("dispute:") && out.contains("1 option object(s) of the watched keys") && out.contains("no alarm"), "{err}\n{out}");
+    // Past its period A's loop applies it: the option position ends, the note to the called reserve's file written.
+    let dir = folder(&w.h, "c2", &[&close2]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, 32_600, &["--jobs", "keep"]);
+    assert!(ok && out.contains("apply:") && out.contains("in a note to the writer's reserve") && out.contains("== statement apply") && made(&dir, "written-note").is_some(), "{err}\n{out}");
+}
+
 /// The volatility log of a market as `tools/feed/volatility.py --sample 300` writes it: one window ending at `tick`,
 /// `sigma` a year.
 fn vol(h: &H, name: &str, tick: i64, sigma: f64) -> String {

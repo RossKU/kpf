@@ -1964,7 +1964,9 @@ pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             }
         }
         let want_line = holds;
-        let want_surplus = writes && w.a.has("withdraw-surplus");
+        // (Step O3b: the writer behind its reserve takes nothing out of the position, decision 98: its reserve's owner
+        // withdraws from the reserve. Not looked at, so that no round says it again.)
+        let want_surplus = writes && !p.writer_behind() && w.a.has("withdraw-surplus");
         if !want_line && !want_surplus {
             continue;
         }
@@ -2036,6 +2038,16 @@ pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
 /// reading moved against it: a mark of no amount, the reserve shown where the folder keeps its file (its statement asks
 /// it there where the gain is above the bond's other parts). Sent and not waited for; applied with the reserve after its
 /// dispute period (`apply_mark_written`).
+///
+/// Decision 125 (live run 55: 84 marks stated in 90 minutes, 75 given back, each a statement and an apply paid): a mark
+/// is stated only where the writer's reserve, as the folder's file of it stands at the node, pays it
+/// (`option_behind::mark_written_applied`, the apply's own test, run on the statement before it is sent). Where it
+/// would give it back, nothing is sent and the loop says so once, a plain line, again only where the position or the
+/// reserve changed; each round tests it again at the newest reading, so a deposit into the reserve, its other rows
+/// leaving or a price at which the mark is smaller states it. With no file of the reserve the loop cannot test it: a
+/// mark stated so and given back (the position back at the leg's entry it was stated from) is not stated again until
+/// its gain is half the option's floor above the one given back, or the folder holds the reserve's file. Decision 126:
+/// where that reserve is called, the writer's side is closed instead (`called_close`).
 #[allow(clippy::too_many_arguments)]
 fn mark_written_duty(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, first: &Leg, held: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
     let (t0, px) = match reading_for(w, p, first, SIDE_A, now) {
@@ -2047,29 +2059,130 @@ fn mark_written_duty(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             return;
         }
     };
+    let shown = writer_reserve(w, node, &p.sid_b);
+    if let Some(sh) = shown.as_ref().filter(|(r, _)| r.s.called != 0) {
+        return called_close(w, node, state, pool, en, p, held, t0, px, sh, alarms, unfinished);
+    }
     let gain = p.trace(&[px], t0, 0, (0, 0), None).first().map(|r| r.gain).unwrap_or(0);
     let floor = kpf_protocol::option_behind::written_floor_out(&p.x.t, first, first.entry).unwrap_or(i64::MAX);
     if gain < (floor / 2).max(kpf_protocol::either::SETTLE_LEAST) {
         return;
     }
-    let shown = writer_reserve(w, node, &p.sid_b);
+    let pid = position_id(&p.x);
+    // (Said once: a line of `what`, again only where `what` changed.)
+    let held_once = |what: String| -> bool {
+        let mut m = w.rt.marks_held.borrow_mut();
+        if m.get(&pid) == Some(&what) {
+            return false;
+        }
+        m.insert(pid.clone(), what);
+        true
+    };
     let s = match kpf_protocol::option_behind::mark_by(p, 0, px, t0, held, shown.as_ref().map(|(r, _)| r.s.held)) {
         Ok(s) => s,
         Err(x) => {
-            alarms.push(format!("the holder's mark of {} is not stated: the tool refuses it ({x}); the writer's reserve's file in the folder lets it show the reserve", en.path));
+            if held_once(format!("refused:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index)) {
+                alarms.push(format!("the holder's mark of {} is not stated: the tool refuses it ({x}); the writer's reserve's file in the folder lets it show the reserve. Said once; again where the position changes", en.path));
+            }
             return;
         }
     };
     if s.st.bond > w.bond_max.get() {
-        alarms.push(format!("the holder's mark of {} is not stated: its bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128)));
+        if held_once(format!("bond:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index)) {
+            alarms.push(format!("the holder's mark of {} is not stated: its bond is {} KAS, above --bond-max. Said once; again where the position changes", en.path, fmt_kas(s.st.bond as i128)));
+        }
         return;
     }
-    println!("the holder's mark: {} gains {} KAS at {} KAS (grid time {t0}), half the option's floor of {} KAS in the writer's reserve or more: marked out of the reserve, the leg entered again there (docs/DESIGN-OPTIONS.md 4.3)", en.path, fmt_kas(gain as i128), fmt_kas(px as i128), fmt_kas(floor as i128));
     let key = p.x.a_key;
     let on = p.bound_by(KIND_WITHDRAW, SIDE_A, t0, &key);
+    let kept = |r: &kpf_protocol::reserve::Reserve| format!("Meanwhile the option's floor in that reserve, {} KAS, is kept for you whatever its owner does and paid at once at your close at the day; beyond it your close is paid as far as the reserve pays then (whole, or a claim sharing with its other claims), and its owner's withdrawal keeps what the option can still owe from its entry of {} KAS (docs/DESIGN-OPTIONS.md decisions 94, 102 and 125)", fmt_kas(kpf_protocol::option_behind::written_floor_out(&r.t, first, first.entry).unwrap_or(0) as i128), fmt_kas(first.entry as i128));
+    match shown.as_ref() {
+        Some((r, _)) => match kpf_protocol::option_behind::mark_written_applied(&on, &s.tk, &s.st, &r.s) {
+            Ok(ma) if ma.whole => {}
+            Ok(_) => {
+                if held_once(format!("{}:{}:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index, r.op.transaction_id, r.op.index)) {
+                    println!("the holder's mark of {} is not stated: at {} KAS (grid time {t0}) it gains {} KAS, half the option's floor of {} KAS or more, and the writer's reserve {} would give it back ({}). Stated when the reserve pays it (a deposit into it, its other rows leaving, or a price at which the mark is smaller), tested each round; said again where the reserve or the position changes. {}", en.path, fmt_kas(px as i128), fmt_kas(gain as i128), fmt_kas(floor as i128), &to_hex(&p.sid_b)[..16], unpaid_why(&r.s, first, &s.tk), kept(&r.s));
+                }
+                return;
+            }
+            Err(x) => {
+                if held_once(format!("apply:{}:{}:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index, r.op.transaction_id, r.op.index)) {
+                    alarms.push(format!("the holder's mark of {} is not stated: the writer's reserve's file in the folder does not take it ({x}). Said once; again where the reserve or the position changes", en.path));
+                }
+                return;
+            }
+        },
+        None => {
+            let back = w.rt.marks_blind.borrow().get(&pid).copied();
+            if let Some((e, g)) = back.filter(|(e, g)| *e == first.entry && gain < g.saturating_add(floor / 2)) {
+                if held_once(format!("blind:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index)) {
+                    println!("the holder's mark of {} is not stated: its last, at a gain of {} KAS from the leg's entry of {} KAS, was given back, and the folder holds no file of the writer's reserve {} to tell whether it pays the next. Stated again at a gain of {} KAS (half the option's floor above that) or once the folder holds the reserve's file; said again where the position changes. The option's floor in that reserve is kept for you whatever its owner does and paid at once at your close at the day (docs/DESIGN-OPTIONS.md decision 125)", en.path, fmt_kas(g as i128), fmt_kas(e as i128), &to_hex(&p.sid_b)[..16], fmt_kas(g.saturating_add(floor / 2) as i128));
+                }
+                return;
+            }
+            w.rt.marks_blind.borrow_mut().insert(pid.clone(), (first.entry, gain));
+        }
+    }
+    w.rt.marks_held.borrow_mut().remove(&pid);
+    println!("the holder's mark: {} gains {} KAS at {} KAS (grid time {t0}), half the option's floor of {} KAS in the writer's reserve or more: marked out of the reserve, the leg entered again there (docs/DESIGN-OPTIONS.md 4.3{})", en.path, fmt_kas(gain as i128), fmt_kas(px as i128), fmt_kas(floor as i128), if shown.is_some() { "; the reserve's file in the folder pays it" } else { "; no file of the reserve in the folder to test it" });
     if let Err(x) = stated_shown(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position withdraw (the loop's, the holder's mark)", shown.as_ref()) {
         alarms.push(format!("the holder's mark of {} was not sent: {x}", en.path));
         unfinished.push(format!("the holder's mark of {}", en.path));
+    }
+}
+
+/// Why the writer's reserve `r` gives back the holder's mark `tk` of the option `l` (decision 125), in the apply's terms
+/// (`option_behind::mark_written_applied`, decision 101): what it holds against the gain, what it owes and its floors
+/// after the mark; or, where it holds those, the test of its other rows (docs/DESIGN-MARK-LIVE.md 4.3, R2).
+fn unpaid_why(r: &kpf_protocol::reserve::Reserve, l: &Leg, tk: &PosWithdraw) -> String {
+    use kpf_protocol::option_behind::{written_floor_in, written_floor_out};
+    if r.called != 0 {
+        return "it is called: a mark is given back while it is".into();
+    }
+    let row = tk.rows.first().copied().unwrap_or(kpf_protocol::thin::Row::ZERO);
+    let (Some(out), Some(inn)) = (written_floor_out(&r.t, l, l.entry), written_floor_in(&r.t, l, row.a)) else { return "its numbers are beyond what is counted".into() };
+    let fl = (r.floors() - out).max(0) + inn;
+    let free = r.held - row.gain - r.owed - fl;
+    if free < 0 {
+        return format!("it holds {} KAS; the mark asks {} KAS, its claims {} KAS and its floors after the mark {} KAS: {} KAS short", fmt_kas(r.held as i128), fmt_kas(row.gain as i128), fmt_kas(r.owed as i128), fmt_kas(fl as i128), fmt_kas(-free as i128));
+    }
+    format!("after the mark it would hold {} KAS free, less than the same move kept free for its other rows asks: a reserve pays a mark only where it still holds that, one market's move taken for each of its rows (docs/DESIGN-MARK-LIVE.md 4.3)", fmt_kas(free as i128))
+}
+
+/// Decision 126 (docs/DESIGN-OPTIONS.md 4.3; decisions 98 and 104): the holder's loop (job keep), where the writer's
+/// reserve its folder keeps is called, closes the writer's side before the day by the called mark, the funder stating
+/// it and the reserve shown, as `position close --called --side b --reserve R.json` and as the futures loop closes a
+/// called reserve's positions (`bwatch_either`'s call duties): its note asks the reserve the option's worth exercised,
+/// whose floor is paid at once and the rest a claim sharing with the reserve's other claims; its worth beyond that is
+/// lost to the holder (N48). A mark is given back while the reserve is called, so none is stated.
+#[allow(clippy::too_many_arguments)]
+fn called_close(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, held: i64, t0: i64, px: i64, sh: &(OLive<kpf_protocol::reserve::Reserve>, [u8; 32]), alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
+    // (Said once a state of the position and of the reserve, as decision 125's lines.)
+    let once = || {
+        let what = format!("called:{}:{}:{}:{}", en.l.f.op.transaction_id, en.l.f.op.index, sh.0.op.transaction_id, sh.0.op.index);
+        let mut m = w.rt.marks_held.borrow_mut();
+        m.insert(position_id(&p.x), what.clone()) != Some(what)
+    };
+    let s = match kpf_protocol::option_behind::close_by(p, SIDE_B, px, t0, held, w.funder, Some(&sh.0.s)) {
+        Ok(s) => s,
+        Err(x) => {
+            if once() {
+                alarms.push(format!("the writer's reserve {} of {} is called and its side is not closed: the tool refuses it ({x}). Said once; again where the position or the reserve changes", &to_hex(&p.sid_b)[..16], en.path));
+            }
+            return;
+        }
+    };
+    if s.st.bond > w.bond_max.get() {
+        if once() {
+            alarms.push(format!("the writer's reserve {} of {} is called and its side is not closed: its bond is {} KAS, above --bond-max. Said once; again where the position or the reserve changes", &to_hex(&p.sid_b)[..16], en.path, fmt_kas(s.st.bond as i128)));
+        }
+        return;
+    }
+    let asked = s.tk.rows.first().map(|r| r.gain.max(0)).unwrap_or(0);
+    println!("the writer's reserve {} is called: the writer's side of {} closed before the day by the called mark at {} KAS (grid time {t0}), the funder stating it, the reserve shown: its note asks the reserve {} KAS for the holder, the option's floor paid at once and the rest a claim sharing with its other claims; the option's worth beyond its worth exercised is lost (docs/DESIGN-OPTIONS.md 4.3, N48; decision 126)", &to_hex(&p.sid_b)[..16], en.path, fmt_kas(px as i128), fmt_kas(asked as i128));
+    if let Err(x) = stated_shown(w, node, state, pool, en, p, &s, p.clone(), t0 + p.x.t.late_daa, "position close (the loop's, the writer's side behind a called reserve)", Some(sh)) {
+        alarms.push(format!("the close of the writer's side of {} behind its called reserve was not sent: {x}", en.path));
+        unfinished.push(format!("the close of the writer's side of {}", en.path));
     }
 }
 
@@ -2090,6 +2203,12 @@ fn apply_mark_written(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEn
         kpf_protocol::option_behind::given_back(on, &st.stater_key, st.t0)
     };
     println!("apply: {} stood its dispute period: the holder's mark {} with the writer's reserve", en.path, if ma.whole { "applied" } else { "given back (the reserve does not pay it)" });
+    // (Decision 125: the reserve's owner told why, once a mark, where its loop gives it back.)
+    if !ma.whole && w.me.contains(&r.s.owner) {
+        if let Some(l) = on.legs.first() {
+            println!("your reserve {} does not pay the holder's mark of {} ({}): the holder's loop states no other while that holds; a deposit into the reserve (`reserve deposit`) lets it be paid. Until then what the holder gains beyond the option's floor is asked of the reserve at its close at the day", &to_hex(&on.sid_b)[..16], en.path, unpaid_why(&r.s, l, tk));
+        }
+    }
     send(w, node, "statement apply (the holder's mark)", b, None, &lib, &[OMade::Obj(0, OptionObj::Position(after)), OMade::Script(1, "KpfBiApplyWithdrawOptionBehind"), OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: ma.reserve, seed }, None)]).map(|_| ())
 }
 /// Decision 38: `amount` added to side `mine`'s margin of the option position of `en` (`option_build::option_deposit`,

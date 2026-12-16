@@ -2210,7 +2210,8 @@ reserve is paid its floor of 5.25 at once and 4.75 is a claim.
     (given back where the reserve does not pay; with no file of it, said: anyone gives it back a grid step later); its
     close at the day shows the reserve where the folder keeps it; the close's apply writes the note's file; its bound of a
     price point's bond counts the ask of the writer's reserve at what its file holds (decision 99). Neither side's loop
-    liquidates on this form.
+    liquidates on this form. (After live run 55 the mark is stated only where the reserve pays it, and a called
+    reserve's writer's side is closed: decisions 125 and 126.)
 106. **Not built: the taker that values a writer's order** (4.3's last point; 8.1, 6: the tool's `buy` and the loop's
     taker reading O0's realized volatility, taking a writer's order behind a reserve only below its value by a margin).
     The exposure rule stands as for futures: the order rests a minute in the clear and is firm a minute after, and its
@@ -2557,3 +2558,98 @@ moves the two to `spent/`. Then start the loops again: the mark stood long ago, 
 the writer's reserve (or anyone gives it back a grid step after its first time). `kpf registry sync --dir
 run/w3/o3c-reg --lib ... --registry ... --node URL --catch-up` reads on in pieces, run again until it says it is at the
 present.
+
+## As built, after the marks the reserve does not pay (17 December 2026)
+
+Built from `4623fbc` by one builder of the tool; nothing run on a node. Live run 55, on the node: an O3b position (B
+writes a call at K 42, 10 units, behind its reserve, which backs other rows too; A holds in the position). With the
+market near 43.9 to 44.0, A's loop (job keep) stated the holder's mark ("gains 9.93 KAS ..., half the option's floor of
+10.625 KAS ... or more") every few minutes; after each dispute period its apply found the mark "given back (the reserve
+does not pay it)", 1.2 KAS of bond back; and the next grid time it stated the same mark again: 84 marks and 75
+give-backs in about 90 minutes, 153 transactions, each paid. **No script, no library and no pinned artifact changed**:
+the library stays of 86 names at 9 KAS a copy; nothing of `kpf-protocol` changed.
+
+**What the design says happens when the writer's reserve does not pay the holder's mark.** A mark is paid only from
+the reserve's free coins, and only where, after it and with every floor kept (the option's at its new entry), the
+reserve still holds free the same move for every other row it keeps (decision 101; `docs/DESIGN-MARK-LIVE.md` 0, 4, and
+the founder's answers 2 and 3 there: R2, every other row on either side). Otherwise nothing moves: the position is
+given back as it was, the stater's bond back. **A mark never takes a floor, never writes a claim and never calls a
+reserve.** What protects the holder then is what the reserve keeps for it whatever its owner does (`TOLD_FLOOR`, "KEPT
+FOR YOU WHATEVER THE RESERVE'S OWNER DOES"): the option's floor F (the maintenance, 5 % at the least, of (e + x) n of a
+call: decisions 94 and 95), paid at once at the leg's end, called or not (decision 102); beyond it, the close's note is
+paid whole where the reserve passes its test, else the rest is a claim and the reserve called, every claim paid its
+floor and then the same multiple of its floor. The owner's withdrawal keeps what the written option can still owe from
+its counted entry, (limit - e) n of a call (decision 94), so the gain stays in the reserve; what is not sure is its
+share beside the reserve's other rows'. On futures, a side whose mark is given back may close at the next grid time
+(DESIGN-MARK-LIVE 0, 4); an option is not closed before its day (S3, 2.7), so the holder's close comes at the day. The
+one exception the design writes is a called reserve: anyone closes the writer's side before the day by the called
+mark, the reserve shown (4.3; decisions 98 and 104; N48: the worth beyond the worth exercised is lost to the holder),
+as every loop closes a called reserve's positions on futures. No liquidation or step of either side is built on this
+form (decisions 98, 100 and 105), and no rule lets the holder call the reserve: a reserve is called by a note it cannot
+pay. A partial mark (a mark at a price nearer the entry than the grid's) is no statement the scripts take: its price is
+the grid reading's, disputed otherwise.
+
+So the design leaves nothing to state while the reserve does not pay: the loop's churn was the loop's alone (decision
+105 marked at the trigger without asking whether the reserve pays). Decided:
+
+125. **The holder's loop states only a mark the writer's reserve pays.** Before stating, the loop runs the apply's own
+    test (`option_behind::mark_written_applied`, decision 101) on the statement it would send and the writer's reserve
+    as its folder's file of it stands (`writer_reserve`: with a node, its output unspent there). Where it would be given
+    back, nothing is sent; the loop says so once, a plain line (why: what the reserve holds against the gain, its
+    claims and its floors after the mark, or the test of its other rows; and what stays kept for the holder: the
+    option's floor, paid at once at the close at the day, the rest as far as the reserve then pays, and the owner's
+    withdrawal keeping what the option can still owe), and again only where the position's or the reserve's output
+    changed. Each round the test runs again at the newest reading, on the loop's machine and for no fee, so a deposit
+    into the reserve, its other rows leaving or a price at which the mark is smaller states it. With no file of the
+    reserve the loop cannot test it: a mark that must show the reserve (its gain above the bond's other parts and the
+    position's coins) is refused by the tool, an ALARM said once; one that need not is stated, and where the position
+    comes back at the leg's entry it was stated from (given back), no mark is stated again until its gain is half the
+    option's floor above the one given back, or the folder holds the reserve's file. The memory of what was said and
+    stated is the loop's process's (a loop started again says it once more). Why this and not another way: it is the
+    founder's answer for marks (nothing happens; a mark never calls), it changes no script, and a mark the loop can
+    tell will be given back buys the holder nothing and costs it two fees.
+126. **Where the writer's reserve is called, the holder's loop closes the writer's side before the day** (job keep):
+    by the called mark, the funder stating it, the reserve shown, as `position close --called --side b --reserve R.json`
+    and as the futures loop closes a called reserve's positions; its note asks the reserve the option's worth
+    exercised, its floor paid at once and the rest a claim sharing with the reserve's other claims (N48 told). A mark
+    is given back while a reserve is called, so none is stated then. The close's apply (any loop) writes the note's file
+    (`written-note`), applied to the reserve as any written note (decision 112, or `reserve apply-note`).
+127. **The writer's side.** The writer behind its reserve takes nothing out of the position (decision 98), so its loop
+    no longer looks at a "surplus" of it with `--withdraw-surplus` (a reading short of its room said that every round).
+    B's loop states nothing on such a position before the day; it applies a holder's mark that stood (after its drawn
+    time; the holder's own loop at once), and where its own reserve gives it back, says once a mark why ("your reserve
+    ... does not pay the holder's mark ...": a deposit lets it be paid). The other refusals of the holder's mark and of
+    the called close (the tool's, `--bond-max`) are said once a state of the position and the reserve, not each round.
+
+| Finding | What was so | Now | Where |
+|---|---|---|---|
+| A mark stated again and again, given back each time | The trigger (decision 105) looked at the gain alone; the apply's test ran only at the apply | The apply's test before the statement; a plain line once; stated when it passes (decision 125) | `bwatch_option.rs` (`mark_written_duty`, `unpaid_why`), `bwatch.rs` (`Runtime::marks_held`, `marks_blind`) |
+| A called writer's reserve and the holder's loop | Nothing: the mark given back while called, the called close by hand only | The writer's side closed by the called mark (decision 126) | `bwatch_option.rs` (`called_close`) |
+| The writer behind with `--withdraw-surplus` | Looked at every round, said where the reading was short | Not looked at (decision 127) | `bwatch_option.rs` (`keeps`) |
+| The reserve's owner, its reserve short | "given back (the reserve does not pay it)" alone | And why, and that a deposit lets it be paid (decision 127) | `bwatch_option.rs` (`apply_mark_written`) |
+
+**Tests** (`options_loop_cli.rs`, P249-W: B's reserve of 55 KAS behind 10 calls at K 10):
+`the_holder_states_no_mark_the_reserve_does_not_pay` (at 15 the gain, 50 KAS, is more than the reserve pays after its
+floors: two rounds of one process, no statement, the line once, saying "55 KAS ... short" and what is kept; at 14, a
+gain of 40 it pays, the mark stated; B's loop applies that mark with its reserve 20 KAS lower: given back, B told why;
+with no file of the reserve the tool's refusal said once over two rounds; B's loop with `--withdraw-surplus` says
+nothing of the writer behind) and `the_holder_closes_the_writer_behind_a_called_reserve` (the reserve's file written
+called: A's loop states no mark and closes B's side by the called mark, its statement the writer's side with the called
+mark said; B's loop finds nothing wrong in it; past its period A's loop applies it, the written note's file made).
+
+**Totals** (debug builds): `cargo test -p kpf-cli --no-fail-fast`, 427 passed and none failed (425 and the two new); the protocol's tests are not run (nothing of `kpf-protocol` changed); `tools/check-words.py` 0; `tools/check-sil-comments.py` 0 errors (no script changed).
+
+**Not verified**: anything on a node; the blind path of decision 125 (a mark stated with no file of the reserve and given
+back by another loop) in a test (one process cannot see the position come back between its rounds offline); a called
+close's note applied to a called reserve and its claim's share paid by the holder's loop (the futures call duties pay
+claims of a called reserve's futures legs; an option's claim is the payer's as decision 102 writes it, not run here).
+
+**For the node** (run by the founder's operator; folder `run/w3/o1/c`, market `run/w3/o1/m-o3b.json`, library
+`run/w3/lib10.env`): stop A's loop of folder c, build this commit's release, start A's loop again as before (job keep,
+A's key, the writer's reserve's file in the folder). Where the reserve still does not pay at the market's price, the
+loop prints once "the holder's mark of ... is not stated: ... the writer's reserve ... would give it back (...)" and
+sends no `position withdraw (the loop's, the holder's mark)` and no `statement apply (the holder's mark)` in the rounds
+after; `kpf show --object RB.json --node URL` of B's reserve file shows what it holds and its floors. Then `reserve deposit` into B's
+reserve enough to pay the mark (the line's "KAS short", or more where it names the other rows' test): within a round or
+two of the deposit landing, the loop states the mark ("the reserve's file in the folder pays it") and applies it after
+its period ("applied with the writer's reserve").

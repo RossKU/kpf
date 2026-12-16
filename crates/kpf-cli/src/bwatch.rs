@@ -410,6 +410,13 @@ struct Runtime {
     /// said (live run 54, its first finding): by the order's hash, its reserve's output and what was left of the
     /// budget; said again only where one of these changed, a plain line and not an alarm.
     takes_told: RefCell<HashMap<String, String>>,
+    /// The holder's marks out of a writer's reserve not stated, as said (live run 55, decision 125): by the position's
+    /// id, what the line was said of (the position's and the reserve's outputs, or why); said again only where it changed.
+    marks_held: RefCell<HashMap<String, String>>,
+    /// The holder's marks stated with no file of the writer's reserve (decision 125): by the position's id, the leg's
+    /// entry and the gain it was stated at. Where the position comes back at that entry (the mark given back), no mark
+    /// is stated again until the gain is half the option's floor above it, or the folder holds the reserve's file.
+    marks_blind: RefCell<HashMap<String, (i64, i64)>>,
 }
 
 impl Watch {
