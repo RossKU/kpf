@@ -32,3 +32,15 @@ any order a taker would take, and the two commands of a buy by hand (the order, 
    doubling pause ("the writer's reserve's file is not in the folder"). Moved to `spent/` by hand; given to the agent.
 4. Once (of two runs) one test of the command line failed in the debug build and passed on the rerun.
 5. Every size is live run 54's or the agent's dry run (the deposit 1,716 and 4,816 there).
+
+## After the fixes of the lost statement (`7fb7820`, decisions 120 to 124)
+
+The release build of `7fb7820`. The loops of folder c stopped; the lost statement read in by hand:
+
+| What ran | The end |
+|---|---|
+| `registry read-tx --txid ID --store run/w3/o3c-reg/cursor.json` | refused: the registry's store does not hold the transaction (its cursor's blocks were not walked) |
+| `registry read-tx --txid ID --block HASH --daa 651168782`, the block from the public testnet-10 explorer | **"it spends 2 object(s)"**: the position and the writer's reserve from `gone/` to `spent/`, the statement and the reserve it shows written at DAA 651,168,782 |
+| The loops again | the holder's loop, the statement past its dispute period, **gave the mark back with the writer's reserve** (the reserve does not pay it); the position followed again, its next mark stated |
+
+A loop's sends now leave `DIR/sending/TXID.json` before the node is asked; none was left by these loops.
