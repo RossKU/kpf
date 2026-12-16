@@ -1357,6 +1357,10 @@ impl OptionBilateral {
     /// What the other side's tool states on `side` below its line at the prices `a` of `t0`: a step where one restores,
     /// else the whole liquidation. `Ok(None)` where the side is not below its line.
     pub fn liq_or_step(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<Option<Stated>> {
+        // (Step O3b: with the writer behind its reserve no side is liquidated in the position.)
+        if self.writer_behind() {
+            return Ok(None);
+        }
         // (Of several legs, the step of the leg whose least cut is worth least: its fee and what leaves are least.
         // Decision 61 of docs/DESIGN-OPTIONS.md.)
         let steps: Vec<Stated> = (1..=self.legs.len() as i64).filter_map(|k| self.step(side, k, a, t0, held).ok()).collect();

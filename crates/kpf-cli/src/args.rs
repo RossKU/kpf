@@ -40,7 +40,7 @@ const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "
 
 /// Switches of one command alone, where the same name takes a value in others (`book --now DAA`): `position exit --now`
 /// (docs/DESIGN-EXIT-ONE.md 2.8: the user's own close, the default way out).
-const COMMAND_SWITCHES: &[(&str, &str)] = &[("position exit", "now")];
+const COMMAND_SWITCHES: &[(&str, &str)] = &[("position exit", "now"), ("position close", "called")];
 
 /// Options whose value may be left out, read as empty where the next word is another option or none follows:
 /// `--next-grid` (a feed's log of a futures or token position; none of an option position, whose statement's time is

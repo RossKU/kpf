@@ -1516,7 +1516,7 @@ fn bilateral_library() {
     // (Without the 171 family since 8 December 2026: 59, 124 before. docs/DESIGN-RESERVE-SOUND.md, "As built, the live
     // library without the 171 family". 55 since one book a market (60 before it): docs/DESIGN-ONE-BOOK.md. 56 since build
     // LEGS, the apply of a mark of several legs: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS". 57 with the sort's out, S1, on the review line; 61 with token collateral, T1; 64 with T2.)
-    assert_eq!(bilateral_lib_names().len(), 83, "67, the seven of options (O1), the four of O2, the four of O3a and the sort's out (S1, of the review line joined)");
+    assert_eq!(bilateral_lib_names().len(), 86, "67, the seven of options (O1), the four of O2, the four of O3a, the three of O3b and the sort's out (S1, of the review line joined)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)

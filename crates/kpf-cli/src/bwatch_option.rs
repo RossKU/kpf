@@ -127,11 +127,18 @@ pub(super) fn markets(w: &Watch) -> Vec<[u8; 32]> {
 }
 
 /// The bond a lie on each watched option position could carry (`bwatch::bonds_of`): either side's, twice the greatest of
-/// the base, the lesser margin and the ask at the bond rate (2.4, 5).
+/// the base, the lesser margin and the ask at the bond rate (2.4, 5). With the writer behind its reserve (step O3b),
+/// the holder's statement stakes what its note asks of that reserve too, no more than the reserve holds: at what its file
+/// in the folder holds, else the position's coins (decision 99).
 pub(super) fn bonds(w: &Watch) -> Vec<(String, i64)> {
     folder(w).0.iter().filter(|en| watched(w, &en.l.obj)).map(|en| {
         let p = position_of(&en.l.obj);
-        (en.path.clone(), p.bond_of(SIDE_A).max(p.bond_of(SIDE_B)))
+        let mut b = p.bond_of(SIDE_A).max(p.bond_of(SIDE_B));
+        if p.writer_behind() {
+            let rh = writer_reserve(w, &mut None, &p.sid_b).map(|(r, _)| r.s.held).unwrap_or(en.l.f.amount as i64);
+            b = b.max(kpf_protocol::option_behind::bond_written(p, SIDE_A, &[0; 32], rh, rh, Some(rh)).unwrap_or(0));
+        }
+        (en.path.clone(), b)
     }).collect()
 }
 
@@ -1169,6 +1176,9 @@ fn left_by(on: &OptionBilateral, st: &Statement, said: &[u8], tk: &PosWithdraw) 
 #[allow(clippy::too_many_arguments)]
 fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, st: &Statement, said: &[u8], landed: u64) -> R<()> {
     let tk = PosWithdraw::read(said).ok_or("the statement's words are not a statement's")?;
+    if on.writer_behind() && st.kind == KIND_WITHDRAW {
+        return apply_mark_written(w, node, pool, en, on, st, &tk, landed);
+    }
     let coin = coin_of(w, pool)?;
     let lib = en.l.lib;
     let s = script(w, &lib, "KpfStmtApply", node)?;
@@ -1180,11 +1190,21 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &Opt
         println!("apply: {} stood its dispute period ({whose}): the option position goes on, A {} KAS, B {} KAS", en.path, fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
         made.insert(0, OMade::Obj(0, OptionObj::Position(after)));
     } else {
-        let pays: Vec<String> = st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the holder's reserve", fmt_kas(o.value as i128)) }).collect();
+        let whose = if on.writer_behind() { "writer's" } else { "holder's" };
+        let pays: Vec<String> = st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the {whose} reserve", fmt_kas(o.value as i128)) }).collect();
         println!("apply: {} stood its dispute period ({whose}): the option position ends: {}", en.path, pays.join(", "));
         // (Step O3a: the note of no legs an end writes to the holder's reserve, its file of the 249 form's family, which
         // the reserve's loop applies as it applies any note of its reserve: `reserve apply-note` by hand.)
-        if on.behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+        if on.writer_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+            // (Step O3b: the note of the writer's reserve, its file keeping the leg, which the reserve's owner applies:
+            // `reserve apply-note`, KpfResApplyLeftOptionBilateral.)
+            if let Some((_, _, asked)) = os::risk_head(on, st.kind, st.t0, said).and_then(|hd| os::close_end(on, st.kind, &tk, &st.stater_key, st.held, &hd)) {
+                let n = ob::written_note_of(on, asked);
+                if let Some(at) = b.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&lib, &n.hash())) {
+                    made.push(OMade::WrittenNote(at, n, on.legs[0]));
+                }
+            }
+        } else if on.holder_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
             let n = ob::holder_note_of(on);
             if let Some(at) = b.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&lib, &n.hash())) {
                 made.push(OMade::Either(at, kpf_protocol::either::EitherObj::Note { n, legs: vec![], fees: vec![] }, None));
@@ -1572,14 +1592,41 @@ fn liquidate(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
 /// by `deadline`, sent and kept (`kept_statement`).
 #[allow(clippy::too_many_arguments)]
 fn stated(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, s: &os::Stated, on: OptionBilateral, deadline: i64, title: &str) -> R<()> {
+    stated_shown(w, node, state, pool, en, p, s, on, deadline, title, None)
+}
+
+/// `stated` showing the writer's reserve (step O3b) where given: its file written again with the statement.
+#[allow(clippy::too_many_arguments)]
+fn stated_shown(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, s: &os::Stated, on: OptionBilateral, deadline: i64, title: &str, shown: Option<&(OLive<kpf_protocol::reserve::Reserve>, [u8; 32])>) -> R<()> {
     let lib = en.l.lib;
     let coin = coin_for(w, pool, s.st.bond.saturating_add(DISPUTE_FEES))?;
     let name = crate::option_cmds::state_name(p);
     let script = script(w, &lib, name, node)?;
-    let b = ob::option_stated(&lib, &olive(&en.l, p.clone()), &script, s, payer(w, &coin)).map_err(e)?;
-    let sg = send(w, node, title, b, Some(Bound::Land(deadline)), &lib, &[OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, name)])?;
+    let b = ob::option_state_shown(&lib, &olive(&en.l, p.clone()), &script, &s.st, &s.tk.said(), shown.map(|(r, _)| r), payer(w, &coin)).map_err(e)?;
+    let mut made = vec![OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, name)];
+    if let Some((r, seed)) = shown {
+        made.push(OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: r.s, seed: *seed }, None));
+    }
+    let sg = send(w, node, title, b, Some(Bound::Land(deadline)), &lib, &made)?;
     kept_statement(w, node, state, &sg, &lib, &s.st, en, &coin, deadline);
     Ok(())
+}
+
+/// The writer's reserve `sid` of a position of the cell b (step O3b) as the loop's folder keeps it: the first file of a
+/// reserve of that id that loads (its output unspent where a node is read). `None`: none in the folder.
+fn writer_reserve(w: &Watch, node: &mut N, sid: &[u8; 32]) -> Option<(OLive<kpf_protocol::reserve::Reserve>, [u8; 32])> {
+    let rd = std::fs::read_dir(&w.dir).ok()?;
+    let want = to_hex(sid);
+    for f in rd.flatten().map(|x| x.path()).filter(|x| x.extension().and_then(|e| e.to_str()) == Some("json")) {
+        let Ok(v) = crate::files::read_json(&f.display().to_string()) else { continue };
+        if v.get("either").and_then(Value::as_str) != Some("reserve") || v.get("sid").and_then(Value::as_str) != Some(want.as_str()) {
+            continue;
+        }
+        if let Ok((g, r, seed)) = crate::either_cmds::reserve_at(&f.display().to_string(), node, w.net) {
+            return Some((OLive { daa: g.f.daa.unwrap_or(0), ..g.live(r) }, seed));
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------- the close at the day (5)
@@ -1643,7 +1690,11 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             retry.push((t0 + g + 1) as u64);
             continue;
         }
-        let s = match p.close(mine, &prices, t0, en.l.f.amount as i64) {
+        // (Step O3b: the close of a position whose writer is behind its reserve shows that reserve where the folder
+        // keeps its file: its note asks it the holder's gain, which the bond counts as far as it holds.)
+        let shown = if p.writer_behind() { writer_reserve(w, node, &p.sid_b) } else { None };
+        let closed = if p.writer_behind() { p.key_of(mine).ok_or_else(|| kpf_protocol::Error::Invalid("a side".into())).and_then(|k| kpf_protocol::option_behind::close_by(p, mine, prices[0], t0, en.l.f.amount as i64, k, shown.as_ref().map(|(r, _)| &r.s))) } else { p.close(mine, &prices, t0, en.l.f.amount as i64) };
+        let s = match closed {
             Ok(s) => s,
             Err(x) => {
                 alarms.push(format!("the close at the day of {} is refused by the tool: {x}", en.path));
@@ -1655,10 +1706,11 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             continue;
         }
         let key = p.key_of(mine).expect("a side");
-        let pays: Vec<String> = s.st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the holder's reserve", fmt_kas(o.value as i128)) }).collect();
+        let whose = if p.writer_behind() { "writer's" } else { "holder's" };
+        let pays: Vec<String> = s.st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, w.net)) } else { format!("{} KAS in a note to the {whose} reserve", fmt_kas(o.value as i128)) }).collect();
         println!("close at the day: the option position {} by side {} at DAA {t0}, its options at their day note's price {} KAS: {}", en.path, side_word(mine), fmt_kas(prices[0] as i128), pays.join(", "));
         let on = p.bound_by(KIND_CLOSE, mine, t0, &key);
-        if let Err(x) = stated(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position close (the loop's, at the day)") {
+        if let Err(x) = stated_shown(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position close (the loop's, at the day)", shown.as_ref()) {
             alarms.push(format!("the close at the day of {} was not sent: {x}", en.path));
             unfinished.push(format!("the close at the day of {}", en.path));
         }
@@ -1866,6 +1918,11 @@ pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         }
         let held = en.l.f.amount as i64;
+        // (Step O3b: the holder in the position marks its gain out of the writer's reserve near the option's floor.)
+        if p.writer_behind() && mine == SIDE_A {
+            mark_written_duty(w, node, state, pool, en, p, &first, held, now, alarms, unfinished, retry);
+            continue;
+        }
         // (Step O3a: a holder behind its reserve is never measured, adds no coins and writes no line.)
         let holds = !p.behind() && p.legs.iter().any(|l| l.is_option() && l.holder() == mine && !l.ended(now));
         let writes = p.legs.iter().any(|l| l.is_option() && l.holder() != mine && !l.ended(now));
@@ -1952,6 +2009,68 @@ pub(super) fn keeps(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
     }
 }
 
+/// Step O3b (8.1, 6; decision 105), job keep, the holder's own key: on a position whose writer is behind its reserve, the
+/// holder marks its gain out of that reserve where it reaches half the option's floor in it (what a close is paid at
+/// once, called or not: `option_behind::written_floor_out` at the leg's entry) and a mark's least, at the newest grid
+/// reading moved against it: a mark of no amount, the reserve shown where the folder keeps its file (its statement asks
+/// it there where the gain is above the bond's other parts). Sent and not waited for; applied with the reserve after its
+/// dispute period (`apply_mark_written`).
+#[allow(clippy::too_many_arguments)]
+fn mark_written_duty(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, p: &OptionBilateral, first: &Leg, held: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    let (t0, px) = match reading_for(w, p, first, SIDE_A, now) {
+        Ok(v) => v,
+        Err((_, at)) => {
+            if let Some(at) = at {
+                retry.push(at as u64);
+            }
+            return;
+        }
+    };
+    let gain = p.trace(&[px], t0, 0, (0, 0), None).first().map(|r| r.gain).unwrap_or(0);
+    let floor = kpf_protocol::option_behind::written_floor_out(&p.x.t, first, first.entry).unwrap_or(i64::MAX);
+    if gain < (floor / 2).max(kpf_protocol::either::SETTLE_LEAST) {
+        return;
+    }
+    let shown = writer_reserve(w, node, &p.sid_b);
+    let s = match kpf_protocol::option_behind::mark_by(p, 0, px, t0, held, shown.as_ref().map(|(r, _)| r.s.held)) {
+        Ok(s) => s,
+        Err(x) => {
+            alarms.push(format!("the holder's mark of {} is not stated: the tool refuses it ({x}); the writer's reserve's file in the folder lets it show the reserve", en.path));
+            return;
+        }
+    };
+    if s.st.bond > w.bond_max.get() {
+        alarms.push(format!("the holder's mark of {} is not stated: its bond is {} KAS, above --bond-max", en.path, fmt_kas(s.st.bond as i128)));
+        return;
+    }
+    println!("the holder's mark: {} gains {} KAS at {} KAS (grid time {t0}), half the option's floor of {} KAS in the writer's reserve or more: marked out of the reserve, the leg entered again there (docs/DESIGN-OPTIONS.md 4.3)", en.path, fmt_kas(gain as i128), fmt_kas(px as i128), fmt_kas(floor as i128));
+    let key = p.x.a_key;
+    let on = p.bound_by(KIND_WITHDRAW, SIDE_A, t0, &key);
+    if let Err(x) = stated_shown(w, node, state, pool, en, p, &s, on, t0 + p.x.t.late_daa, "position withdraw (the loop's, the holder's mark)", shown.as_ref()) {
+        alarms.push(format!("the holder's mark of {} was not sent: {x}", en.path));
+        unfinished.push(format!("the holder's mark of {}", en.path));
+    }
+}
+
+/// Duty 3 of the holder's mark on a position whose writer is behind its reserve (step O3b): applied with the reserve the
+/// folder keeps (`KpfBiApplyWithdrawOptionBehind`), or given back where the reserve does not pay. Where the folder keeps
+/// no file of the reserve, said: anyone gives the mark back one grid step after it could first be applied.
+#[allow(clippy::too_many_arguments)]
+fn apply_mark_written(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, landed: u64) -> R<()> {
+    let (r, seed) = writer_reserve(w, node, &on.sid_b).ok_or("the writer's reserve's file is not in the folder: the holder's mark is applied with it (`statement apply --reserve R.json`), or given back by anyone a grid step after its first time")?;
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfBiApplyWithdrawOptionBehind", node)?;
+    let (b, ma) = ob::option_mark_apply_tx(&lib, &OLive { daa: landed, ..olive(&en.l, *st) }, on, tk, &r, &s, payer(w, &coin)).map_err(e)?;
+    let after = if ma.whole {
+        let hd = os::risk_head(on, st.kind, st.t0, &tk.said()).ok_or("the companion fails on the statement's numbers")?;
+        os::withdraw_end(on, st.kind, st.t0, tk, &st.stater_key, st.held, &hd, None).ok_or("the mark's end would answer it wrong: not applied by the loop")?.1
+    } else {
+        kpf_protocol::option_behind::given_back(on, &st.stater_key, st.t0)
+    };
+    println!("apply: {} stood its dispute period: the holder's mark {} with the writer's reserve", en.path, if ma.whole { "applied" } else { "given back (the reserve does not pay it)" });
+    send(w, node, "statement apply (the holder's mark)", b, None, &lib, &[OMade::Obj(0, OptionObj::Position(after)), OMade::Script(1, "KpfBiApplyWithdrawOptionBehind"), OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: ma.reserve, seed }, None)]).map(|_| ())
+}
 /// Decision 38: `amount` added to side `mine`'s margin of the option position of `en` (`option_build::option_deposit`,
 /// `KpfBiDeposit` taking its marked fixed part unopened), on a coin of the funder that landed at or after the position's
 /// cooldown and holds the amount and the fee; sent and not waited for, killed past `deadline` (D - T).
