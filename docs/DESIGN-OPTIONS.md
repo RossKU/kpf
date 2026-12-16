@@ -21,7 +21,9 @@ drops on one note go one after the other (decisions 67 to 69, at the end). Revie
 forms once the review line was joined (decisions 70 to 75, at the end). O3a, the holder behind its reserve (4.2: four
 scripts, O1's row, price and companion taking the 249 bytes), is built: "As built, O3a", decisions 76 to 91, at the end.
 O3b, the writer behind its reserve (4.3: three scripts and the match's `write`, the four of O3a taking its cell), is
-built but for the taker that values a writer's order: "As built, O3b", decisions 92 to 106, at the end.
+built: "As built, O3b", decisions 92 to 106, at the end; and what it left, the taker that values a writer's order, the
+reserve owner's loop on its written options and the Indexer's reading of O3a and O3b, with no script: "As built, O3c",
+decisions 107 to 115.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -750,7 +752,7 @@ then closes at nothing. W, the maintenance's rate of what it wrote, stays in its
    merged position by a withdrawal.
 6. **On the 249 form**: the holder in the position marks its gain out of a writer's reserve near the floor (O3b); the
    reserve's owner's loop takes its writer's orders off the market as for futures; the taker values a writer's order
-   behind a reserve before taking it (O3b).
+   behind a reserve before taking it (O3b; built in O3c, decisions 107 to 114).
 
 ### 8.2 The members'
 
@@ -821,8 +823,10 @@ now is: the day note is the committee's). Token legs ran on a node (T2, live run
 - **O3a**: the holder behind its reserve (4.2), four scripts; a run. **Built** (decisions 76 to 91: "As built, O3a"),
   of one option leg, the leg never entered again, the library of 83 at 9 KAS a copy; ran on the node (live run 52).
 - **O3b**: the writer behind its reserve (4.3), three scripts, once O0's volatility log gives the taker a value; a run.
-  **Built** (decisions 92 to 106: "As built, O3b"), of one option leg, the library of 86 at 9 KAS a copy, but for the
-  taker that values a writer's order (decision 106); ran on the node (live run 53).
+  **Built** (decisions 92 to 106: "As built, O3b"), of one option leg, the library of 86 at 9 KAS a copy; ran on the
+  node (live run 53). The taker that values a writer's order (in `buy` and the loop), the reserve owner's loop (its
+  writer's orders ended firm, the notes applied) and the Indexer's reading of O3a and O3b: **built**, no script
+  (decisions 107 to 115: "As built, O3c"); not run on the node.
 - **Later, each on its own word**: both behind; a token leg beside an option leg; several option legs behind a reserve
   in one position beyond what O3 takes.
 
@@ -1039,8 +1043,8 @@ the review's rounding case (460 and 470 against 450 and 460, never below from 1,
 --answer --post-days --day-daa 7200 --submit ...` (a day of twelve minutes on testnet-10: five days an hour, each at the
 market's hour of it, `kpf series days --day-daa 7200` lists them); beside them `python tools/options/day_note_probe.py
 --kpf target/release/kpf --node URL --market M.json --lib GENESIS-tx.json --epoch-table T.json --out DIR --day-daa 7200
---days 10 --write --funder KEY.json`; and `python tools/feed/volatility.py --log DIR/oracle.jsonl --grid --follow 600`
-beside each feed. What they measure is section 13's: how soon a quorum's posts land after a day, and how soon a note of
+--days 10 --write --funder KEY.json`; and `python tools/feed/volatility.py --log DIR/oracle.jsonl --sample 300 --follow
+600` beside each feed (the five minutes the taker reads: decision 107). What they measure is section 13's: how soon a quorum's posts land after a day, and how soon a note of
 it is written. On W3's 45 hours of XAG/KAS (`run/w3/feed`), the tool read 63.7 % a year at the grid of ten seconds, 70.5
 sampled at a minute and 67.6 at five: which sampling a taker reads is O3b's question.
 
@@ -2026,11 +2030,11 @@ paid 5; the note applied brings 10.8 KAS into the reserve; the bond 3 KAS either
     applies to the holder behind.
 90. **The note's application** is the reserve's: `reserve apply-note` by hand, or the reserve owner's loop where it
     applies the notes of its reserve; the option loop writes the note's file and does not apply it (shown at the command
-    line, not in a loop's test).
+    line, not in a loop's test). (O3c shows the loop applying it: decision 112.)
 91. **Not read by the registry's folder and the Indexer**: a match of `KpfOrderMatchBehindOption` is not rebuilt from
     its copy's arguments, nor a series' order naming a reserve from its placement's payload (`bsync_option` reads
     `KpfOrderMatchOption`'s and orders that name none); the statements, answers and applies of this form are walked (the
-    loop's walk, `WALKED_OPTION`).
+    loop's walk, `WALKED_OPTION`). (O3c reads them: decision 115.)
 
 **Totals** (release builds): `cargo test -p kpf-protocol`, 1,025 passed and none failed (run in three batches of its
 binaries); `cargo test -p kpf-cli`, 411 passed and none failed; `kpf-artifacts check` matches. The library's pins of
@@ -2210,7 +2214,8 @@ reserve is paid its floor of 5.25 at once and 4.75 is a claim.
     The exposure rule stands as for futures: the order rests a minute in the clear and is firm a minute after, and its
     premium is its writer's own risk; a writer's order is taken here only by `order match` of a holder's order its owner
     chose. Nor: the reserve owner's loop taking its writer's orders off the market (the firm end, by hand) and applying the
-    written option's notes (`reserve apply-note`, by hand), as decision 90 left the holder's.
+    written option's notes (`reserve apply-note`, by hand), as decision 90 left the holder's. (O3c builds them: decisions
+    107 to 114.)
 
 **Totals** (release builds): `cargo test -p kpf-protocol`, 1,029 passed and none failed; `cargo test -p kpf-cli`, 413
 passed and none failed; `kpf-artifacts check` matches; `tools/check-words.py` 0; `tools/check-sil-comments.py` 0 errors
@@ -2231,3 +2236,123 @@ at the least) and A's `--direction long --takes-behind --margin 5.2`; after B's 
 reaches half the floor, applied after its period; at the day its close at the day note's price, applied; `reserve
 apply-note --note N.json --reserve RB.json` pays A out of B's reserve. B's other order ended firm by `order cancel
 --reserve RB.json --take-script T.json`.
+
+## As built, O3c: the taker that values a writer's order, the reserve owner's loop, the Indexer (16 December 2026)
+
+Built from `0616dbe` (main: O3b, live runs 52 and 53) by one builder of the tool; nothing run on a node. What O3b left
+"not built" (decisions 91, 106, and 90's "by hand"): **the taker that values a writer's order behind a reserve** (4.3's
+last point; 8.1, 6), in the tool's `buy --series` and in the loop's job take; **the reserve owner's loop** taking its
+writer's orders off the market by the firm end and applying the written and the held options' notes into its reserve;
+**the registry's folder and the Indexer** reading O3a's and O3b's matches and a series' order naming a reserve. No
+script, no library and no pinned artifact changed: the library stays of 86 names at 9 KAS a copy, and every
+transaction is one the scripts of O3a and O3b already take. **Not built**: both behind; a `sell --series` naming a
+reserve; a hedge of an option the taker took (it is held to its day: see decision 111); a value read of the
+committee's own prices (the taker reads its feed's log, as the futures taker reads its feed).
+
+| Piece | Where |
+|---|---|
+| The value: `black` (Black's, no drift, no rate), `norm_cdf`, `Series::value`, `value_taken`, `below_value`; `YEAR_DAA`, `VALUE_SAMPLE_S` (300), `VALUE_HAIRCUT_BPS` (2,500) | `kpf_protocol::options` |
+| The volatility log read (`vol_read`: the newest line not thin, of the five-minute sampling, two hours old at the most), `VALUE_LEAST` (0.1 KAS); `buy --series` taking a writer's order behind its reserve below its value (`buy_pick`), its own order facing a reserve, its match waiting for its order's landing | `crates/kpf-cli/src/option_cmds.rs` |
+| The log saying its sampling (`"sample"`, `"grid"` in each line) | `tools/feed/volatility.py` |
+| The loop's option taker (job take), the owner's duties (job keep: the written notes applied, its writer's orders a taker would take ended firm), `--vol-log MARKET=FILE` | `crates/kpf-cli/src/bwatch_option_take.rs` (new, a module of `bwatch_option.rs`); `bwatch.rs` (the state's `optionTaking`, `optionTook`; the round) |
+| A writer's order naming a reserve ended firm at its expiry (job days) | `bwatch_option.rs` (`series_orders`) |
+| The futures taker passing a series' order by | `bwatch_either.rs` (`takes`) |
+| The Indexer: a match of `KpfOrderMatchBehindOption` rebuilt (`behind_made`, both entries), a series' order naming a reserve written with its series, a firm end's reserve written again | `bwatch_option.rs` (`behind_made`), `bsync.rs`, `bsync_option.rs` |
+| Tests | `crates/kpf-protocol/tests/options_model.rs` (`the_takers_value`); `crates/kpf-cli/tests/options_behind_cli.rs` (`a_buy_takes_a_writers_order_behind_its_reserve_below_its_value`); `options_loop_cli.rs` (`the_option_taker_takes_a_writers_order_below_its_value`, `the_reserve_owner_ends_its_writers_order`; the notes applied by the loop in `the_loop_on_the_holder_behind_its_reserve` and `the_loop_on_the_writer_behind_its_reserve`); `options_indexer_cli.rs` (`the_indexer_keeps_the_options_behind_a_reserve`) |
+
+**Sizes** (m; nothing new on chain): the taker's holder's order is `order place --series --takes-behind`'s
+(`KpfOrderPlace`: 2,353 bytes, compute mass 5,923, a dry run); its match is O3b's with the take beside, 15,157 bytes
+(`auditO3_options_249`); the owner's firm end 13,630; the written note applied 5,708; a take is so two transactions,
+about 17.5 kB and 0.04 KAS at the relay floor. The volatility log's line is some 30 bytes longer (`"sample": 300,
+"grid": false`). The Rust: the value 66 lines in the model, the loop's taker and the owner's duties 491 (a new module),
+the Indexer's rebuild about 120.
+
+**Decided while building** (the page leaves each open, or the code as it stands decided it):
+
+107. **The value, and its sampling.** A writer's order is valued by Black's value of a European option on the market's
+    own price with no drift and no rate (`options::black`: settled in KAS at the market's price of KAS, nothing earns
+    on either side; never below its worth exercised, which it is with no time or volatility left), the years to the day
+    at ten DAA a second and 365 days a year (`YEAR_DAA`, the log's year), a unit's value in sompi rounded down and no
+    more than the premium's bound. The volatility is the market's log's a year (`tools/feed/volatility.py`), **sampled
+    at five minutes** (`--sample 300`, a window of a day): on W3's 45 hours of XAG/KAS the grid's ten seconds read 63.7
+    % (a feed whose readings repeat between moves reads low), a minute 70.5 and five minutes 67.6, the usual compromise
+    between a sampling's noise and its count. Each line of the log now says its sampling (`"sample"`, `"grid"`), and a
+    taker reads its newest line that is not thin, of the five minutes alone, no older than 72,000 DAA (two hours; the
+    log writes a line an hour) at the present; any other is refused, said.
+108. **The margin: a quarter of the volatility, and 0.1 KAS.** A writer's order is taken only where its premium is below
+    the value at three quarters of the log's volatility (`VALUE_HAIRCUT_BPS` 2,500, `Series::value_taken`) by more than
+    0.1 KAS for the units taken (`VALUE_LEAST`, the futures taker's least, about its costs). The margin is taken off the
+    volatility, not the price: out of the money the value halves where the volatility loses a quarter (K 12 at 10, a
+    month, 80 % a year: 0.309 against 0.143), so the margin is widest where a misread volatility costs most; a quarter
+    covers the samplings' spread (±5 %), a day's window's error (288 returns, about 4 %) and a day's change of the
+    volatility. P249-W's call (K 10, 0.5 a unit) at the money 30 days before its day at 67.6 % is worth 0.772 KAS and read
+    at 0.579: ten units at 0.5 are below it by 0.79 KAS and taken; at 0.58, not.
+109. **`buy --series`** takes a writer's order behind its reserve only from its rest's end, its reserve's file in
+    `--dir`, and only below its value by the margin: `--vol-log FILE`, the market's price of `--price-file` or
+    `--feed-log`, the present of `--daa` or the node; else it is passed over and said (its reserve's file lacking, its
+    rest not ended, no volatility, a line of another sampling or too old, no price, not below its value), and the buy
+    takes the next crossing order or rests its own. An order in the position is taken at its limit as before. Its own
+    order then faces a reserve (`--takes-behind`, direction 31) and is matched beside a copy of the take
+    (`--take-script`). A match reads its orders' landings, so the buy's own order is matched once it is in a block:
+    waited for thirty seconds where it was sent to a node, as the futures `buy` waits; else the match is said, to send
+    once it landed (O1's `buy --series` built the match at once and was refused for the landing unknown).
+110. **The loop's taker** (job take, on by default where the loop holds the participant's keys): every writer's order of
+    a series' book behind a reserve that backs the other side of a position of the keys (of the 249 form's futures, or
+    of options: the holder in the position faces the writer's reserve, the writer the holder's), not the keys' own, is
+    valued each round at the present as the futures taker reads it (its feed's newest reading no older than 150 DAA, the
+    committee's note of that time where the folder holds one) and by `--vol-log MARKET=FILE`. One below its value by the
+    margin, its day beyond a statement's life, is taken as the futures taker takes: a holder's order of the key facing
+    it, placed 100 DAA before the rest's end, at the order's limit (it rests, so every match of it writes that), its
+    margin the premium and a note's least (0.2 KAS, the holder's in the position), its cap 0 (the base of its bonds the
+    maintenance's rate of N_s), expiring two minutes after the rest's end or at the day less a statement's life, of the
+    most units within `--take-budget` (one budget with the futures taker's: a take counted at its margin and the bond of
+    one statement) that the reserve takes (`take_written`); matched at the rest's end beside quiet copies of the match and
+    the take, built again on others where the node refuses a copy another spent. The futures taker passes a series'
+    order by (it names no market's terms). A holder's order of the loop's whose aim is gone, or no longer below its value,
+    is cancelled by its key (`KpfOrderCancel`).
+111. **What the taker holds.** The position a take makes is the key's as the holder in the position, the writer behind
+    its reserve, as any of the cell b: the loop's option duties mark its gain out of the reserve near the floor and close
+    it at its day (decision 105). Unlike a futures take, it is not closed at the next grid time (an option is not closed
+    before its day: "close and sell are one"), so its gain is the value's expectation and not a price's difference
+    locked in; it is counted in the take budget until its day. That is the margin's reason.
+112. **The notes, applied by the loop** (decisions 90 and 106, "by hand"): with job keep, a written option's note of the
+    folder (`written-note`) is applied to its reserve (`KpfResApplyLeftOptionBilateral`, as `reserve apply-note`) where
+    the reserve is the keys' or the note pays a key of theirs, the reserve's file in the folder (one that pays the keys
+    and whose reserve's file the folder lacks is said); with a node a note that stands no more goes to `spent/`, and one
+    sent is not sent again while it may land. A held option's note (O3a, of no legs) was applied already by the 249
+    form's duty on a note into a reserve of the keys (`bwatch_either`, as any note of no legs): a loop's test shows it
+    now. Two loops on one funder build the same apply; the node's own copy is counted sent (LIVE-53, 1).
+113. **The owner's writer's orders off the market.** With job keep, the keys' own writer's order behind their reserve
+    that a taker would take at the present (the same value and margin: the market moved since it was placed) is ended by
+    its owner's key, firm (decision 103: its reserve shown, a copy of the take beside), from its firm time (its rest, its
+    open minute and twice the quiet after the reserve and the copies landed: during the minute the exposure rule keeps it
+    open to anyone, the takers' minute); before it, said and looked at again then. Nothing is ended where the loop holds
+    no volatility log of its market, nor an order past its expiry (job days ends it).
+114. **At its expiry** (job days): a writer's order naming a reserve is ended firm, its reserve's file the folder's and a
+    copy of the take beside, by its owner's key or by anyone's (the sender keeping one min fill's share of the tip). O3a's
+    loop ended it by the plain end, which O3b's script refuses for a writer's order (decision 103): a gap of O3b's.
+115. **The Indexer reads O3a and O3b** (decision 91): a series' order naming a reserve, placed (the series its payload)
+    or what rests of one after a match, is written as `order place --series --reserve` writes it (`series-order-behind`,
+    its series kept) and listed by `book --series`; a match of `KpfOrderMatchBehindOption` is rebuilt from its copy's
+    arguments at its orders' landings, as a match of `KpfOrderMatchOption` is: `match` (eleven arguments: the holder's
+    order naming its reserve, the writer's in the position; `option_behind::option_match_behind`) and `write` (twelve:
+    the holder's facing a reserve, the writer's naming its reserve, the reserve as its take shows it, its rows, books and
+    moving part with the series' first 90 bytes its terms, its seed and row; `option_match_written`): the position of 249
+    bytes, the rests, the reserve after its take; a line of `options.jsonl` each. A writer's order's firm end (nine
+    arguments) writes the reserve it shows again as it was, which the folder's file of it is.
+
+**Totals** (release builds): `cargo test -p kpf-protocol`, 1,030 passed and none failed (its binaries in batches, the
+last ones beside each other; `legout_w3` alone 2,415 s); `cargo test -p kpf-cli`, 417 passed and none failed;
+`kpf-artifacts check` matches (no artifact changed); `tools/check-words.py` 0; `tools/check-sil-comments.py` 0 errors
+of 96 files (no script changed).
+
+**Not verified**: anything on a node (the taker's two transactions, the owner's firm end and note's apply by a loop, the
+Indexer on testnet-10's chain); a volatility log of the five-minute sampling beside a running feed.
+
+**For the node** (run by the founder): beside each feed of a market with options, `python tools/feed/volatility.py --log
+DIR/oracle.jsonl --sample 300 --follow 600` (its `volatility.jsonl`). P249-W as in O3b, and B's second writer's order at
+a premium below the call's value (deep in the money, or a long day out): A's loop with `--jobs keep,watch,take --vol-log
+M.json=DIR/volatility.jsonl --anchor A.json --registry REGISTRY-tx.json` places its holder's order 100 DAA before the
+rest's end and matches it at it; B's loop with `--jobs keep,days --vol-log ...` ends a writer's order a taker would take
+from its firm time, ends one at its expiry, and applies the written note at the close's apply. `registry sync` beside them
+rebuilds both matches, the rests and the reserve.

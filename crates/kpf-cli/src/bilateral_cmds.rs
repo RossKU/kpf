@@ -346,7 +346,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    KAS (one budget for every take not closed: counter margin, bond and what it brings into the reserve;
                    100 unless said, 0 none; never the coins the watched disputes may ask); cancelled once the order is no
                    longer worth taking; the match sent at the rest's end and again 20 DAA on, what it took said, and the
-                   position closed at the next time of the grid, a day on where its fee is paid to the taker; each reserve's market it holds no feed of named; docs/RESEARCH-RESERVE-EXPOSURE.md);
+                   position closed at the next time of the grid, a day on where its fee is paid to the taker; each reserve's market it holds no feed of named; docs/RESEARCH-RESERVE-EXPOSURE.md;
+                   a writer's order of a series' book behind a reserve is valued instead, by [--vol-log MARKET=FILE]:
+                   the options' lines, docs/DESIGN-OPTIONS.md, As built, O3c);
                    the settle (job settle, on by default where the loop holds the keys: a key's side in a position of
                    one leg whose holding fee the reserve behind the other side pays marks it once the fee's clock is 25
                    days old, at its feed's newest grid reading moved against it by the spread, settling only, or taking
@@ -2976,7 +2978,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {

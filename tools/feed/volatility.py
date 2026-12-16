@@ -13,14 +13,16 @@ Nothing is demeaned: over a day the drift is far below the noise.
 
 --grid keeps the readings of the grid alone (those read at a tick, one a tick): the prices the market's statements say,
 which is what a taker reads of the market's own. --sample S keeps the first reading of each S seconds (a gap is then
-at least two of them): the venues' middles at ten seconds carry their own noise, and which sampling a taker should
-read is not known (the W3 log of XAG/KAS, 45 hours: 63.7 % a year at its grid, 70.5 sampled at a minute, 67.6 at five).
-Several logs are read as one market's.
+at least two of them): the venues' middles at ten seconds carry their own noise (the W3 log of XAG/KAS, 45 hours: 63.7
+% a year at its grid, 70.5 sampled at a minute, 67.6 at five). The taker of options reads the five minutes, `--sample
+300` (docs/DESIGN-OPTIONS.md, "As built, O3c", decision 107), and a line of no other sampling. Several logs are read as
+one market's.
 
 Writes FILE.jsonl (by default `volatility.jsonl` beside the first log), a line a window that ends at a multiple of
 --every seconds, after the last line it holds:
   {"market": NAME, "t": ms (the window's end), "tick": the last grid time in it, "window": s, "returns": n, "gaps": n,
-   "span": s (the seconds its returns cover), "sigmaYear": x, "sigmaDay": x, "sigmaGrid": x}
+   "span": s (the seconds its returns cover), "sigmaYear": x, "sigmaDay": x, "sigmaGrid": x, "sample": S (0: every
+   reading), "grid": true or false}
 A window whose returns span less than a quarter of it is written with "thin": true. With --follow S the log is read again
 every S seconds and the windows that ended since are written. Nothing is sent anywhere.
 """
@@ -91,8 +93,9 @@ def sigmas(sq, span):
     return {"sigmaYear": round(math.sqrt(v * YEAR), 6), "sigmaDay": round(math.sqrt(v * 86_400), 6), "sigmaGrid": round(math.sqrt(v * GRID_S), 8)}
 
 
-def windows(rets, rows, market, window, every, max_gap, after):
-    """The lines of the windows that end at multiples of `every` seconds after `after` (ms), up to the last return."""
+def windows(rets, rows, market, window, every, max_gap, after, how=None):
+    """The lines of the windows that end at multiples of `every` seconds after `after` (ms), up to the last return; each
+    with `how` (the sampling the lines say: `sample` and `grid`)."""
     if not rets:
         return []
     ms_w, ms_e = window * 1000, every * 1000
@@ -116,7 +119,7 @@ def windows(rets, rows, market, window, every, max_gap, after):
         s = sigmas(sq, span)
         if s and n > 1:
             gaps = sum(1 for (a, _, _), (b, _, _) in zip(rows, rows[1:]) if end - ms_w < b <= end and (b - a) / 1000.0 > max_gap)
-            line = {"market": market, "t": end, "tick": rets[j - 1][1], "window": window, "returns": n, "gaps": gaps, "span": round(span, 1), **s}
+            line = {"market": market, "t": end, "tick": rets[j - 1][1], "window": window, "returns": n, "gaps": gaps, "span": round(span, 1), **s, **(how or {})}
             if span < window / 4:
                 line["thin"] = True
             out.append(line)
@@ -153,7 +156,7 @@ def main():
     while True:
         rows = readings(o.log, o.grid, o.sample)
         rets, gaps = returns(rows, o.max_gap)
-        new = windows(rets, rows, market, o.window, o.every, o.max_gap, last_end(out))
+        new = windows(rets, rows, market, o.window, o.every, o.max_gap, last_end(out), {"sample": o.sample, "grid": o.grid})
         if new:
             with open(out, "a", encoding="utf-8") as f:
                 for line in new:

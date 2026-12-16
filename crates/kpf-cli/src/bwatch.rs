@@ -90,7 +90,7 @@ mod token;
 #[path = "bwatch_option.rs"]
 mod opt;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
-pub(crate) use opt::{candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
+pub(crate) use opt::{behind_made as option_behind_made, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -206,6 +206,13 @@ struct State {
     /// script allows: docs/DESIGN-SORT-LIVE.md 12.7). Kept in the state, so that a loop started again does not send a
     /// second (review IR22-2: the merge no longer waits for a quiet round).
     merged: Option<(Vec<TransactionOutpoint>, i64)>,
+    /// The option taker's takes (step O3c, `bwatch_option_take.rs`): the hash of the writer's order aimed at, the hash of
+    /// the loop's own holder's order facing it, the DAA it was sent, the DAA the match was sent (0: not yet), what it asks
+    /// of the take budget.
+    otaking: Vec<(String, String, i64, i64, i64)>,
+    /// The option positions the option taker's matches made: the position's hash, what it asks of the take budget, the
+    /// series' day (counted in the budget until then: an option is not closed before its day).
+    otook: Vec<(String, i64, i64)>,
 }
 
 impl State {
@@ -233,6 +240,8 @@ impl State {
             outs: strs("outs"),
             executor_until: v.get("executorUntil").and_then(Value::as_i64).unwrap_or(0),
             merged: v.get("merged").and_then(|m| Some((m.get("took")?.as_array()?.iter().filter_map(|o| crate::files::outpoint_from(o).ok()).collect(), m.get("at")?.as_i64()?))),
+            otaking: strs("optionTaking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
+            otook: strs("optionTook").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("day")?.as_i64()?))).collect(),
         }
     }
 
@@ -271,6 +280,8 @@ impl State {
                 "outs": self.outs,
                 "executorUntil": self.executor_until,
                 "merged": self.merged.as_ref().map(|(took, at)| json!({"took": took.iter().map(|o| json!({"txid": o.transaction_id.to_string(), "index": o.index})).collect::<Vec<_>>(), "at": at})),
+                "optionTaking": self.otaking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
+                "optionTook": self.otook.iter().map(|(p, c, d)| json!({"position": p, "cost": c, "day": d})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -494,6 +505,13 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
                 feeds.push((Some(id), file.to_string()));
             }
             None => feeds.push((None, f.to_string())),
+        }
+    }
+    // (Step O3c: the volatility log of a market the option taker values a writer's order by, one a market.)
+    for f in a.all("vol-log") {
+        let Some((m, _)) = f.split_once('=') else { return Err(format!("--vol-log {f}: give MARKET=FILE, the market (its file or its id) and its volatility log (`tools/feed/volatility.py --sample 300`)")) };
+        if !(m.len() == 64 && m.bytes().all(|b| b.is_ascii_hexdigit())) {
+            crate::ccmds::market_parts(m).map_err(|x| format!("--vol-log {f}: {x}"))?;
         }
     }
     if jobs.contains(&"watch") && feeds.is_empty() {
@@ -2793,6 +2811,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             // (Before the day: the writer's surplus withdrawn where `--withdraw-surplus` says, the holder's line set, coins
             // added before D - T: 8.1, 1.)
             opt::keeps(w, node, &mut state, &mut pool, now, &mut alarms, &mut unfinished, &mut retry);
+            // (Step O3c: a written option's note applied to its reserve, the owner's writer's order a taker would take
+            // ended firm: `bwatch_option_take.rs`.)
+            opt::owner_duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
         }
     }) {
         alarms.push(format!("the option duties stopped on {x}: what they had not done this round is done again a round later"));
@@ -2801,6 +2822,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {
         either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
+        // (Step O3c: a writer's order of a series' book behind a reserve faced, valued: `bwatch_option_take.rs`.)
+        if let Err(x) = unpanicked(|| opt::option_takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry)) {
+            alarms.push(format!("the option taker stopped on {x}: it looks again a round later"));
+        }
     }
     // ---- 6: liquidations (the participant's own loop).
     if w.jobs.contains(&"liquidate") {

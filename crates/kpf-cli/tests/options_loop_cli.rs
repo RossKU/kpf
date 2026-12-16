@@ -448,6 +448,11 @@ fn the_loop_on_the_holder_behind_its_reserve() {
     std::fs::write(&note_file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     let (_, out) = w.h.build(&w.funder.clone(), &["reserve", "apply-note", "--note", &note_file, "--reserve", &ra, "--script", &s(&w, "KpfResApplyLeftBilateral")]);
     assert!(out.contains("takes in 10.8 KAS"), "{out}");
+    // Step O3c (decision 112): A's loop, its reserve's file in its folder, applies the note itself (job keep).
+    let dir = folder(&w.h, "wc", &[&note_file, &ra]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 740, &["--jobs", "keep", "--key", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("apply-note:") && out.contains("== reserve apply-note"), "{out}");
 }
 
 /// Step O3b (docs/DESIGN-OPTIONS.md 4.3, 8.1, 6; "As built, O3b", decisions 105 and 106): P249-W, B the writer behind its
@@ -528,6 +533,126 @@ fn the_loop_on_the_writer_behind_its_reserve() {
     let rb3 = made_at(&w.h.p("wa3"), 2, "either-reserve").expect("the reserve the close showed");
     let (_, out) = w.h.build(&w.funder.clone(), &["reserve", "apply-note", "--note", &note_file, "--reserve", &rb3, "--script", &s(&w, "KpfResApplyLeftOptionBilateral")]);
     assert!(out.contains("KAS paid to the holder's key"), "{out}");
+    // Step O3c (decision 112): B's loop, its reserve's file in its folder, applies the written note (job keep); A's loop,
+    // paid by it, too; a loop of neither, or with no file of the reserve, leaves it.
+    let dir = folder(&w.h, "wd", &[&note_file, &rb3]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, d + 740, &["--jobs", "keep", "--key", &b]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("apply-note: the written call of") && out.contains("KAS paid to the holder's key") && out.contains("== reserve apply-note (the loop's, a written option's note)"), "{out}");
+    assert!(std::fs::read_dir(format!("{dir}/dry-run")).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with("-either-reserve.json")), "the reserve after it");
+    let dir = folder(&w.h, "wd2", &[&note_file, &rb3]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 740, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && out.contains("== reserve apply-note (the loop's, a written option's note)"), "{err}\n{out}");
+    let dir = folder(&w.h, "wd3", &[&note_file]);
+    let (ok, out, err) = looped(&mut w, &a, &dir, d + 740, &["--jobs", "keep", "--key", &a]);
+    assert!(ok && !out.contains("== reserve apply-note") && out.contains("whose file the folder does not hold"), "{err}\n{out}");
+}
+
+/// The volatility log of a market as `tools/feed/volatility.py --sample 300` writes it: one window ending at `tick`,
+/// `sigma` a year.
+fn vol(h: &H, name: &str, tick: i64, sigma: f64) -> String {
+    let p = h.p(name);
+    std::fs::write(&p, format!("{}\n", json!({"market": "m", "t": now_ms(), "tick": tick, "window": 86_400, "returns": 288, "gaps": 0, "span": 86_400.0, "sigmaYear": sigma, "sigmaDay": 0.035, "sigmaGrid": 0.0004, "sample": 300, "grid": false}))).unwrap();
+    p
+}
+
+/// P249-W matched (B the writer behind its reserve, A the holder in the position), and B's second writer's order behind
+/// the reserve, 10 calls at 0.5, landed at 31,000 (its rest ends at 31,600): the world, the position, the reserve after
+/// the match, the second order.
+fn writer_world(tag: &str) -> (World, String, String, String) {
+    let mut w = world(tag);
+    let (a, b) = (w.a.clone(), w.b.clone());
+    let s = |w: &World, n: &str| w.h.obj(&w.lib.dir, &format!("script-{n}"), 30_050);
+    let (lib_tx, registry) = (w.lib.genesis.clone(), w.lib.registry.clone());
+    let (d0, _) = w.h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &w.market.clone(), "--held", "50", "--lib", &lib_tx, "--anchor", &w.lib.anchors[2].clone(), "--registry", &registry, "--script", &s(&w, "KpfResOpenBilateral")]);
+    let rb = w.h.obj(&d0, "either-reserve", 30_100);
+    let last = w.last.to_string();
+    let (series, market, place) = (w.series.clone(), w.market.clone(), s(&w, "KpfOrderPlace"));
+    let (d1, _) = w.h.build(&b, &["order", "place", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let short = w.h.obj(&d1, "series-order-behind", 30_100);
+    let place2 = w.h.obj(&d1, "script-KpfOrderPlace", 30_100);
+    let (d2, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
+    let long = w.h.obj(&d2, "series order", 30_100);
+    let (d3, _) = w.h.build(&w.funder.clone(), &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&w, "KpfOrderMatchBehindOption"), "--take-script", &s(&w, "KpfResTakeOption")]);
+    let pos = w.h.obj(&d3, "option position", 30_800);
+    let rb = w.h.obj(&d3, "either-reserve", 30_800);
+    let (d4, _) = w.h.build(&b, &["order", "place", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let second = w.h.obj(&d4, "series-order-behind", 31_000);
+    (w, pos, rb, second)
+}
+
+/// Step O3c (docs/DESIGN-OPTIONS.md 4.3, 8.1 6; decisions 107 to 111): A's loop (job take) faces B's reserve, which
+/// writes the call A holds; B's second writer's order behind it, 10 calls at 0.5. With no volatility log: passed over.
+/// At the market's 10, hours before the day, its value is below its premium: passed over. At 10.6 (worth 0.6 a unit
+/// exercised): before 31,500 said; from 31,500 (100 DAA before the rest's end) A's holder's order facing it placed, the
+/// premium and 0.2 KAS; at 31,700, that order landed, the match (`KpfOrderMatchBehindOption.write` beside the take), the
+/// position A's at 0.2 KAS. Its holder's order is cancelled once the writer's order it aimed at is gone.
+#[test]
+fn the_option_taker_takes_a_writers_order_below_its_value() {
+    let (mut w, pos, rb, second) = writer_world("o3c-take");
+    let a = w.a.clone();
+    let market = w.market.clone();
+    let anchor = w.lib.anchors[0].clone();
+    let reg = w.lib.registry.clone();
+    let volf = format!("{}={}", market, vol(&w.h, "vol.jsonl", 31_000, 0.676));
+    let at = |w: &World, name: &str, tick: i64, p: &str| format!("{}={}", market, log(&w.h, name, &[(tick, p)]));
+    let dir = folder(&w.h, "t0", &[&pos, &rb, &second]);
+    let f = at(&w, "t0.jsonl", 30_950, "10.6");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_000, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok && out.contains("take: passed over:") && out.contains("no volatility log"), "{err}\n{out}");
+    let f = at(&w, "t1.jsonl", 30_950, "10");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_000, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok && out.contains("take: passed over:") && out.contains("its premium is not below it"), "{err}\n{out}");
+    let f = at(&w, "t2.jsonl", 30_950, "10.6");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_000, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok && out.contains("is placed from DAA 31500") && !out.contains("== order place"), "{err}\n{out}");
+    let f = at(&w, "t3.jsonl", 31_500, "10.6");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_550, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("your holder's order facing it is placed, 10 at 0.5 KAS a unit with 5.2 KAS of margin") && out.contains("== order place (the option taker's)"), "{out}");
+    let mine = made(&dir, "series order").expect("the holder's order");
+    assert_eq!(read(&mine)["state"].as_str().map(|x| x.contains("direction: 31")), Some(true));
+    let mut v = read(&mine);
+    v["daa"] = json!(31_560);
+    let landed = format!("{dir}/50-mine.json");
+    std::fs::write(&landed, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let f = at(&w, "t4.jsonl", 31_600, "10.6");
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_650, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("took:") && out.contains("== order match (the option taker's)") && out.contains("your margin 0.2 KAS in the position"), "{out}");
+    let made_pos = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).find(|p| p.ends_with("-option-position.json")).expect("the position the take made");
+    let OptionObj::Position(p) = option_of(&made_pos) else { panic!("a position") };
+    assert!(p.writer_behind() && p.x.a_key == position(&w).x.a_key);
+    // The writer's order gone (matched elsewhere, or ended): the loop's holder's order is cancelled.
+    std::fs::remove_file(std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-series-order-behind.json")).unwrap()).unwrap();
+    let (ok, out, err) = looped(&mut w, &a, &dir, 31_700, &["--jobs", "take", "--key", &a, "--feed-log", &f, "--vol-log", &volf, "--anchor", &anchor, "--registry", &reg]);
+    assert!(ok && out.contains("it aimed at is gone") && out.contains("== order cancel (the option taker's)"), "{err}\n{out}");
+}
+
+/// Step O3c (decisions 113 and 114): B's loop over its second writer's order behind its reserve. At the market's 10.6 a
+/// taker would take it (worth 0.6 a unit exercised against its 0.5): within its firm minute, said; from its firm time
+/// (32,200) ended by B's key, firm, the reserve shown. At the market's 10 nothing. From its expiry, job days ends it firm.
+#[test]
+fn the_reserve_owner_ends_its_writers_order() {
+    let (mut w, _pos, rb, second) = writer_world("o3c-owner");
+    let b = w.b.clone();
+    let market = w.market.clone();
+    let volf = format!("{}={}", market, vol(&w.h, "vol.jsonl", 32_000, 0.676));
+    let dir = folder(&w.h, "o0", &[&rb, &second]);
+    let f = format!("{}={}", market, log(&w.h, "o0.jsonl", &[(31_600, "10.6")]));
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_650, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--vol-log", &volf]);
+    assert!(ok && out.contains("a taker takes it below that value") && out.contains("it is firm until DAA 32200") && !out.contains("== order cancel"), "{err}\n{out}");
+    let f = format!("{}={}", market, log(&w.h, "o1.jsonl", &[(32_300, "10.6")]));
+    let (ok, out, err) = looped(&mut w, &b, &dir, 32_350, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--vol-log", &volf]);
+    assert!(ok && out.contains("ended by your key, firm") && out.contains("== order cancel (the loop's, a writer's order a taker would take)"), "{err}\n{out}");
+    let dir = folder(&w.h, "o2", &[&rb, &second]);
+    let f = format!("{}={}", market, log(&w.h, "o2.jsonl", &[(32_300, "10")]));
+    let (ok, out, err) = looped(&mut w, &b, &dir, 32_350, &["--jobs", "keep", "--key", &b, "--feed-log", &f, "--vol-log", &volf]);
+    assert!(ok && !out.contains("== order cancel") && !out.contains("a taker takes it"), "{err}\n{out}");
+    let dir = folder(&w.h, "o3", &[&rb, &second]);
+    let expired = w.last + 10;
+    let (ok, out, err) = looped(&mut w, &b, &dir, expired, &["--jobs", "days", "--key", &b]);
+    assert!(ok && out.contains("ended firm by its owner's key") && out.contains("== order end (the loop's, a writer's order naming its reserve at its expiry)"), "{err}\n{out}");
 }
 /// Decision 35 (8.1, 2; job days): a series' order of A's in the folder, expiring at the day less a statement's life.
 /// Before its expiry nothing; from it A's loop (A's key held) cancels it, all it holds back to A; B's loop, holding no key

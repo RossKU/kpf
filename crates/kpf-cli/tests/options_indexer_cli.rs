@@ -348,6 +348,109 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     drop(h);
 }
 
+/// Step O3c (docs/DESIGN-OPTIONS.md, "As built, O3c", decision 115): the Indexer reads O3a and O3b. A's reserve, A's
+/// order naming it (12 calls at 0.5, the holder behind) and B's in the position (10), matched by
+/// `KpfOrderMatchBehindOption.match`: the position of 249 bytes, what rests of A's order (2 units, a series' order naming
+/// a reserve, its series kept), a line of `options.jsonl`. B's reserve, B's writer's order naming it (12 calls) and A's
+/// facing a reserve (10), matched by `write` beside `KpfResTakeOption`: the position, B's reserve after its take (the
+/// premium in, the call's row), what rests of B's order; the book lists both rests. B's rest ended firm by its owner: the
+/// rest spent, the reserve shown written again as it was. Nothing unrebuilt.
+#[test]
+fn the_indexer_keeps_the_options_behind_a_reserve() {
+    let mut h = H::new("opt-indexer-behind");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let lib = h.lib(&funder, 6, &["--no-copies"]);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let series = kpf_cli::series_cmds::series_from(&sf).unwrap();
+    let last = (series.day - 2_500).to_string();
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
+    let dir = h.p("registry");
+    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1", "--catch-up"].iter().map(|s| s.to_string()).collect();
+    run_args(sync.clone(), ch.node(30_060)).unwrap();
+    // O3a: A's reserve, A's order naming it, B's in the position, their match.
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    ch.block(30_100, vec![tx_in(&d)]);
+    let ra = h.obj(&d, "either-reserve", 30_100);
+    let open = h.obj(&d, "script-KpfResOpenBilateral", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "12", "--price", "0.5", "--margin", "7", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    ch.block(30_200, vec![tx_in(&d)]);
+    let long = h.obj(&d, "series-order-behind", 30_200);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_200);
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
+    ch.block(30_300, vec![tx_in(&d)]);
+    let short = h.obj(&d, "series order", 30_300);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_300);
+    let (d, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchBehindOption")]);
+    assert!(said.contains("B (the writer) 15 KAS"), "{said}");
+    ch.block(30_400, vec![tx_in(&d)]);
+    let pos_a = h.obj(&d, "option position", 30_400);
+    let rest_a = h.obj(&d, "series-order-behind", 30_400);
+    let mcopy = h.obj(&d, "script-KpfOrderMatchBehindOption", 30_400);
+    run_args(sync.clone(), ch.node(30_450)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let made = files(&dir, "option-position");
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!(read(&made[0])["redeem"], read(&pos_a)["redeem"], "the Indexer's position is the match's (O3a)");
+    let rests = files(&dir, "series-order-behind");
+    assert_eq!(rests.len(), 1, "what rests of A's order: {rests:?}");
+    assert_eq!((read(&rests[0])["redeem"].clone(), read(&rests[0])["series"].clone()), (read(&rest_a)["redeem"].clone(), json!(to_hex(&series.bytes()))));
+    assert_eq!(files(&format!("{dir}/spent"), "series-order-behind").len() + files(&format!("{dir}/spent"), "series-order").len(), 2, "both orders, read from their placements, spent by the match");
+    let opts = lines(&format!("{dir}/options.jsonl"));
+    assert_eq!(opts.len(), 1, "{opts:?}");
+    assert_eq!((opts[0]["kind"].as_str(), opts[0]["price"].as_str(), opts[0]["units"].as_i64(), opts[0]["daa"].as_u64()), (Some("option match"), Some("50000000"), Some(1_000_000_000), Some(30_400)));
+    // O3b: B's reserve, B's writer's order naming it, A's facing a reserve, their match beside the take.
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &open]);
+    ch.block(30_500, vec![tx_in(&d)]);
+    let rb = h.obj(&d, "either-reserve", 30_500);
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &place]);
+    ch.block(30_600, vec![tx_in(&d)]);
+    let writer = h.obj(&d, "series-order-behind", 30_600);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_600);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &place]);
+    ch.block(30_700, vec![tx_in(&d)]);
+    let facing = h.obj(&d, "series order", 30_700);
+    let (d, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &facing, "--short", &writer, "--reserve", &rb, "--script", &mcopy, "--take-script", &s(&h, "KpfResTakeOption")]);
+    assert!(said.contains("5 KAS out of the holder's order into the writer's reserve"), "{said}");
+    ch.block(31_300, vec![tx_in(&d)]);
+    let pos_b = h.obj(&d, "option position", 31_300);
+    let rb2 = h.obj(&d, "either-reserve", 31_300);
+    let rest_b = h.obj(&d, "series-order-behind", 31_300);
+    let (mcopy, tcopy) = (h.obj(&d, "script-KpfOrderMatchBehindOption", 31_300), h.obj(&d, "script-KpfResTakeOption", 31_300));
+    run_args(sync.clone(), ch.node(31_350)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let made: Vec<Value> = files(&dir, "option-position").iter().map(|f| read(f)["redeem"].clone()).collect();
+    assert!(made.len() == 2 && made.contains(&read(&pos_b)["redeem"]), "the Indexer's position is the write's (O3b): {made:?}");
+    let reserves: Vec<Value> = files(&dir, "either-reserve").iter().map(|f| read(f)["redeem"].clone()).collect();
+    assert!(reserves.contains(&read(&rb2)["redeem"]), "B's reserve after its take, as the match wrote it: {reserves:?}");
+    let rests: Vec<Value> = files(&dir, "series-order-behind").iter().map(|f| read(f)["redeem"].clone()).collect();
+    assert!(rests.len() == 2 && rests.contains(&read(&rest_b)["redeem"]), "what rests of B's order: {rests:?}");
+    let opts = lines(&format!("{dir}/options.jsonl"));
+    assert_eq!(opts.len(), 2, "{opts:?}");
+    assert_eq!((opts[1]["kind"].as_str(), opts[1]["units"].as_i64(), opts[1]["daa"].as_u64()), (Some("option match"), Some(1_000_000_000), Some(31_300)));
+    let shown = h.ok(&["book", "--series", &sf, "--dir", &dir]);
+    assert!(shown.contains("1 buying (holders), 1 selling (writers)") && shown.contains("the writer behind its reserve") && shown.contains("the holder behind its reserve"), "{shown}");
+    // B's rest ended firm by its owner: its reserve shown and written again as it was.
+    let (d, said) = h.build(&b, &["order", "cancel", "--order", &rest_b, "--reserve", &rb2, "--script", &mcopy, "--take-script", &tcopy]);
+    assert!(said.contains("ended by its owner, firm"), "{said}");
+    ch.block(32_600, vec![tx_in(&d)]);
+    run_args(sync.clone(), ch.node(32_650)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let rests: Vec<Value> = files(&dir, "series-order-behind").iter().map(|f| read(f)["redeem"].clone()).collect();
+    assert!(rests.len() == 1 && !rests.contains(&read(&rest_b)["redeem"]), "B's rest ended: {rests:?}");
+    let reserves: Vec<Value> = files(&dir, "either-reserve").iter().map(|f| read(f)["redeem"].clone()).collect();
+    assert!(reserves.contains(&read(&rb2)["redeem"]), "B's reserve stands again as it was: {reserves:?}");
+    drop(h);
+}
+
 struct H {
     dir: PathBuf,
     n: usize,

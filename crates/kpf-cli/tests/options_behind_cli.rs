@@ -188,6 +188,81 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let (_, said) = h.build(&b, &["order", "cancel", "--order", &other, "--reserve", &rb, "--script", &end, "--take-script", &s(&h, "KpfResTakeOption")]);
     assert!(said.contains("ended by its owner, firm") && said.contains("from DAA 33200"), "{said}");
 }
+/// Step O3c (docs/DESIGN-OPTIONS.md, "As built, O3c", decisions 107 to 109): `buy --series` facing B's writer's order
+/// behind its reserve (10 calls at K 10 for 0.5 a unit; it landed at 30,100, its rest ends at 30,700), the book's folder
+/// holding the order and the reserve. Before its rest's end, with no volatility given, with the log's line of another
+/// sampling or two hours old: passed over, said, A's order resting. At the market's 10, hours before the day at 67.6 % a
+/// year, its value is below its premium: passed over. At 10.6 its worth exercised alone is 0.1 KAS a unit above the
+/// premium: taken, A's order placed facing a reserve (direction 31), its match waiting for its landing; once landed, the
+/// match the buy names (`KpfOrderMatchBehindOption.write` beside the take).
+#[test]
+fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
+    let mut h = H::new("o3c-buy");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
+    assert!(out.contains("86 scripts"), "{out}");
+    let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+    let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
+    let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
+    let s = |h: &H, name: &str| h.obj(&lib, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib_tx, "--anchor", &anchors[0], "--registry", &registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let rb = h.obj(&d, "either-reserve", 30_100);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = read(&sf)["day"].as_i64().unwrap();
+    let last = (day - 2_500).to_string();
+    let place = s(&h, "KpfOrderPlace");
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let short = h.obj(&d, "series-order-behind", 30_100);
+    let book = h.p("book");
+    std::fs::create_dir_all(&book).unwrap();
+    for f in [&short, &rb] {
+        std::fs::copy(f, format!("{book}/{}", std::path::Path::new(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    let line = |tick: i64, sample: i64| json!({"market": "m", "t": 1_700_000_000_000u64, "tick": tick, "window": 86_400, "returns": 288, "gaps": 0, "span": 86_400.0, "sigmaYear": 0.676, "sigmaDay": 0.0354, "sigmaGrid": 0.0004, "sample": sample, "grid": false}).to_string();
+    let vol = h.p("vol.jsonl");
+    std::fs::write(&vol, format!("{}\n", line(30_900, 300))).unwrap();
+    let feed_at = |h: &H, name: &str, p: &str| {
+        let f = h.p(name);
+        std::fs::write(&f, format!("{}\n", json!({"tick": 30_900, "t": 1_700_000_000_000u64, "p": p.parse::<f64>().unwrap()}))).unwrap();
+        f
+    };
+    let (f10, f106) = (feed_at(&h, "m10.jsonl", "10"), feed_at(&h, "m106.jsonl", "10.6"));
+    let take = s(&h, "KpfResTakeOption");
+    let buy = |h: &mut H, daa: &str, feed: &str, vol: Option<&str>| -> (String, String) {
+        let mut args = vec!["buy", "--series", &sf, "--market", &market, "--dir", &book, "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place, "--feed-log", feed, "--daa", daa, "--take-script", &take];
+        if let Some(v) = vol {
+            args.extend(["--vol-log", v]);
+        }
+        h.build(&a, &args)
+    };
+    let (_, said) = buy(&mut h, "30500", &f106, Some(&vol));
+    assert!(said.contains("passed over: the writer's order") && said.contains("it rests until DAA 30700") && said.contains("the order rests"), "{said}");
+    let (_, said) = buy(&mut h, "31000", &f106, None);
+    assert!(said.contains("passed over:") && said.contains("no volatility of its market is given"), "{said}");
+    let minute = h.p("vol-60.jsonl");
+    std::fs::write(&minute, format!("{}\n", line(30_900, 60))).unwrap();
+    let (_, said) = buy(&mut h, "31000", &f106, Some(&minute));
+    assert!(said.contains("passed over:") && said.contains("sampled at 60 s") && said.contains("the five-minute sampling"), "{said}");
+    let (_, said) = buy(&mut h, "103000", &f106, Some(&vol));
+    assert!(said.contains("passed over:") && said.contains("two hours"), "{said}");
+    let (_, said) = buy(&mut h, "31000", &f10, Some(&vol));
+    assert!(said.contains("passed over:") && said.contains("its premium is not below that value by more than 0.1 KAS for 10 units") && said.contains("the order rests"), "{said}");
+    let (d, said) = buy(&mut h, "31000", &f106, Some(&vol));
+    assert!(said.contains("taken: the writer's order") && said.contains("below it by 1") && said.contains("the match waits for your order's landing") && said.contains("--take-script FILE"), "{said}");
+    let long = h.obj(&d, "series order", 31_100);
+    assert_eq!(read(&long)["state"].as_str().map(|x| x.contains("direction: 31")), Some(true), "the buy's order faces a reserve");
+    // Once landed, the match the buy names.
+    let (_, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&h, "KpfOrderMatchBehindOption"), "--take-script", &take]);
+    assert!(said.contains("5 KAS out of the holder's order into the writer's reserve") && said.contains("A (the holder) in the position with 0.2 KAS"), "{said}");
+}
+
 fn read(f: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
 }

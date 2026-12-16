@@ -75,6 +75,13 @@ series a book of its own; a position of both margins with one option leg, its ri
                    [--anchor FILE] [--match-script FILE] [--price-file FILE | --feed-log FILE] [--force]   an order
                    placed and matched with the best order of the other way in DIR that crosses it; a `sell` (the
                    writer's) held to R at the price given, as `order place --direction short`
+                   [--vol-log FILE] [--daa DAA] [--take-script FILE]   (O3c) a `buy` takes a writer's order behind its
+                   reserve only from its rest's end, its reserve's file in DIR, and only below its value: Black's at
+                   three quarters of the volatility of --vol-log (`tools/feed/volatility.py --sample 300`, its newest
+                   line two hours old at the most), the market's price of --price-file or --feed-log, the present of
+                   --daa or --node, by more than 0.1 KAS for its units; else passed over, said. Its own order then
+                   faces a reserve (direction 31), matched beside a copy of KpfResTakeOption (--take-script) once
+                   it landed (waited for 30 s where sent to a node; else the match is said)
   book             --series S.json --dir DIR   the orders of the series' book in DIR, best first
   position withdraw --position P.json --side a|b [--amount KAS] [--units U] [--leg K] --price KAS [--day-note N.json]
                    (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
@@ -125,7 +132,13 @@ series a book of its own; a position of both margins with one option leg, its ri
                    --committee R.json and --node, the committee rolled in the day's epoch where no day table of the day
                    stands by its middle (the funder pays the tables and their retire pays it back, DIR/rolled.jsonl);
                    three minutes after the day, a note not found on chain written where the members' posts reach the
-                   quorum (1 KAS kept for good)
+                   quorum (1 KAS kept for good); a writer's order naming a reserve ended firm at its expiry, its reserve's
+                   file in DIR. [--vol-log MARKET=FILE]   (O3c) with job take (on by default), a writer's order behind a
+                   reserve that backs the other side of a position of the keys, below its value as `buy` reads it,
+                   taken: a holder's order facing it placed 100 DAA before its rest's end, matched at it, within
+                   --take-budget; with job keep, the owner's own writer's order such a taker would take ended firm, and
+                   a written option's note of a reserve of the keys, or paying one of them, applied to the reserve
+                   (KpfResApplyLeftOptionBilateral), the reserve's file in DIR
 ";
 
 const ON_POSITION: [&str; 9] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net"];
@@ -260,7 +273,7 @@ fn written_note_bytes(n: &kpf_protocol::either::EitherNote) -> Vec<u8> {
 
 /// The note of a written option of the file at `path` (`OMade::WrittenNote`): the note and its leg, held to the state
 /// its script carries and to its root.
-fn written_note_at(path: &str, node: &mut N, net: Network) -> R<(ObjFile, [u8; 32], kpf_protocol::either::EitherNote, kpf_protocol::options::Leg)> {
+pub(crate) fn written_note_at(path: &str, node: &mut N, net: Network) -> R<(ObjFile, [u8; 32], kpf_protocol::either::EitherNote, kpf_protocol::options::Leg)> {
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a written option's note"));
@@ -847,32 +860,147 @@ fn book_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
+/// How old the newest line of a market's volatility log a taker reads may be at the present, DAA (decision 107): two
+/// hours, the log writing a line an hour (`tools/feed/volatility.py --every 3600`).
+pub(crate) const VOL_STALE_DAA: i64 = 72_000;
+
+/// A market's volatility as a taker reads it (`vol_read`): a year's, the last grid time of its window, its returns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Vol {
+    pub(crate) sigma: f64,
+    pub(crate) tick: i64,
+    pub(crate) returns: i64,
+}
+
+/// The volatility a year of the market's log `path` (`tools/feed/volatility.py`, decision 107): its newest line that is
+/// not thin, of the five-minute sampling (`"sample": 300`, not `--grid`), its last grid time no older than
+/// `VOL_STALE_DAA` at `now` where the present is known. Err: why it is not read.
+pub(crate) fn vol_read(path: &str, now: Option<i64>) -> R<Vol> {
+    use kpf_protocol::options::VALUE_SAMPLE_S;
+    let text = std::fs::read_to_string(path).map_err(|x| format!("the volatility log {path}: {x}"))?;
+    let line = text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v.get("thin").and_then(Value::as_bool) != Some(true)).ok_or_else(|| format!("the volatility log {path} holds no window that is not thin (`tools/feed/volatility.py --sample {VALUE_SAMPLE_S}`)"))?;
+    let sample = line.get("sample").and_then(Value::as_i64);
+    if sample != Some(VALUE_SAMPLE_S) || line.get("grid").and_then(Value::as_bool) == Some(true) {
+        let said = match sample {
+            Some(x) => format!("sampled at {x} s{}", if line.get("grid").and_then(Value::as_bool) == Some(true) { " of the grid" } else { "" }),
+            None => "of a sampling it does not say".to_string(),
+        };
+        return Err(format!("the newest line of the volatility log {path} is {said}: a taker reads the five-minute sampling (docs/DESIGN-OPTIONS.md, decision 107: `tools/feed/volatility.py --sample {VALUE_SAMPLE_S}`)"));
+    }
+    let sigma = line.get("sigmaYear").and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0).ok_or_else(|| format!("the newest line of the volatility log {path} says no volatility a year above nothing"))?;
+    let tick = line.get("tick").and_then(Value::as_i64).ok_or_else(|| format!("the newest line of the volatility log {path} says no grid time (its feed reads none)"))?;
+    if let Some(n) = now.filter(|n| n - tick > VOL_STALE_DAA) {
+        return Err(format!("the newest line of the volatility log {path} ends at DAA {tick}, {} DAA before the present: a taker reads none older than {VOL_STALE_DAA} (two hours)", n - tick));
+    }
+    Ok(Vol { sigma, tick, returns: line.get("returns").and_then(Value::as_i64).unwrap_or(0) })
+}
+
+/// The least a taker gains for a take of a writer's order behind a reserve, beyond the premium (decision 108): the
+/// exposure rule's taker's least, about its costs.
+pub(crate) const VALUE_LEAST: i64 = 10_000_000;
+
+/// The file in `dir` of the reserve `sid` (a reserve's file of the 249 form's family), where `dir` holds one.
+fn reserve_in_dir(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option<String> {
+    let mut files: Vec<String> = std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
+    files.sort();
+    files.into_iter().find(|f| read_json(f).ok().and_then(|v| v.get("sid").and_then(Value::as_str).map(String::from)) == Some(to_hex(sid)) && crate::either_cmds::reserve_at(f, node, net).is_ok_and(|(_, r, _)| r.sid == *sid))
+}
+
+/// The writer's order a `buy --series` takes (decision 109): the best (lowest) of `shorts` at or below `limit`. One in the
+/// position as before; one behind its reserve only where its reserve's file is in `dir`, its rest has ended at the
+/// present, and its premium is below its value as a taker reads it (`Series::below_value`: `--vol-log`, the market's
+/// price by `--price-file` or `--feed-log`, the present by `--daa` or the node) by more than `VALUE_LEAST` for the units
+/// the buy takes; else passed over, and said. With its reserve's file where it is behind.
+fn buy_pick(a: &Args, dir: &str, s: &Series, shorts: Vec<(String, kpf_protocol::either::EitherOrder)>, limit: i64, node: &mut N, net: Network) -> R<Option<(String, Option<String>)>> {
+    let want = if a.has("units") { parse_amount(a.need("units")?, s.terms.scale)? } else { 0 };
+    for (f, o) in shorts.into_iter().filter(|(_, o)| o.price <= limit) {
+        if !o.behind() {
+            return Ok(Some((f, None)));
+        }
+        let what = format!("the writer's order {f} behind its reserve {}, {} units at {} KAS", &to_hex(&o.sid)[..16], o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128));
+        let judged = (|| -> R<(String, String)> {
+            let rpath = reserve_in_dir(dir, &o.sid, node, net).ok_or("its reserve's file is not in --dir (its take spends the reserve)")?;
+            let n = now(a, node).map_err(|_| "the present is not known: --daa DAA or --node URL (its rest's end and its value read it)".to_string())? as i64;
+            let l = load(&f, node, net)?;
+            let (g, _, _) = crate::either_cmds::reserve_at(&rpath, node, net)?;
+            let rest = kpf_protocol::either::takeable_from(l.f.known_daa()? as i64, g.f.daa.unwrap_or(0) as i64);
+            if n < rest {
+                return Err(format!("it rests until DAA {rest} (the exposure rule), the present {n}"));
+            }
+            let vl = a.get("vol-log").ok_or("no volatility of its market is given (--vol-log FILE, `tools/feed/volatility.py --sample 300`): a writer's order behind a reserve is taken only below its value")?;
+            let v = vol_read(vl, Some(n))?;
+            let (p, from) = market_price(a)?.ok_or("no price of its market is given (--price-file FILE or --feed-log FILE): its value reads one")?;
+            let units = if want > 0 { want.min(o.left) } else { o.left };
+            let gain = s.below_value(units, o.price, p, v.sigma, n);
+            let said = format!("its value a unit {} KAS at {:.1} % a year ({} KAS at {:.1} %, the volatility log's, {from} {} KAS, {} days to its day)", fmt_kas(s.value_taken(p, v.sigma, n) as i128), v.sigma * (10_000 - kpf_protocol::options::VALUE_HAIRCUT_BPS) as f64 / 100.0, fmt_kas(s.value(p, v.sigma, n) as i128), v.sigma * 100.0, fmt_kas(p as i128), (s.day - n) as f64 / kpf_protocol::options::DAY_DAA as f64);
+            if gain <= VALUE_LEAST as i128 {
+                return Err(format!("{said}: its premium is not below that value by more than {} KAS for {} units", fmt_kas(VALUE_LEAST as i128), units as f64 / s.terms.scale as f64));
+            }
+            Ok((rpath, format!("{said}: below it by {} KAS for {} units", fmt_kas(gain), units as f64 / s.terms.scale as f64)))
+        })();
+        match judged {
+            Ok((rpath, said)) => {
+                println!("taken: {what}: {said} (docs/DESIGN-OPTIONS.md 4.3, decision 109)");
+                return Ok(Some((f, Some(rpath))));
+            }
+            Err(why) => println!("passed over: {what}: {why}"),
+        }
+    }
+    Ok(None)
+}
+
 /// `buy`/`sell --series`: an order placed, then matched with the best order of the other way in `--dir` that crosses it;
-/// a `sell`'s order, the writer's, held to its line at a price given as `order place --direction short` holds it.
+/// a `sell`'s order, the writer's, held to its line at a price given as `order place --direction short` holds it. A
+/// `buy` takes a writer's order behind its reserve as `buy_pick` says, its own order facing a reserve
+/// (`--takes-behind`), matched beside a copy of `KpfResTakeOption` (`--take-script`).
 fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force"])?;
+    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa", "take-script"])?;
     let s = series_of(a)?;
     let dir = a.need("dir")?.to_string();
     let net = Network::Testnet10;
     let mut node = connect(a)?;
     let (longs, shorts) = book_orders(&dir, &s, &mut node, net)?;
     let limit = price(a, "price")?;
-    let other = if buy { shorts.into_iter().find(|(_, o)| o.price <= limit) } else { longs.into_iter().find(|(_, o)| o.price >= limit) };
+    let other = if buy { buy_pick(a, &dir, &s, shorts, limit, &mut node, net)? } else { longs.into_iter().find(|(_, o)| o.price >= limit).map(|(f, _)| (f, None)) };
     let mut pa = a.clone();
-    pa.unset("dir");
-    pa.unset("match-script");
+    for k in ["dir", "match-script", "vol-log", "daa", "take-script"] {
+        pa.unset(k);
+    }
     pa.set("direction", if buy { "long" } else { "short" });
+    if other.as_ref().is_some_and(|(_, r)| r.is_some()) {
+        pa.set("takes-behind", "");
+    }
     let Some(mine) = place_cmd(&pa)? else { return Err("the order was placed with --no-save: no file to match".into()) };
-    let Some((theirs, _)) = other else {
-        println!("no order of the other way in {dir} crosses {} KAS: the order rests", fmt_kas(limit as i128));
+    let Some((theirs, reserve)) = other else {
+        println!("no order of the other way in {dir} crosses {} KAS{}: the order rests", fmt_kas(limit as i128), if buy { " that a buy takes" } else { "" });
         return Ok(());
     };
+    // (Step O3c: a match reads its orders' landings, so the order placed is matched once it is in a block: waited for
+    // thirty seconds where it was sent to a node, as the futures `buy` waits; else said, with the match to send.)
+    let landed = |node: &mut N| -> R<bool> { Ok(load(&mine, node, net).is_ok_and(|l| l.f.daa.is_some())) };
+    let mut ready = landed(&mut node)?;
+    if !ready && a.has("submit") && node.is_some() {
+        let at = kpf_protocol::network::p2sh_address(&crate::files::ObjFile::load(&mine)?.redeem, net);
+        ready = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |n| landed(n))?;
+    }
+    if !ready {
+        let how = match &reserve {
+            Some(r) => format!(" --reserve {r} --take-script FILE"),
+            None => String::new(),
+        };
+        println!("the match waits for your order's landing (a match reads it): once it is in a block, `order match --series {} --long {} --short {}{how}`", a.need("series")?, if buy { &mine } else { &theirs }, if buy { &theirs } else { &mine });
+        return Ok(());
+    }
     let mut ma = a.clone();
-    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force"] {
+    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa"] {
         ma.unset(k);
     }
     if let Some(m) = a.get("match-script") {
         ma.set("script", m);
+    }
+    match reserve {
+        Some(r) => ma.set("reserve", &r),
+        None => ma.unset("take-script"),
     }
     let (l, r) = if buy { (mine, theirs) } else { (theirs, mine) };
     ma.set("long", &l);

@@ -988,7 +988,7 @@ fn apply_from(salt: &[u8; 32], st: &Statement, landed: i64, ours: bool) -> i64 {
 }
 
 /// The reserve of the folder whose id is `sid`, with its seed.
-fn reserve_in<'a>(all: &'a [Entry], sid: &[u8; 32]) -> Option<(&'a Entry, Reserve, [u8; 32])> {
+pub(super) fn reserve_in<'a>(all: &'a [Entry], sid: &[u8; 32]) -> Option<(&'a Entry, Reserve, [u8; 32])> {
     all.iter().find_map(|en| match &en.l.obj {
         BilateralObj::Either(EitherObj::Reserve { r, seed }) if r.sid == *sid => Some((en, *r, *seed)),
         _ => None,
@@ -1798,7 +1798,7 @@ fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
 pub(super) const TAKE_BUDGET: i64 = 100 * 100_000_000;
 /// How long the loop waits for its own match of a take to land before it sends it again: the reserve's quiet, 20 DAA
 /// (review IR9-6: where another spend of the reserve landed first, every take may land 20 DAA after it).
-const TAKE_WAIT: i64 = ei::QUIET_DAA;
+pub(super) const TAKE_WAIT: i64 = ei::QUIET_DAA;
 /// How long before the rest's end the loop places its crossing order: 100 DAA, ten seconds, so that it stands at the
 /// reserve's limit seconds and not a minute (review IR9-4).
 pub(super) const TAKE_LEAD: i64 = 100;
@@ -1821,7 +1821,7 @@ pub(super) const TAKE_FEE_DAYS: i64 = 1;
 pub(super) const TAKE_HOLD_DAA: i64 = 864_000 * TAKE_FEE_DAYS;
 /// How many times one round builds a match again on other copies where the node refused it for a copy another
 /// transaction spent (review IR10-1).
-const TAKE_TRIES: usize = 4;
+pub(super) const TAKE_TRIES: usize = 4;
 
 /// What a unit of `o`, an order behind a reserve, is worth to whoever takes it, the market at `p` (review IR20-2): its
 /// price and its fee together. Every match of it writes its own limit and its own number (it rests: a taker's order lands
@@ -1948,7 +1948,7 @@ fn crosses(o: &EitherOrder, m: &EitherOrder) -> bool {
 /// The market's present for the take job (review IR9-5): the newest reading of the loop's feed of `t`'s market, no older
 /// than `TAKE_STALE_DAA` at `now`, held to the market's limit; the committee's price note of that time where it is one
 /// of the grid and the folder holds its note. Err: why the loop cannot judge an order of that market.
-fn present_price(w: &Watch, t: &BilateralTerms, now: i64) -> Result<(i64, String), String> {
+pub(super) fn present_price(w: &Watch, t: &BilateralTerms, now: i64) -> Result<(i64, String), String> {
     let m = to_hex(&t.market);
     let Some(f) = log_of(w, &t.market) else { return Err(format!("your loop holds no feed of its market {} (--feed-log {m}=FILE): it places nothing at a price it cannot read", &m[..16])) };
     let text = std::fs::read_to_string(f).map_err(|x| format!("its market's feed log {f}: {x}"))?;
@@ -2063,7 +2063,7 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
     sids.sort();
     for sid in sids {
         let mut markets: Vec<[u8; 32]> = reserve_in(all, sid).map(|(_, r, _)| r.rows.iter().filter(|x| **x != kpf_protocol::reserve::ReserveRow::EMPTY).map(|x| x.key.market).collect()).unwrap_or_default();
-        markets.extend(orders.iter().filter(|(_, o)| o.sid == *sid).filter_map(|(en, o)| either_terms(&en.l, &en.path, o)).map(|b| b.terms.market));
+        markets.extend(orders.iter().filter(|(en, o)| o.sid == *sid && en.l.v.get("series").is_none()).filter_map(|(en, o)| either_terms(&en.l, &en.path, o)).map(|b| b.terms.market));
         markets.sort();
         markets.dedup();
         for m in markets.iter().filter(|m| log_of(w, m).is_none()) {
@@ -2073,7 +2073,8 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
     // ---- The budget (review IR9-6): what is left of it once the loop's standing crossing orders and the positions it
     // took and has not closed are counted, and never the coins the watched positions' disputes may ask.
     let standing = |mine: &str| orders.iter().any(|(_, m)| hex(m) == mine);
-    let committed: i64 = state.taking.iter().filter(|r| standing(&r.1)).map(|r| r.4).chain(state.took.iter().map(|r| r.1)).sum();
+    // (One budget with the option taker's: its takes and the positions they made until their day, step O3c.)
+    let committed: i64 = state.taking.iter().filter(|r| standing(&r.1)).map(|r| r.4).chain(state.took.iter().map(|r| r.1)).chain(state.otaking.iter().map(|r| r.4)).chain(state.otook.iter().filter(|r| now < r.2).map(|r| r.1)).sum();
     let holds: i64 = pool.iter().chain(w.rt.change.borrow().iter()).filter(|c| !w.rt.spent.borrow().contains(&c.outpoint)).map(|c| c.amount as i64).sum();
     let kept: i64 = bonds_of(w, all).iter().map(|(_, b)| b.saturating_add(DISPUTE_FEES)).fold(0i64, |s, b| s.saturating_add(b)).max(w.bond_max.get().saturating_add(DISPUTE_FEES));
     let mut left = (budget - committed).min(holds - kept).max(0);
@@ -2099,7 +2100,9 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
     }
     state.taking = keep;
     for (en, o) in &orders {
-        if !o.behind() || held.contains(&o.owner) {
+        // (A writer's order of a series' book behind a reserve is valued by the option taker: step O3c,
+        // `bwatch_option_take.rs`.)
+        if !o.behind() || held.contains(&o.owner) || en.l.v.get("series").is_some() {
             continue;
         }
         let Some(me) = faced.get(&o.sid).copied() else { continue };

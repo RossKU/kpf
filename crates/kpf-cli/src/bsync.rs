@@ -511,6 +511,30 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                     None => why.push("a match of a series' book that no position rebuilt at its orders' landings fits (docs/DESIGN-OPTIONS.md, decision 50)".into()),
                 }
             }
+            // (Step O3c, decision 115: a match of a series' book naming a reserve, O3a's `match` (the holder behind) and
+            // O3b's `write` (the writer behind, its reserve as its take shows it), at its two orders' landings; a writer's
+            // order's firm end shows its reserve and writes it again as it was.)
+            "KpfOrderMatchBehindOption" => {
+                let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
+                if p.len() == 9 {
+                    cands.extend(held.iter().filter(|l| matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. })) && tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|l| l.obj.clone()));
+                } else {
+                    let known = order_landings(tx, &p, &held, walked);
+                    let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
+                    match crate::bwatch::option_behind_made(tx, &p, take.as_deref(), &f.lib, known) {
+                        // (Its copy names both orders' inputs: read once.)
+                        Some(m) if ocands.contains(&OptionObj::Position(m.position.clone())) => {}
+                        Some(m) => {
+                            omatches.push((m.series, m.n, m.x));
+                            ocands.push(OptionObj::Position(m.position));
+                            cands.extend(m.objs);
+                            shown.push(m.series);
+                        }
+                        None if known.iter().all(|k| k.is_none()) => why.push("a match of a series' book naming a reserve whose two orders' landings are not known: its position is not rebuilt (docs/DESIGN-OPTIONS.md, decision 115)".into()),
+                        None => why.push("a match of a series' book naming a reserve that no position rebuilt at its orders' landings fits (docs/DESIGN-OPTIONS.md, decision 115)".into()),
+                    }
+                }
+            }
             // (Its fee and clock are the ones its takes show.)
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
@@ -601,6 +625,15 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                 continue;
             }
         }
+        // (Step O3c, decision 115: a series' order naming a reserve, placed (its payload the series) or what rests of
+        // one, written as `order place --series --reserve` writes it, with its series.)
+        if let BilateralObj::Either(kpf_protocol::either::EitherObj::Order(x)) = o {
+            let s = shown.iter().find(|s| s.hash() == x.tpl).copied().or_else(|| kept.get_or_insert_with(|| opt::series_kept(&f.dir)).iter().find(|s| s.hash() == x.tpl).copied());
+            if let Some(s) = s {
+                o2.push(OMade::Either(*i, kpf_protocol::either::EitherObj::Order(*x), Some(s)));
+                continue;
+            }
+        }
         let terms = match o {
             BilateralObj::Order(x) => f.terms_of(&x.tpl),
             BilateralObj::Either(kpf_protocol::either::EitherObj::Order(x)) => f.terms_of(&x.tpl),
@@ -679,7 +712,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             writeln!(file, "{line}").map_err(e)?;
         }
     }
-    let mut kinds: Vec<&str> = made.iter().map(|(i, o)| if o2.iter().any(|m| matches!(m, OMade::Order(j, ..) if j == i)) { "series order" } else { kind_said(o) }).collect();
+    let mut kinds: Vec<&str> = made.iter().map(|(i, o)| if o2.iter().any(|m| matches!(m, OMade::Order(j, ..) | OMade::Either(j, _, Some(_)) if j == i)) { "series order" } else { kind_said(o) }).collect();
     kinds.extend(omade.iter().map(|(_, o)| o.kind()));
     kinds.extend(std::iter::repeat_n("day note", noted));
     let mut line = format!("  {} {}: made [{}]", &tx.id().to_string()[..8], names.join(" + "), kinds.join(", "));

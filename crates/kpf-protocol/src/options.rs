@@ -231,6 +231,72 @@ impl Series {
     pub fn leg(&self, n: i64, x: i64) -> Leg {
         Leg::option(self.terms.market, self.terms.committee, self.terms.scale, n, self.is_call(), true, self.strike, self.day, x).with_limit(self.terms.price_max)
     }
+
+    /// The value of a unit of the series, sompi rounded down (step O3c, decision 107): Black's (`black`) at the market's
+    /// price `p` and the volatility a year `sigma`, the years to its day from the DAA `now` counted at ten DAA a second;
+    /// its worth exercised at or after the day; never above the premium's bound (4.3; review R1, L4).
+    pub fn value(&self, p: i64, sigma: f64, now: i64) -> i64 {
+        let years = (self.day - now).max(0) as f64 / YEAR_DAA as f64;
+        let v = black(self.is_call(), p as f64, self.strike as f64, sigma, years);
+        if !v.is_finite() || v <= 0.0 {
+            return 0;
+        }
+        (v.floor() as i64).clamp(0, self.premium_bound())
+    }
+
+    /// The value a taker reads of a unit (decision 108): `value` at the volatility less `VALUE_HAIRCUT_BPS` of it, three
+    /// quarters of what the log says.
+    pub fn value_taken(&self, p: i64, sigma: f64, now: i64) -> i64 {
+        self.value(p, sigma * (BPS - VALUE_HAIRCUT_BPS) as f64 / BPS as f64, now)
+    }
+
+    /// What a taker of `n` units at the premium `x` a unit gains at the value it reads (`value_taken`), sompi at the scale
+    /// rounded down: below nothing where the premium is not below that value.
+    pub fn below_value(&self, n: i64, x: i64, p: i64, sigma: f64, now: i64) -> i128 {
+        let d = self.value_taken(p, sigma, now) as i128 - x as i128;
+        if d >= 0 {
+            quote(n, self.terms.scale, d as i64)
+        } else {
+            -quote(n, self.terms.scale, (-d) as i64)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the value a taker reads (step O3c)
+
+/// A year of 365 days in DAA (ten a second), the year of the volatility log (`tools/feed/volatility.py`).
+pub const YEAR_DAA: i64 = 365 * DAY_DAA;
+/// The sampling of the market's price log whose volatility a taker reads, seconds (decision 107): a reading each five
+/// minutes, between the grid's ten seconds (63.7 % a year on W3's log of XAG/KAS) and a minute (70.5).
+pub const VALUE_SAMPLE_S: i64 = 300;
+/// The taker's margin (decision 108): a writer's order is taken only below its value at the volatility less this many
+/// basis points of it, three quarters of what the log says.
+pub const VALUE_HAIRCUT_BPS: i64 = 2_500;
+
+/// The standard normal's distribution function, by the complementary error function's Chebyshev fit (fractional error
+/// below 1.2e-7 everywhere).
+pub fn norm_cdf(x: f64) -> f64 {
+    let z = (-x / std::f64::consts::SQRT_2).abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let poly = -z * z - 1.265_512_23 + t * (1.000_023_68 + t * (0.374_091_96 + t * (0.096_784_18 + t * (-0.186_288_06 + t * (0.278_868_07 + t * (-1.135_203_98 + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77))))))));
+    let erfc = t * poly.exp();
+    let c = if -x / std::f64::consts::SQRT_2 >= 0.0 { erfc } else { 2.0 - erfc };
+    (0.5 * c).clamp(0.0, 1.0)
+}
+
+/// Black's value of a European option of one unit on a price with no drift and no rate (decision 107: settled in KAS at
+/// the market's own price of KAS, nothing earns on either side): at the price `s`, the strike `k`, the volatility a year
+/// `sigma` and `years` to the day. Never below its worth exercised, which it is where no time or volatility is left.
+pub fn black(call: bool, s: f64, k: f64, sigma: f64, years: f64) -> f64 {
+    let worth = if call { (s - k).max(0.0) } else { (k - s).max(0.0) };
+    if !(s > 0.0 && k > 0.0 && sigma > 0.0 && years > 0.0) {
+        return worth;
+    }
+    let v = sigma * years.sqrt();
+    let d1 = ((s / k).ln() + v * v / 2.0) / v;
+    let d2 = d1 - v;
+    let c = if call { s * norm_cdf(d1) - k * norm_cdf(d2) } else { k * norm_cdf(-d2) - s * norm_cdf(-d1) };
+    c.max(worth)
 }
 
 // ---------------------------------------------------------------- a leg

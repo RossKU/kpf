@@ -50,6 +50,12 @@
 //!    looked for by every roller known and every member's key; the roll of 8 built only on the committee followed to the
 //!    present, and "passed unrolled" said only of an epoch the committee so followed did not reach.
 //!
+//! 11. Step O3c (`bwatch_option_take.rs`; decisions 107 to 114): with job take, a writer's order behind a reserve that
+//!    backs the other side of a position of the keys, below its value (Black's at three quarters of `--vol-log`'s
+//!    volatility) by more than 0.1 KAS, taken by a holder's order facing it and its match at the rest's end; with job
+//!    keep, a written option's note applied to its reserve and the keys' own writer's order a taker would take ended
+//!    firm; with job days, a writer's order naming a reserve ended firm at its expiry (8, above).
+//!
 //! What the loop reads of an option object on the chain is `read_chain`'s, as of any object (`made_of`): a statement,
 //! an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a lapse and a
 //! dismiss of a disputed one, each rebuilt from what its transaction shows and held to its output's script.
@@ -64,6 +70,12 @@ use kpf_protocol::options::{Leg, OptionBilateral, Series};
 use crate::option_cmds::{olive, OLoaded, OMade};
 
 use super::*;
+
+// (Step O3c: the taker that values a writer's order behind a reserve, and the reserve owner's duties on its written
+// options. docs/DESIGN-OPTIONS.md, "As built, O3c".)
+#[path = "bwatch_option_take.rs"]
+mod take;
+pub(super) use take::{owner_duties, takes as option_takes};
 
 /// A day note is looked for this long after its day before its absence is an alarm (live run 42: a note 84 to 92 s
 /// after the day; three minutes here).
@@ -2188,6 +2200,25 @@ fn series_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyU
         }
         let own = w.keys.has(&o.owner);
         let lib = en.l.lib;
+        // (Step O3c, decision 114: a writer's order naming its reserve ends firm, its reserve's file the folder's and a
+        // copy of the take beside, by its owner's key or anyone's from its expiry: decision 103.)
+        if let Some(x) = eo.filter(|x| x.side_way() == kpf_protocol::state::SHORT) {
+            let r = (|| -> R<()> {
+                let series = en.l.v.get("series").and_then(Value::as_str).and_then(|h| kpf_protocol::error::from_hex(h).ok()).ok_or("its file keeps no series")?;
+                let (reserve, seed) = writer_reserve(w, node, &x.sid).ok_or_else(|| format!("its end is firm, its reserve shown, and the folder holds no file of the reserve {}", &to_hex(&x.sid)[..16]))?;
+                let s = script(w, &lib, "KpfOrderMatchBehindOption", node)?;
+                let ts = script(w, &lib, "KpfResTakeOption", node)?;
+                let c = coin_of(w, pool)?;
+                let (b, k) = ob::option_order_end_firm_tx(&lib, &series, &OLive { daa: en.l.f.daa.unwrap_or(0), ..live(&en.l, x) }, &s, &reserve, &ts, own, payer(w, &c)).map_err(e)?;
+                println!("the writer's order {} naming the reserve {} expired at DAA {}: ended firm by {} (KpfOrderMatchBehindOption.end, its reserve shown), {} KAS back to its owner (docs/DESIGN-OPTIONS.md, decisions 103 and 114)", en.path, &to_hex(&x.sid)[..16], o.expiry, if own { "its owner's key" } else { "the loop, anyone's from its expiry" }, fmt_kas((en.l.f.amount as i64 - k) as i128));
+                super::send(w, node, "order end (the loop's, a writer's order naming its reserve at its expiry)", b, None, &lib, &[Made2::Script(1, "KpfOrderMatchBehindOption"), Made2::Obj(2, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { r: reserve.s, seed }), None), Made2::Script(3, "KpfResTakeOption")]).map(|_| ())
+            })();
+            match r {
+                Ok(()) => mark_done(state, what, now),
+                Err(x) => alarms.push(format!("the writer's order {} naming a reserve expired at DAA {} and was not ended: {x}", en.path, o.expiry)),
+            }
+            continue;
+        }
         if let Some(x) = eo {
             let r = (|| -> R<()> {
                 let series = en.l.v.get("series").and_then(Value::as_str).and_then(|h| kpf_protocol::error::from_hex(h).ok()).ok_or("its file keeps no series")?;
@@ -2574,6 +2605,92 @@ pub(crate) fn match_made(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known:
             })
             .collect();
         return Some((s, m.position, rests));
+    }
+    None
+}
+
+/// What a match of `KpfOrderMatchBehindOption` made (step O3c, decision 115; the Indexer's reading of O3a and O3b): its
+/// series, its units and premium, the option position of 249 bytes, and the other objects it wrote under the id.
+pub(crate) struct BehindMade {
+    pub(crate) series: Series,
+    pub(crate) n: i64,
+    pub(crate) x: i64,
+    pub(crate) position: OptionBilateral,
+    /// What rests of each order (a holder's facing a reserve as a series' order of the position's form, `BilateralObj::Order`;
+    /// one naming a reserve of the 249 form's family), and the writer's reserve after its take.
+    pub(crate) objs: Vec<BilateralObj>,
+}
+
+/// What a match of `KpfOrderMatchBehindOption` made in `tx` (its copy's arguments `p`; `take` the arguments of the copy of
+/// `KpfResTakeOption` beside it, of a `write`), at its two orders' landings `known` (`bwatch::order_landings`), each
+/// order taken as holding plenty (what it held decides only what a rest holds), held to the outputs of `tx` under the
+/// library `lib`. `match` (eleven arguments, O3a): the holder's order naming its reserve and the writer's in the
+/// position (`option_behind::option_match_behind`). `write` (twelve, O3b): the holder's facing a reserve and the
+/// writer's naming its reserve, the reserve as its take shows it (its rows, books and moving part, the series' first 90
+/// bytes its terms; its seed and row), taking the option (`option_behind::option_match_written`). Where a landing is not
+/// known, the other's is tried for it and a DAA either side, as `match_made` tries them. `None` where no position fits.
+pub(crate) fn behind_made(tx: &Transaction, p: &[Vec<u8>], take: Option<&[Vec<u8>]>, lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<BehindMade> {
+    use kpf_protocol::either::{EitherOrder, EitherRest, NONE};
+    let write = match p.len() {
+        11 => false,
+        12 => true,
+        _ => return None,
+    };
+    let s = Series::from_bytes(&p[3]).ok()?;
+    let h = s.hash();
+    let b32 = |b: &Vec<u8>| <[u8; 32]>::try_from(&b[..]).ok();
+    let (long, short) = if write {
+        (EitherOrder::from_parts(h, b32(&p[4])?, NONE, &p[5]).ok()?, EitherOrder::from_parts(h, b32(&p[6])?, b32(&p[7])?, &p[8]).ok()?)
+    } else {
+        (EitherOrder::from_parts(h, b32(&p[4])?, b32(&p[5])?, &p[6]).ok()?, EitherOrder::from_parts(h, b32(&p[7])?, NONE, &p[8]).ok()?)
+    };
+    let (n, x) = (num(&p[9])?, num(&p[10])?);
+    // (The writer's reserve as the take shows it, and its seed and row.)
+    let shown = if write {
+        let q = take?;
+        let rs = kpf_protocol::either::reserve_of_parts(q.get(3)?.get(..90)?, q.get(4)?, q.get(5)?, q.get(6)?)?;
+        Some((rs, b32(q.get(7)?)?, usize::try_from(num(q.get(10)?)?).ok()?))
+    } else {
+        None
+    };
+    let plenty = i64::MAX / 4;
+    let tries: Vec<[i64; 2]> = match known {
+        [Some(a), Some(b)] => vec![[a, b]],
+        [Some(a), None] => vec![[a, a], [a, a - 1], [a, a + 1]],
+        [None, Some(b)] => vec![[b, b], [b - 1, b], [b + 1, b]],
+        _ => vec![],
+    };
+    let fits = |h: &[u8; 32]| tx.outputs.iter().any(|o| o.script_public_key == hash_spk(lib, h));
+    let rest_of = |r: EitherRest| -> Option<BilateralObj> {
+        let EitherRest::Order(o, _) = r else { return None };
+        let ob = match o.in_position() {
+            Some(bo) => BilateralObj::Order(bo),
+            None => BilateralObj::Either(kpf_protocol::either::EitherObj::Order(o)),
+        };
+        fits(&ob.hash()).then_some(ob)
+    };
+    for at in tries {
+        if let Some((rs, seed, row)) = shown {
+            let Ok(m) = kpf_protocol::option_behind::option_match_written(&s, &long, plenty, &short, plenty, n, x, at, &rs, row) else { continue };
+            if !fits(&m.position.hash()) {
+                continue;
+            }
+            let mut objs = vec![BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { r: m.reserve, seed })];
+            objs.extend([m.long, m.short].into_iter().filter_map(rest_of));
+            return Some(BehindMade { series: s, n, x, position: m.position, objs });
+        }
+        let Some(short) = short.in_position() else { return None };
+        let Ok(m) = kpf_protocol::option_behind::option_match_behind(&s, &long, plenty, &short, plenty, n, x, at) else { continue };
+        if !fits(&m.position.hash()) {
+            continue;
+        }
+        let mut objs: Vec<BilateralObj> = rest_of(m.long).into_iter().collect();
+        if let kpf_protocol::bilateral::BilateralRest::Order(o, _) = m.short {
+            if fits(&BilateralObj::Order(o).hash()) {
+                objs.push(BilateralObj::Order(o));
+            }
+        }
+        return Some(BehindMade { series: s, n, x, position: m.position, objs });
     }
     None
 }

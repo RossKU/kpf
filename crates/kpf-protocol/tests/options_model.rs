@@ -408,6 +408,40 @@ fn a_series_and_its_bytes() {
     assert_eq!((l.code(), l.strike(), l.entry, l.day, l.line), (3, x.strike, x.strike, x.day, WORTHLESS));
 }
 
+/// Step O3c (decisions 107 and 108): the value a taker reads of a writer's order. Black's with no drift and no rate, held
+/// to the exact error function's numbers to the fifth decimal; never below the worth exercised, which it is with no time
+/// or volatility left; put and call at one strike differ by the price less the strike. A series' unit at the money 30
+/// days before its day at 67.6 % a year is worth 0.772 KAS and read by a taker at three quarters of it, 0.579; ten units
+/// offered at 0.5 are below it by 0.79 KAS, at 0.58 not at all; at the day the value is the worth exercised.
+#[test]
+fn the_takers_value() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-5;
+    assert!(near(norm_cdf(0.0), 0.5) && near(norm_cdf(1.96), 0.975_002_1) && near(norm_cdf(-1.0), 0.158_655_25));
+    assert!(near(black(true, 10.0, 10.0, 0.8, 1.0 / 12.0), 0.919_274_4), "at the money, a month at 80 %");
+    assert!(near(black(true, 10.0, 12.0, 0.8, 1.0 / 12.0), 0.308_573_9) && near(black(true, 10.0, 12.0, 0.6, 1.0 / 12.0), 0.142_515_1), "out of the money the value halves where the volatility loses a quarter");
+    let y = 30.0 / 365.0;
+    assert!(near(black(false, 10.0, 9.0, 0.676, y), 0.338_685_0));
+    assert!(near(black(true, 10.0, 9.0, 0.676, y) - black(false, 10.0, 9.0, 0.676, y), 1.0), "put and call: the price less the strike");
+    assert_eq!(black(true, 12.0, 10.0, 0.0, y), 2.0, "no volatility: the worth exercised");
+    assert_eq!(black(false, 8.0, 10.0, 0.5, 0.0), 2.0, "no time: the worth exercised");
+    assert!(black(true, 30.0, 10.0, 0.01, y) >= 20.0, "never below the worth exercised");
+    let x = series();
+    let now = x.day - 30 * DAY_DAA;
+    assert_eq!(YEAR_DAA, 315_360_000);
+    let v = x.value(s("10"), 0.676, now);
+    assert!((77_195_253..=77_195_653).contains(&v), "the exact 77,195,453 sompi within 200: {v}");
+    let t = x.value_taken(s("10"), 0.676, now);
+    assert!((57_936_005..=57_936_405).contains(&t), "the exact 57,936,205 sompi within 200: {t}");
+    assert_eq!(VALUE_HAIRCUT_BPS, 2_500, "three quarters of the volatility");
+    let units = 10 * x.terms.scale;
+    let gain = x.below_value(units, s("0.5"), s("10"), 0.676, now);
+    assert!((79_360_050..=79_364_050).contains(&gain), "ten units of 0.0793621 KAS: {gain}");
+    assert!(x.below_value(units, s("0.58"), s("10"), 0.676, now) < 0, "an order at 0.58 is not below the value read");
+    assert_eq!(x.value(s("12"), 0.676, x.day), s("2"), "at the day: the worth exercised");
+    assert_eq!((Series { code: PUT, ..x }).value(s("12"), 0.676, x.day), 0);
+    assert_eq!(x.value(s("10"), f64::NAN, now), 0, "a volatility that is no number values nothing above the worth exercised");
+}
+
 // ---------------------------------------------------------------- the random tests
 
 struct Rng(u64);

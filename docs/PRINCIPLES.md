@@ -81,8 +81,11 @@ kept is a party whose role is to clear for others.
   writes the series' row into the reserve (a written call short at K, a put long at K, the premium in, the floor at K
   and the premium), the holder in the position (its order facing a reserve) marking its gain out of the reserve near the
   option's floor, its line worthless, a close's note asking the reserve the payoff (its floor at once, the rest whole or a
-  claim), anyone's close of the writer's side behind a called reserve; not both behind, nor a taker that values a
-  writer's order. Token
+  claim), anyone's close of the writer's side behind a called reserve; and of O3c ("As built, O3c", no script), the
+  taker that values a writer's order behind a reserve (`buy` and the loop's job take: Black's value at three quarters of
+  the market's five-minute realized volatility, taken only below it by more than 0.1 KAS), the reserve owner's loop
+  applying the written and held options' notes and ending its own writer's orders a taker would take, firm, and the
+  Indexer reading O3a and O3b; not both behind. Token
   legs are built on the 183 form (step T1,
   docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and on the 249 form with one side behind, the token the margin of the side
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):

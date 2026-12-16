@@ -9,6 +9,12 @@
 //!   `series create` writes its file, and listed;
 //! - the option position a match of two of them writes (`KpfOrderMatchOption`, at the orders' landings), and the
 //!   match a line of `DIR/options.jsonl` (the series, the units, the premium a unit, the DAA);
+//! - step O3c (decision 115): a series' order naming a reserve, placed (its payload the series) or what rests of one,
+//!   written as `order place --series --reserve` writes it (`series-order-behind`); a match of
+//!   `KpfOrderMatchBehindOption`, its `match` (the holder behind, O3a) and its `write` (the writer behind, O3b: the
+//!   reserve as its take shows it, written again after the take), rebuilt from its copy's arguments at its orders'
+//!   landings (`bwatch::option_behind_made`), a line of `DIR/options.jsonl` too; a writer's order's firm end, its reserve
+//!   written again as it was;
 //! - every option object after it, as the loop reads it (`option_cmds`' files): a statement, its dispute, an answer, a
 //!   lapse, a dismiss, an apply and a void; a close at the day applied a line of `DIR/options.jsonl` (each option leg at
 //!   the price it was closed at, the day note's);
@@ -242,7 +248,8 @@ pub(super) fn counts(f: &Folder) -> (usize, usize, usize, usize, usize, usize) {
     (k("option position"), k("option statement"), k("disputed option statement"), orders, series_kept(&f.dir).len(), notes_here(&f.dir).len())
 }
 
-/// Whether a bilateral object of the folder is an order of a series' book (its file keeps the series).
+/// Whether a bilateral object of the folder is an order of a series' book (its file keeps the series): of a side in the
+/// position, or naming a reserve (step O3c, decision 115).
 pub(super) fn is_series_order(l: &Loaded) -> bool {
-    matches!(l.obj, BilateralObj::Order(_)) && l.v.get("series").is_some()
+    matches!(l.obj, BilateralObj::Order(_) | BilateralObj::Either(kpf_protocol::either::EitherObj::Order(_))) && l.v.get("series").is_some()
 }
