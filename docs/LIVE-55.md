@@ -1,0 +1,34 @@
+# Live run 55: the fixes after live run 54 on the node, and an object lost to a killed loop (testnet-10, 17 December 2026)
+
+The release build of `4811e8f` (decisions 116 to 119, no script changed: the library of 86 of live runs 53 and 54). The
+market, series and folder of live run 54 (`run/w3/o1/c`, the call at K 42, day DAA 651,636,000). B (`live30-b2`)
+writes behind its reserve `18700d3d`; A (`live30-b1`) holds, its loop's take job at `--take-budget 8`.
+
+## The result
+
+| What ran | Bytes | Compute mass | Fee (KAS) | The end |
+|---|---|---|---|---|
+| B's writer's orders 7, 8, 9 of 10 units at 0.5, behind its reserve | 2,908 | 9,478 | 0.009478 | landed |
+| A's loop, budget 8, facing order 7 | | | | **said once, a plain line** ("said again where the order, its reserve or what is left of the budget changes"); no ALARM in the rounds after (decision 118) |
+| B's loop ends orders 7 and 8 firm | | | | its line now: "below that value now by 13.06 KAS for all its units, so a taker takes it" (decision 119) |
+| **`reserve deposit` of 20 KAS into the 249-form reserve, order 9 resting on it** | **1,715** | **4,815** | 0.004815 | landed; twice (decision 116) |
+| `buy --series` by A of order 9, **no `--take-script`** | 2,713 | 9,283 | 0.009283 | its order landed; the copy of `KpfResTakeOption` found at the node (decision 117); the match refused: the reserve, 63.1 KAS after the first deposit, does not take a second row of 10 |
+| `order match --series ... --reserve R` by hand after the second deposit, no `--take-script` | 15,278 | 20,118 | 0.030556 | landed; both scripts found at the node |
+
+To let A's buy come in, B's loop was stopped for order 9: from its firm time, a minute after the rest's end, it ends
+any order a taker would take, and the two commands of a buy by hand (the order, its landing, the match) took longer.
+
+## What the run found
+
+1. **A loop killed between its submit and its files loses the object.** A's loop stated a holder's mark
+   (`KpfBiStateOptionBehind`, spending the position and B's reserve; landed at DAA 651,168,782) and was killed by its
+   PID, to change the binary, before it wrote the transaction's outputs. The restarted loops see the position and the
+   reserve spent by a transaction "not rebuilt from what the transaction shows": the statement, the position and that
+   state of the reserve are in no folder, so no one applies or gives back the mark, and the position's close at the
+   day cannot run. Given to an agent: files before the submit, the reader rebuilding the statement, a recovery by hand.
+2. **`registry sync --catch-up` over 198 minutes fails at the node's limit:** `Message too long: 16928758 > 16777216`
+   (one reply of the virtual chain). The folder's cursor file had grown to 39 MB. Given to the same agent.
+3. **A statement already applied stays in the folder** and the loop retried its application every round with the
+   doubling pause ("the writer's reserve's file is not in the folder"). Moved to `spent/` by hand; given to the agent.
+4. Once (of two runs) one test of the command line failed in the debug build and passed on the rerun.
+5. Every size is live run 54's or the agent's dry run (the deposit 1,716 and 4,816 there).
