@@ -64,7 +64,7 @@ kept is a party whose role is to clear for others.
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Bids are
   not built on the live forms until rebuilt on the 249 form. Options are built on the 183 form (docs/DESIGN-OPTIONS.md,
   "As built, O1": the committee that writes day tables; the seven scripts of a series' match, the statement, its answers
-  and the companion that computes R, in the library of 83 with the four of O2 and the four of O3a; the command line of a series; the loop's duties on an option
+  and the companion that computes R, in the library of 86 with the four of O2, the four of O3a and the three of O3b; the command line of a series; the loop's duties on an option
   position: its statements judged, disputed, answered, applied and voided, the other side liquidated by R, the position
   closed at its day at a day note's price, the coins added before the day, the holder's line written and the writer's
   surplus withdrawn where its owner says; with job `days`, a series' order ended at its expiry, the roll in the day's
@@ -76,7 +76,13 @@ kept is a party whose role is to clear for others.
   83), the holder behind its own reserve: a position of 249 bytes of one option leg, the holder's order naming its
   reserve and paying the premium and a least out of its own coins, the reserve not spent, the writer in the position
   measured by R with its whole gain (its withdrawal, its step by the holder's key, either side's close from the day), the
-  payoff paid into the holder's reserve by a note of no legs; not the writer behind its reserve (O3b) nor both. Token
+  payoff paid into the holder's reserve by a note of no legs; and of O3b ("As built, O3b", library of 86), the writer
+  behind its own reserve: its order naming its reserve, firm as a futures order behind one, taken by a match whose take
+  writes the series' row into the reserve (a written call short at K, a put long at K, the premium in, the floor at K
+  and the premium), the holder in the position (its order facing a reserve) marking its gain out of the reserve near the
+  option's floor, its line worthless, a close's note asking the reserve the payoff (its floor at once, the rest whole or a
+  claim), anyone's close of the writer's side behind a called reserve; not both behind, nor a taker that values a
+  writer's order. Token
   legs are built on the 183 form (step T1,
   docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and on the 249 form with one side behind, the token the margin of the side
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):

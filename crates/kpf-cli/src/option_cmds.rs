@@ -52,15 +52,22 @@ series a book of its own; a position of both margins with one option leg, its ri
                    reading): refused where its margin and its premium, less what the option is worth exercised there,
                    stand below R at the liquidation's rate, the least margin that stands said (--force sends it); with
                    no price given, a WARNING that its margin is not held to R (the match reads no price)
-                   With --reserve R.json (O3a, docs/DESIGN-OPTIONS.md 4.2; long alone): the holder's order names its
-                   own reserve, its margin the premium at its limit and a least of 1 KAS a match; the series shown
-                   whole. A writer's order naming a reserve (O3b) is refused
+                   With --reserve R.json (O3a, docs/DESIGN-OPTIONS.md 4.2, long): the holder's order names its own
+                   reserve, its margin the premium at its limit and a least of 1 KAS a match; the series shown whole.
+                   With --reserve R.json (O3b, 4.3, short): the writer's order names its own reserve, its margin a
+                   least of 1 KAS a match, asking the holder the maintenance at the most, its expiry a minute after its
+                   rest at the least (the exposure rule): its reserve takes the option's row at the match. With
+                   --takes-behind (long): the holder's order may face a writer behind its reserve (direction 21)
   order match      --series S.json --long FILE --short FILE [--units N]   two orders of the series matched: the
                    premium moves to the writer's margin at once; an option position of 183 bytes, its fixed part marked;
                    of a holder's order naming its reserve, one of 249 bytes by KpfOrderMatchBehindOption, the reserve
                    not spent (the holder never liquidated, its payoff into its reserve at the end by a note of no legs,
                    `reserve apply-note`); `order cancel` of such an order by its owner at any time, `order refund` by
-                   anyone from its expiry (KpfOrderMatchBehindOption.end)
+                   anyone from its expiry (KpfOrderMatchBehindOption.end). Of a writer's order naming its reserve (O3b):
+                   --reserve R.json the reserve, --take-script FILE a copy of KpfResTakeOption; the reserve takes the
+                   option's row, the premium into it, the holder in the position. A writer's order naming its reserve
+                   ends firm: `order cancel`/`order refund --reserve R.json --take-script FILE`, from its rest and open
+                   minute
   order cancel | order refund --order FILE [--series S.json --market M.json]   an order of a series' book taken off
                    by its owner's key, all it holds back to it (`order refund`: by anyone from its expiry, as any order
                    that names no reserve); --series where the order's file keeps none, --market held to its terms
@@ -73,7 +80,10 @@ series a book of its own; a position of both margins with one option leg, its ri
                    (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
                    entered again at its price (an option ended at --t0 at its day note's), the gain moved; the floor the
                    greatest of R, W and the ask; the holder's own writes its line; --units a part of leg K (1 by default;
-                   of an option, from its day)
+                   of an option, from its day). With the writer behind its reserve (O3b): the holder's mark, its gain
+                   moved out of the reserve and the leg entered again at --price, --amount out of its margin (nothing by
+                   default); --reserve R.json shows the reserve (needed where the gain asks more than the bond's other
+                   parts); `statement apply --reserve R.json` applies it with the reserve (KpfBiApplyWithdrawOptionBehind)
   position merge   --position FILE --with FILE [--alone | --both] [--script FILE]   (O2) a position of options with a
                    futures position or another of options, of the same two keys and terms, made one (KpfBiMergeOption):
                    the legs side by side, five at the most; the margins and the bases summed, the counter margins summed
@@ -84,7 +94,10 @@ series a book of its own; a position of both margins with one option leg, its ri
                    node, the note is read where it stands now (each drop writes it again); --dir (with --submit) writes
                    the position left and the note written again into the loop's folder
   position close   --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   the side's
-                   close, at or after the option's day (before it the side sells its side, or both sign a close)
+                   close, at or after the option's day (before it the side sells its side, or both sign a close). With
+                   the writer behind its reserve (O3b): its note asks the reserve the holder's gain (`reserve apply-note`
+                   of the note's file, KpfResApplyLeftOptionBilateral); --called --side b --reserve R.json:
+                   anyone's close of the writer's side behind a called reserve, before the day too
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
                    other side's key: the least step that restores the side, else the whole
   (--next-grid, with --node URL and in place of --t0, of an option position: the statement's time chosen from the
@@ -142,6 +155,8 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "book" if a.has("series") => return Some(book_cmd(a)),
         "position drop" => return Some(drop_cmd(a)),
         "order cancel" | "order refund" if a.has("series") || is_series_order(a) => return Some(cancel_cmd(a, cmd == "order cancel")),
+        // (Step O3b: the note of a written option, applied to the writer's reserve.)
+        "reserve apply-note" if a.get("note").and_then(|p| read_json(p).ok()).is_some_and(|v| v.get("option-note").is_some()) => return Some(written_note_apply_cmd(a)),
         _ => {}
     }
     if crate::args::FLAG_CHECK.with(|c| c.get()) {
@@ -232,6 +247,61 @@ pub(crate) enum OMade {
     /// An object of the 249 form's family (step O3a): a series' order naming a reserve (with its series), or the note
     /// an end writes to the holder's reserve, written as `reserve apply-note` and `order cancel` read them.
     Either(usize, kpf_protocol::either::EitherObj, Option<Series>),
+    /// The note an end of the cell b writes to the writer's reserve (step O3b): a note of this family whose root is the
+    /// option leg's chain, the leg kept beside it (`option-leg`), which `reserve apply-note` applies by
+    /// `KpfResApplyLeftOptionBilateral`.
+    WrittenNote(usize, kpf_protocol::either::EitherNote, kpf_protocol::options::Leg),
+}
+
+/// A written option's note's 144 bytes in its file: its reserve, its root, its side, its payee, its key, what it asks.
+fn written_note_bytes(n: &kpf_protocol::either::EitherNote) -> Vec<u8> {
+    [&n.sid[..], &n.root, &kpf_protocol::state::sm8(n.side), &n.payee, &n.key, &kpf_protocol::state::sm8(n.asked)].concat()
+}
+
+/// The note of a written option of the file at `path` (`OMade::WrittenNote`): the note and its leg, held to the state
+/// its script carries and to its root.
+fn written_note_at(path: &str, node: &mut N, net: Network) -> R<(ObjFile, [u8; 32], kpf_protocol::either::EitherNote, kpf_protocol::options::Leg)> {
+    let v = read_json(path)?;
+    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a written option's note"));
+    let b = from_hex(text("option-note")?).map_err(e)?;
+    if b.len() != 144 {
+        return Err(format!("{path}: a note is 144 bytes"));
+    }
+    let k = |at: usize| -> [u8; 32] { b[at..at + 32].try_into().expect("32") };
+    let n = kpf_protocol::either::EitherNote { sid: k(0), root: k(32), side: kpf_protocol::state::int8(&b[64..72]), payee: k(72), key: k(104), asked: kpf_protocol::state::int8(&b[136..144]) };
+    let leg = os::leg_read(&from_hex(text("option-leg")?).map_err(e)?).ok_or_else(|| format!("{path}: no option leg"))?;
+    let lib = hex32(text("library")?).map_err(e)?;
+    if pinned::kit().read(&f.redeem) != Some((lib, n.hash())) || n.root != kpf_protocol::committee::blake2b(&[&[0u8; 32][..], &leg.bytes()].concat()) {
+        return Err(format!("{path}: the note in the file is not the one its script carries, or its leg not its root's"));
+    }
+    Ok((f, lib, n, leg))
+}
+
+/// `reserve apply-note` of a written option's note (step O3b, decision 102): `KpfResApplyLeftOptionBilateral` with the
+/// writer's reserve (`--reserve`): the option out of its row, its floor paid at once, the rest of what the note asks paid
+/// whole or a claim (the reserve called).
+fn written_note_apply_cmd(a: &Args) -> R<()> {
+    use kpf_protocol::either::EitherObj;
+    let net = opts(a, &["note", "reserve", "script"])?;
+    let mut node = connect(a)?;
+    let (f, lib, n, leg) = written_note_at(a.need("note")?, &mut node, net)?;
+    let (gr, r, seed) = crate::either_cmds::reserve_at(a.need("reserve")?, &mut node, net)?;
+    if r.sid != n.sid || gr.lib != lib {
+        return Err("REFUSED: the note is of another reserve, or another library".into());
+    }
+    let script = script_in(a, &lib, "KpfResApplyLeftOptionBilateral", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let note = OLive { s: n, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) };
+    let (b, ap) = ob::apply_written_tx(&lib, &gr.live(r), &note, &leg, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    println!("the written {} leaves the reserve: {} KAS paid to the holder's key{}; the reserve holds {} KAS, its floors {} KAS", if leg.is_call() { "call" } else { "put" }, fmt_kas(ap.paid as i128), if let Some((c, _)) = &ap.claim { format!(", {} KAS a claim (the reserve CALLED: its positions are closed by anyone, `position close --called`)", fmt_kas(c.asked as i128)) } else { String::new() }, fmt_kas(ap.reserve.held as i128), fmt_kas(ap.reserve.floors() as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&lib, h));
+    let mut made = vec![OMade::Either(0, EitherObj::Reserve { r: ap.reserve, seed }, None), OMade::Script(1, "KpfResApplyLeftOptionBilateral")];
+    if let Some((c, _)) = ap.claim {
+        made.push(OMade::Either(at(&c.hash()).ok_or("the claim")?, EitherObj::Note { n: c, legs: vec![], fees: vec![] }, None));
+    }
+    sent(a, "reserve apply-note", &sg, net, &mut node, &lib, &made).map(|_| ())
 }
 
 /// The statement script of an option position: `KpfBiStateOptionBehind` with the holder behind its reserve (O3a).
@@ -284,6 +354,18 @@ pub(crate) fn write_made(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMa
                     name = "series-order-behind".to_string();
                 }
                 (*i, name, v)
+            }
+            OMade::WrittenNote(i, n, leg) => {
+                let mut v = file_of(tx.id(), None, tx, *i, pinned::kit().object(lib, &n.hash()), net);
+                v["kind"] = Value::from("written option's note");
+                v["option-note"] = Value::from(to_hex(&written_note_bytes(n)));
+                v["option-leg"] = Value::from(to_hex(&leg.bytes()));
+                v["library"] = Value::from(to_hex(lib));
+                v["sid"] = Value::from(to_hex(&n.sid));
+                v["key"] = Value::from(to_hex(&n.key));
+                v["asked"] = Value::from(n.asked);
+                v["by"] = Value::from(copies_spent(tx));
+                (*i, "written-note".to_string(), v)
             }
             OMade::Script(i, n) => {
                 let mut v = file_of(tx.id(), None, tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
@@ -380,7 +462,7 @@ fn series_order_at(path: &str, node: &mut N, net: Network) -> R<(crate::bilatera
 /// statement's life (2.2); a series not of its market's terms; a writer's order below its line at a price of the market
 /// given to it, unless `--force` (`writer_guard`). The holder's cap is 1,500 bp of N_s by default (2.4, 5).
 fn place_cmd(a: &Args) -> R<Option<String>> {
-    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "price-file", "feed-log", "force", "reserve"])?;
+    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "price-file", "feed-log", "force", "reserve", "takes-behind"])?;
     let s = series_of(a)?;
     s.check().map_err(|w| format!("REFUSED: {w}"))?;
     // (S16: a series stands only on a market of a committee that writes day tables; no script tells a committee's
@@ -413,7 +495,9 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
     let (margin, tip) = (price(a, "margin")?, if a.has("tip") { price(a, "tip")? } else { 0 });
     let cap = if side_way == LONG { int_or(a, "margin-cap-bps", HOLDER_CAP_BPS)? } else { int_or(a, "margin-cap-bps", 0)? };
     let marked = !a.has("market-only");
-    let way = BilateralOrder::way_facing(side_way, marked, false);
+    // (Step O3b, decision 104: a holder's order faces a writer behind its reserve only where it says so, `--takes-behind`
+    // (direction 21, 31 marked), as a futures order may; else a writer in the position alone.)
+    let way = BilateralOrder::way_facing(side_way, marked, a.has("takes-behind") && side_way == LONG);
     let least = if a.has("min-fill") { parse_amount(a.need("min-fill")?, scale)? } else { 1 };
     let lib = if a.has("lib") {
         lib_of(a)?
@@ -456,7 +540,7 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
 fn place_behind_cmd(a: &Args, net: Network, node: &mut N, rpath: &str, s: &Series, o: BilateralOrder, lib: &[u8; 32], anchor: &kpf_protocol::thin_build::Anchor, keys: &kpf_protocol::tx::KeySet, fu: &[kpf_protocol::tx::KeyUtxo]) -> R<Option<String>> {
     use kpf_protocol::either::{EitherObj, EitherOrder, BEHIND_LEAST};
     if o.side_way() != LONG {
-        return Err("REFUSED: a writer's order naming a reserve (the writer behind its reserve, step O3b of docs/DESIGN-OPTIONS.md) is not built: --reserve is the holder's, --direction long".into());
+        return place_writer_cmd(a, net, node, rpath, s, o, lib, anchor, keys, fu);
     }
     let (_, r, _) = crate::either_cmds::reserve_at(rpath, node, net)?;
     if r.owner != o.owner {
@@ -479,6 +563,94 @@ fn place_behind_cmd(a: &Args, net: Network, node: &mut N, rpath: &str, s: &Serie
     Ok(files.into_iter().next())
 }
 
+/// `order place --series --reserve R.json --direction short` (step O3b, docs/DESIGN-OPTIONS.md 4.3): the writer's order
+/// naming its own reserve, which takes the option's row at the match (`KpfResTakeOption`): a call a short row of its
+/// units at K, a put a long row at K, its floor and gate at K and the premium of a call (K of a put), the premium into the
+/// reserve. Its margin is a least of 1 KAS a match; it asks the holder the maintenance at the most and stays takeable a
+/// minute after its rest (the exposure rule: its expiry at its landing and 1,200 DAA at the least), firm until then.
+#[allow(clippy::too_many_arguments)]
+fn place_writer_cmd(a: &Args, net: Network, node: &mut N, rpath: &str, s: &Series, o: BilateralOrder, lib: &[u8; 32], anchor: &kpf_protocol::thin_build::Anchor, keys: &kpf_protocol::tx::KeySet, fu: &[kpf_protocol::tx::KeyUtxo]) -> R<Option<String>> {
+    use kpf_protocol::either::{EitherObj, EitherOrder, BEHIND_LEAST, OPEN_DAA, REST_DAA};
+    let (_, r, _) = crate::either_cmds::reserve_at(rpath, node, net)?;
+    if r.owner != o.owner {
+        return Err(format!("REFUSED: {rpath} is not the order owner's reserve: a writer's order names its owner's own reserve, whose take spends it with the owner's leave (docs/DESIGN-OPTIONS.md 4.3)"));
+    }
+    if o.margin < BEHIND_LEAST {
+        return Err("REFUSED: a writer's order behind its reserve brings a least of 1 KAS a match, which the position holds for it: --margin 1 or more (one a match it may make)".into());
+    }
+    let eo = EitherOrder { sid: r.sid, ..EitherOrder::of_side(&o) };
+    eo.check().map_err(e)?;
+    if eo.counter_margin > kpf_protocol::either::counter_margin_cap(&s.terms.t) {
+        return Err(format!("REFUSED: an order behind a reserve asks the holder the maintenance at the most, {} basis points, which every order standing on the book accepts (the exposure rule)", s.terms.t.mmr_bps));
+    }
+    if a.has("daa") || node.is_some() {
+        let n = now(a, node)? as i64;
+        if o.expiry < n + REST_DAA + OPEN_DAA {
+            return Err(format!("REFUSED: a writer's order behind its reserve stays takeable a minute after its rest of a minute: its expiry is DAA {} at the least (now {n}), and before the day less a statement's life", n + REST_DAA + OPEN_DAA));
+        }
+    }
+    let leg = s.leg(o.left, o.price);
+    let p = s.premium(o.left, o.price) as i64;
+    match kpf_protocol::option_behind::written_row(&r, &leg).ok_or("the reserve has no row for the series: four rows of markets and series at the most".to_string()).and_then(|row| kpf_protocol::option_behind::take_written(&r, &leg, row, p).map_err(|w| w.to_string())) {
+        Ok(after) => println!("its reserve takes the {} as it stands: it holds {} KAS with the premium, its floors {} KAS after it", if s.is_call() { "call" } else { "put" }, fmt_kas(after.held as i128), fmt_kas(after.floors() as i128)),
+        Err(w) => println!("WARNING: its reserve does not take the whole order as it stands ({w}): a match of fewer units, or coins added to the reserve, may"),
+    }
+    println!("the writer's order behind its reserve {}: the {} is a {} row of its units at K {} KAS in the reserve, the premium of {} KAS at its limit comes into it, its floor 5 % of {} and its gate count it there; the built withdrawal keeps {} what the option can owe at the most. The order stands a minute in the clear before any take, open to anyone, and is firm a minute after that (its end shows the reserve: `order cancel`). Anyone takes it first: a premium below the option's value moves the reserve's capital to whoever takes it (docs/DESIGN-OPTIONS.md 4.3)", &to_hex(&r.sid)[..16], if s.is_call() { "call" } else { "put" }, if s.is_call() { "short" } else { "long" }, fmt_kas(s.strike as i128), fmt_kas(p as i128), if s.is_call() { "K and the premium" } else { "K" }, if s.is_call() { "the limit less K of each unit," } else { "K of each unit," });
+    let script = script_in(a, lib, "KpfOrderPlace", node, net)?;
+    let fk = o.owner;
+    let mut b = kpf_protocol::either_build::place_behind(lib, anchor, &script, &eo, &s.bytes(), Payer { funds: fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    b.tx.payload = s.payload();
+    let sg = b.sign(keys).map_err(e)?;
+    let files = sent(a, "order place --series --reserve (the writer)", &sg, net, node, lib, &[OMade::Either(0, EitherObj::Order(eo), Some(*s)), OMade::Script(1, "KpfOrderPlace")])?;
+    Ok(files.into_iter().next())
+}
+
+/// `order match --series` of a writer's order naming its reserve (step O3b, docs/DESIGN-OPTIONS.md 4.3), `--reserve` the
+/// writer's reserve's file: matched with a holder's order that faces a reserve (`--takes-behind`) by
+/// `KpfOrderMatchBehindOption.write` beside `KpfResTakeOption.take`, the premium into the reserve, the holder in the
+/// position. The position is of 249 bytes; the reserve's file is written again.
+fn match_written_cmd(a: &Args, net: Network, node: &mut N, s: &Series) -> R<()> {
+    use kpf_protocol::either::{EitherObj, EitherRest};
+    let (ll, l, ls) = series_order_any(a.need("long")?, node, net)?;
+    let (sl, r, ss) = series_order_any(a.need("short")?, node, net)?;
+    if ls != *s || ss != *s || sl.lib != ll.lib {
+        return Err("the two orders are not of --series, or not of one library".into());
+    }
+    let rpath = a.get("reserve").ok_or("give --reserve R.json, the writer's reserve its order names: its take spends it")?;
+    let (gr, res, seed) = crate::either_cmds::reserve_at(rpath, node, net)?;
+    if res.sid != r.sid {
+        return Err(format!("REFUSED: {rpath} is not the reserve the writer's order names"));
+    }
+    let n = if a.has("units") { parse_amount(a.need("units")?, s.terms.scale)? } else { l.left.min(r.left) };
+    let first = [kpf_protocol::bilateral::first_landing(l.first, ll.f.known_daa()? as i64), kpf_protocol::bilateral::first_landing(r.first, sl.f.known_daa()? as i64)];
+    let x = kpf_protocol::bilateral::match_price(l.price, r.price, first);
+    let leg = s.leg(n, x);
+    let row = kpf_protocol::option_behind::written_row(&res, &leg).ok_or("REFUSED: the writer's reserve has no row for the series (four rows of markets and series at the most)")?;
+    let script = script_in(a, &ll.lib, "KpfOrderMatchBehindOption", node, net)?;
+    let take = crate::bilateral_cmds::script_in_as(a, &ll.lib, "KpfResTakeOption", "take-script", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let (long, short) = (OLive { daa: ll.f.known_daa()?, ..live(&ll, l) }, OLive { daa: sl.f.known_daa()?, ..live(&sl, r) });
+    let reserve = OLive { daa: gr.f.daa.unwrap_or(0), ..gr.live(res) };
+    let w = ob::Writer { reserve: &reserve, seed, row, take: &take };
+    let (b, m) = ob::option_match_written_tx(&ll.lib, s, &long, &short, &script, &w, n, x, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    let p = &m.position;
+    println!("matched: {} units of the {} at a premium of {} KAS a unit: {} KAS out of the holder's order into the writer's reserve {}, which takes the option's row {row} (its floors {} KAS); A (the holder) in the position with {} KAS; the base of every bond {} KAS", n as f64 / s.terms.scale as f64, if s.is_call() { "call" } else { "put" }, fmt_kas(x as i128), fmt_kas(m.premium as i128), &to_hex(&p.sid_b)[..16], fmt_kas(m.reserve.floors() as i128), fmt_kas(p.x.a_margin as i128), fmt_kas(p.base as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    let at_of = |h: &[u8; 32]| sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&ll.lib, h));
+    let mut made = vec![OMade::Obj(at_of(&p.hash()).unwrap_or(1), OptionObj::Position(p.clone())), OMade::Either(at_of(&m.reserve.hash()).unwrap_or(0), EitherObj::Reserve { r: m.reserve, seed }, None)];
+    if let EitherRest::Order(o, _) = m.long {
+        match o.in_position() {
+            Some(bo) => made.push(OMade::Order(at_of(&o.hash()).unwrap_or(3), bo, *s)),
+            None => made.push(OMade::Either(at_of(&o.hash()).unwrap_or(3), EitherObj::Order(o), Some(*s))),
+        }
+    }
+    if let EitherRest::Order(o, _) = m.short {
+        made.push(OMade::Either(at_of(&o.hash()).unwrap_or(5), EitherObj::Order(o), Some(*s)));
+    }
+    made.push(OMade::Script(2, "KpfOrderMatchBehindOption"));
+    made.push(OMade::Script(4, "KpfResTakeOption"));
+    sent(a, "order match --series (the writer behind its reserve)", &sg, net, node, &ll.lib, &made).map(|_| ())
+}
 /// A writer at a price of its market (`writer_at`): side B's due there and its line R at the liquidation's rate, what the
 /// option is worth exercised there, the premium, and the least margin before the premium that stands there: R's
 /// (`least_r`), and the greater of that and the maintenance's rate of N_s that a match asks where the holder asks
@@ -559,14 +731,18 @@ fn writer_guard(a: &Args, s: &Series, o: &BilateralOrder) -> R<()> {
 /// `order match --series`: the long order (the holder's) and the short one (the writer's) of the series matched by
 /// `KpfOrderMatchOption` at the resting order's limit, `--units` or all both allow.
 fn match_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["series", "long", "short", "units", "script"])?;
+    let net = opts(a, &["series", "long", "short", "units", "script", "reserve", "take-script"])?;
     let mut node = connect(a)?;
     let s = series_of(a)?;
     // (Step O3a: a holder's order naming its reserve is matched by KpfOrderMatchBehindOption.)
     let (_, lo, _) = series_order_any(a.need("long")?, &mut node, net)?;
     let (_, so, _) = series_order_any(a.need("short")?, &mut node, net)?;
     if so.behind() {
-        return Err("REFUSED: a writer's order naming a reserve (the writer behind its reserve, step O3b of docs/DESIGN-OPTIONS.md) is not built: its take, its floor and the taker's value of an option are not".into());
+        // (Step O3b: the writer behind its reserve.)
+        if lo.behind() {
+            return Err("REFUSED: both sides behind their reserves is not built for options (docs/DESIGN-OPTIONS.md 4.1)".into());
+        }
+        return match_written_cmd(a, net, &mut node, &s);
     }
     if lo.behind() {
         return match_behind_cmd(a, net, &mut node, &s);
@@ -639,9 +815,9 @@ fn book_orders(dir: &str, s: &Series, node: &mut N, net: Network) -> R<(Vec<(Str
     files.sort();
     let (mut longs, mut shorts) = (vec![], vec![]);
     for f in files {
-        // (A holder's order naming its reserve is of the book, step O3a; a writer's naming one is not matched yet, O3b.)
+        // (A holder's order naming its reserve is of the book, step O3a, and a writer's, step O3b.)
         let Ok((_, o, os)) = series_order_any(&f, node, net) else { continue };
-        if os != *s || (o.behind() && o.side_way() == SHORT) {
+        if os != *s {
             continue;
         }
         if o.side_way() == LONG {
@@ -663,7 +839,7 @@ fn book_cmd(a: &Args) -> R<()> {
     let (longs, shorts) = book_orders(a.need("dir")?, &s, &mut node, net)?;
     println!("the book of the {} at {} KAS, day DAA {}: {} buying (holders), {} selling (writers)", if s.is_call() { "call" } else { "put" }, fmt_kas(s.strike as i128), s.day, longs.len(), shorts.len());
     for (f, o) in &shorts {
-        println!("sell {} units at {} KAS (expires DAA {})  {f}", o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry);
+        println!("sell {} units at {} KAS (expires DAA {}){}  {f}", o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry, if o.behind() { ", the writer behind its reserve" } else { "" });
     }
     for (f, o) in &longs {
         println!("buy  {} units at {} KAS (expires DAA {}){}  {f}", o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry, if o.behind() { ", the holder behind its reserve" } else { "" });
@@ -710,7 +886,7 @@ fn trade_cmd(a: &Args, buy: bool) -> R<()> {
 /// template's hash, no terms. The series is the one the order's file keeps, or `--series` where it keeps none, held to
 /// the order's hash; `--market`, where given, held to the series' terms.
 fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
-    let net = opts(a, &["order", "series", "market", "script"])?;
+    let net = opts(a, &["order", "series", "market", "script", "reserve", "take-script"])?;
     let mut node = connect(a)?;
     let path = a.need("order")?;
     let l = load(path, &mut node, net)?;
@@ -759,6 +935,19 @@ fn end_behind_cmd(a: &Args, by_owner: bool, net: Network, node: &mut N, path: &s
         return Err(format!("REFUSED: an order is cancelled by its owner's key ({}), which is not given: --key FILE; anyone refunds it from its expiry (`order refund`)", p2pk_address(&o.owner, net)));
     }
     let order = OLive { daa: l.f.known_daa()?, ..live(l, o) };
+    if o.side_way() == SHORT {
+        // (Step O3b, decision 103: a writer's order naming its reserve ends firm, its reserve shown and a copy of the
+        // take beside, from its rest and open minute and twice the quiet after them.)
+        let rpath = a.get("reserve").ok_or("give --reserve R.json, the reserve the writer's order names: its end is firm, the reserve shown")?;
+        let (gr, r, seed) = crate::either_cmds::reserve_at(rpath, node, net)?;
+        let take = crate::bilateral_cmds::script_in_as(a, &l.lib, "KpfResTakeOption", "take-script", node, net)?;
+        let reserve = OLive { daa: gr.f.daa.unwrap_or(0), ..gr.live(r) };
+        let (b, k) = ob::option_order_end_firm_tx(&l.lib, &s.bytes(), &order, &script, &reserve, &take, by_owner, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+        println!("a writer's order of the series' book naming reserve {} ended by {}, firm (its reserve shown, from DAA {}): {} KAS back to its owner{}", &to_hex(&o.sid)[..16], if by_owner { "its owner" } else { "anyone at its expiry" }, b.tx.lock_time, fmt_kas((order.value as i64 - k) as i128), if k > 0 { format!(", {} KAS of its tip to the sender", fmt_kas(k as i128)) } else { String::new() });
+        let sg = b.sign(&keys).map_err(e)?;
+        let title = if by_owner { "order cancel (KpfOrderMatchBehindOption.end, firm)" } else { "order refund (KpfOrderMatchBehindOption.end, firm)" };
+        return sent(a, title, &sg, net, node, &l.lib, &[OMade::Script(1, "KpfOrderMatchBehindOption"), OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r, seed }, None), OMade::Script(3, "KpfResTakeOption")]).map(|_| ());
+    }
     let (b, k) = ob::option_order_end_tx(&l.lib, &s.bytes(), &order, &script, by_owner, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
     println!("a {} order of the series' book naming reserve {} ended by {}: {} KAS back to its owner{}", if o.side_way() == LONG { "holder's" } else { "writer's" }, &to_hex(&o.sid)[..16], if by_owner { "its owner" } else { "anyone at its expiry" }, fmt_kas((order.value as i64 - k) as i128), if k > 0 { format!(", {} KAS of its tip to the sender", fmt_kas(k as i128)) } else { String::new() });
     let sg = b.sign(&keys).map_err(e)?;
@@ -898,7 +1087,7 @@ fn show_cmd(a: &Args) -> R<()> {
 /// `position withdraw` of an option position: the side's own withdrawal (kind 2) at `--price` of `--t0`, `--amount` out
 /// (the most where not said), the holder's line written with `--line`, a part with `--units`.
 fn withdraw_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "units", "leg", "price", "day-note", "t0", "line", "script"])?;
+    let net = opts(a, &["position", "side", "amount", "units", "leg", "price", "day-note", "t0", "line", "script", "reserve"])?;
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -908,6 +1097,9 @@ fn withdraw_cmd(a: &Args) -> R<()> {
     }
     let prices = leg_prices(a, &p, t0, &mut node, net)?;
     let x = prices[0];
+    if p.writer_behind() {
+        return mark_written_cmd(a, net, &mut node, &l, &p, side, t0, x);
+    }
     let line = match a.get("line") {
         None => None,
         Some("worthless") => Some(0),
@@ -936,7 +1128,7 @@ fn withdraw_cmd(a: &Args) -> R<()> {
 /// `position close` (the side's key) and `position liquidate` (the other side's: the least step that restores, else the
 /// whole) of an option position at `--price` or the day note's (`--day-note`) of `--t0`.
 fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "price", "day-note", "t0", "script"])?;
+    let net = opts(a, &["position", "side", "price", "day-note", "t0", "script", "reserve", "called"])?;
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -947,6 +1139,9 @@ fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let prices = leg_prices(a, &p, t0, &mut node, net)?;
     let x = prices[0];
     let held = l.f.amount as i64;
+    if p.writer_behind() {
+        return close_written_cmd(a, net, &mut node, &l, &p, side, t0, x, kind);
+    }
     let s = if kind == KIND_CLOSE {
         p.close(side, &prices, t0, held)
     } else {
@@ -1064,13 +1259,16 @@ fn answer_cmd(a: &Args) -> R<()> {
 /// `statement apply` of an option statement nobody disputed: an end's payments, or the position a withdrawal, a part
 /// or a step leaves.
 fn apply_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "script"])?;
+    let net = opts(a, &["statement", "script", "reserve"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a, &mut node, net)?;
     if q.is_some() {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
     let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a statement's")?;
+    if on.writer_behind() && st.kind == KIND_WITHDRAW {
+        return apply_mark_written_cmd(a, net, &mut node, &l, &on, &st, &tk);
+    }
     let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..olive(&l, st) };
@@ -1086,13 +1284,21 @@ fn apply_cmd(a: &Args) -> R<()> {
         println!("applied as stated: the option position goes on, its legs entered at the rows' prices; A's margin {} KAS, B's {} KAS", fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
         made.insert(0, OMade::Obj(0, OptionObj::Position(after)));
     } else {
-        let pays: Vec<String> = st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, net)) } else { format!("{} KAS in a note to the holder's reserve {} (`reserve apply-note --note FILE --reserve R.json` brings it in, less the 0.2 KAS of whoever applies it)", fmt_kas(o.value as i128), &to_hex(&on.sid_a)[..16]) }).collect();
+        let pays: Vec<String> = st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, net)) } else if on.writer_behind() { format!("a note of {} KAS to the writer's reserve {} asking it the holder's gain (`reserve apply-note --note FILE --reserve R.json`, KpfResApplyLeftOptionBilateral, pays it)", fmt_kas(o.value as i128), &to_hex(&on.sid_b)[..16]) } else { format!("{} KAS in a note to the holder's reserve {} (`reserve apply-note --note FILE --reserve R.json` brings it in, less the 0.2 KAS of whoever applies it)", fmt_kas(o.value as i128), &to_hex(&on.sid_a)[..16]) }).collect();
         println!("applied as stated: the position ends: {}", pays.join(", "));
     }
     let sg = b.sign(&keys).map_err(e)?;
     // (Step O3a: an end with the holder behind writes a note of no legs to its reserve, the first output; its file is a
     // note's of the 249 form's family, as `reserve apply-note` reads it.)
-    if on.behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+    if on.writer_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+        // (Step O3b: the note of the writer's reserve, of the leg's root, asking the holder's gain: its file keeps the
+        // leg, as `reserve apply-note` reads it.)
+        let hd = os::risk_head(&on, st.kind, st.t0, &said).ok_or("the companion fails on the statement's numbers")?;
+        let (_, _, asked) = os::close_end(&on, st.kind, &tk, &st.stater_key, st.held, &hd).ok_or("the statement's end would answer it wrong: not applied by the tool")?;
+        let n = ob::written_note_of(&on, asked);
+        let at = sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&l.lib, &n.hash())).ok_or("the note to the writer's reserve is not written")?;
+        made.push(OMade::WrittenNote(at, n, on.legs[0]));
+    } else if on.holder_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
         let n = ob::holder_note_of(&on);
         let at = sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&l.lib, &n.hash())).ok_or("the note to the holder's reserve is not written")?;
         made.push(OMade::Either(at, kpf_protocol::either::EitherObj::Note { n, legs: vec![], fees: vec![] }, None));
@@ -1100,6 +1306,111 @@ fn apply_cmd(a: &Args) -> R<()> {
     sent(a, "statement apply", &sg, net, &mut node, &l.lib, &made).map(|_| ())
 }
 
+/// The writer's reserve of `--reserve`, where given: its file's object as a live output, and its seed.
+fn shown_reserve(a: &Args, node: &mut N, net: Network) -> R<Option<(OLive<kpf_protocol::reserve::Reserve>, [u8; 32])>> {
+    let Some(path) = a.get("reserve") else { return Ok(None) };
+    let (g, r, seed) = crate::either_cmds::reserve_at(path, node, net)?;
+    Ok(Some((OLive { daa: g.f.daa.unwrap_or(0), ..g.live(r) }, seed)))
+}
+
+/// `position withdraw --side a` of a position whose writer is behind its reserve (step O3b, docs/DESIGN-OPTIONS.md 4.3):
+/// the holder's mark, its gain at `--price` moved out of the writer's reserve and the leg entered again there, its line
+/// worthless; `--amount` taken out of its margin where given (nothing by default), keeping its floor. `--reserve` shows
+/// the writer's reserve, which the statement must where the gain asked of it is above the position's coins and the
+/// other parts of its bond (`option_behind::bond_written`).
+#[allow(clippy::too_many_arguments)]
+fn mark_written_cmd(a: &Args, net: Network, node: &mut N, l: &OLoaded, p: &OptionBilateral, side: i64, t0: i64, x: i64) -> R<()> {
+    if side != SIDE_A {
+        return Err("REFUSED: with the writer behind its reserve the holder alone marks and withdraws: the writer's reserve's owner withdraws from the reserve (`reserve withdraw`), which keeps what the option can owe at the most".into());
+    }
+    if a.has("units") || a.get("line").is_some_and(|w| w != "worthless") {
+        return Err("REFUSED: a holder's mark behind a writer's reserve cuts nothing before the day and writes no line but the worthless (decision 100 of docs/DESIGN-OPTIONS.md)".into());
+    }
+    let shown = shown_reserve(a, node, net)?;
+    let held = l.f.amount as i64;
+    let amount = if a.has("amount") { price(a, "amount")? } else { 0 };
+    let s = kpf_protocol::option_behind::mark_by(p, amount, x, t0, held, shown.as_ref().map(|(r, _)| r.s.held)).map_err(|w| format!("REFUSED: {w}"))?;
+    let script = script_in(a, &l.lib, state_name(p), node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let key = p.x.a_key;
+    if !keys.has(&key) {
+        return Err(format!("REFUSED: a mark is stated by the holder's own key ({}), which is not given: --key FILE", p2pk_address(&key, net)));
+    }
+    let gain = s.tk.rows.first().map(|r| r.gain).unwrap_or(0);
+    let b = ob::option_state_shown(&l.lib, &olive(l, p.clone()), &script, &s.st, &s.tk.said(), shown.as_ref().map(|(r, _)| r), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the holder marks at {} KAS: its gain of {} KAS moves {} the writer's reserve, the leg entered again there; {} KAS taken out; the bond {} KAS. Applied with the writer's reserve after its dispute period (`statement apply --reserve R.json`), or given back where the reserve does not pay (docs/DESIGN-OPTIONS.md 4.3)", fmt_kas(x as i128), fmt_kas(gain.abs() as i128), if gain >= 0 { "out of" } else { "back into" }, fmt_kas(amount as i128), fmt_kas(s.st.bond as i128));
+    let on = p.bound_by(KIND_WITHDRAW, SIDE_A, t0, &key);
+    let sg = sign_bound(a, node, b, &keys, Bound::Land(t0 + p.x.t.late_daa))?;
+    let mut made = vec![OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, state_name(p))];
+    if let Some((r, seed)) = shown {
+        made.push(OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: r.s, seed }, None));
+    }
+    sent(a, "position withdraw (the holder's mark)", &sg, net, node, &l.lib, &made).map(|_| ())
+}
+
+/// `position close` of a position whose writer is behind its reserve (step O3b): by the side's own key, or, of the
+/// writer's side, by anyone where its reserve is called (`--called`, the reserve shown with `--reserve`, the called mark
+/// said: a close before the day). Nobody is measured; the note asks the writer's reserve the holder's gain. No
+/// liquidation: the holder is never below its line, the writer's reserve is called by a note it cannot pay.
+#[allow(clippy::too_many_arguments)]
+fn close_written_cmd(a: &Args, net: Network, node: &mut N, l: &OLoaded, p: &OptionBilateral, side: i64, t0: i64, x: i64, kind: i64) -> R<()> {
+    if kind != KIND_CLOSE {
+        return Err("REFUSED: with the writer behind its reserve no side is liquidated in the position (docs/DESIGN-OPTIONS.md 4.3): the holder is never below its line, and the writer's reserve is called by a note it cannot pay".into());
+    }
+    let shown = shown_reserve(a, node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let key = if a.has("called") {
+        if side != SIDE_B || !shown.as_ref().is_some_and(|(r, _)| r.s.called != 0) {
+            return Err("REFUSED: --called closes the writer's side (--side b) behind a reserve that is called, shown with --reserve R.json".into());
+        }
+        fk
+    } else {
+        let k = p.key_of(side).ok_or("a side is a or b")?;
+        if !keys.has(&k) {
+            return Err(format!("REFUSED: a close is stated by its side's own key ({}), which is not given: --key FILE; anyone closes the writer's side behind a called reserve (--called)", p2pk_address(&k, net)));
+        }
+        k
+    };
+    let held = l.f.amount as i64;
+    let s = kpf_protocol::option_behind::close_by(p, side, x, t0, held, key, shown.as_ref().map(|(r, _)| &r.s)).map_err(|w| format!("REFUSED: {w}"))?;
+    let script = script_in(a, &l.lib, state_name(p), node, net)?;
+    let b = ob::option_state_shown(&l.lib, &olive(l, p.clone()), &script, &s.st, &s.tk.said(), shown.as_ref().map(|(r, _)| r), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let asked = s.tk.rows.first().map(|r| r.gain.max(0)).unwrap_or(0);
+    let pays: Vec<String> = s.st.outs.list().iter().map(|o| if o.key { format!("{} KAS to {}", fmt_kas(o.value as i128), p2pk_address(&o.to, net)) } else { format!("a note of {} KAS to the writer's reserve asking it {} KAS for the holder", fmt_kas(o.value as i128), fmt_kas(asked as i128)) }).collect();
+    println!("the close at {} KAS{}: {}; the bond {} KAS", fmt_kas(x as i128), if a.has("called") { ", the writer's reserve called (the called mark said)" } else { "" }, pays.join(", "), fmt_kas(s.st.bond as i128));
+    let on = if a.has("called") { p.clone() } else { p.bound_by(KIND_CLOSE, side, t0, &key) };
+    let sg = sign_bound(a, node, b, &keys, Bound::Land(t0 + p.x.t.late_daa))?;
+    let mut made = vec![OMade::Obj(0, OptionObj::Statement { on, st: s.st, said: s.tk.said() }), OMade::Script(1, state_name(p))];
+    if let Some((r, seed)) = shown {
+        made.push(OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: r.s, seed }, None));
+    }
+    sent(a, "position close", &sg, net, node, &l.lib, &made).map(|_| ())
+}
+
+/// `statement apply --reserve R.json` of a holder's mark that stood on a position whose writer is behind its reserve
+/// (step O3b): `KpfBiApplyWithdrawOptionBehind` with that reserve: applied (the holder's gain moved, the reserve's held,
+/// basis, row and floors with it), or the position given back where the reserve does not pay.
+fn apply_mark_written_cmd(a: &Args, net: Network, node: &mut N, l: &OLoaded, on: &OptionBilateral, st: &kpf_protocol::thin::Statement, tk: &PosWithdraw) -> R<()> {
+    let (r, seed) = shown_reserve(a, node, net)?.ok_or("give --reserve R.json, the writer's reserve: the holder's mark is applied with it")?;
+    let script = script_in(a, &l.lib, "KpfBiApplyWithdrawOptionBehind", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..olive(l, *st) };
+    let (b, ma) = ob::option_mark_apply_tx(&l.lib, &obj, on, tk, &r, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
+    let after = if ma.whole {
+        let hd = os::risk_head(on, st.kind, st.t0, &tk.said()).ok_or("the companion fails on the statement's numbers")?;
+        os::withdraw_end(on, st.kind, st.t0, tk, &st.stater_key, st.held, &hd, None).ok_or("the mark's end would answer it wrong: not applied by the tool")?.1
+    } else {
+        kpf_protocol::option_behind::given_back(on, &st.stater_key, st.t0)
+    };
+    if ma.whole {
+        println!("applied: the holder's margin {} KAS, the leg entered again at {} KAS; the writer's reserve holds {} KAS, its floors {} KAS", fmt_kas(after.x.a_margin as i128), fmt_kas(after.legs[0].entry as i128), fmt_kas(ma.reserve.held as i128), fmt_kas(ma.reserve.floors() as i128));
+    } else {
+        println!("given back: the writer's reserve does not pay the mark (called, short of its floors, or of the test of its other rows), or the row writes a line not worthless: the position again, the stater's bond back");
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    let made = vec![OMade::Obj(0, OptionObj::Position(after)), OMade::Script(1, "KpfBiApplyWithdrawOptionBehind"), OMade::Either(2, kpf_protocol::either::EitherObj::Reserve { r: ma.reserve, seed }, None)];
+    sent(a, "statement apply (the holder's mark)", &sg, net, node, &l.lib, &made).map(|_| ())
+}
 /// `statement void` of an option statement that landed out of its time (`KpfStmtVoid`, the position it binds shown).
 fn void_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;

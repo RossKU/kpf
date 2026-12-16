@@ -65,9 +65,10 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     a token position of the 249 form, "As built, T3"; 74 since step O1 with the seven of options, docs/DESIGN-OPTIONS.md,
     "As built, O1"; 78 since O2 with its four; 79 since the review line was joined, with S1 of the sort's out,
     `KpfBiOut`, the last of the 19 of both margins in the position, `docs/DESIGN-SORT-LIVE.md`, "As built, S1"; 83 since
-    O3a with the four of the holder behind its reserve; the review line's own library was of 62), with a second copy each
+    O3a with the four of the holder behind its reserve; 86 since O3b with the three of the writer behind its reserve; the
+    review line's own library was of 62), with a second copy each
     of `KpfPriceCite` and of the scripts a match of a side behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and
-    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (93 outputs, 9 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
+    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (96 outputs, 9 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
     more of each of the exit's three, of the three applies of review IR22-6 and of `KpfBiOut` after the genesis (`docs/DESIGN-SORT-LIVE.md` 12.7). The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
@@ -286,19 +287,25 @@ at its day note's price dropped. Pinned in `artifacts/option2/`; the library of 
 | `KpfBiAnswerCloseOptionLegs.sil` | 2,678 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
 | `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 4,171 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
 
-### Options with the holder behind its reserve (4)
+### Options with one side behind its reserve (7)
 
-Step O3a of `docs/DESIGN-OPTIONS.md` ("As built, O3a"): a position of 249 bytes with one option leg, its holder behind
-its own reserve (not spent: it owes nothing and risks nothing) and its writer in the position; the payoff into the
-reserve by a note of no legs. O1's row, price and companion scripts take its 249 bytes. Pinned in
-`artifacts/option3/`; the library of the live forms holds them after the four of O2 (83, 9 KAS a copy).
+Steps O3a and O3b of `docs/DESIGN-OPTIONS.md` ("As built, O3a", "As built, O3b"): a position of 249 bytes with one
+option leg. O3a: its holder behind its own reserve (not spent: it owes nothing and risks nothing) and its writer in the
+position; the payoff into the reserve by a note of no legs. O3b: its writer behind its own reserve, which takes the
+series' row (a written call short at K, a put long at K, the premium in, its floor at K and the premium of a call), the
+holder in the position marking its gain out of the reserve, an end's note asking the reserve the payoff. O1's row, price
+and companion scripts take its 249 bytes. Pinned in `artifacts/option3/`; the library of the live forms holds the four
+after the four of O2 and the three after them (86, 9 KAS a copy).
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderMatchBehindOption.sil` | 4,196 | KpfOrderMatchBehindOption matches a holder's order of a series' book naming its reserve and a writer's in the position into a position of 249 bytes with one option leg; its `end` ends a series' order that names a reserve. |
-| `KpfBiStateOptionBehind.sil` | 2,831 | KpfBiStateOptionBehind states a change of that position: the writer's withdrawal, its liquidation or step by the holder's key, a close by either side. |
-| `KpfBiAnswerCloseOptionBehind.sil` | 2,423 | KpfBiAnswerCloseOptionBehind answers the point 0 of its end beside KpfBiRiskOption: the note to the holder's reserve and the writer's due. |
-| `KpfBiAnswerWithdrawOptionBehind.sil` | 3,478 | KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's withdrawal or step beside KpfBiRiskOption. |
+| `KpfOrderMatchBehindOption.sil` | 8,157 | KpfOrderMatchBehindOption matches two orders of a series' book into a position of 249 bytes with one option leg, one side behind its reserve: the holder's (`match`) or the writer's, beside KpfResTakeOption (`write`); its `end` ends a series' order that names a reserve, a writer's firm. |
+| `KpfBiStateOptionBehind.sil` | 3,806 | KpfBiStateOptionBehind states a change of that position: of the holder behind, the writer's withdrawal, its liquidation or step, a close; of the writer behind, the holder's mark and a close, a called reserve's by anyone. |
+| `KpfBiAnswerCloseOptionBehind.sil` | 2,723 | KpfBiAnswerCloseOptionBehind answers the point 0 of its end beside KpfBiRiskOption: the note to the reserve behind and the due of the side in the position. |
+| `KpfBiAnswerWithdrawOptionBehind.sil` | 3,941 | KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's withdrawal or step, or of the holder's mark, beside KpfBiRiskOption. |
+| `KpfResTakeOption.sil` | 3,520 | KpfResTakeOption puts an option that side B writes into the ledger of the reserve behind B: the series' row, the gate and the floor, the premium in. |
+| `KpfBiApplyWithdrawOptionBehind.sil` | 5,448 | KpfBiApplyWithdrawOptionBehind applies the holder's mark that stood, with the writer's reserve, or gives the position back. |
+| `KpfResApplyLeftOptionBilateral.sil` | 3,594 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

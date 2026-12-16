@@ -17,6 +17,12 @@
 //! (`KpfBiStateOptionBehind`) and its two ends (`KpfBiAnswerCloseOptionBehind`, `KpfBiAnswerWithdrawOptionBehind`) beside
 //! O1's companion, whose row, price and companion scripts serve both forms; pinned under `contracts/artifacts/option3/`:
 //! a library holds them after the four of O2 (`OPTION_BEHIND`).
+//!
+//! Step O3b (docs/DESIGN-OPTIONS.md 4.3, "As built, O3b"): the writer behind its reserve: the take of a written option
+//! into the writer's reserve (`KpfResTakeOption`, beside `KpfOrderMatchBehindOption.write`, whose match holds its
+//! address), the apply of the holder's mark out of that reserve (`KpfBiApplyWithdrawOptionBehind`) and the payer of the
+//! end's note of a written option (`KpfResApplyLeftOptionBilateral`); pinned beside the four under
+//! `contracts/artifacts/option3/`: a library holds them after the four of O3a (`OPTION_WRITER`).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -33,6 +39,12 @@ pub const OPTION_LEGS: [&str; 4] = ["KpfBiMergeOption", "KpfBiRiskOptionLegs", "
 /// library's genesis writes them, after the four of O2: the match of a series' book whose holder's order names its
 /// reserve (and the end of a series' order that names one), the statement, and the two ends beside O1's companion.
 pub const OPTION_BEHIND: [&str; 4] = ["KpfOrderMatchBehindOption", "KpfBiStateOptionBehind", "KpfBiAnswerCloseOptionBehind", "KpfBiAnswerWithdrawOptionBehind"];
+
+/// The three of step O3b, the writer behind its reserve (docs/DESIGN-OPTIONS.md 4.3, "As built, O3b"), in the order a
+/// library's genesis writes them, after the four of O3a: the take of a written option into the writer's reserve, the
+/// apply of the holder's mark out of it, and the payer of the end's note (the paper's `KpfResApplyLeftOption`, a name the
+/// 171 family's payer in `contracts/legacy/backed/` holds: decision 92).
+pub const OPTION_WRITER: [&str; 3] = ["KpfResTakeOption", "KpfBiApplyWithdrawOptionBehind", "KpfResApplyLeftOptionBilateral"];
 
 /// The most legs a position of options holds: what the companion of several legs takes (`LEGS_MAX` of
 /// `KpfBiRiskOptionLegs` and of `KpfBiMergeOption`; decision 58 of docs/DESIGN-OPTIONS.md).
@@ -51,11 +63,14 @@ pub fn source_of(name: &str) -> &str {
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/option/manifest.json");
 const MANIFEST2_JSON: &str = include_str!("../../../contracts/artifacts/option2/manifest.json");
 const MANIFEST3_JSON: &str = include_str!("../../../contracts/artifacts/option3/manifest.json");
-const TEXTS3: [(&str, &str); 4] = [
+const TEXTS3: [(&str, &str); 7] = [
     ("KpfOrderMatchBehindOption", include_str!("../../../contracts/artifacts/option3/KpfOrderMatchBehindOption.json")),
     ("KpfBiStateOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiStateOptionBehind.json")),
     ("KpfBiAnswerCloseOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiAnswerCloseOptionBehind.json")),
     ("KpfBiAnswerWithdrawOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiAnswerWithdrawOptionBehind.json")),
+    ("KpfResTakeOption", include_str!("../../../contracts/artifacts/option3/KpfResTakeOption.json")),
+    ("KpfBiApplyWithdrawOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiApplyWithdrawOptionBehind.json")),
+    ("KpfResApplyLeftOptionBilateral", include_str!("../../../contracts/artifacts/option3/KpfResApplyLeftOptionBilateral.json")),
 ];
 const TEXTS: [(&str, &str); 7] = [
     ("KpfOrderMatchOption", include_str!("../../../contracts/artifacts/option/KpfOrderMatchOption.json")),
@@ -82,12 +97,12 @@ pub fn manifest2_text() -> &'static str {
     MANIFEST2_JSON
 }
 
-/// The manifest of the four of O3a.
+/// The manifest of the seven of O3 (the four of O3a and the three of O3b).
 pub fn manifest3_text() -> &'static str {
     MANIFEST3_JSON
 }
 
-/// (name, the artifact's text) of each of the four of O3a.
+/// (name, the artifact's text) of each of the seven of O3.
 pub fn artifact3_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS3
 }
@@ -124,5 +139,5 @@ pub fn script(name: &str) -> Option<&'static [u8]> {
 
 /// The name of one of them, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
-    OPTION.into_iter().chain(OPTION_LEGS).chain(OPTION_BEHIND).find(|n| *n == name)
+    OPTION.into_iter().chain(OPTION_LEGS).chain(OPTION_BEHIND).chain(OPTION_WRITER).find(|n| *n == name)
 }

@@ -614,7 +614,7 @@ fn merge_companion_is_the_model() {
 #[test]
 fn merge_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 83, "the library of the live forms holds 83 scripts (79 before O3a, 78 before the review line was joined)");
+    assert_eq!(names.len(), 86, "the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined)");
     assert_eq!(&names[75..79], &kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 before the four of O3a");
     for n in kpf_protocol::option_artifacts::OPTION_LEGS {
         println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));

@@ -1,31 +1,32 @@
 pragma silverscript ^0.1.0;
 
 // KpfBiStateOptionBehind states a change of a position of 249 bytes with one
-// option leg, whose holder, side A, is behind its reserve and whose writer,
-// side B, is in the position, with a bond: the writer's withdrawal (kind 2),
-// the writer's liquidation by the holder's key (kind 3), or a close by either
-// side's key (kind 4). It is KpfBiStateOption on that form. The leg is never
-// entered again: the holder's gain stays in the writer's margin until the end.
-// A withdrawal takes an amount out of the writer's margin. A liquidation that
-// names no leg and cuts it is a step: the position goes on with the leg u
-// units fewer, the writer's margin less what is paid to the holder's key, the
-// base and the counter margins scaled. An end writes a note of no legs to the
-// holder's reserve, which brings it what the writer pays as coins, and pays
-// the writer the rest at its key.
+// option leg, one side behind its reserve, with a bond. It is KpfBiStateOption
+// on that form. With the holder, side A, behind: the writer's withdrawal (kind
+// 2), its liquidation or step by the holder's key (kind 3), a close by either
+// side's key (kind 4). The leg is never entered again, and an end writes a note
+// of no legs to the holder's reserve. With the writer, side B, behind: the
+// holder's mark (kind 2), its gain at the row's price moved out of the
+// writer's reserve, the leg entered again there, which only
+// KpfBiApplyWithdrawOptionBehind applies with that reserve. Or a close (kind
+// 4) by either side's key, or by any key of the writer's side where its
+// reserve is shown called, the called mark then written. That end's note asks
+// the writer's reserve what the holder gained.
 //
 // Entries:
 //   state(who, ageb, slotLen, moving, kind, t0, said, outs, stater, base,
-//         form, leg, s)
-//       The stater signs (s), the key of the side that states. The three
-//       places of `who` name the position. `form` is the terms and the root
-//       of the leg, 122 bytes. `leg` is the leg, shown of a step alone.
+//         form, leg, rfixed, rmoving, s)
+//       The stater signs (s). The first place of `who` names the position,
+//       the second the writer's reserve shown, or the position again, and
+//       the third repeats the second. `form` is the terms and the root of
+//       the leg, 122 bytes. `leg` is the leg, shown of a step alone.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: a position of 249 bytes, side A behind and side B in the position.
+// Reads: a position of 249 bytes, one side behind, and a reserve shown.
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-OPTIONS.md, 2.7 and 4.2.
+// Design: docs/DESIGN-OPTIONS.md, 2.7, 4.2 and 4.3.
 contract KpfBiStateOptionBehind(int init_version) {
     int version = init_version;
 
@@ -42,6 +43,8 @@ contract KpfBiStateOptionBehind(int init_version) {
     // A ledger note, and its kind of this form.
     int constant NOTE_TAG = 12;
     int constant NOTE_BEHIND = 33;
+    // The called mark in the leg said at 16..24.
+    int constant CALLED = 1000;
     byte constant SIGHASH_ALL = 0x01;
     int constant BPS = 10000;
     int constant LOCK_TIME_THRESHOLD = 500000000000;
@@ -110,14 +113,36 @@ contract KpfBiStateOptionBehind(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, int base, byte[] form, byte[] leg, sig s) {
+    // Entries of 41 bytes, one to four: each pays at least PAY_MIN, the first
+    // is the note or the position going on (flag 0), holding a note's least,
+    // the others are payments, and they sum to no more than `held`.
+    function paid(byte[] outs, int held) {
+        require(outs.length >= 41);
+        require(outs.length <= 164);
+        require(outs.length % 41 == 0);
+        int sum = 0;
+        for (i, 0, outs.length / 41, 4) {
+            if (i > 0) {
+                require(outs.slice(41 * i, 41 * i + 1) == byte[](0x01));
+            }
+            int v = int(byte[8](outs.slice(41 * i + 33, 41 * i + 41)));
+            require(v >= PAY_MIN);
+            sum = sum + v;
+        }
+        require(outs.slice(0, 1) == byte[](0x00));
+        require(iAt(outs, 33) >= NOTE_MIN);
+        require(sum <= held);
+    }
+
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, int base, byte[] form, byte[] leg, byte[32] rfixed, byte[171] rmoving, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
-        // The position. The three places of `who` name it.
+        // The position at the first place. The second names it again, or the
+        // writer's reserve shown, and the third repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
+        int jr = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
 
         // The form. The fixed part is the mark, the base, the terms and the
         // root of the leg.
@@ -125,18 +150,25 @@ contract KpfBiStateOptionBehind(int init_version) {
         require(base >= 0);
         byte[32] fixed = blake2b(i9(OPTION_TAG) + i9(base) + form.slice(0, 90) + byte[](0x20) + form.slice(90, 122));
 
-        // The position. Its state is the one the object carries. Side A is
-        // behind its reserve, side B in the position, and it has one leg.
+        // The position. Its state is the one the object carries, of one leg.
+        // One side is behind: the holder (the cell a, `bb` 0) or the writer
+        // (the cell b, `bb` 1), whose margin in the position is nothing.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
-        require(mv.slice(184, 216) != z32);
-        require(mv.slice(217, 249) == z32);
+        int bb = 0;
+        if (mv.slice(217, 249) != z32) { bb = 1; }
+        if (bb == 0) {
+            require(mv.slice(184, 216) != z32);
+        } else {
+            require(mv.slice(184, 216) == z32);
+            require(iAt(mv, BMARGIN_AT) == 0);
+        }
         require(iAt(mv, 157) % 1000 == 1);
 
-        // The kind. A withdrawal is 2, a liquidation 3 and a close 4.
+        // The kind. A withdrawal or a mark is 2, a liquidation 3, a close 4.
         require(kind >= 2);
         require(kind <= 4);
 
@@ -160,8 +192,8 @@ contract KpfBiStateOptionBehind(int init_version) {
 
         // What is stated. The side, the amount and the leg left out, 8 bytes
         // each, then 92 bytes of a leg's market and a cut, then rows of 112
-        // bytes. The leg left out is 0 or 1: nothing here writes the called
-        // mark.
+        // bytes. The leg left out is 0 or 1, and may carry the called mark
+        // (below).
         require(said.length >= 116);
         require((said.length - 116) % 112 == 0);
         require(said.length <= SAID_MAX);
@@ -171,141 +203,224 @@ contract KpfBiStateOptionBehind(int init_version) {
         require(said.slice(99, 100) == byte[](0x08));
         int side = iAt(said, 0);
         require(side == 1 || side == 2);
-        int skip = iAt(said, 16);
-        require(skip >= 0);
+        int named = iAt(said, 16);
+        require(named >= 0);
+        int skip = named % CALLED;
         require(skip <= 1);
 
-        // The stater. A withdrawal is the writer's own, a liquidation the
-        // holder's key on the writer, and a close either side's own. The side
-        // behind takes nothing out and is never liquidated. Its time has
-        // come, and the statement writes it.
+        // The reserve shown, of the cell b alone: the writer's, under the
+        // position's id, of a bilateral registry, written again as it was,
+        // the id's second output. `rh` is what it holds, else below nothing,
+        // and `called` whether it is called.
+        byte[32] id = OpInputCovenantId(j);
+        int nr = 0;
+        int rh = -1;
+        int called = 0;
+        if (jr != j) {
+            require(bb == 1);
+            byte[] rr = slotOf(jr, slotLen);
+            byte[] rm = byte[](rmoving);
+            require(blake2b(p33(rfixed) + rm) == byte[32](rr.slice(STATE_AT, STATE_AT + 32)));
+            require(OpInputCovenantId(jr) == id);
+            require(rm.slice(138, 171) == mv.slice(216, 249));
+            require(rm.slice(103, 111) == z8);
+            int c1 = OpCovOutputIdx(id, 1);
+            require(tx.outputs[c1].scriptPubKey == tx.inputs[jr].scriptPubKey);
+            require(tx.outputs[c1].value >= tx.inputs[jr].value);
+            nr = 1;
+            rh = iAt(rm, 67);
+            if (rm.slice(130, 138) != z8) { called = 1; }
+        }
+
+        // The stater. Cell a: a withdrawal is the writer's own, a liquidation
+        // the holder's key on the writer, a close either side's own. Cell b: a
+        // mark is the holder's own, a close either side's own or, of the
+        // writer's side, any key where its reserve is shown called. The time
+        // of a side's own key has come, and the statement writes it. The
+        // called mark is written only of a close of the writer's side whose
+        // reserve is shown called.
         int who2 = side;
-        if (kind == 2) { require(side == 2); }
-        if (kind == 3) {
+        int st = 0;
+        if (bb == 0) {
+            if (kind == 2) { require(side == 2); }
+            if (kind == 3) {
+                require(side == 2);
+                who2 = 1;
+            }
+        } else {
+            require(kind != 3);
+            if (kind == 2) { require(side == 1); }
+        }
+        if (named >= CALLED) {
+            require(named / CALLED == 1);
+            require(kind == 4);
             require(side == 2);
-            who2 = 1;
+            require(called == 1);
         }
         int keyAt = 33 * who2 - 32;
         int wAt = ATIME_AT + 9 * (who2 - 1);
-        require(t0 >= iAt(mv, wAt));
-        require(mv.slice(keyAt, keyAt + 32) == byte[](stater));
-        int held = tx.inputs[j].value;
-
-        // The outputs. `outs` is one to four entries of 41 bytes. Each pays
-        // at least PAY_MIN, the first is the position as it goes on or the
-        // note, holding a note's least, the others are payments, and they sum
-        // to no more than the position holds.
-        require(outs.length >= 41);
-        require(outs.length <= 164);
-        require(outs.length % 41 == 0);
-        int sum = 0;
-        for (i, 0, outs.length / 41, 4) {
-            if (i > 0) {
-                require(outs.slice(41 * i, 41 * i + 1) == byte[](0x01));
-            }
-            int v = int(byte[8](outs.slice(41 * i + 33, 41 * i + 41)));
-            require(v >= PAY_MIN);
-            sum = sum + v;
+        if (mv.slice(keyAt, keyAt + 32) != byte[](stater)) {
+            require(kind == 4);
+            require(side == 2);
+            require(called == 1);
+            st = 1;
+            wAt = 0;
+        } else {
+            require(t0 >= iAt(mv, wAt));
         }
-        require(outs.slice(0, 1) == byte[](0x00));
-        require(iAt(outs, 33) >= NOTE_MIN);
-        require(sum <= held);
+        int held = tx.inputs[j].value;
 
         // The bond. Twice the greatest of the lesser margin, the counter
         // margin asked of the stater and the base, at the bond rate, rounded
-        // down, and a note's least at the least, as KpfBiStateOption's.
+        // down, and a note's least at the least, as KpfBiStateOption's. In
+        // the cell b, where the stater is not the writer, it stakes also what
+        // the note asks of the writer's reserve, the holder's gain, no more
+        // than that reserve holds where it is shown: a statement that asks
+        // more than the position holds shows it.
+        int asked = 0;
+        if (bb == 1 && said.length == 228) {
+            asked = iAt(said, 124);
+            if (asked < 0) { asked = 0; }
+        }
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
         int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
         if (keep > lesser) { lesser = keep; }
         if (base > lesser) { lesser = base; }
+        if (bb == 1 && mv.slice(34, 66) != byte[](stater)) {
+            int ak = asked;
+            if (rh >= 0 && rh < ak) { ak = rh; }
+            if (ak > lesser) {
+                require(rh >= 0 || ak <= held);
+                lesser = ak;
+            }
+        }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
         if (bond < NOTE_MIN) { bond = NOTE_MIN; }
 
-        // The stater's time, as KpfBiState writes it.
+        // The stater's time, as KpfBiState writes it, where it is a side's own
+        // key. A stranger's close writes none.
         int disputePeriod = iAt(mv, DISPUTE_AT);
-        byte[] bound = mv.slice(0, wAt) + byte[]((t0 + 2 * (maxDelay + 2 * disputePeriod) + 1) as byte[8]) + mv.slice(wAt + 8, 249);
+        byte[] bound = mv;
+        if (wAt > 0) {
+            bound = mv.slice(0, wAt) + byte[]((t0 + 2 * (maxDelay + 2 * disputePeriod) + 1) as byte[8]) + mv.slice(wAt + 8, 249);
+        }
 
         int u = iAt(said, 108);
         int bm = iAt(mv, BMARGIN_AT);
-        if (kind == 2) {
-            // A withdrawal. One row, no leg left out and no cut. The amount is
-            // a payment out of the writer's margin. The position goes on as
-            // it is bound, that margin less, holding the amount less.
+        if (bb == 1 && kind == 2) {
+            // The holder's mark. One row, no leg left out and no cut. The
+            // amount is nothing or a payment out of its margin. Its gain at
+            // the row's price moves into its margin, out of the writer's
+            // reserve where it won and into it where it lost, the leg at the
+            // row's second chain. The one entry is flag 3: the position as
+            // it goes on, holding the gain more and the amount less. Only
+            // KpfBiApplyWithdrawOptionBehind takes the flag, with the reserve.
             require(said.length == 228);
             require(skip == 0);
             require(u == 0);
             int amount = iAt(said, 8);
-            require(amount >= PAY_MIN);
-            require(bm - amount >= 0);
-            require(outs == byte[](0x00) + byte[](blake2b(p33(fixed) + bound.slice(0, 76) + byte[]((bm - amount) as byte[8]) + bound.slice(84, 249))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]));
+            require(amount == 0 || amount >= PAY_MIN);
+            int gain = iAt(said, 124);
+            int mo = iAt(mv, AMARGIN_AT) + gain - amount;
+            require(mo >= 0);
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(i9(OPTION_TAG) + i9(base) + form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + bound.slice(0, 67) + byte[](mo as byte[8]) + bound.slice(75, 249))) + byte[]((held + gain - amount) as byte[8]));
         } else {
-            if (kind == 3 && skip == 0 && u != 0) {
-                // A step. One row, the cut u of the leg at 108..116, its scale
-                // at 91..99. The scale said is a leg's and the cut is above
-                // nothing, so that no product of the end passes 64 bits on
-                // them. The leg is shown, folded to the root, and the cut
-                // leaves it a unit at the least: the position after has it u
-                // units fewer and entered as it was. The counter margins and
-                // the base are scaled to (N - w) / N rounded up, N the greater
-                // notional of the row and w the piece at the row's price. The
-                // payment to the holder's key, the last entry where there is
-                // one, comes out of the writer's margin, and its end holds it.
-                // The stater's time is t0, the max delay, a dispute period and
-                // one, made odd.
+            paid(outs, held);
+            if (kind == 2) {
+                // The writer's withdrawal, of the cell a. One row, no leg left
+                // out and no cut. The amount is a payment out of the writer's
+                // margin. The position goes on as it is bound, that margin
+                // less, holding the amount less.
                 require(said.length == 228);
-                require(iAt(said, 100) == 1);
-                int sc = iAt(said, 91);
-                require(SCALE_MAX / sc > 0);
-                require(u > 0);
-                byte[] lg = byte[](leg);
-                require(lg.length == 138);
-                require(blake2b(z32 + lg) == byte[32](form.slice(90, 122)));
-                int size = iAt(lg, 85);
-                require(u < size);
-                int x = iAt(said, 116);
-                int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
-                int n = iAt(said, 132);
-                if (iAt(said, 140) > n) { n = iAt(said, 140); }
-                int k = n / 2147483648 + 1;
-                int nk = n / k;
-                int mk = (n - w + k - 1) / k;
-                if (mk > nk) { mk = nk; }
-                int ca = iAt(mv, AKEEP_AT);
-                int cb = iAt(mv, BKEEP_AT);
-                ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
-                cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
-                int bs = (base / nk) * mk + ((base % nk) * mk + nk - 1) / nk;
-                int nl = outs.length - 41;
-                require(nl == 0 || nl == 41);
-                int fp = 0;
-                if (nl == 41) { fp = iAt(outs, 74); }
-                require(bm - fp >= 0);
-                int t7 = t0 + maxDelay + disputePeriod + 1;
-                byte[] aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 249);
-                byte[32] fx = blake2b(i9(OPTION_TAG) + i9(bs) + form.slice(0, 90) + p33(blake2b(z32 + lg.slice(0, 85) + byte[]((size - u) as byte[8]) + lg.slice(93, 138))));
-                require(outs == byte[](0x00) + byte[](blake2b(p33(fx) + aft.slice(0, 76) + byte[]((bm - fp) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 249))) + byte[]((held - fp) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](fp as byte[8])).slice(0, nl));
+                require(skip == 0);
+                require(u == 0);
+                int amount = iAt(said, 8);
+                require(amount >= PAY_MIN);
+                require(bm - amount >= 0);
+                require(outs == byte[](0x00) + byte[](blake2b(p33(fixed) + bound.slice(0, 76) + byte[]((bm - amount) as byte[8]) + bound.slice(84, 249))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]));
             } else {
-                // An end. The note of the holder's reserve first, the object
-                // going on: of no legs, side, payee or key, asking nothing,
-                // so that what it holds beyond its least comes into the
-                // reserve. Then the writer's due at its key, where there is
-                // one.
-                require(outs.slice(0, 33) == byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(183, 216) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0))));
-                int nb = outs.length;
-                require(nb == 41 || nb == 82);
-                if (nb == 82) {
-                    require(outs.slice(41, 74) == byte[](0x01) + mv.slice(34, 66));
+                if (kind == 3 && skip == 0 && u != 0) {
+                    // A step, of the cell a. One row, the cut u of the leg at
+                    // 108..116, its scale at 91..99. The scale said is a leg's
+                    // and the cut is above nothing, so that no product of the
+                    // end passes 64 bits on them. The leg is shown, folded to
+                    // the root, and the cut leaves it a unit at the least: the
+                    // position after has it u units fewer and entered as it
+                    // was. The counter margins and the base are scaled to
+                    // (N - w) / N rounded up, N the greater notional of the
+                    // row and w the piece at the row's price. The payment to
+                    // the holder's key, the last entry where there is one,
+                    // comes out of the writer's margin. The stater's time is
+                    // t0, the max delay, a dispute period and one, made odd.
+                    require(said.length == 228);
+                    require(iAt(said, 100) == 1);
+                    int sc = iAt(said, 91);
+                    require(SCALE_MAX / sc > 0);
+                    require(u > 0);
+                    byte[] lg = byte[](leg);
+                    require(lg.length == 138);
+                    require(blake2b(z32 + lg) == byte[32](form.slice(90, 122)));
+                    int size = iAt(lg, 85);
+                    require(u < size);
+                    int x = iAt(said, 116);
+                    int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+                    int n = iAt(said, 132);
+                    if (iAt(said, 140) > n) { n = iAt(said, 140); }
+                    int k = n / 2147483648 + 1;
+                    int nk = n / k;
+                    int mk = (n - w + k - 1) / k;
+                    if (mk > nk) { mk = nk; }
+                    int ca = iAt(mv, AKEEP_AT);
+                    int cb = iAt(mv, BKEEP_AT);
+                    ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
+                    cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+                    int bs = (base / nk) * mk + ((base % nk) * mk + nk - 1) / nk;
+                    int nl = outs.length - 41;
+                    require(nl == 0 || nl == 41);
+                    int fp = 0;
+                    if (nl == 41) { fp = iAt(outs, 74); }
+                    require(bm - fp >= 0);
+                    int t7 = t0 + maxDelay + disputePeriod + 1;
+                    byte[] aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 249);
+                    byte[32] fx = blake2b(i9(OPTION_TAG) + i9(bs) + form.slice(0, 90) + p33(blake2b(z32 + lg.slice(0, 85) + byte[]((size - u) as byte[8]) + lg.slice(93, 138))));
+                    require(outs == byte[](0x00) + byte[](blake2b(p33(fx) + aft.slice(0, 76) + byte[]((bm - fp) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 249))) + byte[]((held - fp) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](fp as byte[8])).slice(0, nl));
+                } else {
+                    if (bb == 0) {
+                        // An end of the cell a. The note of the holder's
+                        // reserve first, the object going on: of no legs,
+                        // side, payee or key, asking nothing, so that what it
+                        // holds beyond its least comes into the reserve. Then
+                        // the writer's due at its key, where there is one.
+                        require(outs.slice(0, 33) == byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(183, 216) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0))));
+                        int nb = outs.length;
+                        require(nb == 41 || nb == 82);
+                        if (nb == 82) {
+                            require(outs.slice(41, 74) == byte[](0x01) + mv.slice(34, 66));
+                        }
+                    } else {
+                        // A close of the cell b. One row. The note of the
+                        // writer's reserve first, the object going on: of the
+                        // leg's root, side B's, no payee, the holder's key,
+                        // asking the holder's gain where it won. Then the
+                        // holder's due at its key, where there is one.
+                        require(said.length == 228);
+                        require(outs.slice(0, 33) == byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(216, 249) + i9(NOTE_BEHIND) + byte[](0x20) + form.slice(90, 122) + i9(2) + p33(byte[32](z32)) + mv.slice(0, 33) + i9(asked))));
+                        int nb = outs.length;
+                        require(nb == 41 || nb == 82);
+                        if (nb == 82) {
+                            require(outs.slice(41, 74) == byte[](0x01) + mv.slice(1, 33));
+                        }
+                    }
                 }
             }
         }
 
         // The change. The object goes on under the hash of the change, and it
         // holds the bond more. The copy goes on.
-        byte[32] id = OpInputCovenantId(j);
-        require(OpCovInputCount(id) == 1);
-        require(OpCovOutputCount(id) == 1);
+        require(OpCovInputCount(id) == 1 + nr);
+        require(OpCovOutputCount(id) == 1 + nr);
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(blake2b(p33(fixed) + bound), kind, t0, blake2b(said), blake2b(outs), bond, stater, disputePeriod, maxDelay, held)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= held + bond);

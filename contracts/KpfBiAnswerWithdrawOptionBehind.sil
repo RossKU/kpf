@@ -1,27 +1,25 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's
-// withdrawal (kind 2) or its step (kind 3 with a cut) on a position of 249
-// bytes with one option leg, whose holder, side A, is behind its reserve and
-// whose writer, side B, is in the position. It is KpfBiAnswerWithdrawOption on
-// that form. The writer is measured by R with its whole gain, which a copy of
-// KpfBiRiskOption spent beside this script computes. A withdrawal keeps the
-// greatest of its line at the line's rate, what it wrote at the maintenance
-// and the counter margin asked of it, all it is owed at the most. A step is
-// the holder's key on the writer below its line, its u the least that
-// restores it after its fee. The holder's due, scaled as the cut is of the
-// greater notional, and the fee are paid to the holder's key out of the
-// writer's margin, where together they are a payment. The leg is never entered
-// again: the cut leaves it u units fewer.
+// KpfBiAnswerWithdrawOptionBehind answers the point 0 of a withdrawal, a mark
+// or a step on a position of 249 bytes with one option leg, one side behind
+// its reserve. It is KpfBiAnswerWithdrawOption on that form, beside a copy of
+// KpfBiRiskOption, which computes R. With the holder, side A, behind: the
+// writer's withdrawal (kind 2) keeps the greatest of its line at the line's
+// rate, what it wrote at the maintenance and the ask, all it is owed at the
+// most. Its step (kind 3 with a cut) is the holder's key on the writer below
+// its line, its u the least that restores it after its fee, the holder paid
+// its due on the cut and the fee. The leg is never entered again. With the
+// writer, side B, behind: the holder's mark (kind 2), its gain moved out of
+// the writer's reserve and the leg entered again at the row's price, an
+// amount taken keeping its line at the line's rate and the writer's ask.
 //
 // Entries:
 //   answer(who, ageb, slotLen, base, terms, root, moving, kind, t0, said,
 //          outs, bond, stater, disputePeriod, maxDelay, held, dkey, point, at,
 //          rkey, verdict, leg)
-//       Anyone, and nobody signs. `at` is 0, `kind` 2 or 3 of a step. Places
-//       1 and 2 of `who` name the copy of KpfBiRiskOption. `leg` is the leg,
-//       folded to the root, shown where a step is right. The dispute ends as
-//       `ends` says.
+//       Anyone, and nobody signs. `at` is 0. Places 1 and 2 of `who` name the
+//       copy of KpfBiRiskOption. `leg` is the leg, folded to the root, shown
+//       where a step is right. The dispute ends as `ends` says.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -226,8 +224,9 @@ contract KpfBiAnswerWithdrawOptionBehind(byte[37] RISK_SPK, int init_version) {
 
         // The leg. The trace has its one row and leaves no leg out, its chain
         // is the position's, no notional is below zero and the row's price is
-        // above nothing. The side said is the writer, side B, in the
-        // position, and side A is behind.
+        // above nothing. One side is behind: the holder (the cell a, `bb` 0),
+        // the side said then the writer, side B, in the position. Or the
+        // writer (the cell b, `bb` 1), the side said then the holder, side A.
         int ok = 1;
         if (skip != 0) { ok = 0; }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
@@ -236,107 +235,141 @@ contract KpfBiAnswerWithdrawOptionBehind(byte[37] RISK_SPK, int init_version) {
         if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }
         if (n != 1) { ok = 0; }
         if (int(byte[8](hd.slice(115, 123))) != 1) { ok = 0; }
-        if (side != SIDE_B) { ok = 0; }
-        if (mv.slice(184, 216) == z32) { ok = 0; }
-        if (mv.slice(217, 249) != z32) { ok = 0; }
-
-        // The dues. The position holds the writer's margin and a least. What
-        // the holder gained is its due, between nothing and that margin, and
-        // the writer's due is the rest.
-        int bm = int(byte[8](mv.slice(76, 84)));
-        if (held < bm + BEHIND_LEAST) { ok = 0; }
-        int am = int(byte[8](row.slice(8, 16)));
-        if (am > bm) { am = bm; }
-        if (am < 0) { am = 0; }
-        int due = bm - am;
-
-        // N, the greater of the two notionals of the row.
-        int nw = int(byte[8](row.slice(16, 24)));
-        if (int(byte[8](row.slice(24, 32))) > nw) { nw = int(byte[8](row.slice(24, 32))); }
-
-        // A step. The cut u of the leg, whose scale is said at 91..99, read
-        // only of a trace found right so far. The piece w is u at the row's
-        // price. The counter margins and the base are scaled to (N - w) / N
-        // rounded up, and so is the holder's due: the rest, `f`, is paid to
-        // its key with the fee, where together they are a payment.
-        int u = int(byte[8](said.slice(108, 116)));
-        if (kind == 2) { u = 0; }
-        u = u * ok;
-        int ca = int(byte[8](mv.slice(121, 129)));
-        int cb = int(byte[8](mv.slice(130, 138)));
-        int bs = base;
-        int fp = 0;
-        int wu = 0;
-        int wv = 0;
-        if (u != 0) {
-            if (int(byte[8](said.slice(100, 108))) != 1) { ok = 0; }
-            int x = int(byte[8](said.slice(116, 124)));
-            int sc = int(byte[8](said.slice(91, 99)));
-            wu = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
-            int v = u - 1;
-            wv = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
-            int k = nw / 2147483648 + 1;
-            int nk = nw / k;
-            int mk = (nw - wu + k - 1) / k;
-            if (mk > nk) { mk = nk; }
-            ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
-            cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
-            bs = (bs / nk) * mk + ((bs % nk) * mk + nk - 1) / nk;
-            fp = am - (am / nk) * mk - ((am % nk) * mk + nk - 1) / nk + amount;
-            if (fp < PAY_MIN) { fp = 0; }
-            if (bm - fp < 0) { ok = 0; }
-        }
-
-        // The rule of the kind. A withdrawal is the writer's own key, of a
-        // payment, keeping its floor, the greatest of its line at the line's
-        // rate, what it wrote at the maintenance and the holder's ask, no
-        // more than all it is owed, and the writer not below its line at the
-        // liquidation's rate. A step is the holder's key on the writer below
-        // its line: at u its due less the fee stands at its line after the cut
-        // at the line's rate, and at u - 1 it does not.
-        if (kind == 2) {
-            int floor = int(byte[8](hd.slice(43, 51)));
-            if (int(byte[8](hd.slice(70, 78))) > floor) { floor = int(byte[8](hd.slice(70, 78))); }
-            if (ca > floor) { floor = ca; }
-            if (floor > due) { floor = due; }
-            if (mv.slice(34, 66) != byte[](stater)) { ok = 0; }
-            if (amount < PAY_MIN) { ok = 0; }
-            if (due - amount < floor) { ok = 0; }
-            if (due < int(byte[8](hd.slice(34, 42)))) { ok = 0; }
+        int bb = 0;
+        if (mv.slice(217, 249) != z32) { bb = 1; }
+        if (mv.slice(184, 216) == z32) {
+            if (bb == 0) { ok = 0; }
         } else {
-            if (mv.slice(1, 33) != byte[](stater)) { ok = 0; }
-            if (due >= int(byte[8](hd.slice(34, 42)))) { ok = 0; }
-            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
-            int most = (nw / BPS) * liq + ((nw % BPS) * liq) / BPS;
-            int f1 = feeOf(wu, liq, most);
-            if (amount != f1) { ok = 0; }
-            if (due - f1 < int(byte[8](hd.slice(79, 87)))) { ok = 0; }
-            if (due - feeOf(wv, liq, most) >= int(byte[8](hd.slice(88, 96)))) { ok = 0; }
+            if (bb == 1) { ok = 0; }
         }
+        if (side != SIDE_B - bb) { ok = 0; }
 
-        // The outputs. A withdrawal: the position as it is bound, the
-        // writer's margin less the amount, holding it less, and the amount to
-        // the stater. A step: the position with the leg u units fewer and as
-        // it was entered, the base and the counter margins scaled, the
-        // stater's time t0, the max delay, a dispute period and one, made odd,
-        // the writer's margin less the payment, holding it less, and the
-        // payment to the stater.
-        if (ok == 1) {
-            byte[] due2 = mv.slice(0, 0);
-            if (kind == 2) {
-                due2 = byte[](0x00) + byte[](blake2b(p33(fixed) + mv.slice(0, 76) + byte[]((bm - amount) as byte[8]) + mv.slice(84, 249))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]);
-            } else {
-                byte[] lg = byte[](leg);
-                require(lg.length == 138);
-                require(blake2b(z32 + lg) == root);
-                int t7 = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))) + 1;
-                byte[32] fx = blake2b(i9(OPTION_MARK) + i9(bs) + tb + p33(blake2b(z32 + lg.slice(0, 85) + byte[]((int(byte[8](lg.slice(85, 93))) - u) as byte[8]) + lg.slice(93, 138))));
-                due2 = byte[](0x00) + byte[](blake2b(p33(fx) + mv.slice(0, 76) + byte[]((bm - fp) as byte[8]) + mv.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mv.slice(138, 166) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(174, 249))) + byte[]((held - fp) as byte[8]);
-                if (fp > 0) {
-                    due2 = due2 + byte[](0x01) + byte[](stater) + byte[](fp as byte[8]);
-                }
+        if (bb == 1) {
+            // The holder's mark, of the cell b: its own key, a mark of one
+            // row that cuts nothing, the amount nothing or a payment. Its due
+            // is its margin and its gain at the row's price, between nothing
+            // and its margin: what the reserve owes it is not counted. It keeps
+            // the greater of its line at the line's rate and the writer's ask,
+            // no more than its due. The one entry is flag 3: the position with
+            // the leg as the row's second chain says it, the holder's margin
+            // moved by its gain and less the amount, holding the same.
+            if (kind != 2) { ok = 0; }
+            if (int(byte[8](said.slice(108, 116))) != 0) { ok = 0; }
+            if (mv.slice(1, 33) != byte[](stater)) { ok = 0; }
+            int am = int(byte[8](mv.slice(67, 75)));
+            if (held < am + BEHIND_LEAST) { ok = 0; }
+            int g = int(byte[8](row.slice(8, 16)));
+            int due = am + g;
+            if (due > am) { due = am; }
+            if (due < 0) { due = 0; }
+            int floor = int(byte[8](hd.slice(43, 51)));
+            if (int(byte[8](mv.slice(130, 138))) > floor) { floor = int(byte[8](mv.slice(130, 138))); }
+            if (floor > due) { floor = due; }
+            if (amount != 0 && amount < PAY_MIN) { ok = 0; }
+            if (due - amount < floor) { ok = 0; }
+            if (am + g - amount < 0) { ok = 0; }
+            if (ok == 1) {
+                if (blake2b(byte[](0x03) + byte[](blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(byte[32](row.slice(80, 112))))) + mv.slice(0, 67) + byte[]((am + g - amount) as byte[8]) + mv.slice(75, 249))) + byte[]((held + g - amount) as byte[8])) != outs) { ok = 0; }
             }
-            if (blake2b(due2) != outs) { ok = 0; }
+        } else {
+            // The dues, of the cell a. The position holds the writer's margin
+            // and a least. What the holder gained is its due, between nothing
+            // and that margin, and the writer's due is the rest.
+            int bm = int(byte[8](mv.slice(76, 84)));
+            if (held < bm + BEHIND_LEAST) { ok = 0; }
+            int am = int(byte[8](row.slice(8, 16)));
+            if (am > bm) { am = bm; }
+            if (am < 0) { am = 0; }
+            int due = bm - am;
+
+            // N, the greater of the two notionals of the row.
+            int nw = int(byte[8](row.slice(16, 24)));
+            if (int(byte[8](row.slice(24, 32))) > nw) { nw = int(byte[8](row.slice(24, 32))); }
+
+            // A step. The cut u of the leg, whose scale is said at 91..99, read
+            // only of a trace found right so far. The piece w is u at the row's
+            // price. The counter margins and the base are scaled to (N - w) / N
+            // rounded up, and so is the holder's due: the rest, `f`, is paid to
+            // its key with the fee, where together they are a payment.
+            int u = int(byte[8](said.slice(108, 116)));
+            if (kind == 2) { u = 0; }
+            u = u * ok;
+            int ca = int(byte[8](mv.slice(121, 129)));
+            int cb = int(byte[8](mv.slice(130, 138)));
+            int bs = base;
+            int fp = 0;
+            int wu = 0;
+            int wv = 0;
+            if (u != 0) {
+                if (int(byte[8](said.slice(100, 108))) != 1) { ok = 0; }
+                int x = int(byte[8](said.slice(116, 124)));
+                int sc = int(byte[8](said.slice(91, 99)));
+                wu = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+                int v = u - 1;
+                wv = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
+                int k = nw / 2147483648 + 1;
+                int nk = nw / k;
+                int mk = (nw - wu + k - 1) / k;
+                if (mk > nk) { mk = nk; }
+                ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
+                cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+                bs = (bs / nk) * mk + ((bs % nk) * mk + nk - 1) / nk;
+                fp = am - (am / nk) * mk - ((am % nk) * mk + nk - 1) / nk + amount;
+                if (fp < PAY_MIN) { fp = 0; }
+                if (bm - fp < 0) { ok = 0; }
+            }
+
+            // The rule of the kind. A withdrawal is the writer's own key, of
+            // a payment, keeping its floor, the greatest of its line at the
+            // line's rate, what it wrote at the maintenance and the holder's
+            // ask, no more than all it is owed, and the writer not below its
+            // line at the liquidation's rate. A step is the holder's key on the
+            // writer below its line: at u its due less the fee stands at its
+            // line after the cut at the line's rate, and at u - 1 it does not.
+            if (kind == 2) {
+                int floor = int(byte[8](hd.slice(43, 51)));
+                if (int(byte[8](hd.slice(70, 78))) > floor) { floor = int(byte[8](hd.slice(70, 78))); }
+                if (ca > floor) { floor = ca; }
+                if (floor > due) { floor = due; }
+                if (mv.slice(34, 66) != byte[](stater)) { ok = 0; }
+                if (amount < PAY_MIN) { ok = 0; }
+                if (due - amount < floor) { ok = 0; }
+                if (due < int(byte[8](hd.slice(34, 42)))) { ok = 0; }
+            } else {
+                if (mv.slice(1, 33) != byte[](stater)) { ok = 0; }
+                if (due >= int(byte[8](hd.slice(34, 42)))) { ok = 0; }
+                int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+                int most = (nw / BPS) * liq + ((nw % BPS) * liq) / BPS;
+                int f1 = feeOf(wu, liq, most);
+                if (amount != f1) { ok = 0; }
+                if (due - f1 < int(byte[8](hd.slice(79, 87)))) { ok = 0; }
+                if (due - feeOf(wv, liq, most) >= int(byte[8](hd.slice(88, 96)))) { ok = 0; }
+            }
+
+            // The outputs. A withdrawal: the position as it is bound, the
+            // writer's margin less the amount, holding it less, and the amount
+            // to the stater. A step: the position with the leg u units fewer
+            // and as it was entered, the base and the counter margins scaled,
+            // the stater's time t0, the max delay, a dispute period and one,
+            // made odd, the writer's margin less the payment, holding it less,
+            // and the payment to the stater.
+            if (ok == 1) {
+                byte[] due2 = mv.slice(0, 0);
+                if (kind == 2) {
+                    due2 = byte[](0x00) + byte[](blake2b(p33(fixed) + mv.slice(0, 76) + byte[]((bm - amount) as byte[8]) + mv.slice(84, 249))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]);
+                } else {
+                    byte[] lg = byte[](leg);
+                    require(lg.length == 138);
+                    require(blake2b(z32 + lg) == root);
+                    int t7 = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))) + 1;
+                    byte[32] fx = blake2b(i9(OPTION_MARK) + i9(bs) + tb + p33(blake2b(z32 + lg.slice(0, 85) + byte[]((int(byte[8](lg.slice(85, 93))) - u) as byte[8]) + lg.slice(93, 138))));
+                    due2 = byte[](0x00) + byte[](blake2b(p33(fx) + mv.slice(0, 76) + byte[]((bm - fp) as byte[8]) + mv.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mv.slice(138, 166) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(174, 249))) + byte[]((held - fp) as byte[8]);
+                    if (fp > 0) {
+                        due2 = due2 + byte[](0x01) + byte[](stater) + byte[](fp as byte[8]);
+                    }
+                }
+                if (blake2b(due2) != outs) { ok = 0; }
+            }
         }
 
         // The answer. The verdict stated is the one found above.

@@ -1,0 +1,326 @@
+pragma silverscript ^0.1.0;
+
+// KpfResApplyLeftOptionBilateral applies the note of an option written by a
+// side behind its reserve, side B of a position of 249 bytes, to that
+// reserve. It is KpfResApplyLeftBilateral of an option leg. The option leaves
+// its series' row: a written call's units short, a written put's long, counted
+// at its entry held to the strike's side (a call's at K at the least, a put's
+// at K at the most). What the note holds beyond its least comes into the
+// reserve. The leg's floor is paid at once, called or not, as far as the note
+// asks. What it asks is paid whole to its key where the reserve holds it free
+// of its floors and its claims, is not called, and would hold free after it
+// what every row it keeps on the option's side would ask at the note's own
+// move beyond those rows' floors. Otherwise the rest is a claim to the key, a
+// note with no leg, and the reserve is called.
+//
+// Entries:
+//   apply(who, ageb, slotLen, terms, rows, gbook, moving, leg, r, key, asked)
+//       Anyone applies it. `leg` is the note's leg, 138 bytes, and `r` its
+//       row. `key` is the key paid.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a reserve and a note of this form. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-OPTIONS.md, 4.3.
+contract KpfResApplyLeftOptionBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of a note of this form, and the side of a writer behind.
+    int constant NOTE_BEHIND = 33;
+    int constant SIDE_B = 2;
+    // The least a ledger note holds. It is whoever applies the note's.
+    int constant NOTE_MIN = 20000000;
+    int constant BPS = 10000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // `floor(q h / o)` with no product beyond 64 bits, as
+    // KpfResApplyLeftBilateral computes it.
+    function lev(int q, int h, int o) : int {
+        int u = 1;
+        if (o >= 3000000000) { u = 1000; }
+        if (o >= 3000000000000) { u = 1000000; }
+        if (o >= 3000000000000000) { u = 1000000000; }
+        if (o >= 3000000000000000000) { u = 1000000000000; }
+        int hh = h / u;
+        int oo = (o - 1) / u + 1;
+        int c = 0;
+        if (q > 0 && oo > 0) { c = (q / oo) * hh + ((q % oo) * hh) / oo; }
+        return c;
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, byte[138] leg, int r, byte[32] key, int asked) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the reserve and the
+        // second names the note. The third place repeats the second, and the
+        // two are different inputs.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+
+        // The reserve. Its state is the one the object carries. Its second key
+        // is 32 zero bytes.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(mv.slice(34, 66) == z32);
+
+        // The note. It is of the reserve's id, of this form: its root the
+        // leg's chain, side B's, no payee, paying a key what it asks, nothing
+        // or more.
+        byte[] lg = byte[](leg);
+        byte[32] root = blake2b(z32 + lg);
+        require(asked >= 0);
+        require(byte[](key) != z32);
+        require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(root) + i9(SIDE_B) + p33(byte[32](z32)) + p33(key) + i9(asked)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // Stray guard. The note is of the reserve's id, and no other object of
+        // this id is spent.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+
+        int held = iAt(mv, 67);
+        int owed = iAt(mv, 76);
+        int basis = iAt(mv, 121);
+        int v = tx.inputs[j].value;
+
+        // The option leaves. It is a call (3) or a put (5) the holder held,
+        // in the row `r` of its series. Its notional counted at its entry held
+        // to the strike's side, `we`, rounded down, leaves what the row's
+        // legs were entered at, not below nothing (nothing where its gross
+        // is). The basis loses it, a call's short units rounded up. Its units
+        // leave the row and the ledger's sum. A row left with nothing is the
+        // empty row. `dl` is 1 where the reserve is long in it (a put) and
+        // `ds` where it is short (a call). `nn` is `we` and a sompi more. Its
+        // floor, the floor's rate of `we` and the premium of a call, rounded
+        // down, leaves the floors, which are nothing where no row keeps a
+        // unit.
+        int sc = iAt(lg, 67);
+        int size = iAt(lg, 85);
+        int code = iAt(lg, 94) % 8;
+        int kk = iAt(lg, 94) / 8;
+        int e = iAt(lg, 103);
+        require(code == 3 || code == 5);
+        require(sc > 0);
+        require(size > 0);
+        require(e > 0);
+        require(r >= 0);
+        require(r <= 3);
+        byte[] z9 = byte[](0x08) + z8;
+        byte[] row = rw.slice(105 * r, 105 * r + 105);
+        require(row.slice(0, 60) == lg.slice(0, 33) + lg.slice(111, 120) + i9((code - 1) / 2) + i9(kk));
+        require(row.slice(60, 78) == lg.slice(66, 84));
+        int hi = e;
+        int xp = 0;
+        int dl = 1;
+        int ds = 0;
+        int u = size;
+        if (code == 3) {
+            if (hi < kk) { hi = kk; }
+            xp = iAt(lg, 121);
+            dl = 0;
+            ds = 1;
+            u = 0 - size;
+        } else {
+            if (hi > kk) { hi = kk; }
+        }
+        int rn = iAt(row, 79) - u;
+        int rg = iAt(row, 88) - size;
+        require(rg >= 0);
+        int fr = (size % sc) * (hi % sc);
+        int we = (size / sc) * hi + (size % sc) * (hi / sc) + fr / sc;
+        int ent = iAt(row, 97) - we;
+        if (ent < 0 || rg == 0) { ent = 0; }
+        int nn = we + 1;
+        int fb = iAt(tb, 10);
+        if (fb < 500) { fb = 500; }
+        int el = 0;
+        {
+            int f0 = (size / sc) * (hi + xp) + (size % sc) * ((hi + xp) / sc) + ((size % sc) * ((hi + xp) % sc)) / sc;
+            el = (f0 / BPS) * fb + ((f0 % BPS) * fb) / BPS;
+        }
+        if (ds == 1) {
+            if (fr % sc != 0) { we = we + 1; }
+            basis = basis + we;
+        } else {
+            basis = basis - we;
+        }
+        byte[] hd = row.slice(0, 78);
+        if (rn == 0 && rg == 0) { hd = byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9; }
+        rw = rw.slice(0, 105 * r) + hd + i9(rn) + i9(rg) + i9(ent) + rw.slice(105 * r + 105, 420);
+        gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
+        int fl = iAt(gb, 19) - el;
+        if (fl < 0 || iAt(gb, 1) == 0) { fl = 0; }
+
+        // The coins. What the note holds comes into the reserve, less the
+        // least whoever applies it has.
+        int came = tx.inputs[n].value - NOTE_MIN;
+        require(came >= 0);
+        held = held + came;
+        v = v + came;
+
+        // What is paid. The leg's floor at once, called or not, as far as
+        // the note asks. The whole ask where the reserve, not called, holds
+        // it free of its floors and its claims, and would hold free after it
+        // what every row it keeps on the option's side, of any market, would
+        // ask at the note's own move beyond those rows' floors, as
+        // KpfResApplyLeftBilateral counts it. Otherwise the rest is a claim
+        // counted in what the reserve owes and in its basis, and the reserve
+        // is called. Under a call, claims are KpfResCallPayBilateral's.
+        int called = iAt(mv, 130);
+        int eu = iAt(gb, 37);
+        int cr = iAt(gb, 45);
+        int pay = asked;
+        int whole = 1;
+        int free = held - owed - asked - fl;
+        if (called != 0 || free < 0) { whole = 0; }
+        if (whole == 1) {
+            int x = 0;
+            for (q, 0, 4, 4) {
+                int g2 = iAt(rw, 105 * q + 88);
+                int a2 = iAt(rw, 105 * q + 79);
+                if (a2 < 0) { a2 = (0 - a2) * ds; } else { a2 = a2 * dl; }
+                if (g2 > 0 && a2 > 0) {
+                    int e2 = iAt(rw, 105 * q + 97);
+                    int k2 = g2 / 3000000000 + 1;
+                    g2 = g2 / k2;
+                    a2 = (a2 + k2 - 1) / k2;
+                    x = x + (e2 / g2) * a2 + ((e2 % g2) * a2 + g2 - 1) / g2;
+                }
+            }
+            free = free + (x / BPS) * fb + ((x % BPS) * fb) / BPS;
+            int m = nn;
+            if (x > m) { m = x; }
+            m = m / 3000000000 + 1;
+            int a3 = x / m;
+            int s3 = (nn - 1) / m + 1;
+            if (a3 > 0) {
+                if (asked / s3 > free / a3) {
+                    whole = 0;
+                } else {
+                    if ((asked / s3) * a3 + ((asked % s3) * a3) / s3 > free) { whole = 0; }
+                }
+            }
+        }
+        if (whole == 0) {
+            if (pay > el) { pay = el; }
+        }
+        int rest = asked - pay;
+        owed = owed + rest;
+        basis = basis + rest;
+
+        // The rest, a claim. Its root holds its floor, whether it is counted
+        // whole, and the call count, as KpfResApplyLeftBilateral writes it.
+        byte[] croot = z32;
+        if (rest > 0) {
+            int cap = 0;
+            if (rest <= lev(held - pay - fl + iAt(gb, 10) - cr, el, eu + el + fl)) {
+                cap = 1;
+                cr = cr + rest;
+            } else {
+                eu = eu + el;
+            }
+            croot = byte[](el as byte[8]) + byte[](cap as byte[8]) + gb.slice(61, 69) + z8;
+            called = 1;
+        }
+        held = held - pay;
+        v = v - pay;
+
+        // The reserve goes on. Its first output of the id carries the new rows
+        // and ledger, and what it holds, owes and is entered at, holding the
+        // coins it held, plus what came in and less what it paid.
+        gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 36) + byte[](0x20) + byte[](eu as byte[8]) + byte[](cr as byte[8]) + gb.slice(53, 69);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 130) + byte[](called as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= v);
+
+        // The payee. The key is paid at an output past the places of the
+        // inputs, counted from the last output, four for each place of the
+        // reserve.
+        if (pay > 0) {
+            int m = tx.outputs.length - 1 - 4 * j;
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
+            require(tx.outputs[m].value >= pay);
+        }
+
+        // The rest. A claim, a note with no leg and the root above, to the
+        // key, is the next output of the id, and it holds a ledger note's
+        // least. The id has those outputs and no other.
+        if (rest > 0) {
+            int c2 = OpCovOutputIdx(id, 1);
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](croot)) + i9(0) + p33(byte[32](z32)) + p33(key) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].value >= NOTE_MIN);
+            require(OpCovOutputCount(id) == 2);
+        } else {
+            require(OpCovOutputCount(id) == 1);
+        }
+
+        // The copy. It goes on with the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it, as every script of the library.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

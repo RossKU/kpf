@@ -897,21 +897,33 @@ pub fn writer_least(n_s: i64, ask_bps: i64, mmr_bps: i64) -> i64 {
 /// position of both margins (`x`, its futures legs unused), its legs of 111 or 138 bytes, and the bond's base in its
 /// fixed part, `blake2b(push8(38) + push8(base) + terms(90) + push(root))`.
 ///
-/// On the 249 form (step O3a, 4.2): the holder, side A, behind its reserve `sid_a` (no margin in the position, which
-/// holds one least for it), the writer, side B, in the position; the moving part the 183 bytes and `push(sid_a)` and 32
-/// zero bytes pushed. `sid_a` is 32 zero bytes on the 183 form.
+/// On the 249 form, one side behind its reserve (no margin in the position, which holds one least for it): the holder,
+/// side A, behind `sid_a` and the writer, side B, in the position (step O3a, 4.2), or the writer behind `sid_b` and the
+/// holder in the position (step O3b, 4.3); the moving part the 183 bytes and `push(sid_a)` and `push(sid_b)`. Both are 32
+/// zero bytes on the 183 form, and never both other than that.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionBilateral {
     pub x: crate::bilateral::Bilateral,
     pub legs: Vec<Leg>,
     pub base: i64,
     pub sid_a: [u8; 32],
+    pub sid_b: [u8; 32],
 }
 
 impl OptionBilateral {
-    /// Whether side A, the holder, is behind its reserve: the 249 form (step O3a).
+    /// Whether a side is behind its reserve: the 249 form (steps O3a and O3b).
     pub fn behind(&self) -> bool {
+        self.sid_a != [0; 32] || self.sid_b != [0; 32]
+    }
+
+    /// Whether the holder, side A, is behind its reserve (step O3a: the cell a).
+    pub fn holder_behind(&self) -> bool {
         self.sid_a != [0; 32]
+    }
+
+    /// Whether the writer, side B, is behind its reserve (step O3b: the cell b).
+    pub fn writer_behind(&self) -> bool {
+        self.sid_b != [0; 32]
     }
 
     /// What its output holds at the least: the margins, and one least for a side behind (`either::BEHIND_LEAST`).
@@ -1049,5 +1061,5 @@ pub fn option_match(s: &Series, long: &crate::bilateral::BilateralOrder, long_va
         fees: vec![],
     }
     .stamped(match_stamp(landed[0].max(0) as u64, landed[1].max(0) as u64));
-    Ok(OptionMatched { position: OptionBilateral { x: x183, legs: vec![s.leg(n, x)], base, sid_a: [0; 32] }, premium, tips: lf + sf, long: lrest, short: srest })
+    Ok(OptionMatched { position: OptionBilateral { x: x183, legs: vec![s.leg(n, x)], base, sid_a: [0; 32], sid_b: [0; 32] }, premium, tips: lf + sf, long: lrest, short: srest })
 }

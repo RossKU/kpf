@@ -8,8 +8,16 @@
 //! most above its floor (9.75 KAS), disputed at point 0 and answered RIGHT beside O1's companion; A's withdrawal refused.
 //! At the day A closes at 11: a note of 11 KAS to A's reserve and 5 KAS to B; applied, the note's file written, and
 //! applied to A's reserve (`reserve apply-note`), 10.8 KAS in. A holder's order naming its reserve ended by its owner
-//! (`order cancel`) and by anyone at its expiry (`order refund`), both by `KpfOrderMatchBehindOption.end`; a writer's
-//! order naming a reserve refused (O3b).
+//! (`order cancel`) and by anyone at its expiry (`order refund`), both by `KpfOrderMatchBehindOption.end`.
+//!
+//! `an_option_with_the_writer_behind_its_reserve` (step O3b, 4.3, "As built, O3b"): B's reserve of 50 KAS; B's order of
+//! the series naming it (a least of 1 KAS, the exposure rule) and A's facing a reserve (`--takes-behind`); the book lists
+//! the writer behind; their match (`KpfOrderMatchBehindOption.write` beside `KpfResTakeOption`): A at 0.2 in the
+//! position, the premium of 5 into B's reserve, its call row taken. A marks at 12 (the reserve shown: the ask of 20 above
+//! the bond's other parts), applied with the reserve (`KpfBiApplyWithdrawOptionBehind`): A at 20.2, the reserve at 35. At
+//! the day A closes at 13: a note asking B's reserve 10 KAS, A paid its 20.2; applied, the note's file written, and
+//! applied to B's reserve (`KpfResApplyLeftOptionBilateral`): 10 KAS to A. A writer's order ended firm by its owner
+//! (`order cancel --reserve`).
 
 #![allow(dead_code)]
 
@@ -32,7 +40,7 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "5", "--no-copies"]);
-    assert!(out.contains("83 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
+    assert!(out.contains("86 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -46,9 +54,9 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
-    // A writer's order naming a reserve: O3b, refused. A holder's whose margin lacks the least: refused.
-    let said = h.refused(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
-    assert!(said.contains("O3b") && said.contains("not built"), "{said}");
+    // A writer's order naming another's reserve: refused (step O3b). A holder's whose margin lacks the least: refused.
+    let said = h.refused(&b, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    assert!(said.contains("is not the order owner's reserve"), "{said}");
     let said = h.refused(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.5", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("a least of 1 KAS a match") && said.contains("--margin 6 or more"), "{said}");
     // A's order behind its reserve, and B's in the position.
@@ -103,6 +111,83 @@ fn an_option_with_the_holder_behind_its_reserve() {
     assert!(said.contains("cancelled by its owner's key"), "{said}");
 }
 
+#[test]
+fn an_option_with_the_writer_behind_its_reserve() {
+    let mut h = H::new("o3b");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6", "--no-copies"]);
+    assert!(out.contains("86 scripts") && out.contains("KpfResTakeOption") && out.contains("KpfResApplyLeftOptionBilateral"), "{out}");
+    let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+    let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
+    let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
+    let s = |h: &H, name: &str| h.obj(&lib, &format!("script-{name}"), 30_050);
+    // B's reserve of 50 KAS.
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib_tx, "--anchor", &anchors[0], "--registry", &registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let rb = h.obj(&d, "either-reserve", 30_100);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = read(&sf)["day"].as_i64().unwrap();
+    let last = (day - 2_500).to_string();
+    let place = s(&h, "KpfOrderPlace");
+    // B's order behind its reserve, and A's facing a reserve.
+    let (d, said) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    assert!(said.contains("the writer's order behind its reserve") && said.contains("its reserve takes the call as it stands"), "{said}");
+    let short = h.obj(&d, "series-order-behind", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let long = h.obj(&d, "series order", 30_100);
+    assert_eq!(read(&long)["state"].as_str().map(|x| x.contains("direction: 31")), Some(true), "the holder's order faces a reserve, marked");
+    let book = h.p("book");
+    std::fs::create_dir_all(&book).unwrap();
+    for f in [&long, &short] {
+        std::fs::copy(f, format!("{book}/{}", std::path::Path::new(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    let shown = h.ok(&["book", "--series", &sf, "--dir", &book]);
+    assert!(shown.contains("1 buying (holders), 1 selling (writers)") && shown.contains("the writer behind its reserve"), "{shown}");
+    // The match: the writer's reserve takes the call's row, the premium into it.
+    let (d, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&h, "KpfOrderMatchBehindOption"), "--take-script", &s(&h, "KpfResTakeOption")]);
+    assert!(said.contains("5 KAS out of the holder's order into the writer's reserve") && said.contains("its floors 5.25 KAS") && said.contains("A (the holder) in the position with 0.2 KAS") && said.contains("the base of every bond 15.75 KAS"), "{said}");
+    let pos = h.obj(&d, "option position", 30_800);
+    assert_eq!(read(&pos)["amount"].as_u64(), Some(12 * KAS / 10), "A's 0.2 and B's least");
+    let rb = h.obj(&d, "either-reserve", 30_800);
+    let state = s(&h, "KpfBiStateOptionBehind");
+    // A marks at 12: its gain of 20 asks the reserve more than the bond's other parts, so the reserve is shown.
+    let said = h.refused(&funder, &["position", "withdraw", "--position", &pos, "--side", "a", "--price", "12", "--t0", "31000", "--key", &a, "--script", &state]);
+    assert!(said.contains("shows the writer's reserve"), "{said}");
+    let said = h.refused(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "12", "--t0", "31000", "--key", &b, "--script", &state]);
+    assert!(said.contains("the holder alone marks"), "{said}");
+    let (d, said) = h.build(&funder, &["position", "withdraw", "--position", &pos, "--side", "a", "--price", "12", "--t0", "31000", "--reserve", &rb, "--key", &a, "--script", &state]);
+    assert!(said.contains("its gain of 20 KAS moves out of the writer's reserve") && said.contains("the bond 4 KAS"), "{said}");
+    let stmt = h.obj(&d, "option statement", 31_010);
+    let rb = h.obj(&d, "either-reserve", 31_010);
+    let (d, said) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--reserve", &rb, "--script", &s(&h, "KpfBiApplyWithdrawOptionBehind")]);
+    assert!(said.contains("applied: the holder's margin 20.2 KAS, the leg entered again at 12 KAS") && said.contains("the writer's reserve holds 35 KAS, its floors 6.25 KAS"), "{said}");
+    let pos = h.obj(&d, "option position", 31_700);
+    let rb = h.obj(&d, "either-reserve", 31_700);
+    // At the day A closes at 13: a note asking B's reserve 10 KAS, A paid its margin of 20.2.
+    let t0 = day.to_string();
+    let (d, said) = h.build(&funder, &["position", "close", "--position", &pos, "--side", "a", "--price", "13", "--t0", &t0, "--key", &a, "--script", &state]);
+    assert!(said.contains("a note of 1 KAS to the writer's reserve asking it 10 KAS for the holder") && said.contains("20.2 KAS to"), "{said}");
+    let stmt = h.obj(&d, "option statement", day as u64 + 10);
+    let (d, said) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
+    assert!(said.contains("the position ends"), "{said}");
+    let note = h.obj(&d, "written-note", day as u64 + 20);
+    let (_, said) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &rb, "--script", &s(&h, "KpfResApplyLeftOptionBilateral")]);
+    assert!(said.contains("10 KAS paid to the holder's key") && said.contains("its floors 0 KAS"), "{said}");
+    // A writer's order naming its reserve ends firm: its reserve shown and a copy of the take beside.
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let other = h.obj(&d, "series-order-behind", 32_000);
+    let end = s(&h, "KpfOrderMatchBehindOption");
+    let said = h.refused(&b, &["order", "cancel", "--order", &other, "--script", &end]);
+    assert!(said.contains("its end is firm"), "{said}");
+    let (_, said) = h.build(&b, &["order", "cancel", "--order", &other, "--reserve", &rb, "--script", &end, "--take-script", &s(&h, "KpfResTakeOption")]);
+    assert!(said.contains("ended by its owner, firm") && said.contains("from DAA 33200"), "{said}");
+}
 fn read(f: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
 }

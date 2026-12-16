@@ -372,11 +372,11 @@ fn fee_library_of_94() {
     // `bilateral_lib_names_before`, of which the libraries written before are made here.)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: the eighteen and the twenty-seven with the companion of a mark, 55;
     // 119 written before, the companion not among them.)
-    assert_eq!(bilateral_lib_names().len(), 83, "the seven of options (O1), the four of O2 and the four of O3a last; the ten shared, the nineteen (the sort's out the last), the twenty-eight of a reserve on either side (27 before build LEGS), the five of token collateral (T1), the three of the 249 form (T2), the two of a withdrawal of a token position and the hand-over of one of the 249 form (T3)");
+    assert_eq!(bilateral_lib_names().len(), 86, "the seven of options (O1), the four of O2, the four of O3a and the three of O3b last; the ten shared, the nineteen (the sort's out the last), the twenty-eight of a reserve on either side (27 before build LEGS), the five of token collateral (T1), the three of the 249 form (T2), the two of a withdrawal of a token position and the hand-over of one of the 249 form (T3)");
     assert_eq!(tb::bilateral_lib_names_before().len(), 119, "the 93 and the twenty-six of a reserve on either side");
     assert_eq!(&BILATERAL[14..18], ["KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 55"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64, "(83 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.27 KAS: 9 KAS a copy (7.47 and 8 KAS for the 74 before O2; 6.84 and 7 KAS for the 67 before O1; (6.76 for the 66 before the hand-over, 6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral: 5.87)");
+    assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64, "(86 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.53 KAS: 9 KAS a copy (8.27 for the 83 before O3b; 7.47 and 8 KAS for the 74 before O2; 6.84 and 7 KAS for the 67 before O1; (6.76 for the 66 before the hand-over, 6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral: 5.87)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let before = tb::bilateral_lib_names_before();
     // (Of the 67 since the hand-over of T3.3, 6 KAS a copy no longer fits a block: the tool's least copy, 7 KAS, did. Of

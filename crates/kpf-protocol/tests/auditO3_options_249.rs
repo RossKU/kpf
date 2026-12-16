@@ -1,7 +1,8 @@
-//! Options, step O3a: the holder behind its reserve (docs/DESIGN-OPTIONS.md 4.2, 9; "As built, O3a"), at the engine, in a
-//! library of the live forms that holds the four (`KpfOrderMatchBehindOption`, `KpfBiStateOptionBehind`,
-//! `KpfBiAnswerCloseOptionBehind`, `KpfBiAnswerWithdrawOptionBehind`; 83 names), beside O1's row, price and companion
-//! scripts, which take the 249 bytes. Every transaction is the builders'; a forgery is the model's arithmetic with one
+//! Options, steps O3a and O3b: the holder behind its reserve and the writer behind its reserve (docs/DESIGN-OPTIONS.md
+//! 4.2, 4.3, 9; "As built, O3a", "As built, O3b"), at the engine, in a library of the live forms that holds the seven
+//! (`KpfOrderMatchBehindOption`, `KpfBiStateOptionBehind`, `KpfBiAnswerCloseOptionBehind`,
+//! `KpfBiAnswerWithdrawOptionBehind`; `KpfResTakeOption`, `KpfBiApplyWithdrawOptionBehind`,
+//! `KpfResApplyLeftOptionBilateral`; 86 names), beside O1's row, price and companion scripts, which take the 249 bytes. Every transaction is the builders'; a forgery is the model's arithmetic with one
 //! rule broken, stated, so that the answer's verdict is of that one thing.
 //!
 //! P249-O, the page's example on the 249 form: A holds a call of 10 units at K 10 and x 0.5 from B, A behind its reserve
@@ -9,7 +10,7 @@
 //!
 //! - `behind_entry`: the match writes the position of 249 bytes holding 16 KAS, the reserve not spent; a holder's order
 //!   short of the premium and a least refused; a series' order naming a reserve ended by its owner at any time where it
-//!   is a holder's, a writer's only from its rest and open minute (an earlier end forged, refused), anyone's at its expiry.
+//!   is a holder's, anyone's at its expiry; a writer's not ended as a holder's (its end is firm, `writer_entry`).
 //! - `behind_withdrawals`: B at 9 withdraws 9.75 (W 5.25 kept), RIGHT; 9.76 forged, WRONG; the holder behind takes
 //!   nothing out: its withdrawal refused by the tool and, forged, by the statement.
 //! - `behind_steps_and_the_whole`: at 11.1 B's least step RIGHT (a base unit less or more forged, WRONG), its payment to
@@ -18,8 +19,22 @@
 //!   day note; applied, the note to A's reserve holds 11 KAS and B is paid 5; the note applied brings 10.8 into the
 //!   reserve.
 //! - `behind_bond`: either side's statement stakes 3 KAS; a writer's addition after the match moves no bond.
-//! - `behind_sizes_and_masses`: the library of 83, the four's bytes, the deepest stack each asked and every
+//! - `behind_sizes_and_masses`: the library of 86, the seven's bytes, the deepest stack each asked and every
 //!   transaction's size and masses, each within the node's standard compute mass of 100,000.
+//!
+//! P249-W, the page's example with the writer behind (O3b): A holds the same call from B, B behind its reserve of 50 KAS;
+//! A's order (direction 21, facing a reserve) brings 5.2 KAS, the premium of 5 into B's reserve; A at 0.2, the base 15.75.
+//!
+//! - `writer_entry`: the match and the take: the call a short row of 10 at K, F 5.25 (5 % of (K + x) n), the reserve 55;
+//!   the built withdrawal keeps (limit - K) n, a put's K n; the gate at K + x with the premium (a sompi below it
+//!   refused); a holder's order that does not face a reserve refused; the writer's order's firm end.
+//! - `writer_mark`: A's mark at 12: 20 KAS out of B's reserve, its bond 4 KAS with the reserve shown; point 0 RIGHT, A's
+//!   whole 0.2 taken WRONG; applied (the reserve 35, its basis and entries at 12, F 6.25); given back where the reserve
+//!   cannot pay or the line is written exercised; anyone's give-back after its grid step.
+//! - `writer_the_day`: a close before D WRONG at its row; at D A's close at 11 RIGHT (end, price, row), B's the same;
+//!   applied, A paid 0.2 and the note of 10 written; the note applied pays A 10 out of B's reserve, which owes nothing.
+//! - `writer_called`: B's reserve called, C closes B's side before D at 11, the called mark said: RIGHT at row and end;
+//!   not called, refused; the note of 10 to the called reserve paid its floor of 5.25 at once, 4.75 a claim.
 
 #![allow(dead_code)]
 
@@ -151,7 +166,7 @@ fn world() -> W {
     let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert!(tb::lib_has_option(&scripts) && tb::lib_has_option_legs(&scripts) && tb::lib_has_option_behind(&scripts), "the library holds the eleven of options and the four of O3a");
+    assert!(tb::lib_has_option(&scripts) && tb::lib_has_option_legs(&scripts) && tb::lib_has_option_behind(&scripts) && tb::lib_has_option_writer(&scripts), "the library holds the eleven of options, the four of O3a and the three of O3b");
     W { a, b, c, f, keys, lib, scripts, market, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -297,15 +312,26 @@ fn behind_entry() {
     let mut early = b.clone();
     early.tx.lock_time = 8_999;
     w.refused("anyone's end before the expiry", &early);
-    // A writer's order naming a reserve: its owner ends it only from its landing, its rest and its open minute.
+    // A writer's order naming a reserve is firm (step O3b, decision 103): not ended as a holder's is.
     let writer = EitherOrder { direction: 2, ..held };
+    assert!(obh::order_end(&writer, 6 * KAS, LANDED as i64, true).is_err(), "a writer's order's end is firm");
     let f = w.coin(LANDED);
-    let (b, _) = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, writer, 6 * KAS), &w.script("KpfOrderMatchBehindOption"), true, w.payer(&f)).expect("the writer's end");
-    assert_eq!(b.tx.lock_time, LANDED + 1_200);
-    w.ok("a writer's order naming a reserve ended by its owner after its open minute", &b);
-    let mut early = b.clone();
-    early.tx.lock_time = LANDED + 1_199;
-    w.refused("a writer's order ended by its owner within its open minute", &early);
+    let mut tx = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderMatchBehindOption"), true, w.payer(&f)).expect("the holder's end").0;
+    tx = set_object(&w, &tx, 0, &writer.hash());
+    w.refused("a writer's order ended as a holder's, no reserve shown", &tx);
+}
+
+/// The object at input `i` of `b` made of the state `h` (a test's forgery: the same transaction spending another
+/// object).
+fn set_object(w: &W, b: &OBuilt, i: usize, h: &[u8; 32]) -> OBuilt {
+    let mut c = b.clone();
+    let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
+    c.entries[i] = kaspa_consensus_core::tx::UtxoEntry::new(c.entries[i].amount, kaspa_txscript::pay_to_script_hash_script(&redeem), c.entries[i].block_daa_score, false, c.entries[i].covenant_id);
+    match &mut c.plans[i] {
+        kpf_protocol::oracle_build::OPlan::Contract { redeem: r, .. } => *r = redeem,
+        _ => panic!("input {i} is not an object"),
+    }
+    c
 }
 
 /// B at 9 (2.6, 4; review R2, N1) on the 249 form: R is a sompi, W 5.25, so B withdraws 9.75 and not 9.76. The holder
@@ -474,13 +500,14 @@ fn behind_bond() {
     assert_eq!(os::OptionObj::decode(&st.encode()).expect("read back"), st);
 }
 
-/// The library of 83, the four's bytes and the transactions' masses.
+/// The library of 86, the seven's bytes and the transactions' masses.
 #[test]
 fn behind_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 83, "the library of the live forms holds 83 scripts (79 before O3a)");
-    assert_eq!(&names[79..], &kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a last");
-    for n in kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(["KpfBiRiskOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption"].iter()) {
+    assert_eq!(names.len(), 86, "the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a)");
+    assert_eq!(&names[79..83], &kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a");
+    assert_eq!(&names[83..], &kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b last");
+    for n in kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(kpf_protocol::option_artifacts::OPTION_WRITER.iter()).chain(["KpfBiRiskOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption"].iter()) {
         println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));
     }
     println!("a copy of the library holds {} KAS a script", tb::bilateral_lib_copy_least(1) as f64 / 1e8);
@@ -491,4 +518,311 @@ fn behind_sizes_and_masses() {
     let bound = pos.s.bound_by(KIND_CLOSE, 1, d, &xk(&w.a));
     let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 0, "the close");
     end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerCloseOptionBehind", true, "the close");
+}
+
+// ---------------------------------------------------------------- the writer behind its reserve (O3b)
+
+/// A reserve of `owner`, opened under the registry's id with `held`, and the seed its id is of.
+fn reserve_of(w: &W, owner: &Keypair, held: i64) -> (OLive<Reserve>, [u8; 32]) {
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+    let f = w.coin(LANDED);
+    let (b, r) = eb::reserve_open_bilateral(&w.lib, &anchor, &w.script("KpfResOpenBilateral"), w.xterms(), w.market.committee_id, xk(owner), held, 1_000, w.payer(&f)).expect("an opening");
+    let sg = w.ok("a reserve opened", &b);
+    (find(w, &sg, &r.hash(), r, LANDED), kpf_protocol::thin_build::reserve_seed(&anchor))
+}
+
+/// The holder's order of the series facing a writer behind (direction 21), naming no reserve, and the writer's naming
+/// its reserve `sid`, firm a minute after its rest (its expiry).
+fn facing_order(tpl: [u8; 32], owner: &Keypair, units: i64, limit: i64, margin: i64) -> EitherOrder {
+    EitherOrder { tpl, owner: xk(owner), sid: [0; 32], direction: 21, left: units, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 1_500, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [1; 8] }
+}
+fn writer_behind_order(tpl: [u8; 32], owner: &Keypair, sid: [u8; 32], units: i64, limit: i64) -> EitherOrder {
+    EitherOrder { tpl, owner: xk(owner), sid, direction: 2, left: units, price: limit, margin: BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: LANDED as i64 + 1_200, fee: 0, first: 0, seed: [2; 8] }
+}
+
+/// P249-W, the page's example with the writer behind: A holds a call of 10 units at K 10 and x 0.5 from B, behind its
+/// reserve `r` (its id of `seed`); A's order brings 5.2 KAS, the premium of 5 into B's reserve; run at the engine. The
+/// position and the reserve after the take.
+fn p249w(w: &W, r: &OLive<Reserve>, seed: [u8; 32]) -> (OLive<OptionBilateral>, OLive<Reserve>, obh::OptionWritten) {
+    let s = w.series();
+    let (n, x) = (10 * SC, KAS / 2);
+    let l = facing_order(s.hash(), &w.a, n, x, 52 * KAS / 10);
+    let o = writer_behind_order(s.hash(), &w.b, r.s.sid, n, x);
+    let f = w.coin(LANDED);
+    let wr = ob::Writer { reserve: r, seed, row: 0, take: &w.script("KpfResTakeOption") };
+    let (b, m) = ob::option_match_written_tx(&w.lib, &s, &live(w, l, 52 * KAS / 10), &live(w, o, BEHIND_LEAST), &w.script("KpfOrderMatchBehindOption"), &wr, n, x, w.payer(&f)).expect("the writer's match");
+    let sg = w.ok("P249-W matched", &b);
+    (find(w, &sg, &m.position.hash(), m.position.clone(), LANDED), find(w, &sg, &m.reserve.hash(), m.reserve, LANDED), m)
+}
+
+/// The statement `st` stated showing the writer's reserve `shown` where given (landed at its time and 10), then point
+/// `point` disputed by `who`: the disputed object, the statement's object and the reserve as the statement wrote it
+/// again.
+#[allow(clippy::too_many_arguments)]
+fn stated_shown(w: &W, pos: &OLive<OptionBilateral>, st: &Statement, said: &[u8], shown: Option<&OLive<Reserve>>, who: &Keypair, point: i64, what: &str) -> (OLive<Pointed>, OLive<Statement>, Option<OLive<Reserve>>) {
+    let f = w.coin(st.t0 as u64);
+    let b = ob::option_state_shown(&w.lib, pos, &w.script("KpfBiStateOptionBehind"), st, said, shown, w.payer(&f)).expect("the statement");
+    let sg = w.ok(&format!("{what}: stated"), &b);
+    let obj = nth(&sg, 0, *st, st.t0 as u64 + 10);
+    let again = shown.map(|r| find(w, &sg, &r.s.hash(), r.s, st.t0 as u64 + 10));
+    let f = w.coin(st.t0 as u64);
+    let (bd, q) = tb::bilateral_point(&w.lib, &obj, &w.script("KpfStmtDisputePoint"), xk(who), point, w.payer(&f)).expect("the dispute");
+    let sgd = w.ok(&format!("{what}: disputed"), &bd);
+    (nth(&sgd, 0, q, st.t0 as u64 + 20), obj, again)
+}
+
+/// A statement of the cell b with the outputs and the bond given (a forger's: what the model would refuse).
+fn stmt_b(pos: &OptionBilateral, kind: i64, tk: &PosWithdraw, t0: i64, held: i64, stater: [u8; 32], outs: kpf_protocol::thin::Outs, bond: i64) -> Statement {
+    let own = pos.x.key_of(tk.side) == Some(stater);
+    let bound = if own { pos.bound_by(kind, tk.side, t0, &stater) } else { pos.clone() };
+    Statement { position: bound.hash(), dispute_period: pos.x.dispute_period, max_delay: pos.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond, stater_key: stater, held }
+}
+
+/// The entry (4.3): the match writes the 249 form with B behind its reserve, the reserve taking the call's row (short
+/// 10 units at K, the premium into it, F at K + x); the built withdrawal keeps (limit - K) n of a call and K n of a
+/// put; the gate at K + x and the premium counted; a holder's order that does not face a reserve refused; the writer's
+/// order firm, ended by its owner after its rest and open minute and the quiet, by anyone at its expiry.
+#[test]
+fn writer_entry() {
+    let w = world();
+    let (r, seed) = reserve_of(&w, &w.b, 50 * KAS);
+    let (pos, rb, m) = p249w(&w, &r, seed);
+    let p = &pos.s;
+    assert!(p.writer_behind() && !p.holder_behind() && p.moving().len() == 249);
+    assert_eq!((p.x.a_margin, p.x.b_margin, p.base, p.holds(), pos.value), (KAS / 5, 0, 1_575_000_000, 12 * KAS / 10, 12 * KAS as u64 / 10), "A at 0.2, the base A's cap of N_s 105, the position holding 1.2");
+    assert_eq!(m.premium, 5 * KAS);
+    let row = rb.s.rows[0];
+    assert_eq!((row.net, row.gross, row.entered), (-10 * SC, 10 * SC, 100 * KAS), "a written call a short row of 10 at K");
+    assert_eq!((rb.s.held, rb.s.basis, rb.s.floors(), rb.value), (55 * KAS, -100 * KAS, 525_000_000, r.value + 5 * KAS as u64), "the premium in; F 5 % of (K + x) n");
+    // The built withdrawal keeps what the call can owe at the most: the limit less K, of its units.
+    let limit = w.market.p.price_max;
+    assert_eq!(kpf_protocol::either::kept(&rb.s), Some(kpf_protocol::bilateral::worth(10 * SC, limit, SC) - 100 * KAS));
+    // A put is a long row at K: it keeps K n.
+    let put = Series { code: kpf_protocol::options::PUT, ..w.series() };
+    let pt = obh::take_written(&r.s, &put.leg(10 * SC, KAS / 2), 0, 5 * KAS).expect("a written put taken");
+    assert_eq!((pt.rows[0].net, kpf_protocol::either::kept(&pt), pt.floors()), (10 * SC, Some(100 * KAS), 500_000_000), "a written put keeps K n, F 5 % of K n");
+    // The gate: the call's row at K + x at 5.5 % on the net and 3.13 % on the gross, 9.0615 KAS, the premium counted.
+    let leg = w.series().leg(10 * SC, KAS / 2);
+    assert_eq!(obh::written_floor_in(&w.xterms(), &leg, 10 * KAS), Some(525_000_000));
+    let at = |h: i64| obh::take_written(&Reserve { held: h, ..r.s }, &leg, 0, 5 * KAS).is_ok();
+    assert!(at(406_150_000) && !at(406_149_999), "the gate holds 9.0615 KAS with the premium's 5");
+    let thin = OLive { s: Reserve { held: 406_150_000, ..r.s }, value: 406_150_000, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+    let s = w.series();
+    let (n, x) = (10 * SC, KAS / 2);
+    let l = facing_order(s.hash(), &w.a, n, x, 52 * KAS / 10);
+    let o = writer_behind_order(s.hash(), &w.b, r.s.sid, n, x);
+    let take = w.script("KpfResTakeOption");
+    let wr = ob::Writer { reserve: &thin, seed, row: 0, take: &take };
+    let f = w.coin(LANDED);
+    let (b, mt) = ob::option_match_written_tx(&w.lib, &s, &live(&w, l, 52 * KAS / 10), &live(&w, o, BEHIND_LEAST), &w.script("KpfOrderMatchBehindOption"), &wr, n, x, w.payer(&f)).expect("the match at the gate");
+    w.ok("the writer's match at the gate", &b);
+    let thinner = OLive { s: Reserve { held: 406_149_999, ..r.s }, value: 406_149_999, ..thin };
+    let wr = ob::Writer { reserve: &thinner, seed, row: 0, take: &take };
+    let forged = obh::OptionWritten { reserve: Reserve { held: mt.reserve.held - 1, ..mt.reserve }, ..mt.clone() };
+    let f = w.coin(LANDED);
+    let b = ob::option_match_written_as(&w.lib, &s.bytes(), &live(&w, l, 52 * KAS / 10), &live(&w, o, BEHIND_LEAST), &w.script("KpfOrderMatchBehindOption"), &wr, n, x, &forged, w.payer(&f)).expect("the forged match");
+    w.refused("a writer's reserve a sompi below its gate", &b);
+    // A holder's order that does not say it faces a side behind: refused by the model and the scripts.
+    let plain = EitherOrder { direction: 1, ..l };
+    assert!(obh::option_match_written(&s, &plain, 52 * KAS / 10, &o, BEHIND_LEAST, n, x, [LANDED as i64; 2], &r.s, 0).is_err());
+    let wr = ob::Writer { reserve: &r, seed, row: 0, take: &take };
+    let f = w.coin(LANDED);
+    let forged = obh::OptionWritten { position: m.position.clone(), ..m.clone() };
+    let b = ob::option_match_written_as(&w.lib, &s.bytes(), &live(&w, plain, 52 * KAS / 10), &live(&w, o, BEHIND_LEAST), &w.script("KpfOrderMatchBehindOption"), &wr, n, x, &forged, w.payer(&f)).expect("the forged match");
+    w.refused("a holder's order that does not face a side behind", &b);
+
+    // The writer's order is firm: ended by its owner from its rest and open minute (and twice the quiet after its
+    // reserve and the copies), not a DAA before; by anyone at its expiry, a minute after its rest.
+    let order = live(&w, o, BEHIND_LEAST + KAS);
+    let f = w.coin(LANDED);
+    let (b, k) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, true, w.payer(&f)).expect("the owner's firm end");
+    assert_eq!((b.tx.lock_time, k), (LANDED + 1_200, 0));
+    w.ok("a writer's order naming its reserve ended by its owner after its open minute", &b);
+    let mut early = b.clone();
+    early.tx.lock_time = LANDED + 1_199;
+    w.refused("a writer's order ended by its owner within its open minute", &early);
+    let f = w.coin(LANDED);
+    let (b, _) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, false, w.payer(&f)).expect("anyone's firm end");
+    assert_eq!(b.tx.lock_time, LANDED + 1_200);
+    w.ok("a writer's order naming its reserve ended by anyone at its expiry", &b);
+}
+
+const P12: i64 = 12 * KAS;
+
+/// The holder's mark (4.3, decisions 94, 100, 101): at 12 A's gain of 20 KAS moves out of B's reserve into A's margin,
+/// the call entered again at 12; the bond counts the ask (20, the reserve shown: 4 KAS); point 0 RIGHT; a mark taking
+/// above A's floor WRONG; applied, the reserve's held and basis 20 less, the row's entries at 12, F at 12.5; a mark
+/// writing the exercised line, or one the reserve cannot pay, given back; `back` after a grid step.
+#[test]
+fn writer_mark() {
+    let w = world();
+    let (r, seed) = reserve_of(&w, &w.b, 50 * KAS);
+    let (pos, rb, _) = p249w(&w, &r, seed);
+    let held = pos.value as i64;
+    assert_eq!(pos.s.take_max(1, &[P12], T0), KAS / 5 - 1, "A takes its 0.2 less a sompi, its banked gain kept whole");
+    assert_eq!(pos.s.take_max(2, &[P12], T0), 0, "the writer behind takes nothing out of the position");
+    assert!(obh::mark_by(&pos.s, 0, P12, T0, held, None).is_err(), "an ask of 20 above the position's 1.2 shows the reserve");
+    let s = obh::mark_by(&pos.s, 0, P12, T0, held, Some(rb.s.held)).expect("A's mark at 12");
+    assert_eq!(s.st.bond, 400_000_000, "twice the ask of 20 at 10 %");
+    let after = s.after.clone().expect("the position after");
+    assert_eq!((after.x.a_margin, after.legs[0].entry), (20 * KAS + KAS / 5, P12));
+    let bound = pos.s.bound_by(KIND_WITHDRAW, 1, T0, &xk(&w.a));
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 0, "A's mark at 12");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerWithdrawOptionBehind", true, "A's mark at 12");
+    // A mark that takes A's whole 0.2, a sompi above its floor: WRONG at point 0.
+    let rows = pos.s.trace(&[P12], T0, 0, (0, 0), None);
+    let tk = PosWithdraw { side: 1, amount: KAS / 5, rows, skip: 0, leave: None };
+    let hd = risk_head(&bound, KIND_WITHDRAW, T0, &tk.said()).expect("a head");
+    let lax = RiskHead { lsn: 0, ..hd };
+    let (outs, _) = withdraw_end(&bound, KIND_WITHDRAW, T0, &tk, &xk(&w.a), held, &lax, None).expect("the forged outputs");
+    let st = stmt_b(&pos.s, KIND_WITHDRAW, &tk, T0, held, xk(&w.a), outs, 400_000_000);
+    let (q, _, _) = stated_shown(&w, &pos, &st, &tk.said(), Some(&rb), &w.b, 0, "A's mark of 0.2");
+    end_answered(&w, &q, &bound, &tk, "KpfBiAnswerWithdrawOptionBehind", false, "A's mark of 0.2");
+
+    // Undisputed, the mark is applied with B's reserve.
+    let (_, obj, again) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 2, "A's mark at 12, applied");
+    let rb2 = again.expect("the reserve again");
+    let f = w.coin(T0 as u64 + 1_000);
+    let (b, ma) = ob::option_mark_apply_tx(&w.lib, &obj, &bound, &s.tk, &rb2, &w.script("KpfBiApplyWithdrawOptionBehind"), w.payer(&f)).expect("the apply");
+    assert!(ma.whole);
+    assert_eq!((ma.value, ma.to, ma.moved), (held + 20 * KAS, after.hash(), -20 * KAS));
+    let rs = &ma.reserve;
+    assert_eq!((rs.held, rs.basis, rs.rows[0].entered, rs.floors()), (35 * KAS, -120 * KAS, 120 * KAS, 625_000_000), "the reserve 20 less, the call counted at 12, F 5 % of 12.5 x 10");
+    let limit = w.market.p.price_max;
+    assert_eq!(kpf_protocol::either::kept(rs), Some(kpf_protocol::bilateral::worth(10 * SC, limit, SC) - 120 * KAS), "the withdrawal keeps the limit less 12: what the call can still owe");
+    let sg = w.ok("A's mark at 12: applied", &b);
+    assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&w.lib, &after.hash()) && o.value == (held + 20 * KAS) as u64), "A's margin holds its gain");
+    // The same mark, given back where the reserve holds less than the gain and F at 12.5.
+    let poor = OLive { s: Reserve { held: 26 * KAS, ..rb2.s }, ..rb2.clone() };
+    let f = w.coin(T0 as u64 + 1_000);
+    let (b, ma) = ob::option_mark_apply_tx(&w.lib, &obj, &bound, &s.tk, &poor, &w.script("KpfBiApplyWithdrawOptionBehind"), w.payer(&f)).expect("the apply, given back");
+    assert!(!ma.whole);
+    w.ok("A's mark at 12 given back: the reserve holds 26, below the gain and F", &b);
+    // A mark that writes the exercised line: answered RIGHT at its end (its floor holds), given back at its apply.
+    let rows = pos.s.trace(&[P12], T0, 0, (0, 0), Some((1, 1)));
+    let tk = PosWithdraw { side: 1, amount: 0, rows, skip: 0, leave: None };
+    let hd = risk_head(&bound, KIND_WITHDRAW, T0, &tk.said()).expect("a head");
+    let (outs, _) = withdraw_end(&bound, KIND_WITHDRAW, T0, &tk, &xk(&w.a), held, &hd, None).expect("the exercised line's outputs");
+    let st = stmt_b(&pos.s, KIND_WITHDRAW, &tk, T0, held, xk(&w.a), outs, 400_000_000);
+    let (_, obj1, again) = stated_shown(&w, &pos, &st, &tk.said(), Some(&rb), &w.b, 2, "A's mark writing the exercised line");
+    let f = w.coin(T0 as u64 + 1_000);
+    let (b, ma) = ob::option_mark_apply_tx(&w.lib, &obj1, &bound, &tk, &again.expect("the reserve"), &w.script("KpfBiApplyWithdrawOptionBehind"), w.payer(&f)).expect("the apply");
+    assert!(!ma.whole, "the line stays worthless on this form");
+    w.ok("A's mark writing the exercised line given back", &b);
+    // Anyone gives a stood mark back one grid step after it could first be applied, not before.
+    let f = w.coin(T0 as u64 + 1_000);
+    let b = ob::option_mark_back_tx(&w.lib, &obj, &bound, &s.tk, &w.script("KpfBiApplyWithdrawOptionBehind"), xk(&w.c), w.payer(&f)).expect("the give-back");
+    w.ok("A's mark given back by anyone after its grid step", &b);
+    let mut early = b.clone();
+    early.tx.lock_time -= 1;
+    w.refused("a mark given back before its grid step", &early);
+}
+
+/// The day (4.3, 2.7): A's close before D WRONG at its row; at D A's close at 11 asks B's reserve 10 KAS (the reserve
+/// shown: its bond counts the ask), RIGHT at its end, its price and its row; B's own close the same note, its bond not
+/// counting its own reserve's ask; applied, A paid its 0.2 and the note (1 KAS) to B's reserve; the note applied pays A
+/// 10 out of the reserve, the call's row empty, F nothing, the reserve 45.8.
+#[test]
+fn writer_the_day() {
+    let w = world();
+    let (r, seed) = reserve_of(&w, &w.b, 50 * KAS);
+    let (pos, rb, _) = p249w(&w, &r, seed);
+    let held = pos.value as i64;
+    let d = pos.s.legs[0].day;
+    let p11 = 11 * KAS;
+    assert!(pos.s.close(1, &[p11], T0, held).is_err(), "the tool refuses a close before the day");
+    let tk = tk_of(&pos.s, KIND_CLOSE, 1, 0, p11, T0, (0, 0));
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, T0, &xk(&w.a));
+    let hd = risk_head(&bound, KIND_CLOSE, T0, &tk.said()).expect("a head");
+    let e = close_end(&bound, KIND_CLOSE, &tk, &xk(&w.a), held, &hd).expect("the end's numbers");
+    let st = stmt_b(&pos.s, KIND_CLOSE, &tk, T0, held, xk(&w.a), close_outs(&bound, 1, e, &xk(&w.a), None).expect("its entries"), 315_000_000);
+    let (q, _, _) = stated_shown(&w, &pos, &st, &tk.said(), Some(&rb), &w.b, 1, "A's close before D");
+    let f = w.coin(T0 as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(!v, "a close before the day is wrong at the option's row, the reserve not called");
+    w.ok("A's close before D: row 1 WRONG", &b);
+
+    // At D.
+    // (The ask of 10 is above the position's 1.2 and below the base: the bond is the base's, and the reserve need
+    // not be shown; it is.)
+    assert!(obh::close_by(&pos.s, 1, p11, d, held, xk(&w.a), None).is_ok());
+    let s = obh::close_by(&pos.s, 1, p11, d, held, xk(&w.a), Some(&rb.s)).expect("A's close at D");
+    assert_eq!(s.st.bond, 315_000_000, "twice the base of 15.75 at 10 %: the ask of 10 is below it");
+    let note = obh::written_note(&pos.s, 10 * KAS);
+    let outs: Vec<(bool, [u8; 32], i64)> = s.st.outs.list().iter().map(|o| (o.key, o.to, o.value)).collect();
+    assert_eq!(outs, vec![(false, note.hash(), KAS), (true, xk(&w.a), KAS / 5)], "the note to B's reserve asks 10 and holds a least, A paid its 0.2");
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, d, &xk(&w.a));
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 0, "A's close at D");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerCloseOptionBehind", true, "A's close at D");
+    let dn = OLive { s: DayNote { committee: CID, market: w.market.id(), day: d, price: p11, spread: 10, lo: p11, hi: p11 }, value: KAS as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: d as u64 };
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 2, "A's close at D, its price");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_price(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerPriceOption"), OptionPriceSource::Day(&dn), xk(&w.c), w.payer(&f), None).expect("the price");
+    assert!(v);
+    w.ok("A's close at D: its price RIGHT by the day note", &b);
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 1, "A's close at D, its row");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(v);
+    w.ok("A's close at D: row 1 RIGHT", &b);
+    // B's own close at D: the same note and payment; its bond counts no ask of its own reserve.
+    let sb = obh::close_by(&pos.s, 2, p11, d, held, xk(&w.b), None).expect("B's close at D");
+    assert_eq!((sb.st.outs.clone(), sb.st.bond), (s.st.outs.clone(), 315_000_000));
+    let bound_b = pos.s.bound_by(KIND_CLOSE, 2, d, &xk(&w.b));
+    let (q, _, _) = stated_shown(&w, &pos, &sb.st, &sb.tk.said(), None, &w.a, 0, "B's close at D");
+    end_answered(&w, &q, &bound_b, &sb.tk, "KpfBiAnswerCloseOptionBehind", true, "B's close at D");
+
+    // Undisputed, A's close is applied: A paid 0.2, the note written.
+    let (_, obj, again) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&rb), &w.b, 2, "A's close at D, applied");
+    let f = w.coin(d as u64 + 1_000);
+    let b = tb::bilateral_apply(&w.lib, &obj, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply");
+    let sg = w.ok("A's close at D: applied", &b);
+    assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a)) && o.value == (KAS / 5) as u64), "A is paid its 0.2");
+    let nl: OLive<EitherNote> = find(&w, &sg, &note.hash(), note, d as u64 + 20);
+    assert_eq!(nl.value, KAS as u64);
+    // The note applied to B's reserve: A paid 10 at its key, the call's row empty, F nothing, the basis nothing.
+    let rb2 = again.expect("the reserve again");
+    let f = w.coin(d as u64 + 30);
+    let (b, a) = ob::apply_written_tx(&w.lib, &rb2, &nl, &pos.s.legs[0], &w.script("KpfResApplyLeftOptionBilateral"), w.payer(&f)).expect("the note applied");
+    assert_eq!((a.paid, a.to_key, a.claim.is_none()), (10 * KAS, 10 * KAS, true));
+    let rs = &a.reserve;
+    assert_eq!((rs.rows[0], rs.floors(), rs.basis, rs.held), (kpf_protocol::reserve::ReserveRow::EMPTY, 0, 0, 55 * KAS + KAS - kpf_protocol::reserve::NOTE_MIN - 10 * KAS), "45.8 KAS left, owing nothing");
+    let sg = w.ok("the written call's note applied to B's reserve", &b);
+    assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a)) && o.value == (10 * KAS) as u64), "A is paid its 10 out of B's reserve");
+}
+
+/// A call of the writer's reserve (4.3, 2.7, decision 98): with B's reserve called, anyone (C) closes B's side before
+/// the day at 11, the reserve shown, the called mark said: RIGHT at its row and its end; the same with the reserve not
+/// called refused by the statement; the note applied to the called reserve pays its floor at once and the rest is a
+/// claim.
+#[test]
+fn writer_called() {
+    let w = world();
+    let (r, seed) = reserve_of(&w, &w.b, 50 * KAS);
+    let (pos, rb, _) = p249w(&w, &r, seed);
+    let held = pos.value as i64;
+    let p11 = 11 * KAS;
+    let called = OLive { s: Reserve { called: kpf_protocol::either::CALLED, ..rb.s }, op: op(w.k()), ..rb.clone() };
+    assert!(obh::close_by(&pos.s, 2, p11, T0, held, xk(&w.c), Some(&rb.s)).is_err(), "a stranger closes only behind a called reserve");
+    let s = obh::close_by(&pos.s, 2, p11, T0, held, xk(&w.c), Some(&called.s)).expect("C's close of B's side, called");
+    assert_eq!(s.tk.skip, os::CALLED + 1, "the called mark said");
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&called), &w.a, 1, "C's close of a called writer's side before D");
+    let f = w.coin(T0 as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &pos.s, &s.tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(v, "the called mark opens a close before the day");
+    w.ok("C's close of a called writer's side before D: row 1 RIGHT", &b);
+    let (q, _, _) = stated_shown(&w, &pos, &s.st, &s.tk.said(), Some(&called), &w.a, 0, "C's close of a called writer's side, its end");
+    end_answered(&w, &q, &pos.s, &s.tk, "KpfBiAnswerCloseOptionBehind", true, "C's close of a called writer's side");
+    // Not called: the statement refuses C's close.
+    let f = w.coin(T0 as u64);
+    let b = ob::option_state_shown(&w.lib, &pos, &w.script("KpfBiStateOptionBehind"), &s.st, &s.tk.said(), Some(&rb), w.payer(&f)).expect("the statement");
+    w.refused("a stranger's close of a writer's side whose reserve is not called", &b);
+    // The note of 10 applied to the called reserve: its floor (5 % of 105, 5.25) at once, the rest of 4.75 a claim.
+    let note = OLive { s: obh::written_note(&pos.s, 10 * KAS), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+    let f = w.coin(LANDED);
+    let (b, a) = ob::apply_written_tx(&w.lib, &called, &note, &pos.s.legs[0], &w.script("KpfResApplyLeftOptionBilateral"), w.payer(&f)).expect("the note applied");
+    assert_eq!(a.paid, 525_000_000);
+    let (c, cv) = a.claim.expect("a claim");
+    assert_eq!((c.asked, c.key, cv), (475_000_000, xk(&w.a), kpf_protocol::reserve::NOTE_MIN));
+    w.ok("a written call's note applied to its called reserve: the floor at once, the rest a claim", &b);
 }

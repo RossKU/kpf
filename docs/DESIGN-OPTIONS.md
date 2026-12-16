@@ -20,6 +20,8 @@ After live run 49, a day note spent and written again by a drop is followed by e
 drops on one note go one after the other (decisions 67 to 69, at the end). Reviews IR24 to IR26 are ported to the option
 forms once the review line was joined (decisions 70 to 75, at the end). O3a, the holder behind its reserve (4.2: four
 scripts, O1's row, price and companion taking the 249 bytes), is built: "As built, O3a", decisions 76 to 91, at the end.
+O3b, the writer behind its reserve (4.3: three scripts and the match's `write`, the four of O3a taking its cell), is
+built but for the taker that values a writer's order: "As built, O3b", decisions 92 to 106, at the end.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -723,7 +725,8 @@ then closes at nothing. W, the maintenance's rate of what it wrote, stays in its
   copy (m: TOKEN-LIVE, "As built, T2"); with O1, 71 and 81, 8 KAS (405,000 grams); with O2, 72, 8 KAS (as built, 78 and
 88: "As built: before O2, the migration, and O2"); with O3, 79 and
   89, 8 KAS (445,000 grams, 712 KAS kept). As built with O3a: 83 names and 93 outputs, 9 KAS a copy (8.27; 408,851 grams
-  at the least copy), the review line's sort's out among them ("As built, O3a"). Within a block's 500,000 grams throughout. The day table and the day note are
+  at the least copy), the review line's sort's out among them ("As built, O3a"). As built with O3b: 86 names and 96
+  outputs, 9 KAS a copy (8.53; 345,425 grams at 11 KAS, 422,183 at the least copy: "As built, O3b"). Within a block's 500,000 grams throughout. The day table and the day note are
   the committee's, not the library's.
 
 ## 8. Duties
@@ -818,6 +821,8 @@ now is: the day note is the committee's). Token legs ran on a node (T2, live run
 - **O3a**: the holder behind its reserve (4.2), four scripts; a run. **Built** (decisions 76 to 91: "As built, O3a"),
   of one option leg, the leg never entered again, the library of 83 at 9 KAS a copy; the run waits for the founder.
 - **O3b**: the writer behind its reserve (4.3), three scripts, once O0's volatility log gives the taker a value; a run.
+  **Built** (decisions 92 to 106: "As built, O3b"), of one option leg, the library of 86 at 9 KAS a copy, but for the
+  taker that values a writer's order (decision 106); the run waits for the founder.
 - **Later, each on its own word**: both behind; a token leg beside an option leg; several option legs behind a reserve
   in one position beyond what O3 takes.
 
@@ -1992,7 +1997,8 @@ paid 5; the note applied brings 10.8 KAS into the reserve; the bond 3 KAS either
     signature at any time where it is a holder's, and from its landing and 1,200 DAA (its rest and open minute) where it
     is a writer's (O3b's order, which no match takes yet); anyone from its expiry, keeping one min fill's share of the
     tip (as `KpfOrderMatchBehind.end`); no reserve or take shown (no reserve is read). The owner is paid at the order's
-    index; nothing of the id is written.
+    index; nothing of the id is written. (O3b: a writer's order's end is firm, its reserve and the take's copy shown:
+    decision 103.)
 84. **O1's row, price and companion take both forms**: `byte[] moving`, its length 183 or 249, the numbers read of the
     first 183 (keys, margins, periods, asks, count): what 3.1 and 4.4 asked ("O1's row and price answers and the
     companion serve both forms"). Their hashes, and the two O1 ends' (the companion's address), move; O2's four do not.
@@ -2010,7 +2016,7 @@ paid 5; the note applied brings 10.8 KAS into the reserve; the bond 3 KAS either
 88. **At the command line** `order place --series --reserve` is the holder's alone (a writer's naming a reserve is O3b:
     refused), its margin the premium at its limit and a least of 1 KAS a match at the least, the reserve the owner's;
     `book --series` lists the holder's orders naming a reserve, not the writer's; `order match --series` refuses a
-    writer's order naming a reserve.
+    writer's order naming a reserve. (O3b lifts these refusals: decision 104.)
 89. **The loop's duties** (8.1 on this form): every statement of the 249 form stated, judged, disputed, answered and
     applied as O1's, by `KpfBiStateOptionBehind` and the ends of this form; the liquidation by R (the holder's loop on
     the writer: the least step, else the whole) and the close at the day by either side; the apply of an end writes the
@@ -2048,3 +2054,180 @@ loop stepping B on a rise past its line. At the day: the first loop to round clo
 judges it; the apply writes the note's file; `reserve apply-note --note N.json --reserve RA.json` brings the payoff into
 A's reserve. A holder's order naming its reserve taken back by `order cancel`, and one left to its expiry ended by the
 loop's job days.
+
+## As built, O3b: the writer behind its reserve (16 December 2026)
+
+Built from `f960076` (main: O3a) by one builder of the tool; nothing run on a node. Of section 10's O3b: **the three
+scripts of 4.4** (`KpfResTakeOption`, `KpfBiApplyWithdrawOptionBehind`, the payer `KpfResApplyLeftOptionBilateral`) in
+the library of the live forms (**86 names**, 9 KAS a copy), **the match's `write`** in O3a's `KpfOrderMatchBehindOption`
+(4.4's row) and **the four of O3a taking the cell of the writer behind** (the statement, its two ends; the firm end of a
+writer's order), their model and builders, the engine's tests of section 9's `behind_*` rows of this cell, **the command
+line** (a writer's order naming its reserve, a holder's facing one, their match, the holder's mark and its apply with the
+reserve, a close and anyone's close behind a called reserve, the note applied to the reserve, the firm end) and **the
+loop's duties** on it (8.1, 6: the holder's mark near the floor, its apply, the close at the day showing the reserve). A
+position of one option leg, A the holder in the position, B the writer behind its own reserve. **Not built**: the taker
+that values a writer's order behind a reserve (decision 106); both behind; several legs on this form; a hand-over, an
+offer, an exit, an addition or a close by both of such a position at the command line; the registry's folder and the
+Indexer's reading of the `write` match and of a writer's order naming a reserve; the testnet run.
+
+| Piece | Where |
+|---|---|
+| `KpfResTakeOption` (`take`), `KpfBiApplyWithdrawOptionBehind` (`apply`, `back`), `KpfResApplyLeftOptionBilateral` (`apply`); `KpfOrderMatchBehindOption` with `write` and its constructor the take's address (`TAKE_SPK`), its `end` firm of a writer's order; `KpfBiStateOptionBehind`, `KpfBiAnswerCloseOptionBehind`, `KpfBiAnswerWithdrawOptionBehind` of both cells | `contracts/`, pinned in `contracts/artifacts/option3/` (seven); the library's genesis writes the three after the four of O3a (`option_artifacts::OPTION_WRITER`, `bilateral_build::lib_has_option_writer`) |
+| The model: `OptionBilateral::sid_b`, `writer_behind`, `holder_behind`; the option's row and its counted entry (`written_key`, `written_head`, `held_entry`, `written_units`, `written_floor_in`, `written_floor_out`, `written_row`); the take (`take_written`); the match (`option_match_written`); the firm end (`order_end_firm`); the note (`written_note`); the ends of the cell b (`mark_made`, `close_made` and `close_outs_asking` of both cells); the bond (`bond_written`); the tool's statements (`mark_by`, `mark_max`, `close_by`); the mark's apply (`mark_written_applied`, `given_back`); the payer (`apply_written`); O1's `option_stmt` (`take`, `take_max`, `end`, `liq_or_step`, the ends) branching to them | `kpf_protocol::option_behind`, `options`, `option_stmt` |
+| The builders: `option_match_written_tx` (`Writer`), `option_order_end_firm_tx`, `option_state_shown`, `option_mark_apply_tx`, `option_mark_back_tx`, `apply_written_tx`, `written_note_of` | `kpf_protocol::option_build` |
+| The command line: `order place --series --reserve R.json --direction short`, `--takes-behind`; `order match --series --reserve R.json --take-script FILE`; `order cancel` and `order refund --reserve R.json --take-script FILE` of a writer's order; `book --series`; `position withdraw --side a [--reserve R.json]` (the mark); `statement apply --reserve R.json` (its apply); `position close [--called --reserve R.json]`; `statement apply` of a close (the note's file, `written-note`); `reserve apply-note` of that file | `crates/kpf-cli/src/option_cmds.rs` |
+| The loop: the holder's mark near the floor (job keep), its apply with the reserve the folder keeps, the close at the day showing it, the note's file at the close's apply, the bonds counting the ask; no liquidation of either side | `crates/kpf-cli/src/bwatch_option.rs` |
+| Tests | `crates/kpf-protocol/tests/auditO3_options_249.rs` (4 more: `writer_entry`, `writer_mark`, `writer_the_day`, `writer_called`; `behind_sizes_and_masses` of the seven); `crates/kpf-cli/tests/options_behind_cli.rs` (`an_option_with_the_writer_behind_its_reserve`); `options_loop_cli.rs` (`the_loop_on_the_writer_behind_its_reserve`); the library of 86 pinned in `either_engine.rs` and the older suites |
+
+**Bytes and stacks** (m: the manifests; the deepest stack each asked in `auditO3_options_249`, of 244; the paper's 4.4,
+mine and four times):
+
+| Script | Built | Stack | The paper |
+|---|---|---|---|
+| `KpfResTakeOption` | 3,520 | 159 | 4,400; 6,287 |
+| `KpfBiApplyWithdrawOptionBehind` | 5,448 | 202 | 7,300; 9,166 |
+| `KpfResApplyLeftOptionBilateral` | 3,594 | 190 | 5,300; 6,920 |
+| **O3b, the library's three** | **12,562** | | **17,000; 22,373** |
+| `KpfOrderMatchBehindOption` (O3a's with `write` and the firm end; 4,196 before) | 8,157 | 111 | 5,700; 8,994 (both cells) |
+| `KpfBiStateOptionBehind` (2,831 before) | 3,806 | 157 (a step), 134 | 5,100; 6,657 |
+| `KpfBiAnswerCloseOptionBehind` (2,423 before) | 2,723 | 149 | 5,600; 6,804 |
+| `KpfBiAnswerWithdrawOptionBehind` (3,478 before) | 3,941 | 134 | 4,900; 6,642 |
+| **O3, the seven** | **31,189** | | **38,300; 51,470** |
+
+**Transactions** (m, `auditO3_options_249`, size; compute mass; storage mass; the node's standard compute mass 100,000):
+P249-W's match (the take beside) 15,157; 18,997; 40,216. The writer's order's firm end by its owner 13,630; 17,660;
+12,317, by anyone at its expiry 13,565; 16,595; 12,317. The holder's mark stated (the reserve shown) 6,249; 10,119;
+11,596; its dispute 3,794; 5,994; 7,747; its end answered beside the companion 28,542; 32,632; 33,944 to 47,085; applied
+with the reserve 8,135; 11,565; 8,687, given back there 8,135; 11,365; 39,737; given back by anyone after its grid step
+7,092; 10,112; 139,297. A close stated with the reserve shown 6,291 to 6,292; 10,161 to 10,162; 13,099, without 5,938;
+9,338; 12,595; its end answered 27,268 to 27,270; 31,260 to 31,358; 40,947; its row 5,326; 8,346; 37,536; its price at the
+day by the day note 4,530; 7,920; 77,305; applied 2,692; 5,612; 96,574. The note applied to the reserve 5,708; 8,928;
+5,072, to a called reserve (a claim written) 5,743; 8,973; 205,869. **O3a's own grow with the `write` entry**: P249-O's
+match 9,789; 12,289; 5,669 (5,828; 8,328 before), a statement 5,895 to 5,938; 9,295 to 9,437 (4,714 to 4,757 before),
+its end answered 27,226 to 28,542. **The library**: 86 names and 96 outputs at the genesis, 8,531 bytes and 345,425
+grams at 11 KAS a copy, 422,183 at the least copy; (86 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 8.53 KAS: **9 KAS a copy**.
+Every hash of the library moves: a new library is written for a node.
+
+**P249-W at the scripts** (P249-O with the writer behind): A's order (direction 21) brings 5.2 KAS, B's its least, B's
+reserve 50 KAS. The match writes A at 0.2 KAS, the base 15.75 (A's cap of 1,500 bp of N_s 105), the position holding
+1.2; the reserve 55 (the premium of 5 in), its row short 10 units entered at 100, its basis -100, F 5.25 (5 % of 105);
+the built withdrawal keeps the limit less 10 of each unit; a put written there keeps 100 and F 5. The gate: 9.0615 KAS
+(5.5 % and 3.13 % of 105): a reserve of 4.0615 takes the call with the premium, a sompi less is refused at the take. At
+12 A's mark moves 20 KAS out of the reserve, its bond 4 KAS (the ask of 20, the reserve shown), RIGHT at point 0; A taking
+its whole 0.2, a sompi above its floor, WRONG; applied: A at 20.2, the reserve 35, its basis -120, its entries 120, F 6.25;
+the withdrawal keeps the limit less 12 of each unit; given back where the reserve holds 26, and where the row writes the
+exercised line. Before D A's close is WRONG at its row; at D A's close at 11 asks the reserve 10 (bond 3.15: the base),
+RIGHT at its end, price and row, B's close the same; applied, A paid its 0.2 and the note of 1 KAS written; the note
+applied pays A 10 out of the reserve, its row empty, F and basis nothing, 45.8 left. Called, C closes B's side before D
+at 11 with the called mark, RIGHT at its row and end; not called, the statement refuses it; the note of 10 to the called
+reserve is paid its floor of 5.25 at once and 4.75 is a claim.
+
+**Decided while building** (the page leaves each open, or the code as it stands decided it):
+
+92. **The payer's name**: `KpfResApplyLeftOptionBilateral`. The paper's `KpfResApplyLeftOption` is the 171 family's payer
+    in `contracts/legacy/backed/`, which the tool's lookups by name (`backed_artifacts::is_backed`, the pinned kits) would
+    take for it. The three of 4.4 are the library's three new names; the match of the writer behind is O3a's script's
+    `write` entry, as 4.4's row of `KpfOrderMatchBehindOption` says.
+93. **The option's row**: `push(market) + i9(D) + i9(of) + i9(K)`, `of` 1 calls and 2 puts (the ledger's `Key` of the 171
+    family; the paper's "code" read as what the row is of), then the leg's scale and limit. One series a row, a written
+    call short and a written put long, and no option of the other way in it (the holder behind takes no row: O3a). A
+    reserve's four rows hold markets and series together; a futures take or payer never opens an option row (its three
+    numbers are nothing in a futures row) nor the reverse.
+94. **The reserve counts a written option at its entry held to the strike's side** (e: a call's entry at K at the least, a
+    put's at K at the most; the entry K at the match, the row's price after a mark). Its basis, its row's entries and F
+    move with e. The holder's gain at a mark is the move of e times its units (its worth exercised from K), so the
+    reserve's held and basis move alike, and the built withdrawal (`KpfResWithdrawBilateral`, unchanged) keeps exactly
+    what the option can still owe: of a call the limit less e of each unit, of a put e of each unit. The paper's "the
+    leg enters again at the mark's price, the row's entries and F with it": the leg in the position does; the reserve's
+    numbers at the clamped price, so that a mark out of the money (its gain nothing) moves nothing in the reserve and
+    locks no more of the writer's capital.
+95. **The floor**: the floor's rate (the maintenance, 5 % at the least) of (e + x) n of a call and e n of a put, rounded
+    up in (the take, a mark's new entry), down out (a mark's old entry, the payer): (K + x) n and K n at the take, as 4.3.
+96. **The take's gate**: the option's row with it at K + x of a call and K of a put, at the rates on the net and the
+    gross; every other row at its entries; the premium counted in what the reserve holds (the match holds the reserve's
+    output to the premium more than its input). No "asks no more" alternative: an option row only grows by a take.
+97. **The match of a writer behind** (`write`): the holder's order names no reserve and faces a side behind (direction
+    21, 31 marked), its share holding the premium, which goes into the reserve; the writer's names its reserve and
+    brings one least, its counter margin the maintenance at the most and its expiry a minute after its rest at the least
+    (the take's exposure rule); the asks as O1's (the writer's reserve meets the holder's by its gate); the base the
+    holder's cap of N_s, the maintenance at the least (no writer's margin in the position caps it); the count `1 + 1000
+    m`; the match's copy, the take's and the reserve each `QUIET` unspent. In one script with `match`, every O3a match
+    carries the entry's bytes (its transaction 9,789 bytes, 5,828 before): a script of its own is left to the last phase.
+98. **Statements of the cell b**: the holder's mark (kind 2, its own key, one row, no cut, an amount nothing or a
+    payment), one entry of flag 3 that only `KpfBiApplyWithdrawOptionBehind` applies; a close by either side's own key,
+    or of the writer's side by any key where its reserve is shown called (the called mark, 1,001, said; the row's answer
+    then takes a close before the day: 2.7); its note asks the writer's reserve the holder's gain where it won and holds
+    the least and the holder's loss as far as its margin goes, the holder's due at its key. No liquidation or step of
+    either side (decision 100); the writer behind takes nothing out of the position (its reserve's owner withdraws from
+    the reserve).
+99. **The bond of the cell b**: O1's (twice the greatest of the lesser margin, the ask of the stater and the base) and,
+    where the stater is not the writer, what the note asks of the writer's reserve, no more than it holds where shown;
+    where that ask is above the bond's other parts and the position's coins, the statement shows the reserve (as
+    `KpfBiStateBehind` holds it: no stater chooses a bond a reserve's coins do not bound). The writer's own close counts
+    no ask of its own reserve.
+100. **The holder's line stays worthless on this form**: the mark's apply gives back a mark whose row writes the exercised
+    line (its end does not read the line; the apply holds the leg after to line 0). With one option leg and no merge
+    on the 249 form, the exercised line hedges nothing; on the worthless line the holder's banked gains stay kept whole,
+    so it is never below its line but by a sompi, and no liquidation or step of it is built.
+101. **The mark's apply** (`KpfBiApplyWithdrawOptionBehind`): of a stood mark of the cell b, with the reserve of side B's
+    id (its terms the position's, as its takes hold them); applied where the row states the holder's gain and the leg at
+    the row's price with the line worthless, the reserve not called, holding what it owes and F after it (the option's
+    floor out at its old e, in at its new), and passing the test of its other rows (each row's net's part of its entries
+    asked the holder's gain over the option's notional at e, a sompi more), as `KpfBiApplyWithdrawBehind`; else the
+    position given back with the stater's time, the bond back. `back` one grid step after its first time, 0.1 KAS of the
+    bond to whoever sends it.
+102. **The payer** (`KpfResApplyLeftOptionBilateral`): a note of one option leg, side B, no payee, a key: the option out of
+    its row at e (units, gross, entries, the ledger's gross; the basis, a call's rounded up), its floor (rounded down)
+    out of F and paid at once, called or not, as far as the note asks; the whole ask where the reserve, not called, holds
+    it free of its floors and claims and passes the note's own move over the rows of the option's side (a call's short
+    rows, a put's long rows), else the rest a claim as `KpfResApplyLeftBilateral` writes one and the reserve called. Its
+    claims are applied and paid as any (`KpfResApplyLeftBilateral`, `KpfResCallPayBilateral`).
+103. **The end of a writer's order naming its reserve is firm** (decision 83 amended): `end` of a writer's order shows its
+    reserve (its state, of the owner and the id, written again as it was) and a copy of `KpfResTakeOption` (written
+    again), and lands no sooner than the order's landing and 1,200 DAA and twice `QUIET` after the reserve, the take's
+    copy and this copy landed, as `KpfOrderMatchBehind.end` ends a futures order behind a reserve. With no reserve shown
+    an owner spending its reserve every `QUIET` held every take back and ended its order at its open minute's end: a
+    free option on its own price. `end` takes `rshown` (203 bytes; zeros of a holder's order).
+104. **At the command line**: `order place --series --reserve R.json --direction short` (the owner's reserve, a least of 1
+    KAS a match, the exposure rule; whether the reserve takes the whole order as it stands, said); `--takes-behind` writes
+    a holder's order facing a reserve (direction 21, 31 marked), which O1's match takes too; without it a holder's order
+    faces a writer in the position alone, as before. `order match --series --reserve R.json --take-script FILE`;
+    `order cancel`/`order refund --reserve R.json --take-script FILE` of a writer's order; `position withdraw --side a` of
+    the cell b is the holder's mark (`--amount`, nothing by default; `--reserve` shows the reserve), applied by `statement
+    apply --reserve R.json`; `position close` by either side, `--called --side b --reserve R.json` anyone's behind a called
+    reserve; `statement apply` of a close writes the note's file (`written-note`, its leg beside it: a note of this family
+    with a leg of 138 bytes is no `EitherObj`), which `reserve apply-note --note FILE --reserve R.json` applies.
+105. **The loop** (8.1, 6): the holder's loop (job keep, its key) marks where its gain at the newest grid reading moved
+    against it reaches half the option's floor in the writer's reserve (what a close is paid at once, called or not) and
+    0.2 KAS, so that what stands unpaid beyond the floor stays below half of it; it shows the reserve whose file its folder
+    keeps (needed where the gain is above the bond's other parts); it applies its mark with that reserve after its period
+    (given back where the reserve does not pay; with no file of it, said: anyone gives it back a grid step later); its
+    close at the day shows the reserve where the folder keeps it; the close's apply writes the note's file; its bound of a
+    price point's bond counts the ask of the writer's reserve at what its file holds (decision 99). Neither side's loop
+    liquidates on this form.
+106. **Not built: the taker that values a writer's order** (4.3's last point; 8.1, 6: the tool's `buy` and the loop's
+    taker reading O0's realized volatility, taking a writer's order behind a reserve only below its value by a margin).
+    The exposure rule stands as for futures: the order rests a minute in the clear and is firm a minute after, and its
+    premium is its writer's own risk; a writer's order is taken here only by `order match` of a holder's order its owner
+    chose. Nor: the reserve owner's loop taking its writer's orders off the market (the firm end, by hand) and applying the
+    written option's notes (`reserve apply-note`, by hand), as decision 90 left the holder's.
+
+**Totals** (release builds): `cargo test -p kpf-protocol`, 1,029 passed and none failed; `cargo test -p kpf-cli`, 413
+passed and none failed; `kpf-artifacts check` matches; `tools/check-words.py` 0; `tools/check-sil-comments.py` 0 errors
+of 96 files. The library's pins moved in the files 7fe6e1b moved (86 names, 96 outputs, 9 KAS a copy).
+
+**Not verified**: anything on a node (the match with its take, 15.2 kB; an end answered beside the companion, about 27
+to 29 kB; the mark's apply; the payer); storage masses above 100,000 grams of the give-back after a grid step (its
+ender's 0.1 KAS) and of a note applied to a called reserve (its claim's 0.2 KAS), as the futures form's same outputs; the
+loop's reading of the cell b's objects on the chain (shown from files); the reserve owner's loop.
+
+**For the node** (run by the founder): a library of 86 (`library create --form bilateral`); B's reserve (`reserve open
+--form bilateral --market M.json --held 50`); a series (`series create`); B's order `order place --series S.json
+--reserve RB.json --direction short --units 10 --price 0.5 --margin 1 --expiry DAA` (an expiry a minute after its rest
+at the least) and A's `--direction long --takes-behind --margin 5.2`; after B's order rested a minute, `order match
+--series S.json --long A.json --short B.json --reserve RB.json --take-script T.json` (the position of 249 bytes holding
+1.2 KAS, the reserve 55). A's loop over a folder holding the position and the reserve's file (`executor run --dir DIR
+--keys KEY --key KEY --feed-log M=LOG --committee R.json --node URL --submit --jobs keep,watch`): its mark where its gain
+reaches half the floor, applied after its period; at the day its close at the day note's price, applied; `reserve
+apply-note --note N.json --reserve RB.json` pays A out of B's reserve. B's other order ended firm by `order cancel
+--reserve RB.json --take-script T.json`.

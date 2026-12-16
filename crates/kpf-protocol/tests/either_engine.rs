@@ -1049,7 +1049,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 83, "56, the sort's out (docs/DESIGN-SORT-LIVE.md, \"As built, S1\", of the review line joined), the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\"), the four of O3a (\"As built, O3a\")");
+    assert_eq!(names.len(), 86, "56, the sort's out (docs/DESIGN-SORT-LIVE.md, \"As built, S1\", of the review line joined), the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\"), the four of O3a (\"As built, O3a\"), the three of O3b (\"As built, O3b\")");
     assert_eq!(names[28], "KpfBiOut", "the sort's out, the 29th (docs/DESIGN-SORT-LIVE.md, \"As built, S1\")");
     assert_eq!(&names[57..62], kpf_protocol::token_artifacts::TOKEN, "the five after the 57");
     assert_eq!(&names[62..65], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
@@ -1057,7 +1057,8 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(&names[67..68], kpf_protocol::token_artifacts::TOKEN_HAND, "the hand-over after them");
     assert_eq!(&names[68..75], kpf_protocol::option_artifacts::OPTION, "the seven of options after them");
     assert_eq!(&names[75..79], kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 after the seven");
-    assert_eq!(&names[79..], kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a last");
+    assert_eq!(&names[79..83], kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a after the four of O2");
+    assert_eq!(&names[83..], kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b last");
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1068,15 +1069,30 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 93, "the change, 83 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 96, "the change, 86 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
     assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made) && tb::lib_has_legs(&made) && tb::lib_has_token(&made) && tb::lib_has_token_behind(&made) && tb::lib_has_token_withdraw(&made) && tb::lib_has_token_hand(&made));
-    let option = |n: &&str| kpf_protocol::option_artifacts::OPTION.contains(n) || kpf_protocol::option_artifacts::OPTION_LEGS.contains(n) || kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n);
-    let o3 = |n: &&str| kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n);
+    let option = |n: &&str| kpf_protocol::option_artifacts::OPTION.contains(n) || kpf_protocol::option_artifacts::OPTION_LEGS.contains(n) || kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n) || kpf_protocol::option_artifacts::OPTION_WRITER.contains(n);
+    let o3b = |n: &&str| kpf_protocol::option_artifacts::OPTION_WRITER.contains(n);
+    let o3 = |n: &&str| kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n) || o3b(n);
     let token = |n: &&str| kpf_protocol::token_artifacts::TOKEN.contains(n) || kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n) || kpf_protocol::token_artifacts::TOKEN_HAND.contains(n) || option(n);
-    assert!(tb::lib_has_option(&made) && tb::lib_has_option_legs(&made) && tb::lib_has_option_behind(&made));
+    assert!(tb::lib_has_option(&made) && tb::lib_has_option_legs(&made) && tb::lib_has_option_behind(&made) && tb::lib_has_option_writer(&made));
+    // A library of the 83 written before O3b is read; it holds no option position with the writer behind its reserve.
+    // Some of the three and not all, or the three without the four of O3a: refused.
+    let b83: Vec<&str> = names.iter().copied().filter(|n| !o3b(n)).collect();
+    assert_eq!(b83.len(), 83);
+    let (_, g83) = lib_pins(&b83, 28, 11);
+    assert!(tb::bilateral_lib_check(&g83).is_ok(), "a library of 83 is read");
+    let made83 = tb::bilateral_lib_scripts(&g83, 0);
+    assert!(tb::lib_has_option_behind(&made83) && !tb::lib_has_option_writer(&made83));
+    let b85: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfResTakeOption").collect();
+    let (_, g85) = lib_pins(&b85, 28, 11);
+    assert!(tb::bilateral_lib_check(&g85).is_err(), "a library with two of the three of O3b is refused");
+    let b82w: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n)).collect();
+    let (_, g82w) = lib_pins(&b82w, 28, 11);
+    assert!(tb::bilateral_lib_check(&g82w).is_err(), "a library with the three of O3b and not the four of O3a is refused");
     // A library of the 79 written before O3a is read; it holds no option position with the holder behind its reserve.
     // Some of the four and not all, or the four without the four of O2: refused.
     let b79: Vec<&str> = names.iter().copied().filter(|n| !o3(n)).collect();
@@ -1085,10 +1101,10 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert!(tb::bilateral_lib_check(&g79).is_ok(), "a library of 79 is read");
     let made79 = tb::bilateral_lib_scripts(&g79, 0);
     assert!(tb::lib_has_option_legs(&made79) && !tb::lib_has_option_behind(&made79));
-    let b82: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiStateOptionBehind").collect();
+    let b82: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiStateOptionBehind" && !o3b(n)).collect();
     let (_, g82) = lib_pins(&b82, 28, 11);
     assert!(tb::bilateral_lib_check(&g82).is_err(), "a library with three of the four of O3a is refused");
-    let b79o: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::option_artifacts::OPTION_LEGS.contains(n)).collect();
+    let b79o: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::option_artifacts::OPTION_LEGS.contains(n) && !o3b(n)).collect();
     let (_, g79o) = lib_pins(&b79o, 28, 11);
     assert!(tb::bilateral_lib_check(&g79o).is_err(), "a library with the four of O3a and not the four of O2 is refused");
     // A library of the 74 written before O2 is read; it merges no position of options. Some of the four and not all, or
@@ -1206,14 +1222,14 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let b59: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::token_artifacts::TOKEN.contains(n) && !withdraw(n)).collect();
     let (_, g59) = lib_pins(&b59, 28, 11);
     assert!(tb::bilateral_lib_check(&g59).is_err(), "a library with the three and none of the five is refused");
-    // The tool's least copy: (83 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.27 KAS, 9 KAS a copy (7.91 and 8 KAS for the 79 before
-    // O3a, 7.82 for the 78 before the
+    // The tool's least copy: (86 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.53 KAS, 9 KAS a copy (8.27 for the 83 before O3b,
+    // 7.91 and 8 KAS for the 79 before O3a, 7.82 for the 78 before the
     // review line was joined, 7.47 for the 74 before O2; 6.84 and 7 KAS for the 67 before O1, 6.76 for the 66 before the
     // hand-over, 6.58 for the 64 before T3, 6.31 for the 61 before T2; on the review line 6.40 for its 62 and 5.96 and 6
     // KAS for its 57; 5.87 and 6 KAS for the 56 before token collateral; 5.78 for the 55 before build LEGS; 7 for the 60
     // of three books; 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 9 * KAS as u64, "(83 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.27 KAS: 9 KAS a copy (7.91 and 8 KAS for the 79 before O3a, 7.82 for the 78 before the review line was joined, 7.47 for the 74 before O2)");
+    assert_eq!(least, 9 * KAS as u64, "(86 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.53 KAS: 9 KAS a copy (8.27 for the 83 before O3b, 7.91 and 8 KAS for the 79 before O3a, 7.82 for the 78 before the review line was joined, 7.47 for the 74 before O2)");
     let ((_, _, _, size, storage, _), _) = lib_pins(&names, 28, 9);
     println!("at the least copy, 9 KAS: {size} bytes, storage mass {storage} of 500,000");
     assert_eq!((size, storage), LIB_GENESIS_AT_LEAST);
@@ -1435,15 +1451,18 @@ const REGISTRY_GENESIS_BEFORE: &str = "74d51290a0c2f5106d35d3a13dcff6ae7157f4743
 // bytes and grams and the least copy do not. The four of O3a (the holder behind its reserve; O1's row, price and
 // companion scripts taking the 249 bytes) move all 83 (395c5d9f; 01287781 of the 79), the genesis (6c589f05) to 93
 // outputs, 8,270 bytes and 334,517 grams at 11 KAS (408,851 at the least copy), and the registry (3aefc75c); the least
-// copy is 9 KAS (8.27); the first 28 do not.)
+// copy is 9 KAS (8.27); the first 28 do not. The three of O3b (the writer behind its reserve; the four of O3a changed:
+// the match's `write` and the take's address, the statement and its two ends taking the cell b) move all 86 (97c9dc5b;
+// 395c5d9f of the 83), the genesis (a8dfe082) to 96 outputs, 8,531 bytes and 345,425 grams at 11 KAS, and the registry
+// (96d3fe19); the least copy stays 9 KAS (8.53; 422,183 grams there); the first 28 do not.)
 const LIB_29: &str = "84f00a62e92943fb3683cea7c32e2b91725f7526d284acac72b85bf9701d3094";
-const LIB_60: &str = "395c5d9f67028e8a88d696a644db26aa286b4d8a4ee7566930cc5f293be0abe5";
-const LIB_GENESIS: &str = "6c589f05b48e57b236c91714087865dd405f89ce2c2823bc77ebc18db27b8564";
-const LIB_GENESIS_SIZE: u64 = 8_270;
-const LIB_GENESIS_STORAGE: u64 = 334_517;
-const REGISTRY_GENESIS: &str = "3aefc75c6405ed2c107ebddaf062a3c889986dfbda39e33e8959419275ce9b98";
+const LIB_60: &str = "97c9dc5b82b5952558b4081232dbfe2cbb52434f0939f6a2a78c40895c5649cd";
+const LIB_GENESIS: &str = "a8dfe082d0a5b6235b977fe45ebc312e663b8b96d297084375e6d0e9d82850b1";
+const LIB_GENESIS_SIZE: u64 = 8_531;
+const LIB_GENESIS_STORAGE: u64 = 345_425;
+const REGISTRY_GENESIS: &str = "96d3fe195721eb18ae2549c35399958ec50a0b1d3ff1c78e510ff2e2e5365c56";
 /// The genesis at the tool's least copy, 9 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_270, 408_851);
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
