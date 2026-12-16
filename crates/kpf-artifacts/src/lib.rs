@@ -485,20 +485,30 @@ fn option_code(files: &[(String, String)], name: &str) -> Vec<u8> {
     a.contracts.values().next().expect("one contract").compiled.bytecode.clone()
 }
 
-/// The four scripts of options of step O3a, the holder behind its reserve (docs/DESIGN-OPTIONS.md 4.2, "As built, O3a":
-/// `option_artifacts::OPTION_BEHIND`), pinned under `contracts/artifacts/option3/` with a manifest and `SHA256SUMS` of
-/// their own. Each is compiled as a library holds it (version 1): the two ends with the address of O1's
-/// `KpfBiRiskOption` (`risk`, as this compile writes it), which serves both forms.
+/// The seven scripts of options of step O3, the holder behind its reserve (O3a, docs/DESIGN-OPTIONS.md 4.2, "As built,
+/// O3a": `option_artifacts::OPTION_BEHIND`) and the writer behind (O3b, 4.3, "As built, O3b": `OPTION_WRITER`), pinned
+/// under `contracts/artifacts/option3/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a library holds
+/// it (version 1): the two ends with the address of O1's `KpfBiRiskOption` (`risk`, as this compile writes it), which
+/// serves both forms, and the match with the address of the take, `KpfResTakeOption`.
 fn generate_option3(r: &Path, risk: &[u8]) -> Vec<(String, String)> {
-    let names = kpf_protocol::option_artifacts::OPTION_BEHIND;
+    let names: Vec<&str> = kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(kpf_protocol::option_artifacts::OPTION_WRITER.iter()).copied().collect();
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    let spk = kpf_protocol::tx::p2sh_spk(risk);
-    let risk_spk = ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat());
+    let spk_of = |code: &[u8]| {
+        let spk = kpf_protocol::tx::p2sh_spk(code);
+        ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
+    };
+    let risk_spk = spk_of(risk);
+    // (Step O3b: the match of a series' book holds the address of the take of a writer behind its reserve, compiled
+    // first: `KpfResTakeOption`, version 1, as a library holds it.)
+    let take_at = names.iter().position(|n| *n == "KpfResTakeOption").expect("the take is among the seven");
+    let take = compile("KpfResTakeOption", &srcs[take_at], &[ArtifactValue::Int(1)]);
+    let take_spk = spk_of(&take.contracts.values().next().expect("one contract").compiled.bytecode);
     let arts: Vec<SilAbiArtifact> = names
         .iter()
         .zip(&srcs)
         .map(|(n, s)| match *n {
             "KpfBiAnswerCloseOptionBehind" | "KpfBiAnswerWithdrawOptionBehind" => compile(n, s, &[risk_spk.clone(), ArtifactValue::Int(1)]),
+            "KpfOrderMatchBehindOption" => compile(n, s, &[take_spk.clone(), ArtifactValue::Int(1)]),
             _ => compile(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();

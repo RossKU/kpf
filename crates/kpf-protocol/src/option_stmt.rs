@@ -56,10 +56,10 @@ impl OptionBilateral {
         self.x.terms()
     }
 
-    /// The moving part: the 183 bytes, and on the 249 form (the holder behind) `push(sid_a)` and 32 zero bytes pushed.
+    /// The moving part: the 183 bytes, and on the 249 form (a side behind) `push(sid_a)` and `push(sid_b)`.
     pub fn moving(&self) -> Vec<u8> {
         if self.behind() {
-            [self.x.moving(), p33(&self.sid_a), p33(&[0; 32])].concat()
+            [self.x.moving(), p33(&self.sid_a), p33(&self.sid_b)].concat()
         } else {
             self.x.moving()
         }
@@ -647,9 +647,10 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
 #[allow(clippy::too_many_arguments)]
 pub fn withdraw_end(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64, hd: &RiskHead, line: Option<(i64, i64)>) -> Option<(Outs, OptionBilateral)> {
     if on.behind() {
-        // (The holder behind its reserve, step O3a: `KpfBiAnswerWithdrawOptionBehind`, the leg never entered again.)
+        // (A side behind its reserve: `KpfBiAnswerWithdrawOptionBehind`; of the holder behind, step O3a, the leg never
+        // entered again; of the writer behind, step O3b, the holder's mark, one entry of flag 3.)
         let (ok, due2, after) = crate::option_behind::withdraw_made(on, kind, t0, tk, stater_key, held, hd)?;
-        return if ok { Some((Outs::read(&due2)?, after)) } else { None };
+        return if ok { Some((Outs::read_249(&due2)?, after)) } else { None };
     }
     let m = withdraw_made(on, kind, t0, tk, stater_key, held, hd)?;
     if !m.ok {
@@ -827,9 +828,10 @@ pub fn close_end(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_key: 
 /// due cannot pay it so).
 pub fn close_outs(on: &OptionBilateral, side: i64, (am, bm, fee): (i64, i64, i64), stater_key: &[u8; 32], exit: Option<i64>) -> Option<Outs> {
     if on.behind() {
-        // (Step O3a: `close_end` gave what the note holds beyond its least and the writer's due; no exit note.)
-        let _ = fee;
-        return if exit.is_some() { None } else { crate::option_behind::close_outs(on, am, bm) };
+        // (Steps O3a and O3b: `close_end` gave what the note holds beyond its least and the due of the side in the
+        // position, and of the cell b what the note asks the writer's reserve; no exit note.)
+        let asked = if on.writer_behind() { fee } else { 0 };
+        return if exit.is_some() { None } else { crate::option_behind::close_outs_asking(on, am, bm, asked) };
     }
     let (mut am, mut bm) = (am, bm);
     if let Some(x) = exit {
@@ -1182,6 +1184,14 @@ impl OptionBilateral {
         if a.len() != self.legs.len() {
             return no("a price a leg");
         }
+        if self.writer_behind() {
+            // (Step O3b: the holder's mark out of the writer's reserve, its line worthless; the writer behind takes
+            // nothing out here: its reserve's owner withdraws from the reserve.)
+            if side != SIDE_A || cut.1 != 0 || line.is_some_and(|l| l != crate::options::WORTHLESS) {
+                return no("with the writer behind its reserve the holder alone marks and withdraws, no part, its line worthless (docs/DESIGN-OPTIONS.md 4.3, decision 100)");
+            }
+            return crate::option_behind::mark_by(self, amount, *a.first().unwrap_or(&0), t0, held, None);
+        }
         if self.behind() && (side != SIDE_B || cut.1 != 0 || line.is_some() || amount < PAY_MIN) {
             return no("with the holder behind its reserve the writer alone withdraws, an amount of 0.1 KAS or more and no part, and no line is written: the leg is never entered again (docs/DESIGN-OPTIONS.md 4.2)");
         }
@@ -1215,6 +1225,10 @@ impl OptionBilateral {
 
     /// The most `side` withdraws at the prices `a` of `t0`, nothing cut: its due less its floor.
     pub fn take_max(&self, side: i64, a: &[i64], t0: i64) -> i64 {
+        if self.writer_behind() {
+            // (Step O3b: the holder's due less its floor; the writer behind takes nothing out of the position.)
+            return if side == SIDE_A { crate::option_behind::mark_max(self, *a.first().unwrap_or(&0), t0) } else { 0 };
+        }
         let Some(key) = self.key_of(side) else { return 0 };
         let bound = self.bound_by(KIND_WITHDRAW, side, t0, &key);
         let rows = self.trace(a, t0, 0, (0, 0), None);
@@ -1244,6 +1258,13 @@ impl OptionBilateral {
         }
         let who = OptionBilateral::stater_side(kind, side);
         let key = self.key_of(who).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
+        if self.writer_behind() {
+            // (Step O3b: a close of either side by its own key, measured by nobody; no liquidation.)
+            if kind != KIND_CLOSE {
+                return no("with the writer behind its reserve no side is liquidated in the position: the holder is never below its line, and the writer's reserve is called by a note it cannot pay (docs/DESIGN-OPTIONS.md 4.3)");
+            }
+            return crate::option_behind::close_by(self, side, *a.first().unwrap_or(&0), t0, held, key, None);
+        }
         let bound = self.bound_by(kind, side, t0, &key);
         let n = self.legs.len();
         let skip = if n == 1 { 1 } else { 0 };
@@ -1425,12 +1446,12 @@ fn option_position_read(b: &[u8], wide: bool) -> Result<(OptionBilateral, usize)
     if !wide {
         return Ok((p, at));
     }
-    // (The 249 form, step O3a: the holder's reserve pushed, and 32 zero bytes pushed for the writer in the position.)
+    // (The 249 form: the holder's reserve pushed, then the writer's, one of them 32 zero bytes: steps O3a and O3b.)
     let tail = b.get(at..at + 66).ok_or_else(|| bad("the 249 form's two ids"))?;
-    if tail[0] != 0x20 || tail[33] != 0x20 || tail[34..66] != [0; 32] || tail[1..33] == [0; 32] {
-        return Err(bad("the 249 form of an option position: the holder's reserve, and none for the writer"));
+    if tail[0] != 0x20 || tail[33] != 0x20 || (tail[34..66] == [0; 32]) == (tail[1..33] == [0; 32]) {
+        return Err(bad("the 249 form of an option position: one side's reserve, and none for the other"));
     }
-    Ok((OptionBilateral { sid_a: tail[1..33].try_into().expect("32"), ..p }, at + 66))
+    Ok((OptionBilateral { sid_a: tail[1..33].try_into().expect("32"), sid_b: tail[34..66].try_into().expect("32"), ..p }, at + 66))
 }
 
 fn option_position_read183(b: &[u8]) -> Result<(OptionBilateral, usize)> {
@@ -1449,7 +1470,7 @@ fn option_position_read183(b: &[u8]) -> Result<(OptionBilateral, usize)> {
     if legs.is_empty() || legs.len() > 6 || x.count % MARK != legs.len() as i64 || base < 0 {
         return Err(bad("one to six legs, its count's, and a base not below nothing"));
     }
-    Ok((OptionBilateral { x, legs, base, sid_a: [0; 32] }, at + 183))
+    Ok((OptionBilateral { x, legs, base, sid_a: [0; 32], sid_b: [0; 32] }, at + 183))
 }
 
 impl OptionObj {

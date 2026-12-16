@@ -596,7 +596,7 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, 10 * call.scale, false, 10 * KAS).with_limit(call.price_max);
     let mut x = p.x.clone();
     (x.a_margin, x.b_margin, x.count) = (x.a_margin + 10 * KAS, x.b_margin + 10 * KAS, x.count + 1);
-    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base, sid_a: [0; 32] };
+    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base, sid_a: [0; 32], sid_b: [0; 32] };
     let pos = write_option(&w.pos, &OptionObj::Position(merged.clone()), merged.pot(), 30_700, &w.h.p("merged.json"));
     let note = day_note(&w, 11 * KAS, &w.h.p("day-note-11.json"));
     let mlog = log(&w.h, "m-day.jsonl", &[(d, "11")]);

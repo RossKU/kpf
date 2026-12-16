@@ -1,16 +1,17 @@
 pragma silverscript ^0.1.0;
 
 // KpfBiAnswerCloseOptionBehind answers the point 0 of a statement that ends a
-// position of 249 bytes with one option leg, whose holder, side A, is behind
-// its reserve and whose writer, side B, is in the position: a liquidation of
-// the writer (kind 3) or a close (kind 4). It is KpfBiAnswerCloseOption on that
-// form. The writer is measured by R with its whole gain, which a copy of
-// KpfBiRiskOption spent beside this script computes. Its liquidation stands
-// where it is below its line at the liquidation's rate and no cut of its leg
-// restores it, its close where it stands at its line at the line's rate. The
-// holder behind is never measured. What the holder gained and the fee of a
-// liquidation go into a note of no legs to the holder's reserve, with the
-// least the position held for it, and the writer is paid the rest at its key.
+// position of 249 bytes with one option leg, one side behind its reserve. It
+// is KpfBiAnswerCloseOption on that form. With the holder, side A, behind: a
+// liquidation of the writer (kind 3) or a close (kind 4). The writer is
+// measured by R with its whole gain, which a copy of KpfBiRiskOption spent
+// beside this script computes: its liquidation stands where it is below its
+// line at the liquidation's rate and no cut restores it, its close where it
+// stands at its line at the line's rate. What the holder gained and the fee go
+// into a note of no legs to the holder's reserve, the writer paid the rest.
+// With the writer, side B, behind: a close (kind 4), nobody measured. Its note
+// asks the writer's reserve the holder's gain and holds what the holder lost,
+// the holder paid the rest of its margin at its key.
 //
 // Entries:
 //   answer(who, ageb, slotLen, base, terms, root, moving, kind, t0, said,
@@ -169,16 +170,18 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] RISK_SPK, int init_version) {
         byte[] rs = slotOf(j, slotLen);
 
         // What is stated. The side, the amount and the leg left out, 92 bytes
-        // of a leg's market and a cut, then the trace.
+        // of a leg's market and a cut, then the trace. The leg left out is
+        // read less the called mark.
         require(said.length >= 116);
         int side = int(byte[8](said.slice(0, 8)));
         int amount = int(byte[8](said.slice(8, 16)));
-        int skip = int(byte[8](said.slice(16, 24)));
+        int named = int(byte[8](said.slice(16, 24)));
+        int skip = named % MARK;
         byte[] rows = said.slice(116, said.length);
 
         // A cut. A step is not answered here, and a close that cuts is wrong.
         int cuts = 0;
-        if (skip == 0 && int(byte[8](said.slice(108, 116))) != 0) {
+        if (named == 0 && int(byte[8](said.slice(108, 116))) != 0) {
             require(kind == 4);
             cuts = 1;
         }
@@ -221,8 +224,8 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] RISK_SPK, int init_version) {
 
         // The leg. The trace has its one row, its chain is the position's,
         // no notional is below zero, the row's price is above nothing and the
-        // leg named is the one leg. Side A is behind and side B in the
-        // position.
+        // leg named is the one leg. One side is behind: the holder (the cell
+        // a, `bb` 0) or the writer (the cell b, `bb` 1).
         int ok = 1 - cuts;
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (worth < 0) { ok = 0; }
@@ -232,32 +235,43 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] RISK_SPK, int init_version) {
         if (int(byte[8](hd.slice(115, 123))) != 1) { ok = 0; }
         if (skip != 1) { ok = 0; }
         if (side != SIDE_A && side != SIDE_B) { ok = 0; }
-        if (mv.slice(184, 216) == z32) { ok = 0; }
-        if (mv.slice(217, 249) != z32) { ok = 0; }
+        int bb = 0;
+        if (mv.slice(217, 249) != z32) { bb = 1; }
+        if (mv.slice(184, 216) == z32) {
+            if (bb == 0) { ok = 0; }
+        } else {
+            if (bb == 1) { ok = 0; }
+        }
 
         // The notional that leaves: the greater of the two.
         int wk = worth;
         if (worth2 > wk) { wk = worth2; }
 
-        // The dues. The position holds the writer's margin and a least. What
-        // the holder gained at the price stated is its due, between nothing
-        // and the writer's margin, and the writer's due is the rest.
-        int bm = int(byte[8](mv.slice(76, 84)));
-        if (held < bm + BEHIND_LEAST) { ok = 0; }
-        int am = int(byte[8](row.slice(8, 16)));
-        if (am > bm) { am = bm; }
-        if (am < 0) { am = 0; }
-        int mine = bm - am;
+        // The dues. The side in the position, p, is the writer in the cell a
+        // and the holder in the cell b. The position holds its margin and a
+        // least. What it lost at the price stated, as far as its margin goes,
+        // is what it pays, `c`, and the rest of its margin is its due.
+        int p = 2 - bb;
+        int mp = int(byte[8](mv.slice(58 + 9 * p, 66 + 9 * p)));
+        if (held < mp + BEHIND_LEAST) { ok = 0; }
+        int gp = int(byte[8](row.slice(8, 16)));
+        if (p == SIDE_B) { gp = 0 - gp; }
+        int c = 0 - gp;
+        if (c < 0) { c = 0; }
+        if (c > mp) { c = mp; }
+        int mine = mp - c;
 
-        // The rule of the kind. A liquidation is the holder's key on the
-        // writer below its line at the liquidation's rate. The fee is the
-        // liquidation rate of the notional that leaves, or all the writer's
-        // due where that is less. Where a step's least fee is below the
-        // whole's, it is wrong where some cut restores the writer. A close of
-        // the writer stands at its line at the line's rate, and the holder's
-        // close is not measured.
+        // The rule of the kind. In the cell a, a liquidation is the holder's
+        // key on the writer below its line at the liquidation's rate. The fee
+        // is the liquidation rate of the notional that leaves, or all the
+        // writer's due where that is less. Where a step's least fee is below
+        // the whole's, it is wrong where some cut restores the writer. A close
+        // of the writer stands at its line at the line's rate, and the
+        // holder's close is not measured. In the cell b a close alone stands,
+        // of either side, measured by nobody.
         int fee = 0;
         if (kind == 3) {
+            if (bb == 1) { ok = 0; }
             if (side != SIDE_B) { ok = 0; }
             if (mv.slice(1, 33) != byte[](stater)) { ok = 0; }
             if (mine >= int(byte[8](hd.slice(34, 42)))) { ok = 0; }
@@ -269,29 +283,38 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] RISK_SPK, int init_version) {
                 if (int(byte[8](hd.slice(106, 114))) != 0) { ok = 0; }
             }
         } else {
-            if (side == SIDE_B) {
+            if (bb == 0 && side == SIDE_B) {
                 if (mine < int(byte[8](hd.slice(43, 51)))) { ok = 0; }
             }
         }
 
-        // The amount. The amount stated is the fee, taken from the writer's
-        // due.
+        // The amount. The amount stated is the fee, taken from the due of
+        // the side in the position.
         if (amount != fee) { ok = 0; }
 
-        // The outputs. The note of the holder's reserve, holding the least
-        // and what the writer pays, the holder's due and the fee, and the
-        // writer's due where it is a payment. A due below PAY_MIN goes into
-        // the note. `ob` is exactly these.
+        // The outputs. The note of the reserve behind first, holding the
+        // least and what the side in the position pays, its loss and the fee,
+        // and its due at its key where it is a payment. A due below PAY_MIN
+        // goes into the note. In the cell a the note is of no legs, asking
+        // nothing. In the cell b it is of the leg's root, side B's, the
+        // holder's key, asking the holder's gain where it won. `ob` is
+        // exactly these.
         if (ok == 1) {
-            int c = am + fee;
-            int due = bm - c;
+            c = c + fee;
+            int due = mp - c;
             if (due < PAY_MIN) {
                 c = c + due;
                 due = 0;
             }
-            byte[] due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(183, 216) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0))) + byte[]((BEHIND_LEAST + c) as byte[8]);
+            byte[32] nh = blake2b(i9(NOTE_TAG) + mv.slice(183, 216) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0));
+            if (bb == 1) {
+                int asked = gp;
+                if (asked < 0) { asked = 0; }
+                nh = blake2b(i9(NOTE_TAG) + mv.slice(216, 249) + i9(NOTE_BEHIND) + p33(root) + i9(SIDE_B) + p33(byte[32](z32)) + mv.slice(0, 33) + i9(asked));
+            }
+            byte[] due2 = byte[](0x00) + byte[](nh) + byte[]((BEHIND_LEAST + c) as byte[8]);
             if (due >= PAY_MIN) {
-                due2 = due2 + byte[](0x01) + mv.slice(34, 66) + byte[](due as byte[8]);
+                due2 = due2 + byte[](0x01) + mv.slice(33 * p - 32, 33 * p) + byte[](due as byte[8]);
             }
             if (ob != due2) { ok = 0; }
         }
