@@ -547,8 +547,8 @@ fn ir20_checked_stacks_on_deeper_paths() {
     // (Pinned, of 244: no other row read 166; one, two or three other rows read 169, with a fee the reserve pays too; both
     // sides behind 166. The match of a side behind 117 at its deepest here; 119 since build BIRTH, docs/DESIGN-LAYOUT-W3.md
     // (each side's birth of its order's seed and landing).)
-    assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![166, 169, 169, 169, 166], "the take's stack on each path");
-    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(119));
+    assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![41, 43, 43, 43, 41], "the take's stack on each path");
+    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(55));
     let most = w.most.borrow().clone();
     println!("checked: the deepest stacks over these paths, of 244: {most:?}; the take reading three other rows {deep}");
     for (name, d) in &most {

@@ -17,8 +17,9 @@ pragma silverscript ^0.1.0;
 //        jo, of, n, x)
 //       Anyone, and nobody signs. `who` names the reserve and `tpl` is the
 //       series, 228 bytes. `moving` is the position written, with its base.
-//       `r` is the option's row. `jo` is the input of the writer's order and
-//       `of` its twelve numbers after its reserve. Units n are written at
+//       `r` is the option's row. `jo` places the writer's order among the
+//       inputs of the reserve's id and `of` is its twelve numbers after its
+//       reserve. Units n are written at
 //       the premium x a unit.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -64,10 +65,9 @@ contract KpfResTakeOption(int init_version) {
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
-    // input's signature script, and the input pays to its hash.
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
     function slotOf(int j, int slotLen) : byte[] {
-        require(j >= 0);
-        require(j < tx.inputs.length);
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
@@ -138,18 +138,18 @@ contract KpfResTakeOption(int init_version) {
         // KpfResTakeLeg holds it.
         require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + t.slice(124, 156) + t.slice(0, 90) + mv.slice(93, 102) + byte[](0x08) + z8 + mv.slice(111, 120))));
 
-        // The owner's leave. Input jo is an object of the reserve's id, the
-        // writer's order of this series, placed by the reserve's owner and
-        // naming this reserve. Its direction is a short's, with the mark or
-        // without. The units are within what it has left and its min fill,
-        // and the premium is its limit or above. It stood REST unspent in
-        // the clear, its expiry leaves it takeable OPEN after that, and it
-        // asks the holder the maintenance at the most.
+        // The owner's leave. Input j, the input jo of the reserve's id, is
+        // another object of it, the writer's order of this series, placed by
+        // the reserve's owner and naming this reserve. Its direction is a
+        // short's, with the mark or without. The units are within what it has
+        // left and its min fill, and the premium is its limit or above. It
+        // stood REST unspent in the clear, its expiry leaves it takeable OPEN
+        // after that, and it asks the holder the maintenance at the most.
         byte[32] id = OpInputCovenantId(k);
         {
-            require(jo != k);
-            byte[] os = slotOf(jo, slotLen);
-            require(OpInputCovenantId(jo) == id);
+            int j = OpCovInputIdx(id, jo);
+            require(j != k);
+            byte[] os = slotOf(j, slotLen);
             byte[] f = byte[](of);
             require(byte[32](os.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(blake2b(t)) + sm.slice(0, 33) + sm.slice(138, 171) + f));
             int od = iAt(f, 1);
@@ -160,7 +160,7 @@ contract KpfResTakeOption(int init_version) {
             require(n >= iAt(f, 64) || n == iAt(f, 10));
             require(x > 0);
             require(x >= iAt(f, 19));
-            int landed = OpTxInputDaaScore(jo);
+            int landed = OpTxInputDaaScore(j);
             require(tx.daa >= landed + REST);
             int e = iAt(f, 73);
             require(e == 0 || e >= landed + REST + OPEN);

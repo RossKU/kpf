@@ -680,9 +680,10 @@ fn ir26_5_said_capped_and_the_answers_masses() {
             assert!(why.is_some_and(|y| y.contains("six at the most")), "{why:?}");
         }
     }
-    // The review's padded liquidation, as a library written before held it.
+    // The review's padded liquidation, as a library written before held it: 184 rows of the seed (176 before the
+    // library was compiled for size, docs/SIZE-V23.md, decision 145: an end's answer of 176 now fits the masses).
     let on = x.bound_by(KIND_POSITION_LIQUIDATE, SIDE_A, T0, &xk(&w.b));
-    const K: usize = 176;
+    const K: usize = 184;
     let tk = PosWithdraw { rows: padded(&ltk.rows, K), ..ltk.clone() };
     let st = Statement { arg: tk.arg(), ..lq };
     let q = disputed(&w, &st, (held + st.bond) as u64, 0);

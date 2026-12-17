@@ -26,9 +26,8 @@ contract KpfObject(byte[32] LIB, byte[32] init_stateHash) {
         int self = this.activeInputIndex;
 
         // The script. Input l is another input than this one, and it carries
-        // the library's id. The place k is 0, 1 or 2.
-        require(l >= 0);
-        require(l < tx.inputs.length);
+        // the library's id. An index that names no input has no id: the engine
+        // refuses it. The place k is 0, 1 or 2.
         require(l != self);
         require(k >= 0);
         require(k <= 2);

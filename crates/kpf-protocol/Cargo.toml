@@ -612,6 +612,10 @@ name = "auditIR20_one_book"
 path = "tests/auditIR20_one_book.rs"
 
 [[test]]
+name = "size_v23_indices"
+path = "tests/size_v23_indices.rs"
+
+[[test]]
 name = "auditP2_part_behind"
 path = "tests/auditP2_part_behind.rs"
 

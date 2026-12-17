@@ -30,6 +30,27 @@ pub(super) struct ExprEnv<'a, 'i> {
     pub types: &'a TypeMap,
     pub bytecode_size: Option<i64>,
     pub contract_constants: &'a HashMap<String, Expr<'i>>,
+    /// KPF: the bindings this expression reads for the last time, moved
+    /// (ROLL) at their last read instead of copied (`LastUses`).
+    pub rolls: Option<&'a std::cell::RefCell<LastUses>>,
+}
+
+/// KPF: a binding read for the last time is moved to the top by ROLL, which
+/// costs what PICK costs, copies nothing (no script units) and leaves nothing to
+/// drop later; every binding deeper is one shallower after it. A first pass
+/// over the expression counts the reads of each such binding (`counting`), and
+/// the second moves the binding at the last of them.
+#[derive(Debug, Default)]
+pub(super) struct LastUses {
+    pub counting: bool,
+    /// The bindings that die in this expression.
+    pub dying: HashSet<String>,
+    /// Reads seen so far, by binding.
+    pub seen: HashMap<String, usize>,
+    /// The read at which each binding is moved (from the counting pass).
+    pub last: HashMap<String, usize>,
+    /// The bindings moved out, in order.
+    pub removed: Vec<String>,
 }
 
 pub(super) fn compile_expr<'i>(
@@ -243,6 +264,39 @@ fn compile_identifier_expr<'i>(
 ) -> Result<(), CompilerError> {
     if !ctx.visiting.insert(name.to_string()) {
         return Err(CompilerError::CyclicIdentifier(name.to_string()));
+    }
+
+    // KPF: with bindings moved out by this expression, a binding's depth is
+    // its slot less the moved ones above it; the last read of a dying binding
+    // moves it.
+    if let Some(rolls) = ctx.env.rolls
+        && let Some(index) = ctx.env.stack_bindings.depth(name)
+    {
+        let mut rolls = rolls.borrow_mut();
+        if rolls.removed.iter().any(|removed| removed == name) {
+            return Err(CompilerError::Unsupported(format!("internal error: '{name}' is read after its last read")));
+        }
+        let above = rolls.removed.iter().filter(|removed| ctx.env.stack_bindings.depth(removed).is_some_and(|d| d < index)).count() as i64;
+        let mut moved = false;
+        if rolls.dying.contains(name) {
+            let seen = {
+                let seen = rolls.seen.entry(name.to_string()).or_insert(0);
+                *seen += 1;
+                *seen
+            };
+            moved = !rolls.counting && rolls.last.get(name) == Some(&seen);
+        }
+        let (builder, stack_depth) = ctx.emitter.parts();
+        let depth = index - above + *stack_depth;
+        if moved {
+            ctx.env.stack_bindings.emit_roll_depth_to_top(depth, builder)?;
+            rolls.removed.push(name.to_string());
+        } else {
+            ctx.env.stack_bindings.emit_pick_depth_to_top(depth, builder)?;
+        }
+        *stack_depth += 1;
+        ctx.visiting.remove(name);
+        return Ok(());
     }
 
     // This will be false if the identifier is a constant that is not stored on the stack.

@@ -1074,7 +1074,7 @@ fn offer_library() {
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }
     let sizes: Vec<usize> = BILATERAL[12..14].iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [8_241, 1_196], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
+    assert_eq!(sizes, [6_520, 925], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
     let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferPlaceBilateral", "replace", 7), ("KpfOfferPlaceBilateral", "placeMany", 6), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

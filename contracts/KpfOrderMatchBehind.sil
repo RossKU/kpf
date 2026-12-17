@@ -17,7 +17,8 @@ pragma silverscript ^0.1.0;
 //       Anyone sends it. The orders are at who[0] and who[1]. `lk`, `lsid`
 //       and `lf` are the long's owner, reserve and twelve numbers, and `sk`,
 //       `ssid` and `sf` the short's. Units n are matched at the price x. `ta`
-//       and `tb` are the inputs of the takes, read where that side is behind.
+//       and `tb` place the takes among the inputs of this library's id, read
+//       where that side is behind.
 //   end(who, ageb, slotLen, tpl, owner, sid, f, rshown, s)
 //       The firm end of an order that names a reserve: the order is at who[0],
 //       its reserve at who[1] and a copy of the take at who[2]. The owner signs
@@ -107,10 +108,9 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
-    // input's signature script, and the input pays to its hash.
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
     function slotOf(int j, int slotLen) : byte[] {
-        require(j >= 0);
-        require(j < tx.inputs.length);
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
@@ -165,20 +165,18 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         require(fee <= FEE_MAX);
     }
 
-    // The take of a side behind. Input t pays to TAKE_SPK and is of this
-    // library, and it stood QUIET unspent. Its signature script begins with
+    // The take of a side behind. Input t is the input c of this library's id
+    // in the transaction (so of this library, and an input), it pays to
+    // TAKE_SPK, and it stood QUIET unspent. Its signature script begins with
     // its places, and its first place names an input of the orders' id that is
-    // neither order: the reserve it takes. That input is returned.
-    function takeAt(int t, byte[32] id, int j1, int j2) : int {
-        require(t >= 0);
-        require(t < tx.inputs.length);
+    // neither order: the reserve it takes. That input is returned. An index
+    // that names no input has no id: the engine refuses it.
+    function takeAt(int c, byte[32] id, int j1, int j2) : int {
+        int t = OpCovInputIdx(OpInputCovenantId(this.activeInputIndex), c);
         require(tx.inputs[t].scriptPubKey == byte[](TAKE_SPK));
-        require(OpInputCovenantId(t) == OpInputCovenantId(this.activeInputIndex));
         require(tx.daa >= OpTxInputDaaScore(t) + QUIET);
         require(OpTxInputScriptSigSubstr(t, 0, 1) == byte[](0x18));
         int r = int(byte[8](OpTxInputScriptSigSubstr(t, 1, 9)));
-        require(r >= 0);
-        require(r < tx.inputs.length);
         require(r != j1);
         require(r != j2);
         require(OpInputCovenantId(r) == id);

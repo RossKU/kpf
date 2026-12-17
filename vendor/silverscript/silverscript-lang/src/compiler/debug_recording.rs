@@ -40,6 +40,18 @@ impl<'i> DebugRecorder<'i> {
         Ok(recorder)
     }
 
+    /// KPF: a recorder that records nothing, for code compiled only to learn
+    /// its stack layout (an else branch compiled ahead of its then branch's end).
+    pub(crate) fn disabled() -> Self {
+        Self { active: None }
+    }
+
+    /// KPF: whether debug infos are recorded. Byte offsets are recorded as the
+    /// bytecode is emitted, so no pass may rewrite emitted bytes while it is.
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.is_some()
+    }
+
     pub(crate) fn record_contract_scope(
         &mut self,
         contract: &ContractAst<'i>,

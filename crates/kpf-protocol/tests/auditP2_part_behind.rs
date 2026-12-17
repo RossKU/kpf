@@ -73,14 +73,14 @@ const BUDGET: usize = 230;
 /// 116 to 123, the end 118 to 120 (docs/DESIGN-LAYOUT-W3.md, 2). Build OUT (docs/DESIGN-LEG-OUT.md): the end 4,322 to 4,512
 /// bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale said and the
 /// cut held). The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further).
-const STATE_LEN: usize = 4_559;
-const ANSWER_LEN: usize = 4_535;
-const APPLY_LEN: usize = 6_678;
-const SETTLE_LEN: usize = 2_747;
-const STATE_STACK: usize = 123;
-const ANSWER_STACK: usize = 121;
-const APPLY_STACK: usize = 193;
-const SETTLE_STACK: usize = 155;
+const STATE_LEN: usize = 3_137;
+const ANSWER_LEN: usize = 2_810;
+const APPLY_LEN: usize = 4_324;
+const SETTLE_LEN: usize = 1_875;
+const STATE_STACK: usize = 54;
+const ANSWER_STACK: usize = 61;
+const APPLY_STACK: usize = 61;
+const SETTLE_STACK: usize = 36;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

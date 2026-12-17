@@ -3,6 +3,7 @@ use crate::compiler::builtin_types::{BuiltinReturn, builtin_return};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compile_entrypoint_function<'i>(
+    optimize_size: bool,
     function: &FunctionAst<'i>,
     contract_params: &[ParamAst<'i>],
     contract_fields: &[ContractFieldAst<'i>],
@@ -48,7 +49,12 @@ pub(super) fn compile_entrypoint_function<'i>(
     let mut return_exprs: Vec<Expr> = Vec::new();
 
     let body_len = function.body.len();
+    let rolls_on = optimize_size && !debug_recorder.is_active();
+    let entry_owned: HashSet<String> =
+        if rolls_on { function.params.iter().map(|param| param.name.clone()).collect() } else { HashSet::new() };
     let mut statement_ctx = CompileStatementContext {
+        optimize_size,
+        dying: HashSet::new(),
         types: &mut types,
         stack_bindings: &mut stack_bindings,
         builder: &mut builder,
@@ -59,6 +65,8 @@ pub(super) fn compile_entrypoint_function<'i>(
         bytecode_size,
         debug_recorder,
     };
+    let liveness = Liveness::of(&function.body, !rolls_on);
+    let mut owned = entry_owned;
     for (index, stmt) in function.body.iter().enumerate() {
         if let Statement::Return { exprs, .. } = stmt {
             debug_assert_eq!(index, body_len - 1, "type_check must validate return statements are last");
@@ -68,7 +76,12 @@ pub(super) fn compile_entrypoint_function<'i>(
             continue;
         }
 
-        compile_statement(&mut statement_ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?;
+        statement_ctx.dying = liveness.dying(index, stmt, &owned, statement_ctx.stack_bindings);
+        let added = compile_statement(&mut statement_ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?;
+        statement_ctx.dying.clear();
+        if !liveness.off {
+            owned.extend(added);
+        }
     }
 
     let return_count = return_exprs.len();
@@ -78,7 +91,7 @@ pub(super) fn compile_entrypoint_function<'i>(
         }
         builder.add_op(OpTrue)?;
     } else {
-        let env = ExprEnv { constants, stack_bindings: &stack_bindings, types: &types, bytecode_size, contract_constants: constants };
+        let env = ExprEnv { constants, stack_bindings: &stack_bindings, types: &types, bytecode_size, contract_constants: constants, rolls: None };
         let mut emitter = ScriptEmitter::new(&mut builder, 0);
         for (expr, expected_type) in return_exprs.iter().zip(&function.return_types) {
             compile_expr(expr, Some(expected_type), &env, &mut emitter)?;
@@ -90,6 +103,8 @@ pub(super) fn compile_entrypoint_function<'i>(
         }
     }
     let bytecode = builder.drain();
+    // KPF: the peephole pass moves byte offsets, which debug infos record.
+    let bytecode = if optimize_size && !debug_recorder.is_active() { super::peephole::optimize(&bytecode) } else { bytecode };
     debug_recorder.finish_entrypoint(bytecode.len());
     Ok((function.name.clone(), bytecode))
 }
@@ -250,6 +265,9 @@ fn compile_statement<'i>(ctx: &mut CompileStatementContext<'_, 'i>, stmt: &State
 }
 
 struct CompileStatementContext<'a, 'i> {
+    optimize_size: bool,
+    /// KPF: the bindings the next expression compiled reads for the last time.
+    dying: HashSet<String>,
     types: &'a mut TypeMap,
     stack_bindings: &'a mut StackBindings,
     builder: &'a mut ScriptBuilder,
@@ -263,12 +281,51 @@ struct CompileStatementContext<'a, 'i> {
 
 impl<'a, 'i> CompileStatementContext<'a, 'i> {
     fn compile_expr(&mut self, expr: &Expr<'i>, expected_type: Option<&TypeRef>) -> Result<(), CompilerError> {
+        // KPF: an expression that reads a binding for the last time moves it
+        // there. One pass counts the reads, on a scratch builder; the second
+        // emits. The bindings moved are no longer bound after it.
+        let dying = std::mem::take(&mut self.dying);
+        if !dying.is_empty() && !contains_ternary(expr) {
+            let counted = {
+                let cell = std::cell::RefCell::new(LastUses { counting: true, dying: dying.clone(), ..Default::default() });
+                let env = ExprEnv {
+                    constants: self.contract_constants,
+                    stack_bindings: self.stack_bindings,
+                    types: self.types,
+                    bytecode_size: self.bytecode_size,
+                    contract_constants: self.contract_constants,
+                    rolls: Some(&cell),
+                };
+                let mut scratch = script_builder();
+                let mut emitter = ScriptEmitter::new(&mut scratch, 0);
+                super::compile_expr(expr, expected_type, &env, &mut emitter)?;
+                cell.into_inner().seen
+            };
+            let cell = std::cell::RefCell::new(LastUses { counting: false, dying, last: counted, ..Default::default() });
+            {
+                let env = ExprEnv {
+                    constants: self.contract_constants,
+                    stack_bindings: self.stack_bindings,
+                    types: self.types,
+                    bytecode_size: self.bytecode_size,
+                    contract_constants: self.contract_constants,
+                    rolls: Some(&cell),
+                };
+                let mut emitter = ScriptEmitter::new(self.builder, 0);
+                super::compile_expr(expr, expected_type, &env, &mut emitter)?;
+            }
+            for name in cell.into_inner().removed {
+                self.stack_bindings.forget(&name);
+            }
+            return Ok(());
+        }
         let env = ExprEnv {
             constants: self.contract_constants,
             stack_bindings: self.stack_bindings,
             types: self.types,
             bytecode_size: self.bytecode_size,
             contract_constants: self.contract_constants,
+            rolls: None,
         };
         let mut emitter = ScriptEmitter::new(self.builder, 0);
         super::compile_expr(expr, expected_type, &env, &mut emitter)
@@ -281,6 +338,7 @@ impl<'a, 'i> CompileStatementContext<'a, 'i> {
             types: self.types,
             bytecode_size: self.bytecode_size,
             contract_constants: self.contract_constants,
+            rolls: None,
         };
         let mut emitter = ScriptEmitter::new(self.builder, 0);
         super::compile_void_builtin_call(name, args, &env, &mut emitter)
@@ -295,6 +353,8 @@ impl<'a, 'i> CompileStatementContext<'a, 'i> {
         'a: 'b,
     {
         CompileStatementContext {
+            optimize_size: self.optimize_size,
+            dying: HashSet::new(),
             types,
             stack_bindings,
             builder: self.builder,
@@ -532,7 +592,17 @@ fn compile_assign_statement<'i>(
         }
 
         let expected_type = type_ref.clone();
+        // KPF: `x = f(x)` reads the old x for the last time in f(x): it is
+        // moved there, and the new value is bound on top with nothing to drop.
+        // Where the expression does not read x, x is dropped as before.
+        if ctx.optimize_size && !ctx.debug_recorder.is_active() {
+            ctx.dying.insert(name.to_string());
+        }
         ctx.compile_expr(expr, Some(&expected_type))?;
+        if !ctx.stack_bindings.contains(name) {
+            ctx.stack_bindings.push_binding(name);
+            return Ok(Vec::new());
+        }
         ctx.stack_bindings.emit_update_stack_for_rebinding(name, ctx.builder)?;
         return Ok(Vec::new());
     }
@@ -719,20 +789,89 @@ fn compile_if_statement<'i>(
     let mut then_stack_bindings = original_stack_bindings.clone();
     compile_block(&mut ctx.with_types_and_stack_bindings(&mut then_types, &mut then_stack_bindings), then_branch)?;
 
+    if !ctx.optimize_size {
+        if let Some(else_branch) = else_branch {
+            ctx.builder.add_op(OpElse)?;
+            let mut else_types = (*ctx.types).clone();
+            let mut else_stack_bindings = original_stack_bindings.clone();
+            compile_block(&mut ctx.with_types_and_stack_bindings(&mut else_types, &mut else_stack_bindings), else_branch)?;
+            else_stack_bindings.emit_stack_reordering(&then_stack_bindings, ctx.builder, false)?;
+            *ctx.stack_bindings = then_stack_bindings;
+        } else {
+            then_stack_bindings.emit_stack_reordering(&original_stack_bindings, ctx.builder, false)?;
+            *ctx.stack_bindings = original_stack_bindings;
+        }
+        ctx.builder.add_op(OpEndIf)?;
+        return Ok(());
+    }
+
+    // KPF: the two paths meet at ENDIF in one layout. A branch that assigns a
+    // variable leaves it on top, and bringing it back down under every binding
+    // above its old slot costs bytes for each of them, while lifting it to the
+    // top on the other path costs one ROLL. So the join is the cheaper of the
+    // two layouts, an IF without ELSE given an ELSE that does the lifting.
     if let Some(else_branch) = else_branch {
+        let else_preview = preview_block_layout(ctx, &original_stack_bindings, else_branch)?;
+        let join_else = then_stack_bindings.stack_reordering_cost(&else_preview)?
+            < else_preview.stack_reordering_cost(&then_stack_bindings)?;
+        if join_else {
+            then_stack_bindings.emit_stack_reordering(&else_preview, ctx.builder, true)?;
+        }
         ctx.builder.add_op(OpElse)?;
         let mut else_types = (*ctx.types).clone();
         let mut else_stack_bindings = original_stack_bindings.clone();
         compile_block(&mut ctx.with_types_and_stack_bindings(&mut else_types, &mut else_stack_bindings), else_branch)?;
-        else_stack_bindings.emit_stack_reordering(&then_stack_bindings, ctx.builder)?;
-        *ctx.stack_bindings = then_stack_bindings;
+        debug_assert!(else_stack_bindings == else_preview, "a previewed else branch must end in the layout it is compiled to");
+        if join_else {
+            *ctx.stack_bindings = else_stack_bindings;
+        } else {
+            else_stack_bindings.emit_stack_reordering(&then_stack_bindings, ctx.builder, true)?;
+            *ctx.stack_bindings = then_stack_bindings;
+        }
     } else {
-        then_stack_bindings.emit_stack_reordering(&original_stack_bindings, ctx.builder)?;
-        *ctx.stack_bindings = original_stack_bindings;
+        let lift_cost = checked_add(1, original_stack_bindings.stack_reordering_cost(&then_stack_bindings)?)?;
+        if lift_cost < then_stack_bindings.stack_reordering_cost(&original_stack_bindings)? {
+            ctx.builder.add_op(OpElse)?;
+            original_stack_bindings.emit_stack_reordering(&then_stack_bindings, ctx.builder, true)?;
+            *ctx.stack_bindings = then_stack_bindings;
+        } else {
+            then_stack_bindings.emit_stack_reordering(&original_stack_bindings, ctx.builder, true)?;
+            *ctx.stack_bindings = original_stack_bindings;
+        }
     }
 
     ctx.builder.add_op(OpEndIf)?;
     Ok(())
+}
+
+/// KPF: the layout a block ends in, compiled into a scratch builder with a
+/// recorder that records nothing, from `start`. A block's bytecode does not
+/// depend on where it is emitted, so the block compiled again in place ends
+/// in the same layout.
+fn preview_block_layout<'i>(
+    ctx: &mut CompileStatementContext<'_, 'i>,
+    start: &StackBindings,
+    statements: &[Statement<'i>],
+) -> Result<StackBindings, CompilerError> {
+    let mut types = (*ctx.types).clone();
+    let mut stack_bindings = start.clone();
+    let mut builder = script_builder();
+    let mut recorder = DebugRecorder::disabled();
+    let mut preview = CompileStatementContext {
+        optimize_size: ctx.optimize_size,
+        dying: HashSet::new(),
+        types: &mut types,
+        stack_bindings: &mut stack_bindings,
+        builder: &mut builder,
+        contract_fields: ctx.contract_fields,
+        state_end: ctx.state_end,
+        contract_constants: ctx.contract_constants,
+        structs: ctx.structs,
+        bytecode_size: ctx.bytecode_size,
+        debug_recorder: &mut recorder,
+    };
+    compile_block(&mut preview, statements)?;
+    Ok(stack_bindings)
 }
 
 fn compile_block_statement<'i>(ctx: &mut CompileStatementContext<'_, 'i>, body: &[Statement<'i>]) -> Result<(), CompilerError> {
@@ -741,19 +880,117 @@ fn compile_block_statement<'i>(ctx: &mut CompileStatementContext<'_, 'i>, body: 
 
 fn compile_block<'i>(ctx: &mut CompileStatementContext<'_, 'i>, statements: &[Statement<'i>]) -> Result<(), CompilerError> {
     let mut added_stack_locals = Vec::new();
-    for stmt in statements {
+    let liveness = Liveness::of(statements, !ctx.optimize_size || ctx.debug_recorder.is_active());
+    let mut owned = HashSet::new();
+    for (index, stmt) in statements.iter().enumerate() {
+        ctx.dying = liveness.dying(index, stmt, &owned, ctx.stack_bindings);
         let added = compile_statement(ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?;
+        ctx.dying.clear();
+        owned.extend(added.iter().cloned());
         added_stack_locals.extend(added);
     }
 
     if !added_stack_locals.is_empty() {
-        ctx.stack_bindings.emit_drop_bindings(&added_stack_locals, ctx.builder)?;
+        // KPF: a local an expression moved out is no longer there to drop.
+        let still_bound: Vec<String> = added_stack_locals.iter().filter(|name| ctx.stack_bindings.contains(name)).cloned().collect();
+        ctx.stack_bindings.emit_drop_bindings(&still_bound, ctx.builder, ctx.optimize_size)?;
         for name in &added_stack_locals {
             ctx.types.remove(name);
         }
     }
 
     Ok(())
+}
+
+/// KPF: which bindings of a block each statement reads for the last time.
+/// A binding is owned by the block that defined it (at an entry's top level,
+/// its parameters too): it is dropped when the block ends, so moving it out
+/// earlier leaves every path through the block with the same bindings. Only
+/// owned bindings die, and only in a statement that compiles one expression
+/// at the block's level: a definition, a `require`, an assignment (not to
+/// itself), and the condition of an `if` (not what its branches read).
+struct Liveness {
+    off: bool,
+    /// What each statement and every statement after it read (or assign).
+    read_from: Vec<HashSet<String>>,
+}
+
+impl Liveness {
+    fn of(statements: &[Statement<'_>], off: bool) -> Self {
+        if off {
+            return Self { off, read_from: Vec::new() };
+        }
+        let mut read_from = vec![HashSet::new(); statements.len() + 1];
+        for index in (0..statements.len()).rev() {
+            let mut set = names_read(&statements[index]);
+            set.extend(read_from[index + 1].iter().cloned());
+            read_from[index] = set;
+        }
+        Self { off, read_from }
+    }
+
+    fn dying(&self, index: usize, stmt: &Statement<'_>, owned: &HashSet<String>, bound: &StackBindings) -> HashSet<String> {
+        if self.off {
+            return HashSet::new();
+        }
+        let later = &self.read_from[index + 1];
+        let mut dying: HashSet<String> =
+            owned.iter().filter(|name| bound.contains(name) && !later.contains(*name)).cloned().collect();
+        match stmt {
+            Statement::VariableDefinition { expr: Some(_), .. }
+            | Statement::Require { .. }
+            | Statement::RequireAgeDaa { .. }
+            | Statement::RequireTxDaa { .. }
+            | Statement::RequireTxTime { .. } => {}
+            Statement::Assign { name, .. } => {
+                dying.remove(name);
+            }
+            Statement::If { then_branch, else_branch, .. } => {
+                for branch_stmt in then_branch.iter().chain(else_branch.iter().flatten()) {
+                    for name in names_read(branch_stmt) {
+                        dying.remove(&name);
+                    }
+                }
+            }
+            _ => dying.clear(),
+        }
+        dying
+    }
+}
+
+/// KPF: every name a statement reads or assigns, in any expression of it or
+/// of a statement inside it.
+fn names_read(stmt: &Statement<'_>) -> HashSet<String> {
+    use crate::ast::visit::AstVisitorMut;
+    struct Reads(HashSet<String>);
+    impl<'i> crate::ast::visit::AstVisitorMut<'i> for Reads {
+        fn visit_name(&mut self, name: &mut String, kind: crate::ast::visit::NameKind, _span: span::Span<'i>) {
+            if matches!(kind, crate::ast::visit::NameKind::IdentifierExpr | crate::ast::visit::NameKind::AssignmentTarget) {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    let mut reads = Reads(HashSet::new());
+    reads.visit_statement(&mut stmt.clone());
+    reads.0
+}
+
+/// KPF: whether an expression holds a ternary, which compiles to a branch: a
+/// binding moved in one arm would be bound in the other.
+fn contains_ternary(expr: &Expr<'_>) -> bool {
+    use crate::ast::visit::AstVisitorMut;
+    struct Find(bool);
+    impl<'i> crate::ast::visit::AstVisitorMut<'i> for Find {
+        fn visit_expr(&mut self, expr: &mut Expr<'i>) {
+            if matches!(expr.kind, ExprKind::Ternary { .. }) {
+                self.0 = true;
+            }
+            crate::ast::visit::walk_expr_mut(self, expr);
+        }
+    }
+    let mut find = Find(false);
+    find.visit_expr(&mut expr.clone());
+    find.0
 }
 
 #[cfg(test)]

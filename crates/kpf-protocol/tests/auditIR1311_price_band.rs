@@ -852,23 +852,25 @@ fn ir1311_10_each_market_against_its_own_note() {
 fn ir1311_11_sizes_and_stacks() {
     let w = world();
     let code = |n: &str| tb::code_of(n).unwrap_or_else(|e| panic!("{n}: {e}")).len();
-    let sizes = [("KpfPriceWrite", 1_402), ("KpfPriceCite", 3_422), ("KpfBiAnswerPrice", 1_764), ("KpfBiAnswerPriceHoldingFee", 1_765), ("KpfBiAnswerPriceBehind", 1_764), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfBiAnswerPriceLegsBehind", 1_777)];
+    // (The library compiled for size, docs/SIZE-V23.md: 1,402, 3,422, 1,764, 1,765, 1,764, 1,801 and 1,777 before.)
+    let sizes = [("KpfPriceWrite", 1_144), ("KpfPriceCite", 2_618), ("KpfBiAnswerPrice", 1_453), ("KpfBiAnswerPriceHoldingFee", 1_454), ("KpfBiAnswerPriceBehind", 1_453), ("KpfBiAnswerPriceHoldingFeeBehind", 1_479), ("KpfBiAnswerPriceLegsBehind", 1_461)];
     for (n, want) in sizes {
         assert_eq!(code(n), want, "{n}: its size");
     }
     // The stacks, over a note, a 183 answer and a 249 answer of each verdict; and the transactions' bytes and fees at the
     // relay floor: the note's of the three members (5,875 bytes and 0.01175 KAS before the band), an answer's (8,093 of
-    // 183 bytes and 8,159 of 249 before).
+    // 183 bytes and 8,159 of 249 before; 6,561, 8,204 and 8,269 before the library was compiled for size,
+    // docs/SIZE-V23.md).
     let (sg, note) = w.write(&w.table, &w.att(&w.table, &w.market, &[(0, APART[0]), (1, APART[1]), (2, APART[2])], T), None, 2_100).expect("the note");
     println!("the note's transaction: {} bytes, a fee of {} sompi", sg.mass.size, sg.fee);
-    assert_eq!(sg.mass.size, 6_561, "the note's transaction");
+    assert_eq!(sg.mass.size, 6_303, "the note's transaction");
     let c = w.cite(&sg, note);
     for (k, close) in [close_183 as fn(&W, i64, u32) -> Disputed, close_249].into_iter().enumerate() {
         let d = close(&w, T, 2_110 + 50 * k as u32);
         let (b, r) = d.answer(&w, &c, None, 2_120 + 50 * k as u32).expect("RIGHT");
         let sa = ok("an answer", &b, &w.keys);
         println!("an answer of the {} form: {} bytes, a fee of {} sompi", if k == 0 { 183 } else { 249 }, sa.mass.size, sa.fee);
-        assert!(r && sa.mass.size == [8_204, 8_269][k], "the answer's transaction: {}", sa.mass.size);
+        assert!(r && sa.mass.size == [7_063, 7_128][k], "the answer's transaction: {}", sa.mass.size);
         assert!(d.taken(&w, &c, true, 2_130 + 50 * k as u32));
         let d = close(&w, T * 10_020 / 10_000, 2_140 + 50 * k as u32);
         assert!(d.taken(&w, &c, false, 2_150 + 50 * k as u32));
@@ -876,8 +878,9 @@ fn ir1311_11_sizes_and_stacks() {
     let most = w.most.borrow().clone();
     println!("the deepest stacks: {most:?}");
     // (The paper's trial: the writer 48 with the loop that finds the band, the citation 51, the answers 114; the shorter
-    // loop of the build asks the writer no deeper.)
-    for (n, want) in [("KpfPriceWrite", 48), ("KpfPriceCite", 51), ("KpfBiAnswerPrice", 114), ("KpfBiAnswerPriceBehind", 114)] {
+    // loop of the build asks the writer no deeper; 48, 51, 114 and 114 before the library was compiled for size,
+    // docs/SIZE-V23.md.)
+    for (n, want) in [("KpfPriceWrite", 19), ("KpfPriceCite", 32), ("KpfBiAnswerPrice", 36), ("KpfBiAnswerPriceBehind", 36)] {
         let d = *most.get(n).unwrap_or_else(|| panic!("{n} ran"));
         assert_eq!(d, want, "{n}: its deepest stack");
         assert!(d < 230, "{n}: within the budget");

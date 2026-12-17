@@ -79,7 +79,7 @@ fn thin(name: &str) -> SilAbiArtifact {
     compile(&format!("{name}.sil"), &[ArtifactValue::Int(1)])
 }
 fn tslot_under(lib: Hash, h: [u8; 32]) -> SilAbiArtifact {
-    compile("KpfObject.sil", &[ArtifactValue::Bytes(lib.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
+    compile_lib("KpfObject.sil", &[ArtifactValue::Bytes(lib.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
 }
 fn tslot(h: [u8; 32]) -> SilAbiArtifact {
     tslot_under(LIB, h)

@@ -1,31 +1,31 @@
 {
-  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions { optimize_size: true }; 0.1.0",
   "contracts": {
     "KpfBiAnswerCloseOptionLegs": {
       "artifact": "KpfBiAnswerCloseOptionLegs.json",
-      "artifact_sha256": "5f04a28a17de1692b9f794007e0f0da636ed8e82bc3e26a9ba94ce42cec1b98f",
-      "script_len": 2678,
+      "artifact_sha256": "fd80c01826b8450f5e34790d8082471266cd44a6cccfcc5eeaa85da17d8b5f97",
+      "script_len": 2095,
       "source": "contracts/KpfBiAnswerCloseOptionLegs.sil",
-      "source_sha256": "0e0af1aeb9184ae6c78ecfd5ce12c3ea596057f3f53ace6a8f9d82f0b30deffd"
+      "source_sha256": "d2e778a2290bd591e5604fba86cbb25574100ed702c5f6244b7095db33016a4d"
     },
     "KpfBiAnswerWithdrawOptionLegs": {
       "artifact": "KpfBiAnswerWithdrawOptionLegs.json",
-      "artifact_sha256": "4814c6683551569e9f4a8e9b08fab7476a3bd2a45a32567186849fa8a7d0836e",
-      "script_len": 4171,
+      "artifact_sha256": "82fb286ee8b893f3d118a6c37d12fa5fc7bd00285a42d4417d696093b67c7b10",
+      "script_len": 2779,
       "source": "contracts/KpfBiAnswerWithdrawOption.sil",
-      "source_sha256": "7083791d02492d25c55205e26ffbecb2c0aeb0e5c4a755f89b3ea688c97e06b0"
+      "source_sha256": "78765300b6816a6d1146e208fb0fbb018368bd0cf5d2e8e2fdf6f7eba2c1c988"
     },
     "KpfBiMergeOption": {
       "artifact": "KpfBiMergeOption.json",
-      "artifact_sha256": "26c78a6ad35c57da518c4fbda6a0121bd21a7ca442e9ecad52c712512484be75",
-      "script_len": 5819,
+      "artifact_sha256": "caad8154d0543f28a059cedffa008bc0d58c6b33fdee881500583f42e5ca490c",
+      "script_len": 3990,
       "source": "contracts/KpfBiMergeOption.sil",
-      "source_sha256": "e4acec446124fdb128a4582875613db4f8c41297cc7e6d9269a162120c434a25"
+      "source_sha256": "13b4484904ae094c28257020496db31d004f80efe707e125d2f729998190ba09"
     },
     "KpfBiRiskOptionLegs": {
       "artifact": "KpfBiRiskOptionLegs.json",
-      "artifact_sha256": "148297e1143e41663f0a012743b48ae137352ed0713c13c69f30aefd423f824c",
-      "script_len": 72239,
+      "artifact_sha256": "3fd259a147058750b30c689ead2e93cd8bfe5a296c98540b6b6e72bd411b7e52",
+      "script_len": 62295,
       "source": "contracts/KpfBiRiskOptionLegs.sil",
       "source_sha256": "0923aae5c23790462d7d845c090dea7f68e624b08a9d136826dfbb6cb497cead"
     }

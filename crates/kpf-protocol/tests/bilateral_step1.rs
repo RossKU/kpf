@@ -1535,7 +1535,7 @@ fn bilateral_library() {
     // docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": each side's birth of its order's seed and landing in place of the
     // prices promised, the seed the order's twelfth number: `KpfOrderPlace` 1,018, `KpfOrderMatch` 3,022,
     // `KpfOrderCancel` 1,647.)
-    assert_eq!(sizes, [1_018, 3_022, 1_647, 549, 420], "the compiled sizes");
+    assert_eq!(sizes, [795, 2_485, 1_213, 452, 329], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
@@ -1634,7 +1634,7 @@ fn bilateral_sizes() {
     // landings read and carried into what rests, the price held to the resting order's limit). Build BIRTH: a match
     // 4,614, the script 56 bytes less; then a placement 2,111, the order's seed, and a match 4,681, two orders of twelve
     // numbers, each side's birth of its order's seed and landing chained into what rests.)
-    assert_eq!(sizes, [2_111, 4_681, 1_580, 1_593]);
+    assert_eq!(sizes, [1_862, 4_092, 1_457, 1_476]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

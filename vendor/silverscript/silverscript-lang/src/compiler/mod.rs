@@ -16,6 +16,9 @@ mod array_append;
 mod builtin_types;
 mod compile;
 mod covenant_declarations;
+mod fold_constants;
+#[cfg(test)]
+mod size_tests;
 mod debug_recording;
 mod r#for;
 mod infer_array;
@@ -87,6 +90,11 @@ pub fn generated_covenant_delegate_entrypoint_name() -> String {
 pub struct CompileOptions {
     pub allow_entrypoint_return: bool,
     pub record_debug_infos: bool,
+    /// KPF: emit shorter bytecode of the same effect (`compile::peephole`,
+    /// the join of an IF's two layouts, reorderings by ROLL, and locals dropped
+    /// in one sweep). Off by default, so that code compiled before it, as the
+    /// committee's scripts, keeps its bytes.
+    pub optimize_size: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

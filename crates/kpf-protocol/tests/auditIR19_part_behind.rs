@@ -58,16 +58,16 @@ const BUDGET: usize = 230;
 /// 4,322 to 4,512 bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale
 /// said and the cut held), 123 items as before. The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further),
 /// 121 items as before.
-const STATE_LEN: usize = 4_559;
-const ANSWER_LEN: usize = 4_535;
-const APPLY_LEN: usize = 6_678;
-const SETTLE_LEN: usize = 2_747;
-const STATE_STACK: usize = 123;
-const ANSWER_STACK: usize = 121;
-const APPLY_STACK: usize = 193;
-const SETTLE_STACK: usize = 155;
+const STATE_LEN: usize = 3_137;
+const ANSWER_LEN: usize = 2_810;
+const APPLY_LEN: usize = 4_324;
+const SETTLE_LEN: usize = 1_875;
+const STATE_STACK: usize = 54;
+const ANSWER_STACK: usize = 61;
+const APPLY_STACK: usize = 61;
+const SETTLE_STACK: usize = 36;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).
-const RW_STACK: usize = 50;
+const RW_STACK: usize = 20;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -948,7 +948,7 @@ fn ir19_checked_the_companion_and_the_apply_never_disagree_with_a_cut() {
 /// review IR19-2). The deepest stacks are pinned, within the budget of 230.
 #[test]
 fn ir19_checked_stacks_on_every_path_of_a_part() {
-    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawBilateral", 2_024)] {
+    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawBilateral", 1_642)] {
         assert_eq!(tb::code_of(name).expect("pinned").len(), len, "{name}'s size as pinned");
     }
     let w = world();

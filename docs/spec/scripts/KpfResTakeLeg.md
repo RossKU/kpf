@@ -15,8 +15,9 @@ by a match.)
 
 **What is held (the take of a match).** The reserve's state, no second key, a dispute period of nothing, **not
 called**; the position's side `s` names this reserve and its key is the reserve's owner, its margin nothing; the
-reserve's id rebuilt from its seed, the leg's committee, the terms and the position's max delay and bond rate; input
-`jo` under the id holds the order of tag 32 of these terms, owner the reserve's owner, `sid` this reserve, of side
+reserve's id rebuilt from its seed, the leg's committee, the terms and the position's max delay and bond rate; the input
+`jo` of the id (`OpCovInputIdx`: an input of that id by the engine's own reading, not the reserve; docs/SIZE-V23.md,
+decision 142) holds the order of tag 32 of these terms, owner the reserve's owner, `sid` this reserve, of side
 `s`'s way (the direction's last digit; with or without the mark; above 20 where the other side is behind), the units
 within its units left and min fill and the price within its limit and the market's; the position's output is the object
 of `moving` with that leg. Then the row of the leg's market (`r`, empty or of the same head) and **the gate over every
@@ -61,7 +62,8 @@ goes to whoever takes it first, not to the owner's friend; but the coins still l
 spite, or with no other taker watching, still gives its free coins away through such a leg
 (`docs/DESIGN-RESERVE-SOUND.md`, 7.1, P4; `docs/RESEARCH-RESERVE-EXPOSURE.md`, 11).
 
-**Sizes and stack.** `KpfResTakeLeg` 3,771 bytes since one book a market (the fee twin merged in), 166 of 244 at its
+**Sizes and stack.** `KpfResTakeLeg` 2,780 bytes since the library compiled for size and the order found by
+`OpCovInputIdx` (docs/SIZE-V23.md); 3,771 bytes since one book a market (the fee twin merged in), 166 of 244 at its
 deepest in `auditOB_one_book.rs`; before it 3,612 bytes (3,603 before the corrections of review IR9, 3,499 before the
 exposure rule, 3,365 before rebuild D, 2,425 before the gate over every row), 167 of 244 at its deepest in `exposure.rs`
 (166 before); `KpfResTakeLegFee` 3,765 (3,756, 3,656, 3,517, 2,573), 174 (170). The
@@ -90,7 +92,8 @@ too. A fee the reserve is paid is not counted.
 
 **The entry `take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo, of, n, x, fee, from)`.**
 Anyone, and nobody signs. `who` names the reserve. `s` is the side it backs and `r` its row. `moving` is the position
-written. `jo` is the input of the side's order and `of` its twelve numbers after its reserve. Units n are taken at the
+written. `jo` places the side's order among the inputs of the reserve's id and `of` is its twelve numbers after its
+reserve. Units n are taken at the
 price x, with the fee a unit a day and its clock the match writes: a fee of nothing writes a leg of no fee, and its clock
 is not read.
 

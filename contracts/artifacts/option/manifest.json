@@ -1,54 +1,54 @@
 {
-  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions { optimize_size: true }; 0.1.0",
   "contracts": {
     "KpfBiAnswerCloseOption": {
       "artifact": "KpfBiAnswerCloseOption.json",
-      "artifact_sha256": "9a490ec5cf49b5c7f7edfe282a600f0f357e9d5c70e3f2aaad9feecb6552b722",
-      "script_len": 2716,
+      "artifact_sha256": "0e21967c07450695cfeaf8ee41a48b443dc8f00b69e7a1340feb2d079829212a",
+      "script_len": 2106,
       "source": "contracts/KpfBiAnswerCloseOption.sil",
-      "source_sha256": "a791fcdeafb0018492f4ddccece92a9fffe7f09b7b72f88832e0fc0d88f85dc7"
+      "source_sha256": "b72c69b626e81a327b5648681e525b43645e27470be1f42329f620a0af871537"
     },
     "KpfBiAnswerPriceOption": {
       "artifact": "KpfBiAnswerPriceOption.json",
-      "artifact_sha256": "05e97e51d69e95154305bbd0524aa5a6a3a35203850a98c5986a29c4ca244ff6",
-      "script_len": 2315,
+      "artifact_sha256": "af2721d133498bbdf653d8072d88e8f99237687fa077e439669378d4639ff0c1",
+      "script_len": 1938,
       "source": "contracts/KpfBiAnswerPriceOption.sil",
-      "source_sha256": "03e99557a834d80b0da10172b1b36de502157b6caa7a62c7d4742d148743cfc8"
+      "source_sha256": "03b9ea229161deee0153dc93a094e47c9eb0307c3fc567e8b5b721b4604e09ab"
     },
     "KpfBiAnswerRowOption": {
       "artifact": "KpfBiAnswerRowOption.json",
-      "artifact_sha256": "06f6681ffb19aa90d69157d9bee156c0c67c7f6b4424d1f259edbdc8318a58e8",
-      "script_len": 3477,
+      "artifact_sha256": "fd38671b40d6b8a4e878163f860807b6e18f05ca0c8d82d9ca5be00218f9bcde",
+      "script_len": 1978,
       "source": "contracts/KpfBiAnswerRowOption.sil",
-      "source_sha256": "5ce1d51d2333f901de860bfd16565d5ea2649f79dd8baf666a5208cf8548783a"
+      "source_sha256": "9680f314153f6ade77b11f9cf0423919b1cf66fdacbf526c2ae6d694a4dd58ef"
     },
     "KpfBiAnswerWithdrawOption": {
       "artifact": "KpfBiAnswerWithdrawOption.json",
-      "artifact_sha256": "587ac18919404aa65acd0322878257b22056dd2bb1202386858184ec527fcedb",
-      "script_len": 4171,
+      "artifact_sha256": "889529649b837d4d7115978ef49bfa235feda3fc8f4b371d82b4d6de3914a0c1",
+      "script_len": 2779,
       "source": "contracts/KpfBiAnswerWithdrawOption.sil",
-      "source_sha256": "7083791d02492d25c55205e26ffbecb2c0aeb0e5c4a755f89b3ea688c97e06b0"
+      "source_sha256": "78765300b6816a6d1146e208fb0fbb018368bd0cf5d2e8e2fdf6f7eba2c1c988"
     },
     "KpfBiRiskOption": {
       "artifact": "KpfBiRiskOption.json",
-      "artifact_sha256": "28663dea57637d39106cab4d3ef051a63b9ff1b7a0b3939994f59340d84e15d3",
-      "script_len": 21792,
+      "artifact_sha256": "3805456139e82313b185771749f4776195ba751467018b5619d016bc91c1551a",
+      "script_len": 17110,
       "source": "contracts/KpfBiRiskOption.sil",
       "source_sha256": "bf625ea346e25d28c6c118ba9f48dfb973b1f7a26a9de06615f43a91309e8a0b"
     },
     "KpfBiStateOption": {
       "artifact": "KpfBiStateOption.json",
-      "artifact_sha256": "940f360e5a7df68ab1646efcc192fbc75f362cb8040d2cac13b2004807ac51e7",
-      "script_len": 4190,
+      "artifact_sha256": "f395d427e790860d8f6ed550db0be5d57337eb5079c2fac164e1a40e13c3a133",
+      "script_len": 2781,
       "source": "contracts/KpfBiStateOption.sil",
-      "source_sha256": "f2734b295278b1ed5b5808d37c80c7773f5387a764ab00db09b3a245a264c972"
+      "source_sha256": "605a5f8ff8476acf32dbbfc9315f2ed53cab2aada9d9cb0d19a7551ca4c87ef8"
     },
     "KpfOrderMatchOption": {
       "artifact": "KpfOrderMatchOption.json",
-      "artifact_sha256": "54102d708cfe2ac5dffc2728137b95c2210bf63a5d01222dad36fbe3bc9216ad",
-      "script_len": 3620,
+      "artifact_sha256": "919d45d6499322118d2981a95be91bd5ade6dc83a7ea663fef1ea067fc6be6f6",
+      "script_len": 2847,
       "source": "contracts/KpfOrderMatchOption.sil",
-      "source_sha256": "cba322226b1744d181c4563955c776d745077440bf6f46346cf8de20ecef73f6"
+      "source_sha256": "f36aa46041b878c574013066e081ec10a04cf8096e03788ead29731ac325ff71"
     }
   },
   "format": "kpf-artifacts/option-1",

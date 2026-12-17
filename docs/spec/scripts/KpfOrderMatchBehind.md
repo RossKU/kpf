@@ -18,7 +18,10 @@ one; the two orders under one id and `2 + nb` inputs of it (`nb` the sides behin
 the units, the price, the leg's bound and the periods as `KpfOrderMatch`; a side in the position brings its share of
 margin, at least the counter margin the other asked (coins), a side behind no margin and one least; the margin caps.
 **For each side behind**, an input of this library pays to `TAKE_SPK` (the take's address, a constant of the match)
-and names a reserve of the orders' id; with two, two inputs naming two reserves. The match holds the take's address and
+and names a reserve of the orders' id; with two, two inputs naming two reserves. The match finds each take as the
+input `ta` (or `tb`) of the library's id (`OpCovInputIdx`), so the take is an input of this library by the engine's own
+reading, and holds neither its range nor its id; the reserve it names is held to the orders' id, which the engine
+reads only of an input that is there (docs/SIZE-V23.md, decision 142). The match holds the take's address and
 the take holds the order: no cycle (RE-1). The take holds the exposure rule (`KpfResTakeLeg.md`): the match's lock time
 is at least each order behind a reserve's landing and 600 DAA and each reserve's landing and 20; the order of a side in
 the position waits for nothing. **The copies' quiet** (review IR10-1): the match holds its own copy and each take's to
@@ -44,7 +47,8 @@ it is a cancel, all the order holds paid to the owner at its index; with none, a
 sender keeping one min fill's share of the tip. Whoever spends every copy of what a take runs, or the reserve, to hold
 the takes back holds this end back too, and once it stops every take may land 20 DAA before the end may.
 
-**Sizes and stack.** `KpfOrderMatchBehind` 4,594 bytes and 119 of 244 since build BIRTH (the orders of twelve numbers and
+**Sizes and stack.** `KpfOrderMatchBehind` 3,720 bytes since the library compiled for size and the take found by
+`OpCovInputIdx` (docs/SIZE-V23.md); 4,594 bytes and 119 of 244 since build BIRTH (the orders of twelve numbers and
 each side's birth in place of the sentinels: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"); 4,530 since the corrections of review IR20; 4,394 bytes since the fee's bound of 500 bp (4,371 at 50 bp; 4,173 before, its fee twin 4,312;
 4,145 since review IR10, 3,178 before), 115 of 244 (it first compiled at 4,244 bytes and ran at 242: reading each order's
 numbers once took it down; the ranges' block one book added took it from 129); the firm end 47. Their source is unchanged by

@@ -84,6 +84,17 @@ impl ScriptBuilderStackBindingExt for ScriptBuilder {
     }
 }
 
+/// KPF: `count` items dropped from the top, two at a time.
+fn emit_drops(builder: &mut ScriptBuilder, count: usize) -> Result<(), CompilerError> {
+    for _ in 0..count / 2 {
+        builder.add_op(Op2Drop)?;
+    }
+    if count % 2 == 1 {
+        builder.add_op(OpDrop)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StackBindings {
     // Logical equivalent of the runtime stack, stored top-to-bottom so index
@@ -178,21 +189,59 @@ impl StackBindings {
     /// The removal order is current top-to-bottom among the bindings being
     /// removed, which minimizes the total `ROLL` depth for this direct
     /// `ROLL+DROP` strategy.
-    pub(crate) fn emit_drop_bindings(&mut self, names: &[String], builder: &mut ScriptBuilder) -> Result<(), CompilerError> {
+    pub(crate) fn emit_drop_bindings(
+        &mut self,
+        names: &[String],
+        builder: &mut ScriptBuilder,
+        optimize_size: bool,
+    ) -> Result<(), CompilerError> {
         if names.is_empty() {
             return Ok(());
         }
 
         let names_to_remove = names.iter().cloned().collect::<HashSet<_>>();
+        let mut one_by_one = ScriptBuilder::new();
+        let mut model = self.clone();
         for name in self.binding_order() {
             if !names_to_remove.contains(&name) {
                 continue;
             }
 
-            let depth = self.depth(&name).expect("binding should exist before dropping");
-            builder.drop_from_depth(depth)?;
+            let depth = model.depth(&name).expect("binding should exist before dropping");
+            one_by_one.drop_from_depth(depth)?;
 
-            self.remove_binding(&name);
+            model.remove_binding(&name);
+        }
+
+        // KPF: or in one sweep down to the deepest binding dropped: each
+        // binding kept above it parked on the altstack (a move, which costs no
+        // script units), the dropped ones two at a time, the kept ones back.
+        // `x` over ten locals is TOALTSTACK, five 2DROP, FROMALTSTACK: seven
+        // bytes, not ten NIP.
+        let deepest = self.stack.iter().rposition(|name| names_to_remove.contains(name)).expect("names are bound");
+        let mut sweep = ScriptBuilder::new();
+        let mut parked = 0;
+        let mut pending = 0;
+        for name in self.stack.iter().take(deepest + 1) {
+            if names_to_remove.contains(name) {
+                pending += 1;
+                continue;
+            }
+            emit_drops(&mut sweep, pending)?;
+            pending = 0;
+            sweep.add_op(OpToAltStack)?;
+            parked += 1;
+        }
+        emit_drops(&mut sweep, pending)?;
+        for _ in 0..parked {
+            sweep.add_op(OpFromAltStack)?;
+        }
+
+        let one_by_one = one_by_one.drain();
+        let sweep = sweep.drain();
+        builder.add_ops(if optimize_size && sweep.len() < one_by_one.len() { &sweep } else { &one_by_one })?;
+        for name in names {
+            self.remove_binding(name);
         }
 
         Ok(())
@@ -233,6 +282,21 @@ impl StackBindings {
         Ok(())
     }
 
+    /// KPF: a copy of the item at `depth` (bindings and transients counted) on top.
+    pub(crate) fn emit_pick_depth_to_top(&self, depth: i64, builder: &mut ScriptBuilder) -> Result<(), CompilerError> {
+        builder.pick_from_depth(depth)
+    }
+
+    /// KPF: the item at `depth` moved to the top.
+    pub(crate) fn emit_roll_depth_to_top(&self, depth: i64, builder: &mut ScriptBuilder) -> Result<(), CompilerError> {
+        builder.roll_from_depth(depth)
+    }
+
+    /// KPF: the binding `name` no longer on the stack (an expression moved it).
+    pub(crate) fn forget(&mut self, name: &str) {
+        self.remove_binding(name);
+    }
+
     /// Emits a copy of the named binding onto the runtime stack top.
     ///
     /// `stack_depth` accounts for transient values already pushed above the
@@ -256,39 +320,70 @@ impl StackBindings {
     /// `target_bindings`.
     ///
     /// This first tries the bounded local-op fast path, then falls back to the
-    /// suffix-rebuild strategy using altstack.
-    pub(crate) fn emit_stack_reordering(&self, target_bindings: &Self, builder: &mut ScriptBuilder) -> Result<(), CompilerError> {
+    /// cheaper of two suffix-rebuild strategies (KPF): through the altstack, or
+    /// by ROLL alone.
+    pub(crate) fn emit_stack_reordering(
+        &self,
+        target_bindings: &Self,
+        builder: &mut ScriptBuilder,
+        optimize_size: bool,
+    ) -> Result<(), CompilerError> {
+        builder.add_ops(&self.stack_reordering_opcodes(target_bindings, optimize_size)?)?;
+        Ok(())
+    }
+
+    /// KPF: the bytes `emit_stack_reordering` emits for `target_bindings`
+    /// where it optimizes for size.
+    pub(crate) fn stack_reordering_cost(&self, target_bindings: &Self) -> Result<usize, CompilerError> {
+        Ok(self.stack_reordering_opcodes(target_bindings, true)?.len())
+    }
+
+    fn stack_reordering_opcodes(&self, target_bindings: &Self, optimize_size: bool) -> Result<Vec<u8>, CompilerError> {
         if self == target_bindings {
-            return Ok(());
+            return Ok(Vec::new());
         }
 
         let permutation = Permutation::from_orders(self, target_bindings);
 
         if let Some(opcodes) = permutation.local_stack_reordering_opcodes() {
-            builder.add_ops(&opcodes)?;
-            return Ok(());
+            return Ok(opcodes);
         }
 
         let keep_start = permutation.longest_keepable_suffix_start();
         let move_prefix = &target_bindings.stack[..keep_start];
-        let mut remaining_stack = self.stack.clone();
 
+        // Through the altstack: each binding of the prefix in target order is
+        // rolled up and parked, then all come back, the first on top.
+        let mut through_alt = ScriptBuilder::new();
+        let mut remaining_stack = self.stack.clone();
         for name in move_prefix {
             let index = remaining_stack.get_index_of(name).expect("binding existence was asserted above");
-            let depth = index as i64;
-
-            builder.roll_from_depth(depth)?;
-            builder.add_op(OpToAltStack)?;
-
+            through_alt.roll_from_depth(index as i64)?;
+            through_alt.add_op(OpToAltStack)?;
             remaining_stack.shift_remove_index(index);
         }
-
         debug_assert!(remaining_stack.iter().eq(target_bindings.stack[move_prefix.len()..].iter()));
-
         for _ in 0..move_prefix.len() {
-            builder.add_op(OpFromAltStack)?;
+            through_alt.add_op(OpFromAltStack)?;
         }
-        Ok(())
+
+        // KPF: by ROLL alone: the prefix rolled to the top in reverse target
+        // order, so its first binding is rolled last and ends on top. The
+        // bindings left below keep their relative order, which is the target's
+        // suffix because that suffix is keepable.
+        let mut by_roll = ScriptBuilder::new();
+        let mut stack: Vec<&String> = self.stack.iter().collect();
+        for name in move_prefix.iter().rev() {
+            let index = stack.iter().position(|bound| *bound == name).expect("binding existence was asserted above");
+            by_roll.roll_from_depth(index as i64)?;
+            let moved = stack.remove(index);
+            stack.insert(0, moved);
+        }
+        debug_assert!(stack.iter().copied().eq(target_bindings.stack.iter()));
+
+        let through_alt = through_alt.drain();
+        let by_roll = by_roll.drain();
+        Ok(if optimize_size && by_roll.len() < through_alt.len() { by_roll } else { through_alt })
     }
 }
 
@@ -508,7 +603,7 @@ mod tests {
         let mut stack_bindings = bindings(&[("a", 0), ("b", 1), ("c", 2)]);
         let mut builder = ScriptBuilder::new();
 
-        stack_bindings.emit_drop_bindings(&names(&["a", "c"]), &mut builder).expect("drop selected bindings");
+        stack_bindings.emit_drop_bindings(&names(&["a", "c"]), &mut builder, false).expect("drop selected bindings");
 
         assert_eq!(builder.drain(), vec![OpDrop, OpNip]);
         assert_eq!(stack_bindings.binding_order(), names(&["b"]));
@@ -520,7 +615,7 @@ mod tests {
         let target_bindings = bindings(&[("b", 0), ("a", 1)]);
         let mut builder = ScriptBuilder::new();
 
-        stack_bindings.emit_stack_reordering(&target_bindings, &mut builder).expect("reorder with swap");
+        stack_bindings.emit_stack_reordering(&target_bindings, &mut builder, false).expect("reorder with swap");
 
         assert_eq!(builder.drain(), vec![OpSwap]);
     }
@@ -535,11 +630,24 @@ mod tests {
 
         let mut builder = ScriptBuilder::new();
 
-        current_bindings.emit_stack_reordering(&target_bindings, &mut builder).expect("reorder with suffix rebuild");
+        current_bindings.emit_stack_reordering(&target_bindings, &mut builder, false).expect("reorder with suffix rebuild");
 
         let script = builder.drain();
         assert!(script.contains(&OpToAltStack));
         assert!(script.contains(&OpFromAltStack));
+
+        // KPF: optimized for size, rolling d, c, b and a up again (eight bytes)
+        // is shorter than parking them (nine), and gives the same stack.
+        let mut by_roll = ScriptBuilder::new();
+        current_bindings.emit_stack_reordering(&target_bindings, &mut by_roll, true).expect("reorder by roll");
+        let by_roll = by_roll.drain();
+        assert_eq!(by_roll, vec![Op4, OpRoll, Op3, OpRoll, Op3, OpRoll, Op3, OpRoll]);
+        let mut rolled = ScriptBuilder::new();
+        for value in [5, 4, 3, 2, 1] {
+            rolled.add_i64(value).expect("push test value");
+        }
+        rolled.add_ops(&by_roll).expect("append reordering ops");
+        assert_eq!(execute_script_and_decode_stack(rolled.drain()), vec![4, 5, 3, 2, 1]);
 
         let mut script_builder = ScriptBuilder::new();
         for value in [5, 4, 3, 2, 1] {
@@ -702,7 +810,7 @@ mod tests {
             }
 
             let mut builder = ScriptBuilder::new();
-            current_bindings.emit_stack_reordering(&target_bindings, &mut builder).expect("emit stack reordering");
+            current_bindings.emit_stack_reordering(&target_bindings, &mut builder, false).expect("emit stack reordering");
 
             assert_eq!(
                 builder.drain(),
@@ -718,7 +826,7 @@ mod tests {
         let target_bindings = bindings(&[("a", 0), ("b", 1), ("c", 2), ("d", 3), ("e", 4)]);
 
         let mut reorder_builder = ScriptBuilder::new();
-        stack_bindings.emit_stack_reordering(&target_bindings, &mut reorder_builder).expect("emit stack reordering");
+        stack_bindings.emit_stack_reordering(&target_bindings, &mut reorder_builder, false).expect("emit stack reordering");
 
         let mut script = ScriptBuilder::new();
         for value in [5, 4, 3, 2, 1] {
@@ -727,6 +835,69 @@ mod tests {
         script.add_ops(&reorder_builder.drain()).expect("append reordering ops");
 
         assert_eq!(execute_script_and_decode_stack(script.drain()), vec![4, 5, 3, 2, 1]);
+    }
+
+    /// KPF: every reordering emitted, by ROLL or through the altstack, is
+    /// checked against the engine for all permutations of six bindings, and
+    /// optimized for size it is never longer than without.
+    #[test]
+    fn cheaper_reordering_matches_engine_for_all_permutations() {
+        fn permutations(items: Vec<i64>) -> Vec<Vec<i64>> {
+            if items.len() <= 1 {
+                return vec![items];
+            }
+            let mut out = Vec::new();
+            for i in 0..items.len() {
+                let mut rest = items.clone();
+                let first = rest.remove(i);
+                for mut tail in permutations(rest) {
+                    tail.insert(0, first);
+                    out.push(tail);
+                }
+            }
+            out
+        }
+        let values: Vec<i64> = (1..=6).collect();
+        let current = StackBindings::from_order(values.iter().map(|v| format!("v{v}")).collect());
+        for target_values in permutations(values.clone()) {
+            let target = StackBindings::from_order(target_values.iter().map(|v| format!("v{v}")).collect());
+            let mut lengths = Vec::new();
+            for optimize_size in [false, true] {
+                let mut builder = ScriptBuilder::new();
+                current.emit_stack_reordering(&target, &mut builder, optimize_size).expect("emit reordering");
+                let ops = builder.drain();
+                lengths.push(ops.len());
+                let mut script = ScriptBuilder::new();
+                for value in values.iter().rev() {
+                    script.add_i64(*value).unwrap();
+                }
+                script.add_ops(&ops).unwrap();
+                let mut result = execute_script_and_decode_stack(script.drain());
+                result.reverse();
+                assert_eq!(result, target_values, "ops {ops:02x?}");
+            }
+            assert_eq!(current.stack_reordering_cost(&target).unwrap(), lengths[1]);
+            assert!(lengths[1] <= lengths[0]);
+        }
+    }
+
+    #[test]
+    fn dropping_many_locals_under_a_kept_binding_sweeps_through_the_altstack() {
+        let order = ["x", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "y"];
+        let mut stack_bindings = StackBindings::from_order(names(&order));
+        let mut builder = ScriptBuilder::new();
+        let locals = names(&order[1..11]);
+        stack_bindings.emit_drop_bindings(&locals, &mut builder, true).expect("drop locals");
+        let ops = builder.drain();
+        assert_eq!(ops, vec![OpToAltStack, Op2Drop, Op2Drop, Op2Drop, Op2Drop, Op2Drop, OpFromAltStack]);
+        assert_eq!(stack_bindings.binding_order(), names(&["x", "y"]));
+
+        let mut script = ScriptBuilder::new();
+        for value in (1..=12).rev() {
+            script.add_i64(value).unwrap();
+        }
+        script.add_ops(&ops).unwrap();
+        assert_eq!(execute_script_and_decode_stack(script.drain()), vec![12, 1]);
     }
 
     #[test]
