@@ -489,14 +489,14 @@ pub(crate) struct DayNotesFound {
 /// the day table of `d` found at the node by the epoch tables known (`day_table_found`). A roll writes its day tables
 /// after the committee and its epoch tables, so a day table standing at the first output of a transaction was written
 /// again there by an attest, which wrote a note beside it; each attest spent the table as the one before it wrote it.
-/// The writings are read back along those spends, the newest from the chain block of the DAA score the node lists it
-/// with (`posts::body_at`), each earlier one from the reader's log (`posts::body`: what is older than the log is not
-/// read), `DAY_NOTES_BACK` at the most; each note's fields rebuilt from its attest and held to its script
+/// The writings are read back along those spends, the newest by the DAA score the node lists it with, each earlier one
+/// by the landing the input that spent it shows (`posts::tx_at`; what the node no longer keeps is not read),
+/// `DAY_NOTES_BACK` at the most; each note's fields rebuilt from its attest and held to its script
 /// (`committee_build::day_note_written`), those of `market` kept, and each found where it stands now at its address
 /// under the committee's id (`day_note_standing`: every answer that reads a note writes it again). A note's writing
 /// that waits at the node writes none yet. Nothing is written or spent here.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &crate::posts::ChainLog, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network) -> R<DayNotesFound> {
+pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network) -> R<DayNotesFound> {
     let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said), whole: false });
     if !tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
         return none(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE, or --committee FILE followed on chain): a day table is found by the members and the roller of a table", &to_hex(committee)[..16]));
@@ -507,20 +507,22 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &
     if table.op.index != 0 {
         return none(format!("the day table of DAA {d} stands where its roll wrote it: no note of its day is written yet (the members' posts of the day reach no quorum yet, or nobody wrote it)"));
     }
-    let mut c = crate::posts::Bodies::default();
-    let map = log.map();
     let mut at = table.op;
+    let mut landing = Some(table.daa);
     let mut notes: Vec<DayNote> = vec![];
     let mut said = None;
     let mut whole = false;
     for k in 0..DAY_NOTES_BACK {
         let id = at.transaction_id.to_string();
-        let got = if k == 0 { crate::posts::body_at(n, log, &id, Some(table.daa), &mut c)? } else { crate::posts::body(n, &map, &id, &mut c)? };
-        let Some((tx, _)) = got else {
+        let got = match landing {
+            Some(at) => crate::posts::tx_at(n, &id, at)?,
+            None => None,
+        };
+        let Some((tx, _, landed)) = got else {
             said = Some(if k == 0 {
                 format!("the newest writing {} of a note of DAA {d} is not read at the chain block of its DAA score {}", &id[..16], table.daa)
             } else {
-                format!("the writing {} of a note of DAA {d}, an earlier one on the same day table, is older than this reader's log of the chain and not read: a note it wrote is not found here", &id[..16])
+                format!("the writing {} of a note of DAA {d}, an earlier one on the same day table, is not given by the node at its landing (older than it keeps): a note it wrote is not found here", &id[..16])
             });
             break;
         };
@@ -537,6 +539,7 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, log: &
             break;
         }
         at = wr.spent;
+        landing = tx.inputs.iter().position(|i| i.previous_outpoint == wr.spent).and_then(|j| landed.get(j).copied().flatten());
         if k + 1 == DAY_NOTES_BACK {
             said = Some(format!("the day table of DAA {d} was written again by more than {DAY_NOTES_BACK} notes: the earlier ones are not read"));
         }

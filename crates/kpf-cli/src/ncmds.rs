@@ -39,7 +39,7 @@ fn num(v: Option<&Value>) -> Option<u64> {
 pub(crate) fn witness_of(n: &mut Node<WsTransport>, txid: &str, from: &str) -> R<(Transaction, cite::Witness, Hash)> {
     let h32 = |s: &str| hex32(s).map(Hash::from_bytes).map_err(e);
     let step = n.chain_ids(from)?;
-    let (block, ids) = step.groups.iter().find(|(_, ids)| ids.iter().any(|i| *i == txid)).cloned().ok_or(format!("no chain block after {from} has accepted {txid} yet ({} blocks read): ask again in a few seconds", step.groups.len()))?;
+    let (block, ids) = step.iter().find(|(_, ids)| ids.iter().any(|i| *i == txid)).cloned().ok_or(format!("no chain block after {from} has accepted {txid} yet ({} blocks read): ask again in a few seconds", step.len()))?;
     let (b, _) = n.block(&block, false)?;
     let head = b.get("header").ok_or("a block without a header")?;
     let hn = |k: &str| num(head.get(k)).ok_or(format!("a header without {k}"));

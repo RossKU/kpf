@@ -92,12 +92,15 @@ pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut
     Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
 }
 
-/// A UTXO with the script `redeem` under the covenant id `id`, read from the node: one of those the node lists, taken
-/// by the clock (two users that look at the same moment seldom take the same one; whoever loses asks again).
+/// A UTXO with the script `redeem` under the covenant id `id`, read from the node's covenant index (`Node::under`, the
+/// script given: decision 129, no output another sends to the script's address is listed): one of those the node
+/// lists, taken by the clock (two users that look at the same moment seldom take the same one; whoever loses asks
+/// again).
 pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], what: &str, flag: &str) -> R<ObjFile> {
     let Some(n) = node else { return Err(format!("give --{flag} FILE, or --node URL to find a {what} there")) };
     let at = p2sh_address(&redeem, net);
-    let mut list: Vec<_> = n.utxos(&[at.clone()])?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*id)).collect();
+    let spk = kpf_protocol::tx::p2sh_spk(&redeem);
+    let mut list: Vec<_> = n.under(&[*id], std::slice::from_ref(&spk), None)?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*id) && u.spk.as_ref() == Some(&spk)).collect();
     // (The node lists an output that a transaction waiting there spends until that is in a block: such a one is
     // left to its spender where another is free. Docs 15.20, live run 28: eight commands at one moment picked
     // three copies twice. A node that does not answer this leaves the list as it is.)

@@ -140,39 +140,43 @@ tables, below, and a series' orders, positions and statements, under Options at 
                    a multiple of 2,400, a shorter day of a measurement on testnet-10 alone (`member run --post-days`)
 
 The registry (the library of the live forms and its registry: `library create --form bilateral`, below)
-  registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
+  registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now]
                    [--begin-from DIR] [--market M.json ...] [--epoch-table T.json ... | --committee C.json ...]
                    the folder DIR of a bilateral registry brought to the present: the copies of the library's
                    scripts that stand in DIR/scripts, its anchors, and the
                    objects rebuilt from the chain (orders, positions of a match, a taking or a hand-over, statements,
                    disputes, offered sides, reserves and their notes), each held to its output's script; a match a
-                   trade (DIR/trades.jsonl); a match at its orders' landings as the chain read shows them (which
+                   trade (DIR/trades.jsonl); a match at its orders' landings as its transaction shows them (which
                    rests, its fee and clock: one book a market); an order's file gets its terms where a match taught
                    them or a market given, at a dispute period and bond rate known, hashes to them, else it is
-                   said as of terms not known here. The chain is followed from DIR/cursor.json as the reference's
-                   Indexer follows it: a block a reorganization takes out is undone first (what it wrote to
+                   said as of terms not known here. Read through the node's covenant index (a node of rusty-kaspa
+                   v2.3.0 started with --utxoindex --covenant-index): the outputs under the library's id and the
+                   registry's listed, and where a copy or an anchor moved since the last reading (DIR/place.json)
+                   the transactions that moved it walked back, each asked by its landing; nothing of the chain's
+                   other traffic is read, so a folder away for a day reads what its registry did, not the chain.
+                   A transaction read whose input stands again (a reorganization) is undone first (what it wrote to
                    DIR/undone, what it spent back from DIR/spent, its trade's line out) and read again where the new
-                   chain accepts it; a reading short of the node's present applies nothing past it; a contradiction
-                   or a pruned cursor stops it until --from-now or --begin-from. The node's list is held to the chain
-                   read: what landed after the reading and an object spent whose spender is not read yet are owed
-                   (OWED lines; read on), never put aside; an object goes to DIR/gone only where its spender is older
-                   than the chain read (an ALARM line). The count says how many objects are settled (100 DAA deep)
-                   and what is owed. Each ticket of the exit is told from an offered side (a TICKET line: its levels,
-                   time, fee and coins, live, live under a statement or dead by its side's bytes), a side's time later
-                   than a statement of the present writes is said as a LOCK, and both are kept in DIR/listing.json.
-                   Options: a series' order (its series from its payload, each series kept in DIR/series), the option
-                   position its match writes and every option object after it, as the loop reads them; a match and a
-                   close at the day lines of DIR/options.jsonl (the series, units, premium or the day's price, DAA); the
-                   day note an answer read written to DIR, and with --epoch-table or --committee the notes of the days
-                   passed found on chain as the loop finds them; the series and the day notes kept in DIR/listing.json.
-                   An answer of the chain larger than the connection takes (16 MiB) is read again in pieces
-  registry read-tx --dir DIR (--tx TX.json --daa DAA | --txid ID [--block HASH] [--store CURSOR.json...] [--daa DAA])
-                   [--node URL]   one transaction read into a folder (a loop's or a registry's) as the loop reads a
-                   spender from the chain: what it spent of DIR and of DIR/gone moved to DIR/spent, what it made
-                   rebuilt from what it shows and written, landed at its DAA (the block that accepted it: --block, or
-                   the chain DIR's store and the --store files read; else --daa). With no transaction named: the
-                   records of sends a process stopped between their submit and their files (DIR/sending) resolved at
-                   the node, their files written where they wait or landed
+                   chain accepts it. An object of the registry the folder does not hold is read from its own
+                   transaction (16 a reading). What is ahead of the reading (a transaction no chain block of its
+                   landing gives yet) and an object spent whose spender is not read yet are owed (OWED lines; read
+                   on), never put aside; an object goes to DIR/gone only where its spender is older than the folder's
+                   place (an ALARM line). --from-now begins the reading again at the present. The count says how many
+                   objects are settled (100 DAA deep) and what is owed. Each ticket of the exit is told from an offered
+                   side (a TICKET line: its levels, time, fee and coins, live, live under a statement or dead by its
+                   side's bytes), a side's time later than a statement of the present writes is said as a LOCK, and
+                   both are kept in DIR/listing.json. Options: a series' order (its series from its payload, each
+                   series kept in DIR/series), the option position its match writes and every option object after it,
+                   as the loop reads them; a match and a close at the day lines of DIR/options.jsonl (the series,
+                   units, premium or the day's price, DAA); the day note an answer read written to DIR, and with
+                   --epoch-table or --committee the notes of the days passed found on chain as the loop finds them;
+                   the series and the day notes kept in DIR/listing.json
+  registry read-tx --dir DIR (--tx TX.json --daa DAA | --txid ID (--daa DAA | --block HASH)) [--node URL]
+                   one transaction read into a folder (a loop's or a registry's) as the loop reads a spender from
+                   the chain: what it spent of DIR and of DIR/gone moved to DIR/spent, what it made rebuilt from what
+                   it shows and written, landed at the DAA score of the chain block that accepted it (--txid: asked
+                   of that block, named by its DAA score or its hash). With no transaction named: the records of
+                   sends a process stopped between their submit and their files (DIR/sending) resolved at the node,
+                   their files written where they wait or landed
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]

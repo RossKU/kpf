@@ -1,14 +1,37 @@
 //! A minimal blocking Kaspa wRPC client (JSON encoding over a plain websocket): `getBlockDagInfo`,
-//! `getUtxosByAddresses`, `submitTransaction`, and the node's notifications on the same connection.
+//! `getUtxosByAddresses`, `getUtxosByCovenantIds`, `getTransactionsByAcceptingBlock`, `submitTransaction`, and the
+//! node's notifications on the same connection.
 //!
 //! The node URL is always given explicitly (`--node ws://host:18210`; 18210 is the JSON wRPC port of a testnet node).
 //! There is no default node and no public resolver. Only `ws://` is supported: no TLS code is linked, so reach a remote
 //! node through a tunnel you control. All logic is behind the [`Transport`] and [`Wire`] traits, so it is unit-tested
 //! offline with a mock; the websocket wire is the only code that touches a socket and it is reached only with `--node`.
 //!
-//! Framing (workflow-rpc JSON, rusty-kaspa v2.1.0): `-> {"id":1,"method":"getUtxosByAddresses","params":{...}}`,
+//! Framing (workflow-rpc JSON, rusty-kaspa v2.1.0 and v2.3.0): `-> {"id":1,"method":"getUtxosByAddresses","params":{...}}`,
 //! `<- {"id":1,"method":"getUtxosByAddresses","params":{...}}` or `<- {"id":1,"error":{"message":"..."}}`.
 //! `getUtxosByAddresses` needs a node started with `--utxoindex`.
+//!
+//! The covenant index (rusty-kaspa v2.3.0, `rpc/core/src/model/message.rs` and `utxo_cursor.rs`; read in the source, not
+//! yet asked of a node): `getUtxosByCovenantIds` needs a node started with `--utxoindex --covenant-index` (else
+//! "NoCovenantIndex"). Its params `{"covenantIds":[HEX32...],"scriptPublicKeys":[SPK...],"fromDaaScore":N|null,
+//! "toDaaScore":N|null,"cursor":CURSOR|null,"budget":N|null}` (the list of scripts is always sent; an empty one is every
+//! script; a range inclusive), its answer `{"entries":[{"address":A|null,"outpoint":{"transactionId","index"},
+//! "utxoEntry":{"amount","scriptPublicKey","blockDaaScore","isCoinbase","covenantId"}}],"nextCursor":CURSOR|null}`, where
+//! CURSOR is `{"startCovenantId","startDaaScore","startScriptPublicKey","startOutpoint"}`, sent back as it came; null is
+//! the last page. A page costs a budget of weighted reads of the node's database (a seek 10, a step 1; 1,000 when none is
+//! said, above 5,000 only with `--unsaferpc`); its entries never pass it. The index keeps the virtual block's outputs: an
+//! output a transaction of the virtual block's merge set wrote is listed with the virtual's DAA score until a chain block
+//! accepts it, then with that block's.
+//!
+//! `getTransactionsByAcceptingBlock` (any node, no index): params `{"acceptingBlock":{"daaScore":N}|{"hash":HEX32},
+//! "transactionIds":[HEX32...]}` (1 to 8,192 ids), answer `{"transactions":[TX...]}` in the order asked, each TX the
+//! node's transaction JSON with `verboseData.transactionId` and every input's `verboseData.utxoEntry` (`amount`,
+//! `scriptPublicKey`, `blockDaaScore`, `covenantId`). A DAA score names the chain block of exactly that score in the
+//! node's selected chain at the time of asking; the request is refused whole where one id is not among what that block
+//! accepted, or the score is no chain block's, or older than the node keeps. A UTXO entry's `blockDaaScore` is the
+//! score of the chain block whose merge set accepted the transaction that wrote it (`consensus/src/pipeline/
+//! virtual_processor/utxo_validation.rs`: each accepted transaction is added to the diff at the accepting block's DAA
+//! score), so an output listed with a chain block's score names its transaction's block.
 //!
 //! Notifications (`rpc/wrpc/server/src/router.rs`, `rpc/core/src/api/ops.rs`, `notify/src/scope.rs` of v2.1.0): a
 //! subscription is a request of the method `subscribe` (`unsubscribe` ends it) whose params are a `Scope`, an enum
@@ -45,6 +68,11 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const KEPT_FOR: Duration = Duration::from_secs(15);
 /// Addresses per `getUtxosByAddresses` request.
 pub const ADDRESS_CHUNK: usize = 50;
+/// The budget of a page of the covenant index (`Node::under`): the most a node takes without `--unsaferpc`
+/// (`MAX_SAFE_GET_UTXOS_BY_COVENANT_IDS_DB_OPS` of rusty-kaspa v2.3.0), a page of 5,000 outputs at the most, about 1.3 MB.
+pub const UNDER_BUDGET: usize = 5_000;
+/// The most pages one listing of the covenant index reads (`Node::under`): 320,000 outputs.
+pub const UNDER_PAGES_MAX: usize = 64;
 /// Addresses per `subscribe` request of `UtxosChanged`.
 pub const SUBSCRIBE_CHUNK: usize = 400;
 /// A DAA score heard this recently is the present: the node notifies a new score with each block (about ten a
@@ -842,6 +870,76 @@ impl<T: Transport> Node<T> {
         Ok(out)
     }
 
+    /// The outputs that stand under the covenant ids `ids` (`getUtxosByCovenantIds`), of the scripts `spks` (of every
+    /// script where it is empty), landed at the DAA score `from` or later (from any where none): every page the node gives
+    /// (its `nextCursor` sent back as it came, a page's budget `UNDER_BUDGET`), `UNDER_PAGES_MAX` at the most. In the
+    /// index's order: the ids ascending, each by landing. The pages are read one after another, not at one moment: an
+    /// output written while they are read is listed where its id and landing come after the page read, and next time
+    /// where they come before. With scripts given the node seeks each landing under the id for them (ten of the budget a
+    /// landing), so a page of a script's copies among many copies of others holds few.
+    pub fn under(&mut self, ids: &[[u8; 32]], spks: &[kaspa_consensus_core::tx::ScriptPublicKey], from: Option<u64>) -> Result<Vec<ListedUtxo>, String> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let ids: Vec<String> = ids.iter().map(|i| kpf_protocol::error::to_hex(i)).collect();
+        let spks: Vec<String> = spks.iter().map(kpf_protocol::tx::spk_hex).collect();
+        let mut out = vec![];
+        let mut cursor = Value::Null;
+        for _ in 0..UNDER_PAGES_MAX {
+            let p = self.t.call("getUtxosByCovenantIds", json!({ "covenantIds": ids, "scriptPublicKeys": spks, "fromDaaScore": from, "toDaaScore": null, "cursor": cursor, "budget": UNDER_BUDGET }))?;
+            out.extend(parse_utxos(&json!({ "entries": p.get("entries").cloned().unwrap_or(Value::Array(vec![])) }))?);
+            match p.get("nextCursor") {
+                Some(c) if !c.is_null() => cursor = c.clone(),
+                _ => return Ok(out),
+            }
+        }
+        Err(format!("the covenant index gave more than {UNDER_PAGES_MAX} pages of outputs under {} id(s): not read whole", ids.len()))
+    }
+
+    /// The transactions `ids` that the chain block of the DAA score `daa` accepted, each whole and its inputs populated
+    /// with what they held and where they landed (`getTransactionsByAcceptingBlock`, the block named by its DAA score:
+    /// a chain block of the node's selected chain now), in the order asked. The node refuses the whole request where one
+    /// of them is not accepted there.
+    pub fn accepted(&mut self, daa: u64, ids: &[TransactionId]) -> Result<Vec<ChainTx>, String> {
+        let asked: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        let p = self.t.call("getTransactionsByAcceptingBlock", json!({ "acceptingBlock": { "daaScore": daa }, "transactionIds": asked }))?;
+        let none = vec![];
+        let got = p.get("transactions").and_then(Value::as_array).unwrap_or(&none);
+        let txs = got.iter().map(|t| chain_tx(t, daa)).collect::<Result<Vec<_>, _>>()?;
+        // (Held to what was asked for: a transaction is its id.)
+        if txs.len() != ids.len() || txs.iter().zip(ids).any(|(t, i)| t.tx.id() != *i || t.id != *i) {
+            return Err(format!("the node answered other transactions than the {} asked of the chain block of DAA {daa}", ids.len()));
+        }
+        Ok(txs)
+    }
+
+    /// The transaction `id` as the chain block of the DAA score `daa` accepted it; `None` where the node says it did not
+    /// (no chain block of that score now: a landing the virtual block gave that no chain block took yet, or one a
+    /// reorganization moved; the transaction not among what that block accepted; or older than the node keeps). A node
+    /// that does not answer, or in a transitional state, is an error.
+    pub fn accepted_at(&mut self, daa: u64, id: &TransactionId) -> Result<Option<ChainTx>, String> {
+        match self.accepted(daa, std::slice::from_ref(id)) {
+            Ok(mut v) => Ok(v.pop()),
+            Err(x) if x.contains("node rejected the request") && !x.contains("transitional") => Ok(None),
+            Err(x) => Err(x),
+        }
+    }
+
+    /// The transaction `id` as the chain block of the hash `block` accepted it (`getTransactionsByAcceptingBlock` by the
+    /// block's hash, its landing the block's DAA score, `getBlock`); `None` where the node says it did not.
+    pub fn accepted_in(&mut self, block: &str, id: &TransactionId) -> Result<Option<ChainTx>, String> {
+        let p = match self.t.call("getTransactionsByAcceptingBlock", json!({ "acceptingBlock": { "hash": block }, "transactionIds": [id.to_string()] })) {
+            Ok(p) => p,
+            Err(x) if x.contains("node rejected the request") && !x.contains("transitional") => return Ok(None),
+            Err(x) => return Err(x),
+        };
+        let (b, _) = self.block(block, false)?;
+        let daa = num(b.pointer("/header/daaScore")).ok_or("a chain block without its DAA score")?;
+        let Some(t) = p.get("transactions").and_then(Value::as_array).and_then(|a| a.first()) else { return Ok(None) };
+        let t = chain_tx(t, daa)?;
+        Ok((t.tx.id() == *id).then_some(t))
+    }
+
     /// The outpoints ("txid:index") that transactions waiting at the node spend from `addresses`. The node's list
     /// of unspent outputs shows such an output until its spender is in a block, and a second transaction that
     /// spends it is refused (live run 28: commands that picked the same copy of a script). What the answer does
@@ -905,37 +1003,15 @@ impl<T: Transport> Node<T> {
         self.t.call(method, params)
     }
 
-    pub fn sink_blue(&mut self) -> Result<u64, String> {
-        let p = self.t.call("getSinkBlueScore", json!({}))?;
-        num(p.get("blueScore")).ok_or_else(|| format!("no blueScore in {p}"))
-    }
-
-    /// Which chain block accepted which transaction, from the block `start` on: `getVirtualChainFromBlock` with the
-    /// accepted ids and nothing else of the transactions (about 70 bytes each, of every user of the chain; the whole
-    /// transactions, which `getVirtualChainFromBlockV2` gives, are thirty times that). The node answers a batch of
-    /// chain blocks at a time.
-    pub fn chain_ids(&mut self, start: &str) -> Result<IdStep, String> {
-        self.chain_ids_at(start, None, TIMEOUT)
-    }
-
-    /// `chain_ids` bounded: `min_conf` is the request's `minConfirmationCount` (the node keeps an added chain block
-    /// only while the sink's blue score less the block's is above it: a window of blue score, `follow::Window`), and
-    /// the answer is waited for `within` at the most.
-    pub fn chain_ids_at(&mut self, start: &str, min_conf: Option<u64>, within: Duration) -> Result<IdStep, String> {
-        let p = self.t.call_within("getVirtualChainFromBlock", json!({ "startHash": start, "includeAcceptedTransactionIds": true, "minConfirmationCount": min_conf }), within)?;
-        let bytes = p.to_string().len();
+    /// Which chain block accepted which transaction, from the block `start` on (`getVirtualChainFromBlock` with the
+    /// accepted ids): each accepting chain block with the ids it accepted, in its order, of one answer of the node. Read
+    /// only for a citation's witness, which proves a transaction among everything its chain block accepted
+    /// (`ncmds::witness_of`); the readers of the chain ask the covenant index and a transaction by its landing instead.
+    pub fn chain_ids(&mut self, start: &str) -> Result<Vec<(String, Vec<String>)>, String> {
+        let p = self.t.call("getVirtualChainFromBlock", json!({ "startHash": start, "includeAcceptedTransactionIds": true }))?;
         let none = vec![];
         let text = |v: &Value| v.as_str().map(str::to_owned);
-        let groups = p
-            .get("acceptedTransactionIds")
-            .and_then(Value::as_array)
-            .unwrap_or(&none)
-            .iter()
-            .filter_map(|g| Some((text(g.get("acceptingBlockHash")?)?, g.get("acceptedTransactionIds")?.as_array()?.iter().filter_map(text).collect::<Vec<_>>())))
-            .collect();
-        let added = p.get("addedChainBlockHashes").and_then(Value::as_array).unwrap_or(&none);
-        let removed = p.get("removedChainBlockHashes").and_then(Value::as_array).unwrap_or(&none).iter().filter_map(text).collect();
-        Ok(IdStep { groups, tip: added.last().and_then(text), added: added.len(), bytes, hashes: added.iter().filter_map(text).collect(), removed })
+        Ok(p.get("acceptedTransactionIds").and_then(Value::as_array).unwrap_or(&none).iter().filter_map(|g| Some((text(g.get("acceptingBlockHash")?)?, g.get("acceptedTransactionIds")?.as_array()?.iter().filter_map(text).collect::<Vec<_>>()))).collect())
     }
 
     /// A block: its header and merge set, and with `bodies` its transactions. Returns it with the answer's size.
@@ -1077,14 +1153,6 @@ fn num(v: Option<&Value>) -> Option<u64> {
     }
 }
 
-/// A place in the chain: a chain block's hash, its blue score and its DAA score.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cursor {
-    pub hash: String,
-    pub blue: u64,
-    pub daa: u64,
-}
-
 /// A transaction the chain accepted, as the node shows it.
 #[derive(Clone, Debug)]
 pub struct ChainTx {
@@ -1093,40 +1161,11 @@ pub struct ChainTx {
     pub tx: Transaction,
     /// What each input held.
     pub amounts: Vec<Option<u64>>,
+    /// Where each input's output landed: the DAA score of the chain block that accepted the transaction that wrote it
+    /// (`getTransactionsByAcceptingBlock` populates every input with its entry; a block's body does not).
+    pub landed: Vec<Option<u64>>,
     /// The DAA score of the chain block that accepted it.
     pub daa: u64,
-}
-
-/// One answer of `chain_ids`.
-#[derive(Clone, Debug)]
-pub struct IdStep {
-    /// (the accepting chain block, the ids it accepted), in the chain's order.
-    pub groups: Vec<(String, Vec<String>)>,
-    /// The last chain block of the answer: where the next call starts. None: nothing new.
-    pub tip: Option<String>,
-    pub added: usize,
-    pub bytes: usize,
-    /// The chain blocks it added, in order.
-    pub hashes: Vec<String>,
-    /// The chain blocks it removed, the newest first: the start, then back to the block before what it added.
-    pub removed: Vec<String>,
-}
-
-impl IdStep {
-    /// Whether the node did not cut this answer: it is all the node had when it answered (`follow::read` takes it for
-    /// the present, where no window was asked). rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits (2,480 at ten
-    /// blocks a second) and, with the accepted ids, cuts it to the chain blocks whose merged blocks fit that number
-    /// (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`). A chain block merges 248 at the most, so a
-    /// batch that was cut holds nine chain blocks at the least; one of fewer was not cut. Never by a larger count
-    /// (review T37-3): a batch that is not the last may hold far fewer than 1,000. Without it a reading ends only at an
-    /// answer that adds nothing, which a node at ten blocks a second rarely gives: the reading chases the tip (live
-    /// run 36: 118 answers and 74 s for 1,000 DAA).
-    pub fn uncut(&self) -> bool {
-        self.added < Self::CUT_LEAST
-    }
-
-    /// The fewest chain blocks an answer that was cut holds.
-    pub const CUT_LEAST: usize = 9;
 }
 
 /// A transaction as the node shows it (in a block, or in a chain answer).
@@ -1142,14 +1181,125 @@ pub fn chain_tx(v: &Value, daa: u64) -> Result<ChainTx, String> {
     }
     let tx = kpf_protocol::tx::tx_from_rpc_json(&w).map_err(|e| format!("transaction {id}: {e}"))?;
     let none = vec![];
-    let amounts = v.get("inputs").and_then(Value::as_array).unwrap_or(&none).iter().map(|i| num(i.get("verboseData").and_then(|d| d.get("utxoEntry")).and_then(|u| u.get("amount")))).collect();
-    Ok(ChainTx { id, tx, amounts, daa })
+    let entry = |i: &Value, k: &str| num(i.get("verboseData").and_then(|d| d.get("utxoEntry")).and_then(|u| u.get(k)));
+    let inputs = v.get("inputs").and_then(Value::as_array).unwrap_or(&none);
+    let amounts = inputs.iter().map(|i| entry(i, "amount")).collect();
+    let landed = inputs.iter().map(|i| entry(i, "blockDaaScore")).collect();
+    Ok(ChainTx { id, tx, amounts, landed, daa })
+}
+
+/// What a node of a test answers of the covenant index and of the transactions a chain block accepted, from what it
+/// holds: the outputs that stand, as `getUtxosByAddresses` lists them (each `utxoEntry` with its `covenantId` and
+/// `scriptPublicKey`), and the transactions of its chain, each with the DAA score of the chain block that accepted it.
+/// The shapes are rusty-kaspa v2.3.0's (the module `node`'s documentation); one page, no cursor.
+#[doc(hidden)]
+pub mod fake {
+    use super::*;
+    use kaspa_consensus_core::tx::TransactionOutpoint;
+
+    /// `getUtxosByCovenantIds`: the outputs of `standing` under one of the ids asked, of one of the scripts asked (any
+    /// where none), landed in the range asked; in the index's order (the id, the landing, the script, the outpoint).
+    pub fn under(standing: &[Value], params: &Value) -> Value {
+        let strs = |k: &str| params.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect::<Vec<_>>()).unwrap_or_default();
+        let (ids, spks) = (strs("covenantIds"), strs("scriptPublicKeys"));
+        let from = params.get("fromDaaScore").and_then(Value::as_u64).unwrap_or(0);
+        let to = params.get("toDaaScore").and_then(Value::as_u64).unwrap_or(u64::MAX);
+        let mut out: Vec<Value> = standing
+            .iter()
+            .filter(|e| {
+                let u = &e["utxoEntry"];
+                let id = u.get("covenantId").and_then(Value::as_str).map(str::to_lowercase);
+                let spk = u.get("scriptPublicKey").and_then(Value::as_str).map(str::to_lowercase);
+                let d = num(u.get("blockDaaScore")).unwrap_or(0);
+                id.is_some_and(|i| ids.contains(&i)) && (spks.is_empty() || spk.is_some_and(|s| spks.contains(&s))) && d >= from && d <= to
+            })
+            .cloned()
+            .collect();
+        let key = |e: &Value| (e["utxoEntry"]["covenantId"].as_str().unwrap_or("").to_string(), num(e["utxoEntry"].get("blockDaaScore")).unwrap_or(0), e["utxoEntry"]["scriptPublicKey"].as_str().unwrap_or("").to_string(), e["outpoint"]["transactionId"].as_str().unwrap_or("").to_string(), num(e["outpoint"].get("index")).unwrap_or(0));
+        out.sort_by_key(key);
+        out.dedup_by_key(|e| key(e));
+        json!({ "entries": out, "nextCursor": null })
+    }
+
+    /// The UTXO entry of an output, as a populated input shows it: written by a transaction of `txs` (each with its
+    /// landing), else listed in `base`; none where neither holds it.
+    fn entry_of(op: &TransactionOutpoint, txs: &[(u64, &Transaction)], base: &[Value]) -> Value {
+        if let Some((d, t)) = txs.iter().find(|(_, t)| t.id() == op.transaction_id) {
+            if let Some(o) = t.outputs.get(op.index as usize) {
+                return json!({ "amount": o.value, "scriptPublicKey": kpf_protocol::tx::spk_hex(&o.script_public_key), "blockDaaScore": d, "isCoinbase": false, "covenantId": o.covenant.map(|c| c.covenant_id.to_string()) });
+            }
+        }
+        base.iter().find(|e| e["outpoint"]["transactionId"].as_str() == Some(op.transaction_id.to_string().as_str()) && num(e["outpoint"].get("index")) == Some(op.index as u64)).map(|e| e["utxoEntry"].clone()).unwrap_or(Value::Null)
+    }
+
+    /// `getTransactionsByAcceptingBlock`, its block named by its DAA score: each transaction asked, among `txs` (each with
+    /// the DAA score of the chain block that accepted it), whole with its inputs populated (`entry_of`); refused whole
+    /// where one is not accepted at that score, as the node refuses it.
+    pub fn accepted(txs: &[(u64, &Transaction)], base: &[Value], params: &Value) -> Result<Value, String> {
+        let daa = params.pointer("/acceptingBlock/daaScore").and_then(Value::as_u64).ok_or("node rejected the request: the test's node names a chain block by its DAA score")?;
+        let mut out = vec![];
+        for id in params.get("transactionIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            let Some((_, t)) = txs.iter().find(|(d, t)| *d == daa && t.id().to_string() == id) else {
+                return Err(format!("node rejected the request: transactions [{id}] are missing from the acceptance data of the chain block of DAA score {daa}"));
+            };
+            let mut v = kpf_protocol::tx::rpc_json(t);
+            v["verboseData"] = json!({ "transactionId": id });
+            for (k, i) in t.inputs.iter().enumerate() {
+                v["inputs"][k]["verboseData"] = json!({ "utxoEntry": entry_of(&i.previous_outpoint, txs, base) });
+            }
+            out.push(v);
+        }
+        Ok(json!({ "transactions": out }))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    /// The covenant index read whole by its pages (the cursor sent back as it came, the budget the safe most), and the
+    /// transactions of a chain block by its DAA score with their inputs' landings; a refusal of the latter is no
+    /// transaction, a node in a transitional state an error.
+    #[test]
+    fn the_covenant_index_is_read_by_pages_and_a_transaction_by_its_landing() {
+        struct Pages {
+            asked: Vec<Value>,
+        }
+        impl Transport for Pages {
+            fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+                self.asked.push(params.clone());
+                match method {
+                    "getUtxosByCovenantIds" => {
+                        let e = |i: u64| json!({"address": null, "outpoint": {"transactionId": "ab".repeat(32), "index": i}, "utxoEntry": {"amount": 1, "scriptPublicKey": "0000aa", "blockDaaScore": 70 + i, "isCoinbase": false, "covenantId": "cd".repeat(32)}});
+                        Ok(if params["cursor"].is_null() { json!({"entries": [e(0)], "nextCursor": {"startCovenantId": "cd".repeat(32), "startDaaScore": 71, "startScriptPublicKey": "0000aa", "startOutpoint": {"transactionId": "ab".repeat(32), "index": 1}}}) } else { json!({"entries": [e(1)], "nextCursor": null}) })
+                    }
+                    "getTransactionsByAcceptingBlock" if params["acceptingBlock"]["daaScore"] == 7 => Err("node rejected the request: consensus is currently in a transitional ibd state".into()),
+                    "getTransactionsByAcceptingBlock" if params["acceptingBlock"]["daaScore"] != 72 => Err("node rejected the request: no transaction at that score".into()),
+                    "getTransactionsByAcceptingBlock" => {
+                        let t = Transaction::new(1, vec![kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: TransactionId::from_bytes([3; 32]), index: 0 }, vec![], 0, 0)], vec![], 0, Default::default(), 0, vec![]);
+                        let mut v = kpf_protocol::tx::rpc_json(&t);
+                        v["verboseData"] = json!({"transactionId": t.id().to_string()});
+                        v["inputs"][0]["verboseData"] = json!({"utxoEntry": {"amount": 9, "scriptPublicKey": "0000", "blockDaaScore": 61, "isCoinbase": false, "covenantId": null}});
+                        Ok(json!({"transactions": [v]}))
+                    }
+                    m => Err(format!("no {m}")),
+                }
+            }
+        }
+        let mut n = Node::new(Pages { asked: vec![] });
+        let got = n.under(&[[0xcd; 32]], &[], Some(70)).unwrap();
+        assert_eq!(got.iter().map(|u| (u.op.index, u.daa)).collect::<Vec<_>>(), vec![(0, 70), (1, 71)]);
+        assert_eq!(n.t.asked[0], json!({"covenantIds": ["cd".repeat(32)], "scriptPublicKeys": [], "fromDaaScore": 70, "toDaaScore": null, "cursor": null, "budget": UNDER_BUDGET}));
+        assert_eq!(n.t.asked[1]["cursor"]["startDaaScore"], 71, "the cursor sent back as it came");
+        let id = Transaction::new(1, vec![kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: TransactionId::from_bytes([3; 32]), index: 0 }, vec![], 0, 0)], vec![], 0, Default::default(), 0, vec![]).id();
+        let t = n.accepted_at(72, &id).unwrap().expect("given");
+        assert_eq!((t.daa, t.amounts.clone(), t.landed.clone()), (72, vec![Some(9)], vec![Some(61)]));
+        assert_eq!(n.t.asked[2], json!({"acceptingBlock": {"daaScore": 72}, "transactionIds": [id.to_string()]}));
+        assert!(n.accepted_at(73, &id).unwrap().is_none(), "refused: not accepted there");
+        assert!(n.accepted_at(7, &id).is_err(), "a transitional state is an error");
+        assert!(n.accepted(72, &[TransactionId::from_bytes([9; 32])]).is_err(), "another transaction than asked");
+    }
 
     /// A node that answers from a table and records what it was asked.
     #[derive(Default)]
