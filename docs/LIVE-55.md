@@ -60,3 +60,19 @@ the registry are owed as "not rebuilt: whoever holds its file has it" (decision 
 reserve does not show the note's value).
 
 Not built: while a catch-up runs, its store keeps every accepted id of its backlog (the 303 MB above).
+
+## After the marks the reserve does not pay (`f99a4e3`, decisions 125 to 127)
+
+Before it, in about 90 minutes on `7fb7820`, A's loop stated the holder's mark on a call written behind B's reserve
+`2152623f` 84 times and saw it given back 75 times (the reserve did not pay it): 153 transactions, each with its fee.
+On the release build of `f99a4e3`:
+
+| What ran | The end |
+|---|---|
+| A's loop, the market near 43.93 | **no mark sent**; one line: the mark (9.64 KAS) is not stated, the reserve would give it back (after it 6.19 KAS free, less than the same move asks for its other rows), what stays kept for the holder (its floor of 10.625 KAS, the close at the day) |
+| B's `reserve deposit` of 30 KAS (1,836 bytes, compute mass 5,936) | the line said again (the reserve changed): 35.84 KAS free after the mark, still short |
+| B's deposit of 40 KAS more (the reserve then 140.5 KAS, its rows asking 92.5) | **the mark stated** in the next rounds, and after its dispute period **applied with the writer's reserve** |
+
+Two refusals of the node as orphans, each once: A's application of a mark B's loop had applied first, and A's void
+of a statement whose output was already spent. The race of two loops over one duty, as in live run 53; an orphan is
+not one of the refusals `held_already` counts as sent.
