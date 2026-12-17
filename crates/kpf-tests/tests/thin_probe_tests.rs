@@ -715,7 +715,7 @@ fn thin(name: &str) -> SilAbiArtifact {
     compile(&format!("{name}.sil"), &[ArtifactValue::Int(1)])
 }
 fn tslot(h: [u8; 32]) -> SilAbiArtifact {
-    compile("KpfObject.sil", &[ArtifactValue::Bytes(LIB.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
+    compile_lib("KpfObject.sil", &[ArtifactValue::Bytes(LIB.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
 }
 fn hash_of(c: &Cross) -> [u8; 32] {
     position_hash4(c, &moving4(c, DISPUTE_DAA, BOND_BPS))
@@ -788,11 +788,13 @@ fn tlate_tx(landed: u64, to_ender: i64, to_other: i64) -> Tx {
 fn the_familys_scripts_are_the_probes_and_three_operations_more() {
     // The promoted scripts were the probes' bytes until the oracle fees: each now asks its copy to go on with ORACLE_FEE more
     // and has the entry that lets the copy be swept (`release`), so each is the longer, and what the probes' tests
-    // showed of the rules is shown of the family's scripts by the builders' tests. The object is the probe's still.
+    // showed of the rules is shown of the family's scripts by the builders' tests. The object was the probe's until the
+    // library was compiled for size and its range of `l` left to the engine (docs/SIZE-V23.md, decisions 140 and 141):
+    // it is shorter than the probe now.
     for (probe, own) in [("T4Declare", "KpfTClose"), ("T4Settle", "KpfTSettle"), ("T5Dispute", "KpfTDispute")] {
         assert!(bytecode(&lib_logic(&format!("probes/{probe}.sil"))).len() < bytecode(&thin(own)).len(), "{own}");
     }
-    assert_eq!(bytecode(&slot4([7; 32])), bytecode(&tslot([7; 32])));
+    assert!(bytecode(&tslot([7; 32])).len() < bytecode(&slot4([7; 32])).len());
     let kas = KAS1 as i64;
     // Margin: the owner of a side adds to it.
     let add = tadd_tx(SIDE_A, 100 * kas, 100 * kas, owner());
@@ -853,7 +855,9 @@ fn the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use() {
     // (So are the note's writer and the citation, compiled with the note's script, and what reads a citation, with
     // the citation's address.)
     for n in pinned::SCRIPTS.iter().filter(|n| !n.ends_with("Prove") && !n.ends_with("Refute") && !["KpfTMerge", "KpfTNovate", "KpfTJoin", "KpfTFold", "KpfTLeave", "KpfFeePay", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfResWriteExpiry", "KpfPriceCite", "KpfStmtAnswerWithdrawTwoLegs", "KpfResAnswerPrice", "KpfStmtAnswerPrice"].contains(*n)) {
-        assert_eq!(pinned::kit().script(n).unwrap(), &bytecode(&thin(n))[..], "{n}");
+        // (The shared scripts are compiled as the library of the live forms is: docs/SIZE-V23.md, decision 140.)
+        let compiled = if pinned::SHARED.contains(n) { compile_lib(&format!("{n}.sil"), &[ArtifactValue::Int(1)]) } else { thin(n) };
+        assert_eq!(pinned::kit().script(n).unwrap(), &bytecode(&compiled)[..], "{n}");
     }
     // What the model says a claim pays is what the scripts accepted above (the sums of T4 and T5).
     let v = c.floor() + t.bond;

@@ -600,17 +600,19 @@ fn ir16_sizes_and_stacks() {
 
 /// `KpfBiState`'s bytes with the part's payment to the other side and its least (review IR19-2, IR19-3): 3,147 before;
 /// 3,698 before build STEP (docs/DESIGN-LAYOUT-W3.md, 2); 3,858 before build OUT (docs/DESIGN-LEG-OUT.md); 4,049 before the
-/// corrections of review IR23; 4,052 before those of review IR24 (the scale said and the cut held).
-const AFTER_STATE: usize = 4_081;
+/// corrections of review IR23; 4,052 before those of review IR24 (the scale said and the cut held); 4,081 before the
+/// library compiled for size (docs/SIZE-V23.md).
+const AFTER_STATE: usize = 2_743;
 /// `KpfBiAnswerWithdraw`'s bytes with the stater's line (review IR16-1; 2,820 before it, 2,894 after) and the part's
 /// payment and least (review IR19-2, IR19-3); 2,861 before build STEP; 3,858 before build OUT; 3,948 before the
-/// corrections of review IR23; 3,964 before those of review IR25 (a trace not the position's read no further).
-const AFTER_ANSWER: usize = 3_972;
+/// corrections of review IR23; 3,964 before those of review IR25 (a trace not the position's read no further); 3,972
+/// before the library compiled for size (docs/SIZE-V23.md).
+const AFTER_ANSWER: usize = 2_701;
 /// The deepest stacks of `ir16_sizes_and_stacks`'s paths (122 and 121 before the part's payment and least, review IR19-2
 /// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 127 and 121 before build STEP; 131 and
 /// 125 before build OUT, docs/DESIGN-LEG-OUT.md).
-const STACK_STATE: usize = 138;
-const STACK_ANSWER: usize = 125;
+const STACK_STATE: usize = 45;
+const STACK_ANSWER: usize = 65;
 
 // ---------------------------------------------------------------- checked
 

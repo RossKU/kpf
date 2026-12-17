@@ -1,54 +1,54 @@
 {
-  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions { optimize_size: true }; 0.1.0",
   "contracts": {
     "KpfBiAnswerCloseOptionBehind": {
       "artifact": "KpfBiAnswerCloseOptionBehind.json",
-      "artifact_sha256": "42b109d355a12b909049088aa15ecfc35d5d8db32da863cb20e6b4632d281114",
-      "script_len": 2723,
+      "artifact_sha256": "86081eed4d57ed557077aac9d806116beca95615e67cb946697f6573ee653673",
+      "script_len": 2025,
       "source": "contracts/KpfBiAnswerCloseOptionBehind.sil",
-      "source_sha256": "47a0dc39c1ca44107f762d1017abba98ff8924814a7b9f42ac9e14c6547a576e"
+      "source_sha256": "d64a494180fd4d37d2ad90f03f8447305ef361a742aff5564dc44e799d1efe23"
     },
     "KpfBiAnswerWithdrawOptionBehind": {
       "artifact": "KpfBiAnswerWithdrawOptionBehind.json",
-      "artifact_sha256": "79ada695ee594e6e9bd1ee609c458a548dea5686da77a5c690e39e7b348d83b4",
-      "script_len": 3941,
+      "artifact_sha256": "2f7cb84465ac9376289b10a6a5dfae467ec775e011d8ad8941e0bdfc4e5dc87c",
+      "script_len": 2799,
       "source": "contracts/KpfBiAnswerWithdrawOptionBehind.sil",
-      "source_sha256": "29b26ace220957d3f5837b50820bd5b2617c8e1922bf46ed8ba06e0efd54db1f"
+      "source_sha256": "4dba4c9f9e2d9ce0fa720c5d0e65841813a8363d4953071734f3a13306980801"
     },
     "KpfBiApplyWithdrawOptionBehind": {
       "artifact": "KpfBiApplyWithdrawOptionBehind.json",
-      "artifact_sha256": "0a50db23879a29195c586b7b5e26f362bc65886f53c49a5ab26dd4b46a990a12",
-      "script_len": 5448,
+      "artifact_sha256": "3f0395e785fcb66fbc5c3172f160f00033e20c4cbe08f660079c5742fa452aaf",
+      "script_len": 3445,
       "source": "contracts/KpfBiApplyWithdrawOptionBehind.sil",
-      "source_sha256": "ede6f1e157bc7b0e945b79f9cda102806a344485d859bf24927be365dd2abfc5"
+      "source_sha256": "dd53bd8d343fa3f02b871c8141d8cf781d1e3dc0eb481d73794cae031ef95948"
     },
     "KpfBiStateOptionBehind": {
       "artifact": "KpfBiStateOptionBehind.json",
-      "artifact_sha256": "d65e1e7f5b879e555ad44eba7bd2012d4ed1ce186755e5c39d9a97133c445569",
-      "script_len": 3806,
+      "artifact_sha256": "60a9343130cbcb8ba08233c811bbd28f83f71b7cec20336b34fc95c5754bd865",
+      "script_len": 2789,
       "source": "contracts/KpfBiStateOptionBehind.sil",
-      "source_sha256": "e1dc6e590430702d29e8c2416641967ef2b908bd260680aa48113e544de5f766"
+      "source_sha256": "7f2e1b4df3b86c55db8d1d3c298cd04eb9d5c81ffd13f3c413cba9d4a17aff78"
     },
     "KpfOrderMatchBehindOption": {
       "artifact": "KpfOrderMatchBehindOption.json",
-      "artifact_sha256": "9fc7d8dadbd36a80933fb4a6372c8484002985195afa85f1fc1e0516dbbdf04f",
-      "script_len": 8157,
+      "artifact_sha256": "63ced06c9f93b100152fd626afc34b36f5922b879a069386cb7cf12b5787dac0",
+      "script_len": 6368,
       "source": "contracts/KpfOrderMatchBehindOption.sil",
-      "source_sha256": "7aa5d77e0018a2c2fbfecae63e82cf67d0fa84a5f4d496ca7f0ac9ca97f4f68f"
+      "source_sha256": "8a541e7c99a0a0e63d3d073d89b5c682b050eaeead0a6995dcc51beaa4cde30c"
     },
     "KpfResApplyLeftOptionBilateral": {
       "artifact": "KpfResApplyLeftOptionBilateral.json",
-      "artifact_sha256": "4705e8e266944f12ad3b0e3899368a78056c87f4d04f78febda41c490df869ba",
-      "script_len": 3594,
+      "artifact_sha256": "a8ed36dacff1b0b066e27499a27a8db984fba3da908ff8cfa0e1eb5623af301f",
+      "script_len": 2416,
       "source": "contracts/KpfResApplyLeftOptionBilateral.sil",
-      "source_sha256": "20e7f928a54b0151168e1bd742b7c5ddb20ef52d8cd53119e7499d4bd95ea7e1"
+      "source_sha256": "c7d6fc83bfc75abc9428aec67c4a2878b5415a9da91d8a083344816eb5a3fcee"
     },
     "KpfResTakeOption": {
       "artifact": "KpfResTakeOption.json",
-      "artifact_sha256": "ca19510f3d24d1cfad43a45f9d49e09a07c2e2dab4d3ce2a08ec0556cf9b4a82",
-      "script_len": 3520,
+      "artifact_sha256": "87b78f95ff2957ef2ae067a55406a68ec69bc3e8acdec9fc5a9a69c06e4da114",
+      "script_len": 2425,
       "source": "contracts/KpfResTakeOption.sil",
-      "source_sha256": "ef656717af9744bdabada83132a8d9e24c6ca7a3590a8adff6822f627d674111"
+      "source_sha256": "5a119d9ce73a654c68d523561284798ad2d05be840817a5cd91427a7fe6539dd"
     }
   },
   "format": "kpf-artifacts/option3-1",

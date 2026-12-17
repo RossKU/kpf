@@ -77,10 +77,9 @@ contract KpfBiNetHoldingFeeBehind(int init_version) {
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
-    // input's signature script, and the input pays to its hash.
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
     function slotOf(int j, int slotLen) : byte[] {
-        require(j >= 0);
-        require(j < tx.inputs.length);
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);

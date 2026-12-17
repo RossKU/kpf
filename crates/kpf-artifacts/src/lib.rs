@@ -50,10 +50,21 @@ fn compile(name: &str, src: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact {
     compile_to_sil_abi_artifact_with_options(src, ctor, CompileOptions::default()).unwrap_or_else(|e| panic!("compile {name}: {e:?}"))
 }
 
+/// The options the scripts of the library of the live forms are compiled with: the compiler's shorter bytecode of the
+/// same effect (docs/SIZE-V23.md). The committee's scripts and the legacy families keep `CompileOptions::default()`.
+pub const LIBRARY_OPTIONS: CompileOptions = CompileOptions { allow_entrypoint_return: false, record_debug_infos: false, optimize_size: true };
+/// How a manifest names `LIBRARY_OPTIONS`.
+const LIBRARY_OPTIONS_TEXT: &str = "CompileOptions { optimize_size: true }";
+
+/// A script of the library of the live forms, compiled with `LIBRARY_OPTIONS`.
+fn compile_lib(name: &str, src: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact {
+    compile_to_sil_abi_artifact_with_options(src, ctor, LIBRARY_OPTIONS).unwrap_or_else(|e| panic!("compile {name}: {e:?}"))
+}
+
 /// The bytes of the script a source compiles to, with the one value most scripts of the library have (their
 /// version, 1): the last phase's measure of what a change to a source gives, before anything is pinned.
 pub fn size_of(path: &Path) -> usize {
-    let a = compile(&path.display().to_string(), &read_norm(path), &[ArtifactValue::Int(1)]);
+    let a = compile_lib(&path.display().to_string(), &read_norm(path), &[ArtifactValue::Int(1)]);
     a.contracts.values().next().expect("one contract").compiled.bytecode.len()
 }
 
@@ -315,7 +326,7 @@ fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = TOKEN.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let cite = kpf_protocol::tx::p2sh_spk(cite);
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
-    let arts: Vec<SilAbiArtifact> = TOKEN.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPriceToken" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
+    let arts: Vec<SilAbiArtifact> = TOKEN.iter().zip(&srcs).map(|(n, s)| compile_lib(n, s, if *n == "KpfBiAnswerPriceToken" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();
@@ -331,7 +342,7 @@ fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     }
     let manifest = json!({
         "format": "kpf-artifacts/token-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -381,7 +392,7 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
             }
             _ => vec![ArtifactValue::Int(1)],
         };
-        arts.push(compile(n, s, &ctor));
+        arts.push(compile_lib(n, s, &ctor));
     }
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
@@ -398,7 +409,7 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
     }
     let manifest = json!({
         "format": "kpf-artifacts/option-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -431,16 +442,16 @@ fn generate_option2(r: &Path, note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)
         ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
     };
     let ri = names.iter().position(|m| *m == "KpfBiRiskOptionLegs").expect("the companion");
-    let risk = compile(names[ri], &srcs[ri], &[ArtifactValue::Int(1)]);
+    let risk = compile_lib(names[ri], &srcs[ri], &[ArtifactValue::Int(1)]);
     let risk_code = risk.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let arts: Vec<SilAbiArtifact> = names
         .iter()
         .zip(&srcs)
         .map(|(n, s)| match *n {
             "KpfBiRiskOptionLegs" => risk.clone(),
-            "KpfBiAnswerCloseOptionLegs" | "KpfBiAnswerWithdrawOptionLegs" => compile(n, s, &[spk_of(&risk_code), ArtifactValue::Int(1)]),
-            "KpfBiMergeOption" => compile(n, s, &[ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)]),
-            _ => compile(n, s, &[ArtifactValue::Int(1)]),
+            "KpfBiAnswerCloseOptionLegs" | "KpfBiAnswerWithdrawOptionLegs" => compile_lib(n, s, &[spk_of(&risk_code), ArtifactValue::Int(1)]),
+            "KpfBiMergeOption" => compile_lib(n, s, &[ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)]),
+            _ => compile_lib(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
@@ -458,7 +469,7 @@ fn generate_option2(r: &Path, note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)
     }
     let manifest = json!({
         "format": "kpf-artifacts/option2-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -501,15 +512,15 @@ fn generate_option3(r: &Path, risk: &[u8]) -> Vec<(String, String)> {
     // (Step O3b: the match of a series' book holds the address of the take of a writer behind its reserve, compiled
     // first: `KpfResTakeOption`, version 1, as a library holds it.)
     let take_at = names.iter().position(|n| *n == "KpfResTakeOption").expect("the take is among the seven");
-    let take = compile("KpfResTakeOption", &srcs[take_at], &[ArtifactValue::Int(1)]);
+    let take = compile_lib("KpfResTakeOption", &srcs[take_at], &[ArtifactValue::Int(1)]);
     let take_spk = spk_of(&take.contracts.values().next().expect("one contract").compiled.bytecode);
     let arts: Vec<SilAbiArtifact> = names
         .iter()
         .zip(&srcs)
         .map(|(n, s)| match *n {
-            "KpfBiAnswerCloseOptionBehind" | "KpfBiAnswerWithdrawOptionBehind" => compile(n, s, &[risk_spk.clone(), ArtifactValue::Int(1)]),
-            "KpfOrderMatchBehindOption" => compile(n, s, &[take_spk.clone(), ArtifactValue::Int(1)]),
-            _ => compile(n, s, &[ArtifactValue::Int(1)]),
+            "KpfBiAnswerCloseOptionBehind" | "KpfBiAnswerWithdrawOptionBehind" => compile_lib(n, s, &[risk_spk.clone(), ArtifactValue::Int(1)]),
+            "KpfOrderMatchBehindOption" => compile_lib(n, s, &[take_spk.clone(), ArtifactValue::Int(1)]),
+            _ => compile_lib(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
@@ -527,7 +538,7 @@ fn generate_option3(r: &Path, risk: &[u8]) -> Vec<(String, String)> {
     }
     let manifest = json!({
         "format": "kpf-artifacts/option3-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -641,7 +652,7 @@ fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
             "KpfBiAnswerPriceBehind" | "KpfBiAnswerPriceLegsBehind" | "KpfBiAnswerPriceHoldingFeeBehind" => cite_spk.to_vec(),
             _ => vec![ArtifactValue::Int(1)],
         };
-        arts.push(compile(n, s, &ctor));
+        arts.push(compile_lib(n, s, &ctor));
     }
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let mut contracts = serde_json::Map::new();
@@ -657,7 +668,7 @@ fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     }
     let manifest = json!({
         "format": "kpf-artifacts/either-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -689,7 +700,7 @@ fn generate_bilateral(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     // (What reads a citation holds the citing input to KpfPriceCite's script as `generate_thin` compiles it, as it does.)
     let cite = kpf_protocol::tx::p2sh_spk(cite);
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
-    let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPrice" || *n == "KpfBiAnswerPriceHoldingFee" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
+    let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile_lib(n, s, if *n == "KpfBiAnswerPrice" || *n == "KpfBiAnswerPriceHoldingFee" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();
@@ -705,7 +716,7 @@ fn generate_bilateral(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     }
     let manifest = json!({
         "format": "kpf-artifacts/bilateral-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --features bilateral --jobs 2 -- write",
         "contracts": contracts,
     });
@@ -1076,7 +1087,7 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let (lib, state) = ([0x4c_u8; 32], [0x5a_u8; 32]);
-    let slot_with = |l: [u8; 32], h: [u8; 32]| compile("KpfObject", &srcs[0], &[ArtifactValue::Bytes(l.to_vec()), ArtifactValue::Bytes(h.to_vec())]);
+    let slot_with = |l: [u8; 32], h: [u8; 32]| compile_lib("KpfObject", &srcs[0], &[ArtifactValue::Bytes(l.to_vec()), ArtifactValue::Bytes(h.to_vec())]);
     let slot = slot_with(lib, state);
     let s = code(&slot);
     let at = |other: Vec<u8>| -> usize {
@@ -1125,7 +1136,10 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
         let novate = [ArtifactValue::Int(kpf_protocol::thin::NOVATE_TIP), ArtifactValue::Int(1)];
         let fee_pool = [ArtifactValue::Bytes(state.to_vec())];
         let ctor: &[ArtifactValue] = if names[i] == "KpfFeePool" { &fee_pool } else if names[i] == "KpfPriceNote" { &note_ctor } else if names[i] == "KpfPriceWrite" { &note_writer } else if names[i] == "KpfPriceWriteExpiry" { &day_writer } else if names[i] == "KpfPriceCite" { &cite } else if names[i] == "KpfStmtAnswerWithdrawTwoLegs" || names[i] == "KpfStmtAnswerPrice" { &cite_spk } else if names[i].ends_with("Prove") || names[i].ends_with("Refute") || names[i] == "KpfFeePay" { &epoch_table } else if names[i] == "KpfTMerge" || names[i] == "KpfTJoin" || names[i] == "KpfTFold" { &merge } else if names[i] == "KpfTLeave" { &novate } else if names[i] == "KpfTNovate" { &novate } else { &[ArtifactValue::Int(1)] };
-        arts.push(compile(names[i], &srcs[i], ctor));
+        // The library's scripts are compiled with LIBRARY_OPTIONS; the thin position family's (legacy) and the two
+        // objects whose scripts the price notes' writers are written for (`NOTE_MID_LEN`, `DAY_SUF_LEN`) as before.
+        let legacy = names[i].starts_with("KpfT") || names[i] == "KpfPriceNote" || names[i] == "KpfFeePool";
+        arts.push(if legacy { compile(names[i], &srcs[i], ctor) } else { compile_lib(names[i], &srcs[i], ctor) });
         if names[i] == "KpfPriceCite" {
             let spk = kpf_protocol::tx::p2sh_spk(&code(arts.last().expect("KpfPriceCite")));
             cite_spk = vec![ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat()), ArtifactValue::Int(1)];
@@ -1152,7 +1166,7 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
     }
     let manifest = json!({
         "format": "kpf-artifacts/thin-2",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT} but the thin position family, KpfPriceNote and KpfFeePool: CompileOptions::default(); {}", arts[0].compiler_version),
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
         "slot": { "lib_at": lib_at, "state_at": state_at, "sample_lib": hex(&lib), "sample_state": hex(&state) },
         "note": { "owner_at": owner_at, "sample_owner": hex(&owner) },

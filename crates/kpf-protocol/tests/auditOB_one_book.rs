@@ -605,7 +605,7 @@ fn ob_8_sizes_and_stacks() {
     // birth of its order's seed and landing, chained into what rests, in place of the prices promised and of the
     // sentinels: KpfOrderPlace 1,000 to 1,018, KpfOrderCancel 1,603 to 1,647, KpfOrderMatch 3,029 to 3,022,
     // KpfOrderMatchBehind 4,530 to 4,594; KpfResTakeLeg reads the twelve numbers in the same 3,771.)
-    let sizes = [("KpfOrderPlace", 1_018), ("KpfOrderCancel", 1_647), ("KpfOrderMatch", 3_022), ("KpfOrderMatchBehind", 4_594), ("KpfResTakeLeg", 3_771)];
+    let sizes = [("KpfOrderPlace", 795), ("KpfOrderCancel", 1_213), ("KpfOrderMatch", 2_485), ("KpfOrderMatchBehind", 3_688), ("KpfResTakeLeg", 2_696)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }
@@ -657,9 +657,10 @@ fn ob_8_sizes_and_stacks() {
     // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book. Build
     // BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderCancel 87 to 89, KpfOrderMatch 93 as it was, KpfOrderMatchBehind 117
     // to 119, KpfOrderPlace 76 to 77, the seed and the births in place of the prices promised and of the sentinels.)
-    let pinned = [("KpfOrderCancel", 89), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 119), ("KpfOrderPlace", 77), ("KpfResTakeLeg", 166)];
+    // (89, 93, 119, 77, 166 and the firm end 47 before the library was compiled for size, docs/SIZE-V23.md.)
+    let pinned = [("KpfOrderCancel", 31), ("KpfOrderMatch", 46), ("KpfOrderMatchBehind", 55), ("KpfOrderPlace", 32), ("KpfResTakeLeg", 41)];
     for (n, d) in pinned {
         assert_eq!(most.get(n).copied(), Some(d), "{n}'s deepest stack");
     }
-    assert_eq!(end, 47, "the firm end's deepest stack");
+    assert_eq!(end, 22, "the firm end's deepest stack");
 }

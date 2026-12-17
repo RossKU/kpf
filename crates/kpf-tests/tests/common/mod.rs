@@ -50,6 +50,13 @@ pub fn compile(rel: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact {
         .unwrap_or_else(|e| panic!("compile {rel}: {e:?}"))
 }
 
+/// Compiles `contracts/<rel>` as the library of the live forms is compiled (`CompileOptions::optimize_size`,
+/// `kpf_artifacts::LIBRARY_OPTIONS`; docs/SIZE-V23.md): the object's script `KpfObject` is pinned so.
+pub fn compile_lib(rel: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact {
+    let options = CompileOptions { optimize_size: true, ..CompileOptions::default() };
+    compile_to_sil_abi_artifact_with_options(&contract_source(rel), ctor, options).unwrap_or_else(|e| panic!("compile {rel}: {e:?}"))
+}
+
 fn single_contract_name(art: &SilAbiArtifact) -> &str {
     assert_eq!(art.contracts.len(), 1, "expected exactly one contract");
     art.contracts.keys().next().expect("one contract")

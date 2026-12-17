@@ -6566,8 +6566,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Review IR26-5: B's liquidation of A on P, its trace padded with 176 rows of the seed before its two, as a library
-    /// written before took it: its end is WRONG (the count is not the rows'), and its answer, which carries what it said,
+    /// Review IR26-5: B's liquidation of A on P, its trace padded with 240 rows of the seed before its two (176 before
+    /// the library was compiled for size, docs/SIZE-V23.md: the end's answer of 176 now fits), as a library written
+    /// before took it: its end is WRONG (the count is not the rows'), and its answer, which carries what it said,
     /// passes a node's standard masses. The loop disputes its first wrong row instead (the last row of the seed), whose
     /// answer is WRONG within them. Padded to six rows only, its end.
     #[test]
@@ -6586,7 +6587,7 @@ mod tests {
         }
         let c = coin(xk(&f), 1);
         let mut node: N = None;
-        for (k, want) in [(176usize, 2 * 176 - 1), (4, 0)] {
+        for (k, want) in [(240usize, 2 * 240 - 1), (4, 0)] {
             let seed = kpf_protocol::thin::Row { a: P10, ..kpf_protocol::thin::Row::ZERO };
             let rows: Vec<kpf_protocol::thin::Row> = std::iter::repeat_n(seed, k).chain(ltk.rows.iter().copied()).collect();
             let tk = PosWithdraw { rows, ..ltk.clone() };

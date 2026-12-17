@@ -18,11 +18,11 @@ pragma silverscript ^0.1.0;
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
 //        of, n, x, fee, from)
 //       Anyone, and nobody signs. `who` names the reserve. `s` is the side it
-//       backs and `r` its row. `moving` is the position written. `jo` is the
-//       input of the side's order and `of` its twelve numbers after its
-//       reserve. Units n are taken at the price x, with the fee a unit a day
-//       and its clock the match writes: a fee of nothing writes a leg of no
-//       fee, and its clock is not read.
+//       backs and `r` its row. `moving` is the position written. `jo` places
+//       the side's order among the inputs of the reserve's id and `of` is its
+//       twelve numbers after its reserve. Units n are taken at the price x,
+//       with the fee a unit a day and its clock the match writes: a fee of
+//       nothing writes a leg of no fee, and its clock is not read.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -69,10 +69,9 @@ contract KpfResTakeLeg(int init_version) {
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
-    // input's signature script, and the input pays to its hash.
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
     function slotOf(int j, int slotLen) : byte[] {
-        require(j >= 0);
-        require(j < tx.inputs.length);
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
@@ -150,17 +149,17 @@ contract KpfResTakeLeg(int init_version) {
         int fb = iAt(t, 10);
         if (fb < 500) { fb = 500; }
 
-        // The owner's leave. Input jo is an object of the reserve's id, and it
-        // holds the side's order of these terms, placed by the reserve's
-        // owner and naming this reserve. Its direction is the side's, with the
-        // mark or without, taking a side behind where the other is behind. The
-        // units are within what it has left and its min fill, and the price
-        // within its limit.
+        // The owner's leave. Input j, the input jo of the reserve's id, is
+        // another object of it, and it holds the side's order of these terms,
+        // placed by the reserve's owner and naming this reserve. Its direction
+        // is the side's, with the mark or without, taking a side behind where
+        // the other is behind. The units are within what it has left and its
+        // min fill, and the price within its limit.
         byte[32] id = OpInputCovenantId(k);
         {
-            require(jo != k);
-            byte[] os = slotOf(jo, slotLen);
-            require(OpInputCovenantId(jo) == id);
+            int j = OpCovInputIdx(id, jo);
+            require(j != k);
+            byte[] os = slotOf(j, slotLen);
             byte[] f = byte[](of);
             require(byte[32](os.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(blake2b(t)) + sm.slice(0, 33) + sm.slice(138, 171) + f));
             int od = iAt(f, 1);
@@ -187,7 +186,7 @@ contract KpfResTakeLeg(int init_version) {
             // after that. It asks the other side the maintenance and no more,
             // which every order accepts unless it says otherwise, so that the
             // orders standing on the book may take it.
-            int landed = OpTxInputDaaScore(jo);
+            int landed = OpTxInputDaaScore(j);
             require(tx.daa >= landed + REST);
             int e = iAt(f, 73);
             require(e == 0 || e >= landed + REST + OPEN);

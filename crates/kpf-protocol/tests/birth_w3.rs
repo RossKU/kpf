@@ -801,7 +801,8 @@ fn birth_two_fills_of_one_order() {
 
 // ---------------------------------------------------------------- sizes and stacks
 
-/// The scripts this build changed, their bytes (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"; the two merges of the
+/// The scripts this build changed, their bytes (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"; since the library was
+/// compiled for size, docs/SIZE-V23.md, the second number is its size now and the first the one before BIRTH; the two merges of the
 /// 249 form as build STEP-LEGS left them, each position shown whole), and the deepest stack each asked over the paths of
 /// this file on one world, under the project's budget of 230 (the engine holds 244).
 #[test]
@@ -813,16 +814,16 @@ fn birth_sizes_and_stacks() {
     birth_of_the_other_writers_in(&w);
     birth_merge_takes_the_later_in(&w);
     let sizes = [
-        ("KpfOrderPlace", 1_000, 1_018),
-        ("KpfOrderCancel", 1_603, 1_647),
-        ("KpfOrderMatch", 3_029, 3_022),
-        ("KpfOrderMatchBehind", 4_530, 4_594),
-        ("KpfBiMerge", 2_445, 2_559),
-        ("KpfBiMergeBehind", 2_970, 3_899),
-        ("KpfBiMergeHoldingFee", 2_599, 2_658),
-        ("KpfBiMergeHoldingFeeBehind", 3_111, 4_104),
-        ("KpfBiNet", 3_843, 3_418),
-        ("KpfBiNetHoldingFee", 6_902, 6_285),
+        ("KpfOrderPlace", 1_000, 795),
+        ("KpfOrderCancel", 1_603, 1_213),
+        ("KpfOrderMatch", 3_029, 2_485),
+        ("KpfOrderMatchBehind", 4_530, 3_688),
+        ("KpfBiMerge", 2_445, 1_832),
+        ("KpfBiMergeBehind", 2_970, 3_052),
+        ("KpfBiMergeHoldingFee", 2_599, 1_840),
+        ("KpfBiMergeHoldingFeeBehind", 3_111, 3_042),
+        ("KpfBiNet", 3_843, 2_376),
+        ("KpfBiNetHoldingFee", 6_902, 3_938),
     ];
     for (name, was, now) in sizes {
         let len = tb::code_of(name).map(|c| c.len()).unwrap_or(0);
@@ -832,8 +833,9 @@ fn birth_sizes_and_stacks() {
     // (The deepest each asked on this file's paths, pinned as measured; before the build, as last measured on their own
     // files' paths: KpfOrderPlace 76, KpfOrderCancel 87, KpfOrderMatch 93, KpfOrderMatchBehind 117, KpfBiMerge 172,
     // KpfBiMergeBehind 188, KpfBiMergeHoldingFee 181, KpfBiMergeHoldingFeeBehind 197, KpfBiNet 148, KpfBiNetHoldingFee 184;
-    // the two merges of the 249 form 192 and 202 since build STEP-LEGS, each position shown whole.)
-    let stacks = [("KpfOrderPlace", 77usize), ("KpfOrderCancel", 89), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 119), ("KpfBiMerge", 172), ("KpfBiMergeBehind", 192), ("KpfBiMergeHoldingFee", 181), ("KpfBiMergeHoldingFeeBehind", 202), ("KpfBiNet", 136), ("KpfBiNetHoldingFee", 171)];
+    // the two merges of the 249 form 192 and 202 since build STEP-LEGS, each position shown whole; 77, 89, 93, 119, 172,
+    // 192, 181, 202, 136 and 171 before the library was compiled for size, docs/SIZE-V23.md.)
+    let stacks = [("KpfOrderPlace", 32usize), ("KpfOrderCancel", 26), ("KpfOrderMatch", 46), ("KpfOrderMatchBehind", 55), ("KpfBiMerge", 39), ("KpfBiMergeBehind", 52), ("KpfBiMergeHoldingFee", 37), ("KpfBiMergeHoldingFeeBehind", 49), ("KpfBiNet", 41), ("KpfBiNetHoldingFee", 55)];
     let most = w.most.borrow().clone();
     println!("the deepest stacks here: {:?}", stacks.iter().map(|(n, _)| (*n, most.get(*n).copied())).collect::<Vec<_>>());
     for (name, d) in stacks {

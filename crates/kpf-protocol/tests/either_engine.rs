@@ -989,7 +989,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_559), ("KpfBiAnswerCloseBehind", 3_823), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_802), ("KpfBiAnswerCloseLegsBehind", 5_193), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_535), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 14_088)];
+    let sizes = [("KpfResOpenBilateral", 640), ("KpfResTakeLeg", 2_696), ("KpfOrderMatchBehind", 3_688), ("KpfBiStateBehind", 3_137), ("KpfBiAnswerCloseBehind", 2_491), ("KpfBiAnswerPriceBehind", 1_453), ("KpfResApplyLeftBilateral", 2_891), ("KpfResWithdrawBilateral", 1_642), ("KpfBiDepositBehind", 484), ("KpfBiCloseBothBehind", 612), ("KpfBiStateLegsBehind", 3_323), ("KpfBiAnswerCloseLegsBehind", 3_311), ("KpfBiAnswerPriceLegsBehind", 1_461), ("KpfBiCloseBothLegsBehind", 620), ("KpfResApplyLeftManyBilateral", 4_529), ("KpfBiMergeBehind", 3_052), ("KpfBiNetBehind", 1_992), ("KpfBiAnswerPriceHoldingFeeBehind", 1_479), ("KpfResApplyLeftFeeBilateral", 5_280), ("KpfBiMergeHoldingFeeBehind", 3_042), ("KpfBiNetHoldingFeeBehind", 2_962), ("KpfBiHandOverBehind", 1_849), ("KpfOfferTakeBehind", 2_123), ("KpfResCallPayBilateral", 1_950), ("KpfBiAnswerWithdrawBehind", 2_810), ("KpfResSettleBilateral", 1_875), ("KpfBiApplyWithdrawBehind", 4_324), ("KpfBiApplyWithdrawLegsBehind", 8_949)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1336,7 +1336,7 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // (KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind and KpfBiAnswerCloseLegsBehind read no number of a trace not the
 // position's): it was f9658491. The corrections of review IR26 (KpfBiStateBehind and KpfBiStateLegsBehind hold what is
 // said to six rows; KpfBiAnswerCloseLegsBehind holds the count before its legs): it was eb9cab1e.)
-const EITHER_MANIFEST: &str = "21daeac9c4045b5fc4bd224da8961dfcae55b922fdcdbe8e4a382931c26e163d";
+const EITHER_MANIFEST: &str = "551bb8c072d48ce69f20d0715cef7820d4d068c64ef4c48fe13d443b6686c109";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1385,13 +1385,15 @@ const EITHER_MANIFEST: &str = "21daeac9c4045b5fc4bd224da8961dfcae55b922fdcdbe8e4
 // mass do not.
 // The corrections of review IR26 (KpfBiState among the first 93; KpfBiStateBehind, KpfBiStateLegsBehind and
 // KpfBiAnswerCloseLegsBehind) move the first 93 (ba594caf), all 119 (d6257957), the genesis (e928da3f) and the registry
-// (efecc8f3); size and storage mass do not.)
-const LIB_94: &str = "497968f34cd4e7b2fb3d22c2b7f803793fbbd512a04429338ada6fa39d130dfa";
-const LIB_124: &str = "c65c53f9a7e8b2ca7890e19f2e748e6eab1afe13d7add1c78cddd96e60c68e8b";
-const LIB_GENESIS_BEFORE: &str = "9952503ef62ea7e72f5b2bd308940e9735d856dd8b0830477b8a383d1106abe0";
+// (efecc8f3); size and storage mass do not.
+// The library compiled for size (docs/SIZE-V23.md, decisions 140 and 145) moves every digest here and in the manifests'
+// pins; a library written before it is no longer this one, byte for byte.)
+const LIB_94: &str = "b753f211bcba50ad00a0bd7d293ea04e054cc8af7bbb85a01508891b90b6d0a1";
+const LIB_124: &str = "d7e34725094f76e37ec0fb25d327627a7912c51df95600617acb92c92321acdc";
+const LIB_GENESIS_BEFORE: &str = "ff30df4ce58963c5c19fde492ee30fa29d719252a5a8e7b8c97ec04f17b61038";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "74d51290a0c2f5106d35d3a13dcff6ae7157f4743366e9e26d3bf84b372bd22e";
+const REGISTRY_GENESIS_BEFORE: &str = "fc8d6084cbf0111bd5a2e09bdc80eeba86ba63347938e280f97c53b19cbba710";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1455,12 +1457,12 @@ const REGISTRY_GENESIS_BEFORE: &str = "74d51290a0c2f5106d35d3a13dcff6ae7157f4743
 // the match's `write` and the take's address, the statement and its two ends taking the cell b) move all 86 (97c9dc5b;
 // 395c5d9f of the 83), the genesis (a8dfe082) to 96 outputs, 8,531 bytes and 345,425 grams at 11 KAS, and the registry
 // (96d3fe19); the least copy stays 9 KAS (8.53; 422,183 grams there); the first 28 do not.)
-const LIB_29: &str = "84f00a62e92943fb3683cea7c32e2b91725f7526d284acac72b85bf9701d3094";
-const LIB_60: &str = "97c9dc5b82b5952558b4081232dbfe2cbb52434f0939f6a2a78c40895c5649cd";
-const LIB_GENESIS: &str = "a8dfe082d0a5b6235b977fe45ebc312e663b8b96d297084375e6d0e9d82850b1";
+const LIB_29: &str = "05a32823091a6833559fe2b823d46b4c8756ba7732bc4c16252019b7e9638ae2";
+const LIB_60: &str = "dce78867e2e9d30b9e91a913dcbe2ebc2948ac20cf523b9d2c7ce6dc0a748cf5";
+const LIB_GENESIS: &str = "01a0171678289375da550ddb1af4b888a41983d7f6ca2aaf324f4f74c4daa084";
 const LIB_GENESIS_SIZE: u64 = 8_531;
 const LIB_GENESIS_STORAGE: u64 = 345_425;
-const REGISTRY_GENESIS: &str = "96d3fe195721eb18ae2549c35399958ec50a0b1d3ff1c78e510ff2e2e5365c56";
+const REGISTRY_GENESIS: &str = "5c2eef6ceb79a5cf0beb791b39cc7b7122f520d66bc921ea8f1222fb8d9b41d7";
 /// The genesis at the tool's least copy, 9 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 
@@ -1476,8 +1478,8 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 // 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d. The comment-only commit over
 // KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
 // digests: it was f1a155c3.)
-const DEFAULT_MANIFEST: &str = "aaa9af8a177f97691238b1b4d3c1980391eefaff11dab6c412adb7ab960bd27b";
-const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b9e58b91ec4b63f4";
+const DEFAULT_MANIFEST: &str = "06bd5cdd318412127d5a5d3434265a970175ea8cf13145c5d1685f6fd2131635";
+const BACKED_MANIFEST: &str = "2f9fdd1bd9c76b357b58916a34f3e46d23d099e4154dd7a4b1fa69882b56efab";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
 // KpfBiAnswerPriceHoldingFee and KpfOfferPlaceBilateral. It was ab923f5b. With the corrections of review IR14,
@@ -1502,7 +1504,7 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
 // it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
-const BILATERAL_MANIFEST: &str = "437f60e9026ac22df57328609499db72c4602d1edf6708ce3f5f0732f93dcb81";
+const BILATERAL_MANIFEST: &str = "f84cbf388227278d4a86aeddbe2f2fad665c9334527f0c2a62ec2ae8da0f7b80";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

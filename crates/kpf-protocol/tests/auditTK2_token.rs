@@ -914,7 +914,7 @@ fn random_books_249() {
 #[test]
 fn sizes_and_masses_249() {
     let w = world();
-    let sizes = [("KpfBiDepositTokenBehind", 1_753), ("KpfBiStateTokenBehind", 2_532), ("KpfBiAnswerCloseTokenBehind", 5_368)];
+    let sizes = [("KpfBiDepositTokenBehind", 1_350), ("KpfBiStateTokenBehind", 1_867), ("KpfBiAnswerCloseTokenBehind", 2_378)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN_BEHIND.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(tb::code_of(n).unwrap().len(), *len, "{n}'s size as pinned");
@@ -980,7 +980,7 @@ fn a_hand_over_on_the_249_form() {
     assert!(!forge(SIDE_A, xk(&w.c), other_time.hash(), [xk(&w.a), xk(&w.c)]), "another time written refused");
     assert!(x.handed(SIDE_B, xk(&w.c), 6_100, 6_100, pos.value as i64).is_err(), "the model refuses B's side");
     // The built hand-over of the 249 form refuses a token position (its fixed part opens unmarked), as T2 showed.
-    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(933));
+    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(680));
 }
 
 

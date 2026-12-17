@@ -296,8 +296,9 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
     let idl = slot_in(&mut d, lib, long, &long.s.hash(), 2, 0, "long order", 0)?;
     slot_in(&mut d, lib, short, &short.s.hash(), 2, 1, "short order", 0)?;
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
-    // (The takes' inputs: each reserve, then its take, after the match.)
-    let (ta, tb) = (if a.is_some() { 4 } else { 0 }, if b.is_some() { if a.is_some() { 6 } else { 4 } } else { 0 });
+    // (The takes' inputs: each reserve, then its take, after the match. The match finds each take by its place among
+    // the inputs of the library's id, after the match's own copy: `OpCovInputIdx`, docs/SIZE-V23.md, decision 142.)
+    let (ta, tb) = (if a.is_some() { 1 } else { 0 }, if b.is_some() { if a.is_some() { 2 } else { 1 } } else { 0 });
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(tpl.to_vec())];
     args.extend([bv(long.s.owner.to_vec()), bv(long.s.sid.to_vec()), bv(long.s.numbers())]);
     args.extend([bv(short.s.owner.to_vec()), bv(short.s.sid.to_vec()), bv(short.s.numbers())]);
@@ -316,6 +317,8 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
         slot_in(&mut d, lib, r.reserve, &r.reserve.s.hash(), k as i64 + 1, 0, "reserve", 0)?;
         let who: Vec<u8> = [k as i64; 3].iter().flat_map(|w| sm8(*w)).collect();
         let mut targs = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(tpl.to_vec()), bv(r.reserve.s.rows_bytes()), bv(r.reserve.s.books_head()), bv(r.reserve.s.moving()), bv(r.seed.to_vec()), bv(m.position.moving())];
+        // (`jo`, the side's order, is its place among the inputs of the orders' id, the long's 0 and the short's 1, as it
+        // is its input: `OpCovInputIdx`, decision 142.)
         targs.extend([iv(side), iv(r.row as i64), iv(jo), bv(order.numbers()), iv(n), iv(x)]);
         let (f, from) = fee.unwrap_or((0, 0));
         targs.extend([iv(f), iv(from)]);

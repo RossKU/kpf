@@ -655,7 +655,9 @@ pub fn option_match_written_as(lib: &[u8; 32], series: &[u8], long: &OLive<crate
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(series.to_vec())];
     args.extend([bv(long.s.owner.to_vec()), bv(long.s.numbers()), bv(short.s.owner.to_vec()), bv(short.s.sid.to_vec()), bv(short.s.numbers())]);
-    args.extend([iv(n), iv(x), iv(4)]);
+    // (The take's copy is the second input of the library's id, after this copy: the script finds it there by
+    // `OpCovInputIdx`, docs/SIZE-V23.md, decision 142.)
+    args.extend([iv(n), iv(x), iv(1)]);
     let (at, lid) = copy_in(&mut d, lib, script, "KpfOrderMatchBehindOption", "write", args)?;
     debug_assert_eq!(at, 2);
     let r = w.reserve;
@@ -663,6 +665,7 @@ pub fn option_match_written_as(lib: &[u8; 32], series: &[u8], long: &OLive<crate
     let twho: Vec<u8> = [3i64; 3].iter().flat_map(|w| sm8(*w)).collect();
     let rs = &r.s;
     let targs = vec![bv(twho), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(series.to_vec()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), bv(w.seed.to_vec()), bv(m.position.moving()), iv(m.position.base), iv(w.row as i64), iv(1), bv(short.s.numbers()), iv(n), iv(x)];
+    // (The writer's order, `jo`, is the second input of the orders' id: `OpCovInputIdx`, decision 142.)
     let (t, tlid) = copy_in(&mut d, lib, w.take, "KpfResTakeOption", "take", targs)?;
     debug_assert_eq!(t, 4);
     d.lock(crate::either::copies_quiet_from(&[script.daa as i64, w.take.daa as i64]).max(crate::either::takeable_from(short.daa as i64, r.daa as i64)).max(0) as u64);
