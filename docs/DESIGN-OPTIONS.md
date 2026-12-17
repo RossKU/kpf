@@ -2886,7 +2886,7 @@ artifact of the legacy families are as they were (but `KpfResAnswerPrice` of the
 145. **The pins are the new library's.** The tests that pin a script's bytes, its deepest stack, a transaction's bytes
     or a fee at the relay floor pin the new values (each test's comment keeps the history); a padded liquidation's
     point 0 answer of a library written before (review IR26-5) fits the standard masses at 176 rows of the seed now,
-    so the two tests of it (`auditIR26_dead.rs`, the loop's in `bwatch.rs`) pad 240 rows, where it does not and the
+    so the two tests of it (`auditIR26_dead.rs`, the loop's in `bwatch.rs`) pad 184 rows, where it does not and the
     loop disputes a row. `size_v23_cli.rs` holds the typical transactions at or below
     `docs/SIZE-V23.md`'s sizes, and `size_v23_indices.rs` the indices of decisions 141 and 142 refused at the engine.
 
@@ -2905,9 +2905,9 @@ an order's place naming the other order, the reserve, past the id's inputs or be
 past the inputs, below zero or itself, a place of `who` past the inputs: each refused at the script that reads it),
 `size_v23_cli.rs` (new: the typical transactions built, verified and held to their sizes).
 
-**Totals** (debug builds): `cargo test --workspace --no-fail-fast` before the merge of main, 1,739 passed and one
-failed (`bwatch.rs`'s IR26-5 test, run before its padding was raised; it passes since), `indexer_cli` stopped from
-outside and run again; the compiler's 104 (`silverscript-lang`); `kpf-artifacts check` (the pinned test) passes;
+**Totals** (debug builds): `cargo test --workspace --no-fail-fast`, then `cargo test -p kpf-cli --no-fail-fast` again
+on the merge of main (the covenant index's readers): 1,746 passed and none failed (`kpf-cli` 427, `kpf-protocol` 1,033,
+`kpf-tests` 159, `silverscript-*` 125, `kpf-artifacts` 2, the pinned artifacts matching a fresh compile);
 `tools/check-words.py` 0 on the changed documents; `tools/check-sil-comments.py` 0 errors.
 
 **Not verified**: anything on a node.
