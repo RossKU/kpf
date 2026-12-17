@@ -16,8 +16,9 @@
 //! # A reorganization
 //!
 //! A transaction the folder applied is no longer accepted where an output it spent stands again (the node lists it), or
-//! where another transaction that a walk reads spends one of them too (`Store::undo_where`). What the folder did of it is
-//! undone, and of every transaction applied after it that spent what it wrote, the newest first:
+//! where another transaction that a walk reads spends one of them too, and the node no longer gives it at its landing
+//! (`Store::undo_reorganized`, `gone_from`: one request an act so shown). What the folder did of it is undone, and of
+//! every transaction applied after it that spent what it wrote, the newest first:
 //! - a file the transaction wrote goes to `undone/`: its object was never made, and nothing is deleted;
 //! - a file it moved to `spent/` comes back: the object stands again; so does any file of `spent/` whose object's
 //!   output it spent, named in its act or not (another process keeping the folder may have moved it first: live run 44);
@@ -255,13 +256,22 @@ impl Store {
 
     /// Undoes the acts of a reorganization that `listed` (what the node lists standing now) and `conflicts` (outpoints a
     /// walk read spent by another transaction than the act's) show: an act whose input stands again, or whose input
-    /// another transaction spends.
-    pub fn undo_reorganized(&mut self, dir: &Path, stood: &mut HashSet<TransactionOutpoint>, listed: &HashSet<TransactionOutpoint>, conflicts: &HashSet<TransactionOutpoint>) -> Vec<Act> {
+    /// another transaction spends, and whose transaction the node no longer gives at its landing (`gone`, asked of each
+    /// such act alone: an act the node still gives is not undone, whatever a listing of another moment shows).
+    pub fn undo_reorganized(&mut self, dir: &Path, stood: &mut HashSet<TransactionOutpoint>, listed: &HashSet<TransactionOutpoint>, conflicts: &HashSet<TransactionOutpoint>, gone: &mut dyn FnMut(&Act) -> bool) -> Vec<Act> {
         if listed.is_empty() && conflicts.is_empty() {
             return vec![];
         }
-        self.undo_where(dir, stood, &|a: &Act| a.ins.iter().any(|o| listed.contains(o) || conflicts.contains(o)))
+        let hit: HashSet<String> = self.acts.iter().filter(|a| a.ins.iter().any(|o| listed.contains(o) || conflicts.contains(o))).filter(|a| gone(a)).map(|a| a.tx.clone()).collect();
+        self.undo_where(dir, stood, &|a: &Act| hit.contains(&a.tx))
     }
+}
+
+/// Whether the node no longer gives the act's transaction at its landing (`Store::undo_reorganized`): a node that does not
+/// answer leaves the act as it is.
+pub fn gone_from<T: Transport>(n: &mut Node<T>, a: &Act) -> bool {
+    let Ok(id) = kpf_protocol::error::hex32(&a.tx).map(kaspa_consensus_core::tx::TransactionId::from_bytes) else { return false };
+    matches!(n.accepted_at(a.daa, &id), Ok(None))
 }
 
 /// One line for each transaction undone.
@@ -789,7 +799,7 @@ mod tests {
             assert_eq!(s.acts.len(), 2);
             let mut stood: HashSet<TransactionOutpoint> = [op(0x32, 0)].into_iter().collect();
             let (listed, conflicts): (HashSet<_>, HashSet<_>) = if conflict { (HashSet::new(), [op(0x31, 0)].into_iter().collect()) } else { ([op(0x30, 0)].into_iter().collect(), HashSet::new()) };
-            let undone = s.undo_reorganized(&dir, &mut stood, &listed, &conflicts);
+            let undone = s.undo_reorganized(&dir, &mut stood, &listed, &conflicts, &mut |_| true);
             assert!(dir.join(UNDONE).join("s2.json").is_file() && !dir.join("s2.json").exists(), "the newest made is undone");
             assert!(!stood.contains(&op(0x32, 0)), "the place: not what it made");
             if conflict {
@@ -802,7 +812,7 @@ mod tests {
                 assert!(stood.contains(&op(0x30, 0)));
                 assert_eq!(std::fs::read_to_string(dir.join(TRADES)).expect("trades").lines().count(), 0);
             }
-            assert!(s.undo_reorganized(&dir, &mut stood, &listed, &conflicts).is_empty(), "once");
+            assert!(s.undo_reorganized(&dir, &mut stood, &listed, &conflicts, &mut |_| true).is_empty(), "once");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

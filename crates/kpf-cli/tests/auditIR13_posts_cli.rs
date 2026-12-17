@@ -167,6 +167,11 @@ impl Fake {
                     None => Err("transaction not found in the mempool".into()),
                 }
             }
+            "getUtxosByCovenantIds" => Ok(kpf_cli::node::fake::under(&self.outputs().into_values().map(|(_, e)| e).collect::<Vec<_>>(), p)),
+            "getTransactionsByAcceptingBlock" => {
+                let txs: Vec<(u64, &Transaction)> = self.chain.iter().flat_map(|(_, d, b)| b.iter().map(move |t| (*d, t))).collect();
+                kpf_cli::node::fake::accepted(&txs, &self.base, p)
+            }
             "getVirtualChainFromBlock" => {
                 let start = p["startHash"].as_str().unwrap_or("");
                 let i = self.chain.iter().position(|(h, _, _)| h == start).ok_or_else(|| format!("node rejected the request: cannot find header {start}"))?;
@@ -859,30 +864,22 @@ fn w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers() {
     assert!(!out.contains("NOT ROLLED") && !out.contains("roll: no epoch table"), "{out}");
 }
 
-/// Live run W3, corrected: where the committee's output was spent and no roll of it stands (here a top-up by a stranger
-/// and a roll after it, both older than the log), a member's round reads at most the newest `SCAN_MAX` (100) chain blocks
-/// of its log for the committee, and says how many it left; the next round reads only the blocks after those. Before,
-/// it read every block of the log each round (two requests a block).
+/// Live run W3, corrected, then on the covenant index (decision 135): where the committee's output was spent and no
+/// roll of it stands (here a top-up by a stranger and a roll after it, both landed long before), a member's round
+/// follows the committee by one listing under its id and the transaction of what stands there, asked by its landing; no
+/// chain block is read, and 300 blocks after cost nothing. Before: the newest 100 chain blocks of a log each round, and
+/// the committee not followed where its steps were older than the log.
 #[test]
-fn w3_a_lost_committee_costs_a_round_a_bounded_reading() {
+fn w3_a_lost_committee_is_followed_under_its_id() {
     let w = world_with("w3lost", "10", 36_100, true);
     let m0 = w.members[0].clone();
-    // (A first round begins the loop's log, before the 300 blocks: the test's node has no headers of higher levels, and a
-    // log begun after them walks back one header a request.)
     let out = w.answer(&m0, 39_650, &["--committee", &w.committee]);
-    assert!(out.contains("is not followed this round"), "{out}");
+    assert!(out.contains("followed on chain by its id") && !out.contains("is not followed this round"), "THE CORRECTION: {out}");
     empty_blocks(&w, 39_700, 300);
     let before = blocks_asked(&w);
     let out = w.answer(&m0, 40_000, &["--committee", &w.committee]);
-    let asked = blocks_asked(&w) - before;
-    assert!(out.contains("is not followed this round") && out.contains("chain block(s) of this reader's log, older than the newest 100 not read before, were not read for the committee"), "{out}");
-    assert!(asked <= 260, "THE CORRECTION: {asked} blocks asked in a round (300 blocks in the log, two requests each before)");
-    empty_blocks(&w, 40_001, 5);
-    let before = blocks_asked(&w);
-    let out = w.answer(&m0, 40_010, &["--committee", &w.committee]);
-    let asked = blocks_asked(&w) - before;
-    assert!(!out.contains("were not read for the committee"), "{out}");
-    assert!(asked <= 40, "the next round reads the blocks after those read: {asked} blocks asked");
+    assert!(!out.contains("is not followed this round"), "{out}");
+    assert_eq!(blocks_asked(&w) - before, 0, "no chain block read");
 }
 
 /// The token object of a token file (`token_loop_cli.rs`).
@@ -960,13 +957,13 @@ fn w3_a_token_statements_disputed_futures_price_is_answered_from_the_posts() {
         assert!(out.contains(&format!("price post: 1 record(s), DAA {t0}")) && out.contains("SUBMITTED"), "{out}");
     }
     w.mine(t0 + 45);
-    // A loop given no table of the time reads no posts, and says what to give: given nothing of the committee, a table or
-    // the committee's file; given only the committee's file whose output still stands (no roll after it), its table (the
-    // roll that wrote the file is not read).
+    // A loop given no table of the time follows the committee under the id the leg names (decision 135): given nothing of
+    // it, or only the committee's file whose output still stands, it reads the roll that wrote that output, takes its
+    // tables and reads the posts.
     let committee = w.committee.clone();
-    for (name, more, said) in [("b-none", vec![], "the loop holds no epoch table of the committee"), ("b-committee", vec!["--committee", committee.as_str()], "the roll that wrote a --committee FILE is not read")] {
+    for (name, more) in [("b-none", vec![]), ("b-committee", vec!["--committee", committee.as_str()])] {
         let out = w.round_bare(&w.b, &w.folder(name, &pointed, t0 + 30), t0 + 50, &more);
-        assert!(out.contains("(point 2) is disputed and not answered: ") && out.contains(said) && !out.contains("price write"), "{out}");
+        assert!(out.contains("3 of the 3 member(s)") && !out.contains("no epoch table of the committee"), "{name}: {out}");
     }
     let wb = w.folder("b-token", &pointed, t0 + 30);
     // THE CORRECTION: the posts of the leg's market and time are read for the token statement, and the note written.

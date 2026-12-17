@@ -788,8 +788,9 @@ is run alone, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name
    (`post::attest_records`): the notes written against the epoch tables that cover the disputed time, the loop's own and
    every other writer's, wherever they stand. A note's transaction spends one copy of the epoch table by its attest and
    writes it again, so the notes against a table are the spends along its copies: the loop lists the table's copies at
-   its address and the transactions waiting there, and from each walks back along the copies each note spent, in the
-   chain of its log (`posts-chain.json`; `posts::note_records`). Each signed price is held to verify for the committee
+   its address and the transactions waiting there, and from each walks back along the copies each note spent, each
+   by its landing (`posts::note_records`; in the chain of a log, `posts-chain.json`, before the covenant index:
+   docs/DESIGN-OPTIONS.md, decision 134). Each signed price is held to verify for the committee
    and to be of the market and time disputed, and is kept once; `post::twice` pairs two different prices of one key, so
    a post and a note, two notes or two posts are proof alike, and two identical signatures never are. The forfeit is the
    same `member forfeit` (or the exit's): anyone, a tenth to the sender, the rest burned; its proof files are written,

@@ -220,7 +220,10 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    With --answer --post-days [--day-daa N] (docs/DESIGN-OPTIONS.md 2.8, step O0): at each grid time
                    that is a day of its market (D mod 864,000 = 36,000 h; N, a multiple of 2,400, a shorter day of a
                    measurement on testnet-10), its kept signature of that time is posted unasked, once, within
-                   --post-max; with --day-notes too, once the posts of its market's day reach the quorum, it writes the
+                   --post-max; a day's signature is kept until its post is read in the chain (a mark in --dir), and a
+                   day missed (a round that failed, a process stopped) is posted by the next round within the day
+                   table's thirty days, again where its post was lost; the answers run on a connection of their own,
+                   a fresh one where one fails; with --day-notes too, once the posts of its market's day reach the quorum, it writes the
                    day note by spending that day's table (a committee that writes day tables; 1 KAS a note for good),
                    its file written to --dir as well as to the out dir
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member

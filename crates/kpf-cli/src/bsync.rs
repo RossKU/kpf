@@ -928,7 +928,10 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
             let seen = look(&mut node, &f)?;
             // (A reorganization: an input of a transaction the folder applied stands again.)
             let listed_all: HashSet<TransactionOutpoint> = seen.list.iter().map(|u| u.op).collect();
-            let mut undone = st.undo_reorganized(&f.dir, &mut stood, &listed_all, &HashSet::new());
+            let mut undone = {
+                let n = node.as_mut().ok_or("--node URL is needed")?;
+                st.undo_reorganized(&f.dir, &mut stood, &listed_all, &HashSet::new(), &mut |a| follow::gone_from(n, a))
+            };
             let (mut walked, mut made) = (vec![], vec![]);
             let w = if seen.stand.difference(&stood).next().is_none() && undone.is_empty() {
                 println!("nothing moved in the registry since the last reading (every copy of a script and every anchor stands where it stood): no transaction fetched");
@@ -937,7 +940,10 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
                 walk(&mut node, &f, &st, &stood, &seen.listed, daa)?
             };
             // (A reorganization: another transaction spends what one the folder applied spent.)
-            undone.extend(st.undo_reorganized(&f.dir, &mut stood, &HashSet::new(), &w.conflicts));
+            {
+                let n = node.as_mut().ok_or("--node URL is needed")?;
+                undone.extend(st.undo_reorganized(&f.dir, &mut stood, &HashSet::new(), &w.conflicts, &mut |a| follow::gone_from(n, a)));
+            }
             if !undone.is_empty() {
                 for l in follow::undone_lines(&undone) {
                     println!("{l}");

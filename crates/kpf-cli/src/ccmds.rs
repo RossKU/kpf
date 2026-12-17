@@ -1199,6 +1199,8 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     if grid < 10 || lag < 0 || keep < 1 {
         return Err("--grid is at least 10 DAA, --lag at least 0, --keep at least 1".into());
     }
+    // (The length of its market's days, where it posts them: their signatures are kept until posted and seen.)
+    let day_len = if a.has("post-days") { Some(int_or(a, "day-daa", kpf_protocol::options::DAY_DAA)?) } else { None };
     // (Step 1: the tool states at the times of a grid of `GRID_DAA` alone, and a disputed price is answered only by a
     // citation of the statement's own time: a member's grid divides it, or the member signs times nobody states at
     // and not those that are stated at. Z2.)
@@ -1232,27 +1234,27 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     if let Some(mb) = answer {
         let stop = &stop;
         sc.spawn(move || {
-            // (A connection of the thread's own: a node's transport stays in the thread that made it.)
-            let mut n2 = match connect(a) {
-                Ok(n) => n,
-                Err(x) => return println!("NOT ANSWERING: the node ({x})"),
-            };
-            let listened = dispute_listen(true, &mut n2, answer_net);
+            // (Connections of the thread's own: a node's transport stays in the thread that made it. Decision 137: the
+            // requests on one that listens to nothing, the dispute scripts' addresses listened to on another; either
+            // that fails is let go and opened anew, and a round is never lost to the other's frames.)
+            let (mut req, mut ears): (N, N) = (None, None);
+            let mut listened: Option<Vec<String>> = None;
             loop {
-                match now(a, &mut n2) {
-                    Ok(present) => match crate::posts::answer_round(&mb, &mut n2, present) {
-                        Ok(r) if r.posts > 0 => println!("posted: {} post(s), {} record(s)", r.posts, r.records),
-                        Ok(_) => {}
-                        Err(x) => println!("NOT ANSWERED this round: {x}"),
-                    },
-                    Err(x) => println!("NOT ANSWERED this round: the node's present ({x})"),
-                }
+                answer_turn(a, &mb, &mut req);
                 if stop.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
                 let wait = std::time::Duration::from_secs(5);
-                match (&listened, n2.as_mut()) {
-                    (Some(addrs), Some(n)) => wait_disputes(n, addrs, wait),
+                if ears.is_none() {
+                    ears = own_connection(a).unwrap_or(None);
+                    listened = dispute_listen(true, &mut ears, answer_net);
+                }
+                match (&listened, ears.as_mut()) {
+                    (Some(addrs), Some(n)) => {
+                        if !wait_disputes(n, addrs, wait) {
+                            (ears, listened) = (None, None);
+                        }
+                    }
                     _ => std::thread::sleep(wait),
                 }
             }
@@ -1265,7 +1267,13 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     let listening = live && !crate::node::has_test_wire() && node.as_mut().is_some_and(|n| n.t.subscribe(&[crate::node::Scope::Daa]).is_ok());
     loop {
         if live && !listening && at.elapsed().as_secs() >= sync {
-            let fresh = now(a, &mut node)? as i64;
+            let fresh = match now(a, &mut node) {
+                Ok(d) => d as i64,
+                Err(x) => {
+                    signer_again(a, &mut node, false, x)?;
+                    now(a, &mut node)? as i64
+                }
+            };
             // (Live run 37: the score ran at twelve a second for minutes, and every member, counting 9.5, passed the
             // same grid times over at each reading. The rate is measured between two readings and counted 5 % below it,
             // never below 9.5 nor above 20 a second.)
@@ -1279,10 +1287,15 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
         // Between two readings of the node the score is counted at `rate`, 5 % below the rate measured and at least 9.5 DAA a
         // second (review C8, C8-F4; live run 6 measured 9.95): a signed price is signed `lag` DAA after its time and never
         // before it, and a signed price of the future is one a charge can call false.
-        let est = match node.as_mut() {
-            Some(n) if listening => n.check_network()? as i64,
-            _ if live => base + (at.elapsed().as_millis() as i64) * rate / 1_000_000,
-            _ => base,
+        let heard = node.as_mut().filter(|_| listening).map(|n| n.check_network());
+        let est = match heard {
+            Some(Ok(d)) => d as i64,
+            Some(Err(x)) => {
+                signer_again(a, &mut node, true, x)?;
+                node.as_mut().ok_or("no node")?.check_network()? as i64
+            }
+            None if live => base + (at.elapsed().as_millis() as i64) * rate / 1_000_000,
+            None => base,
         };
         let t0 = ((est - lag) / grid) * grid;
         // (Review IR13, IR13-9: a loop begun late in a grid time signed the feed of then as the price of its time. A time is
@@ -1308,11 +1321,16 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                 }
             }
             // Old signed prices of this key leave the directory (a statement uses a signed price within the market's lateDaa).
+            // (Decision 138: a day of its market, with --post-days, stays until the member's post of it is seen in the
+            // chain (its mark), within the day table's life; the marks leave after that life.)
+            let life = kpf_protocol::options::DAY_TABLE_LIFE;
             if let Ok(rd) = std::fs::read_dir(&dir) {
                 for f in rd.flatten() {
                     let name = f.file_name().to_string_lossy().into_owned();
-                    let old = name.strip_prefix("price-").and_then(|r| r.strip_suffix(&format!("-{key8}-{}.json", &to_hex(&mid)[..8])).or_else(|| r.strip_suffix(&format!("-{key8}.json")))).and_then(|n| n.parse::<i64>().ok()).is_some_and(|n| n < t0 - keep * grid);
-                    if old {
+                    let old = name.strip_prefix("price-").and_then(|r| r.strip_suffix(&format!("-{key8}-{}.json", &to_hex(&mid)[..8])).or_else(|| r.strip_suffix(&format!("-{key8}.json")))).and_then(|n| n.parse::<i64>().ok()).filter(|n| *n < t0 - keep * grid);
+                    let day_owed = |n: i64| day_len.is_some_and(|len| kpf_protocol::options::is_day_of(&mid, n, len)) && n + life > t0 && !crate::posts::day_seen_mark(&dir, n, &mid).exists();
+                    let mark_old = name.strip_prefix("day-post-").and_then(|r| r.strip_suffix(&format!("-{}.seen", &to_hex(&mid)[..8]))).and_then(|n| n.parse::<i64>().ok()).is_some_and(|n| n + life <= t0);
+                    if old.is_some_and(|n| !day_owed(n)) || mark_old {
                         let _ = std::fs::remove_file(f.path());
                     }
                 }
@@ -1333,7 +1351,9 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
             match node.as_mut() {
                 // (The score notified reaches the next grid time and its lag; a minute at the most, then the loop again.)
                 Some(n) if listening => {
-                    n.wait_daa(std::time::Duration::from_secs(60), &mut |d| d as i64 >= next)?;
+                    if let Err(x) = n.wait_daa(std::time::Duration::from_secs(60), &mut |d| d as i64 >= next) {
+                        signer_again(a, &mut node, true, x)?;
+                    }
                 }
                 _ => std::thread::sleep(std::time::Duration::from_millis((((next - est).max(1)) as u64 * 100).min(sync * 1000))),
             }
@@ -1410,21 +1430,92 @@ fn dispute_listen(answer: bool, node: &mut N, net: Network) -> Option<Vec<String
     }
 }
 
-/// Waits `wait` at the most, or until the outputs of a dispute script's address change (a dispute, or its end).
-fn wait_disputes(n: &mut crate::node::Node<WsTransport>, addrs: &[String], wait: std::time::Duration) {
+/// Waits `wait` at the most, or until the outputs of a dispute script's address change (a dispute, or its end). `false`
+/// where the connection failed meanwhile (the rest of the wait slept: the caller opens another).
+fn wait_disputes(n: &mut crate::node::Node<WsTransport>, addrs: &[String], wait: std::time::Duration) -> bool {
     let began = std::time::Instant::now();
-    let Ok(h) = n.t.heard() else { return std::thread::sleep(wait) };
+    let failed = |began: std::time::Instant| {
+        std::thread::sleep(wait.saturating_sub(began.elapsed()));
+        false
+    };
+    let Ok(h) = n.t.heard() else { return failed(began) };
     let mut mark = h.utxo_seq;
     loop {
         let left = wait.saturating_sub(began.elapsed());
-        if left.is_zero() || n.t.next_note(left.min(std::time::Duration::from_secs(1))).is_err() {
-            return;
+        if left.is_zero() {
+            return true;
         }
-        let Ok(h) = n.t.heard() else { return };
+        if n.t.next_note(left.min(std::time::Duration::from_secs(1))).is_err() {
+            return failed(began);
+        }
+        let Ok(h) = n.t.heard() else { return failed(began) };
         let (touched, blind) = h.since(mark);
         mark = h.utxo_seq;
         if blind || touched.iter().any(|x| addrs.contains(x)) {
+            return true;
+        }
+    }
+}
+
+/// The signer's connection failed (decision 137): a fresh one, its DAA score listened to again where it was (`listening`);
+/// the error where none opens.
+fn signer_again(a: &Args, node: &mut N, listening: bool, x: String) -> R<()> {
+    println!("the signer's connection to the node failed ({x}): a fresh one");
+    let mut n = own_connection(a)?.ok_or(x)?;
+    if listening {
+        n.t.subscribe(&[crate::node::Scope::Daa])?;
+    }
+    *node = Some(n);
+    Ok(())
+}
+
+/// A connection of its own to the node of `--node` (never the one this thread keeps for its commands), its network
+/// checked; none without `--node`.
+fn own_connection(a: &Args) -> R<N> {
+    let Some(url) = a.get("node") else { return Ok(None) };
+    let mut n = crate::node::Node::new(WsTransport::connect(url)?);
+    n.check_network()?;
+    Ok(Some(n))
+}
+
+/// Whether a round's failure is its connection's (a frame over the connection's limit, no answer, the node gone): the
+/// connection is let go.
+fn connection_failed(x: &str) -> bool {
+    ["Space limit", "Message too long", "did not answer", "closed the connection", "cannot connect", "Connection", "IO error"].iter().any(|w| x.contains(w))
+}
+
+/// One round of a member's answers (decision 137) on the connection `req` of the answers alone, opened where it is none:
+/// the present, then `posts::answer_round`. Where the round failed on its connection (`connection_failed`), or the
+/// connection does not answer after it, the connection is let go and the round run once more at once on a fresh one: a
+/// reply or a notification over the connection's limit costs a connection, never the round (live, 17 December 2026:
+/// three members' answer rounds failed every round on "Message too long", and their day posts were never sent).
+fn answer_turn(a: &Args, mb: &crate::posts::Member, req: &mut N) {
+    for attempt in 0..2 {
+        if req.is_none() {
+            match own_connection(a) {
+                Ok(n) => *req = n,
+                Err(x) => return println!("NOT ANSWERED this round: the node ({x})"),
+            }
+        }
+        let r = now(a, req).map_err(|x| format!("the node's present ({x})")).and_then(|present| crate::posts::answer_round(mb, req, present));
+        let broke = match &r {
+            Ok(r) => {
+                if r.posts > 0 {
+                    println!("posted: {} post(s), {} record(s)", r.posts, r.records);
+                }
+                false
+            }
+            Err(x) => {
+                println!("NOT ANSWERED this round: {x}");
+                connection_failed(x)
+            }
+        };
+        if !broke && req.as_mut().is_some_and(|n| n.check_network().is_ok()) {
             return;
+        }
+        *req = None;
+        if attempt == 0 {
+            println!("the answers' connection to the node failed: let go, and the round run again on a fresh one");
         }
     }
 }

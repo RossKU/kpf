@@ -315,10 +315,13 @@ pub fn parse_reply(text: &str, id: u64) -> Result<Reply, String> {
     }
 }
 
-/// The websocket as a [`Wire`].
+/// The websocket as a [`Wire`]. `dead`: the failure of a read or a send, after which the websocket is not read again (a
+/// frame over its limit leaves the rest of that frame to be read as the next: decision 137); every later use fails with
+/// it at once, and whoever holds the connection opens another.
 struct TungWire {
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
     url: String,
+    dead: Option<String>,
 }
 
 fn timed_out(e: &std::io::Error) -> bool {
@@ -327,10 +330,20 @@ fn timed_out(e: &std::io::Error) -> bool {
 
 impl Wire for TungWire {
     fn send(&mut self, text: &str) -> Result<(), String> {
-        self.ws.send(Message::text(text.to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)))
+        if let Some(x) = &self.dead {
+            return Err(x.clone());
+        }
+        let r = self.ws.send(Message::text(text.to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)));
+        if let Err(x) = &r {
+            self.dead = Some(x.clone());
+        }
+        r
     }
 
     fn recv(&mut self, wait: Duration) -> Result<Option<String>, String> {
+        if let Some(x) = &self.dead {
+            return Err(x.clone());
+        }
         // (A read that does not wait is a non-blocking one: a read timeout of a millisecond may be held longer by the
         // system.)
         let quick = wait <= Duration::from_millis(10);
@@ -352,14 +365,22 @@ impl Wire for TungWire {
             }
             match r {
                 Ok(Message::Text(t)) => return Ok(Some(t.to_string())),
-                Ok(Message::Close(_)) => return Err(format!("node {} closed the connection", shown(&self.url))),
+                Ok(Message::Close(_)) => {
+                    let x = format!("node {} closed the connection", shown(&self.url));
+                    self.dead = Some(x.clone());
+                    return Err(x);
+                }
                 // (The pong is queued by the read: sent now.)
                 Ok(Message::Ping(_)) => {
                     let _ = self.ws.flush();
                 }
                 Ok(_) => {}
                 Err(tungstenite::Error::Io(e)) if timed_out(&e) => return Ok(None),
-                Err(e) => return Err(format!("node {}: {e}", shown(&self.url))),
+                Err(e) => {
+                    let x = format!("node {}: {e}", shown(&self.url));
+                    self.dead = Some(x.clone());
+                    return Err(x);
+                }
             }
             if quick || Instant::now() >= end {
                 return Ok(None);
@@ -504,7 +525,7 @@ impl WsTransport {
             let _ = s.set_read_timeout(Some(TIMEOUT));
             let _ = s.set_write_timeout(Some(TIMEOUT));
         }
-        Ok(WsTransport::with_wire(Box::new(TungWire { ws, url: url.to_string() }), url))
+        Ok(WsTransport::with_wire(Box::new(TungWire { ws, url: url.to_string(), dead: None }), url))
     }
 
     /// A connection over any wire (a test's fake).
@@ -687,6 +708,34 @@ impl WsTransport {
                     entries.extend(e.iter().cloned());
                 }
                 Some(json!({ "entries": entries }))
+            }
+            // (A copy found under the library's id with its script given (`tcmds::found`): the outputs kept at that
+            // script's address, of the ids asked, as the index lists them, where every script asked is kept so.)
+            "getUtxosByCovenantIds" => {
+                let strs = |k: &str| -> Option<Vec<String>> { params.get(k)?.as_array()?.iter().map(|x| x.as_str().map(str::to_lowercase)).collect() };
+                let (ids, spks) = (strs("covenantIds")?, strs("scriptPublicKeys")?);
+                if spks.is_empty() || params.get("cursor").is_some_and(|c| !c.is_null()) {
+                    return None;
+                }
+                let from = params.get("fromDaaScore").and_then(Value::as_u64).unwrap_or(0);
+                let to = params.get("toDaaScore").and_then(Value::as_u64).unwrap_or(u64::MAX);
+                if s.drain().is_err() {
+                    s.answered = None;
+                    return None;
+                }
+                let s = &*s;
+                let k = s.kept.as_ref()?;
+                let mut entries = vec![];
+                for x in &spks {
+                    let spk = kpf_protocol::tx::spk_from_hex(x).ok()?;
+                    let a = kpf_protocol::network::spk_address(&spk, Network::Testnet10)?;
+                    let (mark, e) = k.utxos.get(&a)?;
+                    if s.heard.blind > *mark || s.heard.touched.get(&a).is_some_and(|t| t > mark) {
+                        return None;
+                    }
+                    entries.extend(e.iter().filter(|u| u.pointer("/utxoEntry/covenantId").and_then(Value::as_str).is_some_and(|c| ids.contains(&c.to_lowercase())) && num(u.pointer("/utxoEntry/blockDaaScore")).is_some_and(|d| d >= from && d <= to)).cloned());
+                }
+                Some(json!({ "entries": entries, "nextCursor": null }))
             }
             _ => None,
         };
@@ -1197,9 +1246,31 @@ pub mod fake {
     use super::*;
     use kaspa_consensus_core::tx::TransactionOutpoint;
 
+    /// The script of a listed output, as hex (`spk_hex`): its entry's, of either form the node writes, else its address's.
+    fn spk_of(e: &Value) -> Option<String> {
+        match e["utxoEntry"].get("scriptPublicKey") {
+            Some(Value::String(s)) => Some(s.to_lowercase()),
+            Some(o @ Value::Object(_)) => Some(format!("{:04x}{}", o.get("version").and_then(Value::as_u64).unwrap_or(0), o.get("script").and_then(Value::as_str).unwrap_or("").to_lowercase())),
+            _ => kpf_protocol::network::address_spk(e.get("address")?.as_str()?, Network::Testnet10).ok().map(|s| kpf_protocol::tx::spk_hex(&s)),
+        }
+    }
+
     /// `getUtxosByCovenantIds`: the outputs of `standing` under one of the ids asked, of one of the scripts asked (any
-    /// where none), landed in the range asked; in the index's order (the id, the landing, the script, the outpoint).
+    /// where none), landed in the range asked; in the index's order (the id, the landing, the script, the outpoint). Each
+    /// entry carries its script, as the index's do (its address's where `standing` gives none).
     pub fn under(standing: &[Value], params: &Value) -> Value {
+        let standing: Vec<Value> = standing
+            .iter()
+            .map(|e| {
+                let mut e = e.clone();
+                if e["utxoEntry"].get("scriptPublicKey").is_none() {
+                    if let Some(s) = spk_of(&e) {
+                        e["utxoEntry"]["scriptPublicKey"] = json!(s);
+                    }
+                }
+                e
+            })
+            .collect();
         let strs = |k: &str| params.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect::<Vec<_>>()).unwrap_or_default();
         let (ids, spks) = (strs("covenantIds"), strs("scriptPublicKeys"));
         let from = params.get("fromDaaScore").and_then(Value::as_u64).unwrap_or(0);
@@ -1209,9 +1280,8 @@ pub mod fake {
             .filter(|e| {
                 let u = &e["utxoEntry"];
                 let id = u.get("covenantId").and_then(Value::as_str).map(str::to_lowercase);
-                let spk = u.get("scriptPublicKey").and_then(Value::as_str).map(str::to_lowercase);
                 let d = num(u.get("blockDaaScore")).unwrap_or(0);
-                id.is_some_and(|i| ids.contains(&i)) && (spks.is_empty() || spk.is_some_and(|s| spks.contains(&s))) && d >= from && d <= to
+                id.is_some_and(|i| ids.contains(&i)) && (spks.is_empty() || spk_of(e).is_some_and(|s| spks.contains(&s))) && d >= from && d <= to
             })
             .cloned()
             .collect();
@@ -1230,6 +1300,28 @@ pub mod fake {
             }
         }
         base.iter().find(|e| e["outpoint"]["transactionId"].as_str() == Some(op.transaction_id.to_string().as_str()) && num(e["outpoint"].get("index")) == Some(op.index as u64)).map(|e| e["utxoEntry"].clone()).unwrap_or(Value::Null)
+    }
+
+    /// The transactions a test's chain blocks accepted, each with its block's DAA score, read from the blocks as a test
+    /// writes them for `getBlock`: a chain block `{"block": {"header": {"daaScore"}, "verboseData": {"mergeSetBluesHashes",
+    /// "mergeSetRedsHashes"}}}` and each block it merged `{"block": {"transactions": [...]}}`.
+    pub fn txs_of_blocks<'a>(blocks: impl IntoIterator<Item = (&'a String, &'a Value)> + Clone) -> Vec<(u64, Transaction)> {
+        let by: std::collections::HashMap<&String, &Value> = blocks.clone().into_iter().collect();
+        let mut out = vec![];
+        for (_, b) in blocks {
+            let Some(daa) = num(b.pointer("/block/header/daaScore")) else { continue };
+            let merged = ["mergeSetBluesHashes", "mergeSetRedsHashes"].iter().flat_map(|k| b.pointer(&format!("/block/verboseData/{k}")).and_then(Value::as_array).cloned().unwrap_or_default()).filter_map(|h| h.as_str().map(String::from));
+            for h in merged {
+                for t in by.get(&h).and_then(|m| m.pointer("/block/transactions")).and_then(Value::as_array).into_iter().flatten() {
+                    if let Ok(c) = chain_tx(t, daa) {
+                        if !out.iter().any(|(_, x): &(u64, Transaction)| x.id() == c.tx.id()) {
+                            out.push((daa, c.tx));
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// `getTransactionsByAcceptingBlock`, its block named by its DAA score: each transaction asked, among `txs` (each with

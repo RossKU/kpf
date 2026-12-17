@@ -640,6 +640,33 @@ const DAY_ASKED: &str = "the day of its market (unasked)";
 /// How long after a day a member's loop says it holds no kept signature of it (thirty seconds: it signs a time 20 DAA
 /// after it, `--lag`).
 const DAY_QUIET: i64 = 300;
+/// How long after its post of a day a member's loop sends it again where the post is neither waiting at the node nor in
+/// the chain (a minute: dropped, or lost with its process; decision 138).
+const DAY_REPOST: u64 = 600;
+
+/// The mark a member's loop writes once its post of the day `d` of `market` is read in the chain (decision 138): the
+/// day is done, and its kept signature may leave the folder.
+pub(crate) fn day_seen_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
+    dir.join(format!("day-post-{d}-{}.seen", &to_hex(market)[..8]))
+}
+
+/// The days of `market` (of `len` DAA) whose signature by `key` is kept in `dir` and whose post is not seen in the chain
+/// (no mark), within the day table's life at `now` (decision 138): a day missed by a round that failed, or by a process
+/// that stopped, is posted by the next round, of this process or the next.
+fn kept_days(dir: &Path, key: &[u8; 32], market: &[u8; 32], len: i64, now: i64) -> Vec<i64> {
+    let end = format!("-{}-{}.json", &to_hex(key)[..8], &to_hex(market)[..8]);
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten()
+        .filter_map(|f| f.file_name().to_string_lossy().strip_prefix("price-").and_then(|r| r.strip_suffix(&end)).and_then(|n| n.parse::<i64>().ok()))
+        .filter(|d| kpf_protocol::options::is_day_of(market, *d, len) && *d <= now && *d + kpf_protocol::options::DAY_TABLE_LIFE > now && !day_seen_mark(dir, *d, market).exists())
+        .collect()
+}
+
+/// When the member's journal says it last sent a post of `market` at `t0` (its DAA then).
+fn journal_sent_at(key_path: &str, committee: &[u8; 32], market: &[u8; 32], t0: i64) -> Option<u64> {
+    let (jc, jm) = (to_hex(committee), to_hex(market));
+    journal(key_path).iter().filter(|l| l["committee"].as_str() == Some(jc.as_str()) && l["market"].as_str() == Some(jm.as_str()) && l["t0"].as_i64() == Some(t0)).filter_map(|l| l["daa"].as_u64()).max()
+}
 
 /// What a member's loop did in one round of answers.
 #[derive(Default, Debug)]
@@ -790,7 +817,11 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let tables = mb.tables_with(&followed);
     let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;
     let since = now.saturating_sub(KEEP_DAA);
-    let disputes = disputes_of(n, mb.net, &mb.libs, since)?;
+    // (Decision 137: disputes not read this round leave the days to post; the round's error is said after them.)
+    let (disputes, unread) = match disputes_of(n, mb.net, &mb.libs, since) {
+        Ok(d) => (d, None),
+        Err(x) => (vec![], Some(format!("the disputes were not read this round: {x}"))),
+    };
     let mut asked: Vec<(i64, String)> = vec![];
     for s in &disputes {
         let what = format!("the dispute {} ({} of the library {}, kind {} of DAA {})", &s.id[..16.min(s.id.len())], s.d.script, &to_hex(&s.lib)[..16], s.d.kind, s.d.t0);
@@ -828,12 +859,14 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         }
     }
     // (Options, step O0: docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2. With --post-days, each grid time of the last ten
-    // minutes that is a day of its market is asked of the member unasked, as a dispute asks it: its kept signature of it
-    // posted once. A day it cannot post is said once.)
+    // minutes that is a day of its market, and each day whose signature it keeps (decision 138: kept until its post is
+    // seen in the chain, within the day table's life), is asked of the member unasked, as a dispute asks it: its kept
+    // signature of it posted once, and again where that post is lost. A day it cannot post is said once.)
     if let Some(len) = mb.days {
-        for d in kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len) {
-            // (A day its journal says it posted is not read at the node again.)
-            if !asked.iter().any(|(t, _)| *t == d) && published(mb.key_path, &[], &mb.key, &committee, &market, d).is_empty() {
+        let mut days = kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len);
+        days.extend(kept_days(&mb.dir, &mb.key, &market, len, now as i64));
+        for d in days {
+            if !asked.iter().any(|(t, _)| *t == d) && !day_seen_mark(&mb.dir, d, &market).exists() {
                 asked.push((d, DAY_ASKED.to_string()));
             }
         }
@@ -842,7 +875,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         if mb.notes {
             day_notes_duty(mb, node, &tables, now);
         }
-        return Ok(out);
+        return unread.map_or(Ok(out), Err);
     }
     asked.sort();
     let first = asked.iter().map(|(t, _)| *t).min().unwrap_or(0).max(0) as u64;
@@ -863,13 +896,31 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             continue;
         };
         let before = published(mb.key_path, &mine, &mb.key, &committee, &market, *t0);
-        if before == [sp.price] {
+        // (Decision 138: a day's post read in the chain is done, its mark written; one waiting at the node is waited for;
+        // one its journal says was sent and that is neither, DAY_REPOST after it, is sent again, the same signature (two
+        // identical signatures are never proof).)
+        let mut lost = false;
+        if day {
+            let ours = |s: &Seen| s.post.committee == committee && s.post.records.iter().any(|r| r.market == market && r.sp.t0 == *t0 && r.sp.key == mb.key && r.sp.price == sp.price);
+            if mine.iter().any(|s| s.daa.is_some() && ours(s)) {
+                let _ = std::fs::write(day_seen_mark(&mb.dir, *t0, &market), format!("{now}\n"));
+                continue;
+            }
+            if mine.iter().any(|s| s.daa.is_none() && ours(s)) {
+                continue;
+            }
+            lost = before == [sp.price] && journal_sent_at(mb.key_path, &committee, &market, *t0).is_none_or(|at| at + DAY_REPOST <= now);
+            if lost {
+                println!("the day of its market at DAA {t0}: its post (its journal) is neither waiting at the node nor in the chain: sent again");
+            }
+        }
+        if before == [sp.price] && !lost {
             if !day {
                 println!("posted already: its price {} KAS of DAA {t0} (read from its journal and the chain): not posted again", crate::args::fmt_kas(sp.price as i128));
             }
             continue;
         }
-        if !before.is_empty() {
+        if !before.is_empty() && !lost {
             say(format!("NOT POSTED: this key published {:?} for DAA {t0} and keeps {}: a second price for one time is proof against the member", before, sp.price));
             continue;
         }
@@ -938,7 +989,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     if mb.notes {
         day_notes_duty(mb, node, &tables, now);
     }
-    Ok(out)
+    unread.map_or(Ok(out), Err)
 }
 
 /// What `day_note_due` finds of the day note of a market at a day.

@@ -293,13 +293,19 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, _net: Network, dir: &Path, i
     let mut known: Vec<OLive<Committee>> = f.c.iter().cloned().chain(anchors.iter().filter(|a| ours(&a.id)).cloned()).collect();
     let stop = f.c.as_ref().map(|c| c.op.transaction_id.to_string()).unwrap_or_default();
     let floor = f.c.as_ref().map_or(i64::MIN, |c| c.s.from);
+    // (The entry of the step that wrote each output read: said where the committee was followed to it.)
+    let mut entry_of: std::collections::HashMap<TransactionOutpoint, String> = std::collections::HashMap::new();
     for t in given.iter().filter(|t| ours(&t.id) && kept(&t.s, now) && t.daa > 0) {
         if let Ok(Some((tx, daa, landed))) = tx_at(n, &t.op.transaction_id.to_string(), t.daa) {
             if let Some(s) = read_step(&mut f, &mut unread, &tx, daa, &landed, id, &stop, floor, WALK_BACK_MAX, now) {
-                known.push(OLive { s: s.after, value: s.value, id: t.id, op: TransactionOutpoint { transaction_id: tx.id(), index: s.index }, daa });
+                let op = TransactionOutpoint { transaction_id: tx.id(), index: s.index };
+                entry_of.insert(op, s.entry.clone());
+                known.push(OLive { s: s.after, value: s.value, id: t.id, op, daa });
             }
         }
     }
+    // (The newest output known before the listing: where the committee stands elsewhere now, it was followed from it.)
+    let first: Option<OLive<Committee>> = known.iter().max_by_key(|k| (k.s.from, k.daa)).cloned();
     // (Each transaction that wrote an output under the id and was not read before, by its landing, the newest first: a
     // step's committee standing is known, and its tables learned; from a roll the steps before it read back.)
     let mut new: Vec<(u64, String)> = listed.iter().map(|u| (u.daa, u.op.transaction_id.to_string())).filter(|(_, x)| !read.contains(x)).collect();
@@ -314,6 +320,7 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, _net: Network, dir: &Path, i
                 read.push(txid.clone());
                 if let Some(s) = read_step(&mut f, &mut unread, &tx, landed_at, &landed, id, &stop, floor, 0, now) {
                     let op = TransactionOutpoint { transaction_id: tx.id(), index: s.index };
+                    entry_of.insert(op, s.entry.clone());
                     if stands_now(&op) {
                         known.push(OLive { s: s.after, value: s.value, id: Some(kaspa_consensus_core::Hash::from_bytes(*id)), op, daa: landed_at });
                     }
@@ -335,8 +342,15 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, _net: Network, dir: &Path, i
     known.sort_by_key(|k| (k.s.from, k.daa));
     let cur = known.pop();
     f.standing = cur.is_some();
-    match (&cur, &f.c) {
-        (Some(c), Some(k)) if c.op != k.op => f.said.push(format!("the committee's output {}:{} was spent; followed on chain by its id to {}:{} (its epoch from DAA {})", &k.op.transaction_id.to_string()[..16], k.op.index, &c.op.transaction_id.to_string()[..16], c.op.index, c.s.from)),
+    match (&cur, &first) {
+        (Some(c), Some(k)) if c.op != k.op => {
+            let to = match entry_of.get(&c.op) {
+                Some(e) if e == "roll" => format!("its roll to DAA {} ({}:{}, the step `roll` read from the chain)", c.s.from, &c.op.transaction_id.to_string()[..16], c.op.index),
+                Some(e) => format!("{}:{} (the step `{e}` read from the chain)", &c.op.transaction_id.to_string()[..16], c.op.index),
+                None => format!("{}:{} (its epoch from DAA {})", &c.op.transaction_id.to_string()[..16], c.op.index, c.s.from),
+            };
+            f.said.push(format!("the committee's output {}:{} was spent; followed on chain by its id to {to}", &k.op.transaction_id.to_string()[..16], k.op.index));
+        }
         (None, _) => f.said.push("no output of the committee known stands under its id at the node, and no step read writes one: it is not followed this round (a change the node no longer gives is followed from the committee's newest file, --committee FILE)".into()),
         _ => {}
     }

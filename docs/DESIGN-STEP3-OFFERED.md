@@ -981,7 +981,8 @@ at its price, cancelling it first), 9 and 10 (10: a file of a broken position, o
 paper's words; a lie applied undisputed is not told apart from a right statement applied, whose position the folder
 holds as it was written). What fails in a round is an `ALARM:` line and the next round comes; the
 loop has no exit but `--rounds`. Its state is `DIR/watch-state.json` (positions stopped and why, the disputes it sent,
-its measures), its reading of the chain `DIR/watch-cursor.json`.
+its measures), its reading of the chain `DIR/watch-place.json` (`watch-cursor.json` before the covenant index:
+docs/DESIGN-OPTIONS.md, decisions 128 to 131).
 
 Judging (3.3): the line of the statement's market at its own grid time from that market's log (`--feed-log
 MARKET=FILE`, `MARKET` a market file or its id; a log without `MARKET=` serves every market), else the two grid times
@@ -1888,7 +1889,7 @@ loop goes on with the times it waits for and the slow round; one that notifies n
 
 **The commands.** `executor run --dir DIR --keys K | --watch-for K ... --listen [--resync-daa 600]` (the watch's loop,
 `bwatch.rs` `listen_loop`; its duties and their order unchanged), with `--sync-dir DIR2 --sync-registry REGISTRY-tx.json
---lib GENESIS-tx.json [--from-now | --catch-up]` the registry's folder kept by `registry sync` on the same connection
+--lib GENESIS-tx.json [--from-now]` the registry's folder kept by `registry sync` on the same connection
 (the Indexer: `market candles --dir DIR2` draws it). `registry sync` refuses a bilateral registry (its anchors are not
 the thin family's), so the Indexer's registry is a reserve-backed one and has flags of its own beside the loop's
 `--registry` (the bilateral registry offers are placed through). `executor run --reserve ... --listen` (the

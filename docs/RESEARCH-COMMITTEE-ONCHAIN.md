@@ -490,6 +490,9 @@ for a role, and no message passes off chain.
   reader begun at any time reads a post whose coin still stands at its address, or that waits, or that the member's next
   post spent within the log; and a dispute still answerable, its statement and its posts all landed within `KEEP_DAA`. A
   loop reads posts only while a price is disputed in its folder, and its log begins as far back however late that is.
+  (Since rusty-kaspa v2.3.0 a node gives a transaction by the DAA score of the chain block that accepted it,
+  `getTransactionsByAcceptingBlock`: the log is removed, and each transaction is asked by the landing its output or
+  its spender's input shows; docs/DESIGN-OPTIONS.md, decision 134.)
 - c. **The market of a disputed leg is read from the position's legs, held to the statement's own transaction; the hint
   is a shortcut.** The statement's `state` transaction (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`) does not
   show the legs in plain: it shows the fixed part as its hash (`fixed`), the moving part (`moving`, the sides' keys among

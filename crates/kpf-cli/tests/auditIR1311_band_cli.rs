@@ -165,6 +165,11 @@ impl Fake {
                     None => Err("transaction not found in the mempool".into()),
                 }
             }
+            "getUtxosByCovenantIds" => Ok(kpf_cli::node::fake::under(&self.outputs().into_values().map(|(_, e)| e).collect::<Vec<_>>(), p)),
+            "getTransactionsByAcceptingBlock" => {
+                let txs: Vec<(u64, &Transaction)> = self.chain.iter().flat_map(|(_, d, b)| b.iter().map(move |t| (*d, t))).collect();
+                kpf_cli::node::fake::accepted(&txs, &self.base, p)
+            }
             "getVirtualChainFromBlock" => {
                 let start = p["startHash"].as_str().unwrap_or("");
                 let i = self.chain.iter().position(|(h, _, _)| h == start).ok_or_else(|| format!("node rejected the request: cannot find header {start}"))?;

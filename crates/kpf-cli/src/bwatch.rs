@@ -1769,14 +1769,10 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         tables.extend(f.iter().flat_map(|f| f.tables.iter().cloned()));
         let table = if tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(leg.committee)) {
             crate::posts::table_for(&tables, &leg.committee, t0, Some(&mut *n), w.net)
-        } else if !anchors.iter().any(|c| c.id.map(|h| h.as_bytes()) == Some(leg.committee)) && f.is_none_or(|f| f.c.is_none()) {
-            // (Nothing to follow the committee from: `cfollow::follow` begins at a file of it or a table given, or at its
-            // record in the folder.)
-            Err(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE) and no file of it (--committee FILE), nor a record of it in its folder: it follows the committee on chain from one of them, and reads the members' posts only on a table of the time. Give --epoch-table FILE of the time, or --committee FILE where the committee rolled after it (or --signed-prices DIR): a member table says whose posts make a price", &to_hex(&leg.committee)[..16]))
         } else {
-            // (`cfollow::follow` learns tables from the rolls after the committee's file or record, never from the roll
-            // that wrote the file given.)
-            Err("no epoch table of the committee is given (--epoch-table FILE) nor found on chain (no roll of it read after the committee's file or the loop's record: the roll that wrote a --committee FILE is not read, give its table as --epoch-table FILE), and no --signed-prices DIR: a member table says whose posts make a price".to_string())
+            // (`cfollow::follow` reads the transactions of the outputs under the committee's id, the roll that wrote its
+            // newest among them: a table is found where the node gives one that serves.)
+            Err(format!("no epoch table of the committee {} is given (--epoch-table FILE) nor found on chain (no transaction of the outputs under its id that the node gives wrote one), and no --signed-prices DIR: a member table says whose posts make a price. Give --epoch-table FILE of the time", &to_hex(&leg.committee)[..16]))
         };
         // The records of the posts and the notes of this market and time: two prices of one key among them are proof
         // against it, wherever they stand (a post and a note, or two notes: docs/DESIGN-PRICE-BAND.md, "As built, small").
@@ -5438,7 +5434,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     // folder (which the undo moved) is read again in a round soon.
     if !begun {
         let shown: HashSet<TransactionOutpoint> = snap.stand.iter().copied().chain(live.keys().copied()).collect();
-        let undone = st.undo_reorganized(&w.dir, &mut stood, &shown, &HashSet::new());
+        let undone = st.undo_reorganized(&w.dir, &mut stood, &shown, &HashSet::new(), &mut |a| follow::gone_from(n, a));
         if !undone.is_empty() {
             return Ok(undone_round(&mut st, &undone, &stood, &mut top));
         }
@@ -5495,7 +5491,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         let wk = walk_with(n, &snap.listed, &first, &stood, &top, &left_before, WALK_MAX, &missing, &st.spent_by(), seen)?;
         // (A reorganization: another transaction spends what one the folder applied spent.)
         if !wk.conflicts.is_empty() {
-            let undone = st.undo_reorganized(&w.dir, &mut stood, &HashSet::new(), &wk.conflicts);
+            let undone = st.undo_reorganized(&w.dir, &mut stood, &HashSet::new(), &wk.conflicts, &mut |a| follow::gone_from(n, a));
             if !undone.is_empty() {
                 return Ok(undone_round(&mut st, &undone, &stood, &mut top));
             }
@@ -6796,7 +6792,7 @@ mod tests {
         n.t.txs.clear();
         let mut st = Store::open(&dir.join(CURSOR)).expect("a store");
         let mut stood = st.ops("stood");
-        let undone = st.undo_reorganized(&dir, &mut stood, &[s0].into_iter().collect(), &HashSet::new());
+        let undone = st.undo_reorganized(&dir, &mut stood, &[s0].into_iter().collect(), &HashSet::new(), &mut |a| follow::gone_from(&mut n, a));
         assert_eq!(undone.len(), 1);
         assert!(dir.join("undone").join("made.json").is_file() && !dir.join("made.json").exists(), "what the lie made undone");
         assert!(stood.contains(&s0) && !stood.contains(&head), "the place given s0 back");
@@ -6850,10 +6846,11 @@ mod tests {
         let mut st = Store::open(&dir.join(CURSOR)).expect("a store");
         st.record(act);
         st.save().expect("saved");
-        // The node takes the statement out: the position and the copy stand again.
+        // The node takes the statement out: the position and the copy stand again, and it gives the statement no more.
+        n.t.txs.clear();
         let mut st = Store::open(&dir.join(CURSOR)).expect("a store");
         let mut stood = st.ops("stood");
-        let undone = st.undo_reorganized(&dir, &mut stood, &[s0, watched].into_iter().collect(), &HashSet::new());
+        let undone = st.undo_reorganized(&dir, &mut stood, &[s0, watched].into_iter().collect(), &HashSet::new(), &mut |a| follow::gone_from(&mut n, a));
         assert!(dir.join(follow::UNDONE).join(made).is_file() && !dir.join(made).exists(), "the statement undone");
         assert!(dir.join(pos).is_file() && !dir.join("spent").join(pos).exists(), "the position stands again: back from spent/ by the outpoint the statement spent");
         assert_eq!(follow::undone_lines(&undone).len(), 1);

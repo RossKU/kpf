@@ -365,8 +365,9 @@ fn num(v: Option<&Value>) -> Option<u64> {
 
 /// What a reorganization took out, undone (`follow::Store::undo_reorganized`) by what the node lists (`listed`) and the
 /// conflicts a walk met, its lines said. `stood` is the place an undone transaction gives back what it spent to.
-fn undo_reorganized(dir: &Path, st: &mut Store, stood: &mut HashSet<TransactionOutpoint>, listed: &HashSet<TransactionOutpoint>, conflicts: &HashSet<TransactionOutpoint>) {
-    for l in follow::undone_lines(&st.undo_reorganized(dir, stood, listed, conflicts)) {
+fn undo_reorganized(node: &mut N, dir: &Path, st: &mut Store, stood: &mut HashSet<TransactionOutpoint>, listed: &HashSet<TransactionOutpoint>, conflicts: &HashSet<TransactionOutpoint>) {
+    let Some(n) = node.as_mut() else { return };
+    for l in follow::undone_lines(&st.undo_reorganized(dir, stood, listed, conflicts, &mut |a| follow::gone_from(n, a))) {
         println!("{l}");
     }
 }
@@ -399,7 +400,7 @@ fn walk_apply(node: &mut N, registry: &mut Registry, st: &mut Store, stood: &mut
     let heads: Vec<(TransactionOutpoint, u64)> = listed.iter().filter(|(o, _)| !stood.contains(o)).copied().collect();
     let w = follow::walk(n, &heads, stood, &st.spent_by(), present, &ours, &true_one)?;
     out.fetched += w.asked;
-    undo_reorganized(&registry.dir, st, stood, &HashSet::new(), &w.conflicts);
+    undo_reorganized(node, &registry.dir, st, stood, &HashSet::new(), &w.conflicts);
     let shown: HashSet<TransactionOutpoint> = listed.iter().map(|(o, _)| *o).collect();
     for (o, _) in w.older.iter().filter(|(o, _)| !shown.contains(o)) {
         out.older.push(format!("the copy or anchor output {}:{} that a transaction read spent was written by a transaction the node does not give (older than it keeps, or than the folder's first reading): what that one made is known from files only", o.transaction_id, o.index));
@@ -544,7 +545,7 @@ pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
             let asked: HashSet<String> = addresses_of(&registry, &[]).into_iter().collect();
             let seen = look(&mut node, &registry, &[])?;
             let listed_all: HashSet<TransactionOutpoint> = seen.list.iter().map(|u| u.op).collect();
-            undo_reorganized(&registry.dir, &mut st, &mut stood, &listed_all, &HashSet::new());
+            undo_reorganized(&mut node, &registry.dir, &mut st, &mut stood, &listed_all, &HashSet::new());
             registry.reload();
             let place = if seen.stand.difference(&stood).next().is_none() {
                 println!("nothing moved in the registry since the last reading (every copy of a script and every anchor stands where it stood): no transaction fetched");
@@ -1182,7 +1183,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
         let mut seen = look(node, registry, std::slice::from_ref(&c.me))?;
         if !begun {
             let listed_all: HashSet<TransactionOutpoint> = seen.list.iter().map(|u| u.op).collect();
-            undo_reorganized(&registry.dir, &mut store, &mut stood, &listed_all, &HashSet::new());
+            undo_reorganized(node, &registry.dir, &mut store, &mut stood, &listed_all, &HashSet::new());
             registry.reload();
         }
         // Did the registry move by another hand? What this machine sent is expected: a copy it spent stands where it
