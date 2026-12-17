@@ -1134,15 +1134,8 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
                 if !first.replace(false) {
                     s.unset("from-now");
                 }
-                // (A round's budget of the chain: what is left is read on in a round soon.)
-                s.set("budget", "round");
                 match crate::xcmds::sync_read(&s) {
-                    Ok(x) => {
-                        *sync_addrs.borrow_mut() = x;
-                        if crate::xcmds::SYNC_SHORT.with(|x| x.get()) {
-                            failed = true;
-                        }
-                    }
+                    Ok(x) => *sync_addrs.borrow_mut() = x,
                     Err(x) => {
                         println!("the folder is not brought to the present: {x}");
                         failed = true;
@@ -1173,8 +1166,7 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
         n += 1;
         println!("== round {n}");
         if a.has("node") {
-            let mut s = a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"]);
-            s.set("budget", "round");
+            let s = a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"]);
             if let Err(x) = crate::xcmds::sync_of(&s) {
                 println!("the folder is not brought to the present: {x}");
             }

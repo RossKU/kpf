@@ -59,6 +59,18 @@ impl Wire for FakeNode {
             }
             "subscribe" | "unsubscribe" => json!({"id": 1}),
             "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            "getUtxosByCovenantIds" => kpf_cli::node::fake::under(&st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]),
+            "getTransactionsByAcceptingBlock" => {
+                let txs = kpf_cli::node::fake::txs_of_blocks(&st.blocks);
+                let refs: Vec<(u64, &kaspa_consensus_core::tx::Transaction)> = txs.iter().map(|(d, t)| (*d, t)).collect();
+                match kpf_cli::node::fake::accepted(&refs, &st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]) {
+                    Ok(p) => p,
+                    Err(x) => {
+                        self.incoming.push_back(json!({"id": v["id"], "error": {"message": x}}).to_string());
+                        return Ok(());
+                    }
+                }
+            }
             "getVirtualChainFromBlock" => st.chain.get(v["params"]["startHash"].as_str().unwrap()).cloned().unwrap_or_else(|| json!({"acceptedTransactionIds": [], "addedChainBlockHashes": []})),
             "getBlock" => {
                 let h = v["params"]["hash"].as_str().unwrap();
@@ -232,8 +244,8 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     let d2 = h.p("registry");
     let sync = |d2: &str| -> Vec<String> { ["registry", "sync", "--dir", d2, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect() };
     run_args(sync(&d2), st.clone()).unwrap();
-    let cursor: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
-    assert_eq!(cursor["hash"], "c0", "it begins at the present");
+    let place: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/place.json")).unwrap()).unwrap();
+    assert_eq!(place["seen"], 30_900, "it begins at the present");
     assert_eq!(files(&d2, "bilateral-anchor").len(), 4, "the four anchors");
     assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 95, "a copy of each of the 86 (83 before O3b, 79 before O3a, 78 before the review line's sort's out was joined, 74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind and of KpfResTakeLeg (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
     // The node after the chain, accepted in `c1`; a delegate of A, begun with no file, listening, with the Indexer on its
@@ -276,13 +288,14 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     drop(h);
 }
 
-/// docs/LIVE-36.md, "The chain followed as the reference follows it". The Indexer reads the eight transactions in three
-/// chain blocks: `c1` (the first match's three), `c2` (the second match's three), `c3` (the note placed and taken).
-/// Then (a) `c3` is set aside and its two transactions accepted again in `x3`, 30 DAA later: the taken position ends
-/// made, its landing `x3`'s; (b) `c3` is set aside and only the note's placement accepted again: the taking is not made
+/// A reorganization read by the outputs (decision 131). The Indexer reads the eight transactions in three chain blocks:
+/// `c1` (the first match's three), `c2` (the second match's three), `c3` (the note placed and taken). Then (a) `c3` is set
+/// aside and its two transactions accepted again in `x3`, 30 DAA later: their outputs stand as they stood, nothing is
+/// undone, and the taken position's file is written its new landing, `x3`'s; (b) `c3` is set aside and only the note's
+/// placement accepted again: what the taking spent stands again and the node gives the taking no more, so it is undone
 /// (its file in `undone/`), the position it took stands again (its file back from `spent/`), and the note with it; (c)
-/// `c3` and the block before it, `c2`, are set aside and all accepted again in `x2` and `x3`: the second match's
-/// position and its trade end with `x2`'s landing, two trades in all. Each ends with the cursor at `x3`.
+/// `c3` and the block before it, `c2`, are set aside and all accepted again in `x2` and `x3`: nothing undone, the second
+/// match's position written `x2`'s landing, two trades in all. Each ends with the place read at the present.
 #[test]
 fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_before() {
     let mut h = H::new("idx-reorg");
@@ -311,14 +324,17 @@ fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_befor
         let mut blocks = first.clone();
         let (chain, outs) = match case {
             "a" => {
+                blocks.retain(|h, _| !h.ends_with("c3"));
                 block(&mut blocks, "x3", 31_050, take);
                 (answer(&[("x3", take)], &["c3"]), outputs_of(&[(p1, 31_000), (p2, 31_010), (take, 31_050)]))
             }
             "b" => {
+                blocks.retain(|h, _| !h.ends_with("c3"));
                 block(&mut blocks, "x3", 31_050, &take[..1]);
                 (answer(&[("x3", &take[..1])], &["c3"]), outputs_of(&[(p1, 31_000), (p2, 31_010), (&take[..1], 31_050)]))
             }
             _ => {
+                blocks.retain(|h, _| !h.ends_with("c3") && !h.ends_with("c2"));
                 block(&mut blocks, "x2", 31_060, p2);
                 block(&mut blocks, "x3", 31_061, take);
                 (answer(&[("x2", p2), ("x3", take)], &["c3", "c2"]), outputs_of(&[(p1, 31_000), (p2, 31_060), (take, 31_061)]))
@@ -331,7 +347,7 @@ fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_befor
             "a" => {
                 let t = positions.iter().find(|f| redeem(f) == redeem(&x.taken)).expect("the taken position made");
                 assert_eq!(daa_of(t), Some(31_050), "its landing the new block's");
-                assert_eq!(undone.len(), 1, "the first reading's file of it in undone/: {undone:?}");
+                assert!(undone.is_empty(), "its outputs stand as they stood: nothing undone: {undone:?}");
             }
             "b" => {
                 assert!(!positions.iter().any(|f| redeem(f) == redeem(&x.taken)), "the taking not made");
@@ -346,11 +362,8 @@ fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_befor
         }
         let trades = std::fs::read_to_string(format!("{d}/trades.jsonl")).unwrap();
         assert_eq!(trades.lines().count(), 2, "{case}: {trades}");
-        if case == "c" {
-            assert!(trades.lines().any(|l| l.contains("\"daa\":31060")), "the second trade at its new landing: {trades}");
-        }
-        let cur: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d}/cursor.json")).unwrap()).unwrap();
-        assert_eq!(cur["hash"], "x3", "{case}");
+        let place: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d}/place.json")).unwrap()).unwrap();
+        assert_eq!(place["seen"], 31_070, "{case}");
     }
     drop(h);
 }
@@ -515,7 +528,7 @@ fn an_object_whose_spender_is_older_than_the_chain_read_goes_to_gone_only_then()
     let r1_at = spk_address(&r1.outputs[0].script_public_key, Network::Testnet10).unwrap();
     let mut spent = listed.clone();
     spent.remove(&r1_at);
-    let owed = || -> Value { serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{d}/cursor.json")).unwrap()).unwrap()["owed"].clone() };
+    let owed = || -> Value { serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{d}/place.json")).unwrap()).unwrap()["owed"].clone() };
     for (k, daa) in [(1u64, 31_000u64), (2, 31_050)] {
         run_args(sync.clone(), node(daa, spent.clone())).unwrap();
         assert_eq!((files(&d, "bilateral-order").len(), gone()), (1, 1), "reading {k}: owed, not put aside");

@@ -6,8 +6,9 @@
 //! the addresses of what it spends and writes, and the files of what it made, as the command would write them. Once the
 //! node took it, the files are written and the record deleted; refused, the record is deleted. A process stopped in
 //! between leaves the record, and whoever reads that folder next with a node (the loop's next round, `registry
-//! read-tx --dir DIR`) resolves it: the transaction waits at the node or landed (an output of it listed, or its id in
-//! the chain read), and its files are written, with the landing where it is known; it did not land and waits no more
+//! read-tx --dir DIR`, `registry sync` of a registry's folder) resolves it: the transaction waits at the node or landed (an
+//! output of it listed, or the folder's reader read it: `follow::Store::landings`), and its files are written, with the
+//! landing where it is known; it did not land and waits no more
 //! (an input of it still stands), and the record goes, nothing written; neither is known, and the record stays, said.
 
 use std::cell::{Cell, RefCell};
@@ -128,10 +129,10 @@ pub enum Fate {
     Unknown(String),
 }
 
-/// The record at `path` resolved at the node `n` (`map`: the chain read's accepted ids, each with its accepting block,
-/// where the reader keeps one). The files it planned for its own folder are written (with the landing where it is
-/// known), and the record deleted, unless its fate is not known.
-pub fn resolve<T: crate::node::Transport>(path: &Path, n: &mut crate::node::Node<T>, map: Option<&HashMap<String, (usize, String)>>) -> R<Fate> {
+/// The record at `path` resolved at the node `n` (`landings`: the transactions the folder's reader read, each with its
+/// landing, where it keeps them: `follow::Store::landings`). The files it planned for its own folder are written (with the
+/// landing where it is known), and the record deleted, unless its fate is not known.
+pub fn resolve<T: crate::node::Transport>(path: &Path, n: &mut crate::node::Node<T>, landings: Option<&HashMap<String, u64>>) -> R<Fate> {
     let v = read_json(&path.display().to_string())?;
     if v.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(format!("{}: not a record of a send ({FORMAT})", path.display()));
@@ -172,13 +173,11 @@ pub fn resolve<T: crate::node::Transport>(path: &Path, n: &mut crate::node::Node
             return Ok(Fate::Landed(u.daa, p));
         }
     }
-    // (Its outputs all spent since: the chain read says it landed, where the reader keeps it.)
-    if let Some(m) = map.filter(|m| m.contains_key(&id)) {
-        if let Some(t) = crate::bwatch::fetch_accepted(n, m, &id)? {
-            let p = write(Some(t.daa))?;
-            let _ = std::fs::remove_file(path);
-            return Ok(Fate::Landed(t.daa, p));
-        }
+    // (Its outputs all spent since: the reader read it, with its landing, where it keeps it.)
+    if let Some(d) = landings.and_then(|m| m.get(&id)).copied() {
+        let p = write(Some(d))?;
+        let _ = std::fs::remove_file(path);
+        return Ok(Fate::Landed(d, p));
     }
     // (An input of it still stands: it did not land, and waits no more.)
     let ins = addrs("inputs");
@@ -192,15 +191,15 @@ pub fn resolve<T: crate::node::Transport>(path: &Path, n: &mut crate::node::Node
             return Ok(Fate::Dropped);
         }
     }
-    Ok(Fate::Unknown(format!("the send {id} ({}) of the record {}: it does not wait at the node, no output of it is listed, its inputs are spent and the chain read here does not hold it (it landed and its outputs were spent since, or another transaction spent its inputs): the record is kept. `kpf registry read-tx --dir {} --txid {id} (--block HASH | --store CURSOR.json) --node URL` reads it from the chain", v.get("title").and_then(Value::as_str).unwrap_or("?"), path.display(), dir.display())))
+    Ok(Fate::Unknown(format!("the send {id} ({}) of the record {}: it does not wait at the node, no output of it is listed, its inputs are spent and the reader of this folder did not read it (it landed and its outputs were spent since, or another transaction spent its inputs): the record is kept. `kpf registry read-tx --dir {} --txid {id} (--daa DAA | --block HASH) --node URL` reads it from the chain block that accepted it", v.get("title").and_then(Value::as_str).unwrap_or("?"), path.display(), dir.display())))
 }
 
 /// Every record of the folder `dir` resolved (`resolve`), each said in a line; a record whose fate is not known, and one
 /// not read, in an alarm.
-pub fn resolve_all<T: crate::node::Transport>(dir: &Path, n: &mut crate::node::Node<T>, map: Option<&HashMap<String, (usize, String)>>, alarms: &mut Vec<String>) -> usize {
+pub fn resolve_all<T: crate::node::Transport>(dir: &Path, n: &mut crate::node::Node<T>, landings: Option<&HashMap<String, u64>>, alarms: &mut Vec<String>) -> usize {
     let mut k = 0;
     for p in records(dir) {
-        match resolve(&p, n, map) {
+        match resolve(&p, n, landings) {
             Ok(Fate::Waits(f)) => {
                 k += 1;
                 println!("sent before and not written (the process stopped between its submit and its files): {} waits at the node; its {} file(s) written now", p.display(), f.len());

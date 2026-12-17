@@ -522,19 +522,10 @@ fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::n
             println!("{line}");
         }
     };
-    let log = match crate::posts::ChainLog::at(&w.home().join(crate::posts::LOG), n, now.max(0) as u64) {
-        Ok(l) => l,
-        Err(x) => {
-            for l in &want {
-                said(l, format!("the chain's ids from the loop's log were not read: {x}"), alarms);
-            }
-            return writes;
-        }
-    };
     let mut followed: Vec<([u8; 32], Vec<OLive<kpf_protocol::committee::EpochTable>>)> = vec![];
     for l in want {
         if !followed.iter().any(|(c, _)| *c == l.committee) {
-            let f = crate::cfollow::follow(n, &log, w.home_net(), w.home(), &l.committee, &anchors, &given, now.max(0) as u64);
+            let f = crate::cfollow::follow(n, w.home_net(), w.home(), &l.committee, &anchors, &given, now.max(0) as u64);
             for s in &f.said {
                 println!("{s}");
             }
@@ -543,7 +534,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::n
         }
         let mut tables = given.clone();
         tables.extend(followed.iter().filter(|(c, _)| *c == l.committee).flat_map(|(_, t)| t.iter().cloned()));
-        match crate::ccmds::day_notes_found(n, &log, &tables, &l.committee, &l.market, l.day, w.home_net()) {
+        match crate::ccmds::day_notes_found(n, &tables, &l.committee, &l.market, l.day, w.home_net()) {
             Ok(f) => {
                 for note in &f.notes {
                     match note_written(w, note) {
@@ -557,7 +548,7 @@ fn notes_found_at<T: crate::node::Transport>(w: &impl NoteHome, n: &mut crate::n
                     } else if may.contains(&l) {
                         // (Job days, 8.1, 4: the loop writes it where the members' posts reach the quorum.)
                         let rate = crate::ocmds::rate(w.home_args()).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
-                        match crate::posts::day_note_due(n, &log, &tables, &l.committee, &l.market, l.day, w.home_net(), coins, &w.home_funder(), rate) {
+                        match crate::posts::day_note_due(n, &tables, &l.committee, &l.market, l.day, w.home_net(), coins, &w.home_funder(), rate) {
                             Ok(crate::posts::DayNoteDue::Built(b, note)) => writes.push((l, b, note)),
                             Ok(crate::posts::DayNoteDue::Written) => println!("the day note of the market {} at DAA {} is written already (its day table was spent for one of this market): the next round reads it", &to_hex(&l.market)[..16], l.day),
                             Ok(crate::posts::DayNoteDue::Wait(y)) => said(&l, format!("{x}; the loop writes none this round: {}", y.unwrap_or_else(|| "the members' posts of the day reach no quorum yet, or another writing of its day table waits at the node".into())), alarms),
@@ -2437,15 +2428,8 @@ fn rolls(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, no
         };
         let given = tables_given(w);
         let rate = crate::ocmds::rate(&w.a).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE);
-        let log = match crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), n, now.max(0) as u64) {
-            Ok(x) => x,
-            Err(x) => {
-                alarms.push(format!("the day DAA {}'s table was not looked for: the chain's ids from the loop's log were not read: {x}", l.day));
-                continue;
-            }
-        };
         let mut coins = |need: i64| -> R<Vec<KeyUtxo>> { coins_for(w, pool, need) };
-        match roll_built(w, n, &log, &l, &anchors, &given, now, &mut coins, rate) {
+        match roll_built(w, n, &l, &anchors, &given, now, &mut coins, rate) {
             Ok(Rolled::Stands) => {}
             Ok(Rolled::Wait(x)) => {
                 println!("the day DAA {}'s table: {x}", l.day);
@@ -2516,8 +2500,8 @@ enum Rolled {
 /// for the tables it writes and a fee. `Err`: why there is none, the committee followed to the present: rolled at or past
 /// the day's epoch and its table not found for any roller known (no roll now writes it), or a roll now writes another.
 #[allow(clippy::too_many_arguments)]
-fn roll_built<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, log: &crate::posts::ChainLog, l: &Leg, anchors: &[OLive<kpf_protocol::committee::Committee>], given: &[OLive<kpf_protocol::committee::EpochTable>], now: i64, coins: &mut dyn FnMut(i64) -> R<Vec<KeyUtxo>>, rate: u64) -> R<Rolled> {
-    let f = crate::cfollow::follow(n, log, w.net, &w.dir, &l.committee, anchors, given, now.max(0) as u64);
+fn roll_built<T: crate::node::Transport>(w: &Watch, n: &mut crate::node::Node<T>, l: &Leg, anchors: &[OLive<kpf_protocol::committee::Committee>], given: &[OLive<kpf_protocol::committee::EpochTable>], now: i64, coins: &mut dyn FnMut(i64) -> R<Vec<KeyUtxo>>, rate: u64) -> R<Rolled> {
+    let f = crate::cfollow::follow(n, w.net, &w.dir, &l.committee, anchors, given, now.max(0) as u64);
     for s in &f.said {
         println!("{s}");
     }
@@ -2578,7 +2562,7 @@ pub(super) fn committees(w: &Watch, node: &mut N, now: i64) {
         if !anchors.iter().any(|a| ours(&a.id)) && !given.iter().any(|t| ours(&t.id)) && !crate::cfollow::path_of(&w.dir, &id).exists() {
             continue;
         }
-        let f = crate::cfollow::follow_at(n, &w.dir.join(crate::posts::LOG), w.net, &w.dir, &id, &anchors, &given, now.max(0) as u64);
+        let f = crate::cfollow::follow_at(n, w.net, &w.dir, &id, &anchors, &given, now.max(0) as u64);
         for s in &f.said {
             println!("{s}");
         }
@@ -3068,34 +3052,37 @@ mod tests {
         assert_eq!(match_made(&sg.tx, &p, &lib, [Some(5_990), Some(6_001)]), None, "not the landing it was built at");
     }
 
-    /// A node that lists outputs by their address, and answers the chain's reading from a table (`day_notes_found`).
+    /// A node that lists outputs by their address and under their covenant ids, and gives the transactions of its chain
+    /// by their landings (`node::fake`; `day_notes_found`).
     struct DayNode {
         listed: HashMap<String, Vec<Value>>,
         daa: u64,
-        chain: HashMap<String, Value>,
-        blocks: HashMap<String, Value>,
+        txs: Vec<(u64, Transaction)>,
     }
     impl crate::node::Transport for DayNode {
         fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            let all: Vec<Value> = self.listed.values().flatten().cloned().collect();
             match method {
                 "getUtxosByAddresses" => Ok(json!({ "entries": params["addresses"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(|a| self.listed.get(a).cloned().unwrap_or_default()).collect::<Vec<_>>() })),
+                "getUtxosByCovenantIds" => Ok(crate::node::fake::under(&all, &params)),
                 "getMempoolEntriesByAddresses" => Ok(json!({ "entries": [] })),
                 "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": self.daa, "sink": "c1" })),
-                "getVirtualChainFromBlock" => Ok(params.get("startHash").and_then(Value::as_str).and_then(|h| self.chain.get(h)).cloned().unwrap_or_else(|| json!({ "acceptedTransactionIds": [], "addedChainBlockHashes": [] }))),
-                "getBlock" => params.get("hash").and_then(Value::as_str).and_then(|h| self.blocks.get(h)).cloned().ok_or_else(|| format!("no block {params}")),
+                "getTransactionsByAcceptingBlock" => {
+                    let txs: Vec<(u64, &Transaction)> = self.txs.iter().map(|(d, t)| (*d, t)).collect();
+                    crate::node::fake::accepted(&txs, &all, &params)
+                }
                 m => Err(format!("no answer for {m}")),
             }
         }
     }
 
-    /// The node of `day_notes_found`'s test: its outputs listed, its log's chain one block `c2` after the sink `c1`, at
-    /// DAA `daa`, accepting `txs` (each read through its merged block `m2`).
-    fn day_node(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], daa: u64, txs: &[&Transaction]) -> crate::node::Node<DayNode> {
+    /// The node of `day_notes_found`'s test: its outputs listed, at DAA `daa`, giving `txs` (each at its landing).
+    fn day_node(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], daa: u64, txs: &[(u64, &Transaction)]) -> crate::node::Node<DayNode> {
         day_node_plain(listed, &[], daa, txs)
     }
 
     /// `day_node` with outputs of no covenant id listed too (`plain`: a member's coin a post wrote).
-    fn day_node_plain(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], plain: &[(String, TransactionOutpoint, u64, u64)], daa: u64, txs: &[&Transaction]) -> crate::node::Node<DayNode> {
+    fn day_node_plain(listed: &[(String, TransactionOutpoint, u64, u64, kaspa_consensus_core::Hash)], plain: &[(String, TransactionOutpoint, u64, u64)], daa: u64, txs: &[(u64, &Transaction)]) -> crate::node::Node<DayNode> {
         let mut by: HashMap<String, Vec<Value>> = HashMap::new();
         for (at, op, amount, landed, id) in listed {
             by.entry(at.clone()).or_default().push(json!({ "outpoint": { "transactionId": op.transaction_id.to_string(), "index": op.index }, "utxoEntry": { "amount": amount, "blockDaaScore": landed, "covenantId": to_hex(&id.as_bytes()) } }));
@@ -3103,26 +3090,14 @@ mod tests {
         for (at, op, amount, landed) in plain {
             by.entry(at.clone()).or_default().push(json!({ "outpoint": { "transactionId": op.transaction_id.to_string(), "index": op.index }, "utxoEntry": { "amount": amount, "blockDaaScore": landed } }));
         }
-        let ids: Vec<String> = txs.iter().map(|t| t.id().to_string()).collect();
-        let bodies: Vec<Value> = txs.iter().map(|t| {
-            let mut v = kpf_protocol::tx::rpc_json(t);
-            v["verboseData"] = json!({ "transactionId": t.id().to_string() });
-            v
-        }).collect();
-        let chain = [("c1".to_string(), json!({ "removedChainBlockHashes": [], "addedChainBlockHashes": ["c2"], "acceptedTransactionIds": [{ "acceptingBlockHash": "c2", "acceptedTransactionIds": ids }] }))].into_iter().collect();
-        let blocks = [
-            ("c1".to_string(), json!({ "block": { "header": { "daaScore": daa }, "verboseData": {} } })),
-            ("c2".to_string(), json!({ "block": { "header": { "daaScore": daa }, "verboseData": { "mergeSetBluesHashes": ["m2"], "mergeSetRedsHashes": [] } } })),
-            ("m2".to_string(), json!({ "block": { "transactions": bodies } })),
-        ].into_iter().collect();
-        crate::node::Node::new(DayNode { listed: by, daa, chain, blocks })
+        crate::node::Node::new(DayNode { listed: by, daa, txs: txs.iter().map(|(d, t)| (*d, (*t).clone())).collect() })
     }
 
     /// Live run 44: the day notes of a market at a day found on chain from its day table (`ccmds::day_notes_found`) and
     /// written into the folder as `day write` writes them. A committee that writes day tables rolled over the hour D; the
     /// table's attest writes the note of the market M (W1), then of another market M2 of the hour (W2), the table standing
-    /// at W2's first output. With the log of the chain holding W2 alone, M2's note is found and M's is not (W1 older than
-    /// the log: said); with both, M's is found by the walk back along the table's spends, at the output it stands at under
+    /// at W2's first output. With the node giving W2 alone, M2's note is found and M's is not (W1 older than it keeps:
+    /// said); with both, M's is found by the walk back along the table's spends, at the output it stands at under
     /// the committee's id, and its file is read back by `day_note_of` as the loop reads it. The table where its roll wrote
     /// it: no note yet. No epoch table of the committee: said. A note found at no output: said.
     #[test]
@@ -3168,18 +3143,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
         let present = d as u64 + 100;
-        // The log holds W2 alone: M2's note found, M's not (W1 is older than the log).
-        let mut n = day_node(&listed, present, &[&w2.tx]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-a.json"), &mut n, present).expect("the log");
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &tables, &cid.as_bytes(), &m2, d, net).expect("read");
+        // The node gives W2 alone: M2's note found, M's not (W1 is older than it keeps).
+        let mut n = day_node(&listed, present, &[(d as u64 + 20, &w2.tx)]);
+        let got = crate::ccmds::day_notes_found(&mut n, &tables, &cid.as_bytes(), &m2, d, net).expect("read");
         assert_eq!(got.notes.iter().map(|x| (x.s, x.op)).collect::<Vec<_>>(), vec![(note2, op_of(&w2, 1))]);
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &tables, &cid.as_bytes(), &m, d, net).expect("read");
+        let got = crate::ccmds::day_notes_found(&mut n, &tables, &cid.as_bytes(), &m, d, net).expect("read");
         assert!(got.notes.is_empty());
-        assert!(got.said.as_deref().is_some_and(|s| s.contains("older than this reader's log")), "{:?}", got.said);
-        // The log holds both: M's note found by the walk back, standing at W1's second output.
-        let mut n = day_node(&listed, present, &[&w1.tx, &w2.tx]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-b.json"), &mut n, present).expect("the log");
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &tables, &cid.as_bytes(), &m, d, net).expect("read");
+        assert!(got.said.as_deref().is_some_and(|s| s.contains("older than it keeps")), "{:?}", got.said);
+        // The node gives both: M's note found by the walk back, by the landing W2's input shows, at W1's second output.
+        let mut n = day_node(&listed, present, &[(d as u64 + 10, &w1.tx), (d as u64 + 20, &w2.tx)]);
+        let got = crate::ccmds::day_notes_found(&mut n, &tables, &cid.as_bytes(), &m, d, net).expect("read");
         assert_eq!(got.said, None, "the walk reaches the table where its roll wrote it");
         assert_eq!(got.notes.len(), 1);
         let found = got.notes[0].clone();
@@ -3203,15 +3176,13 @@ mod tests {
         let mut fresh = listed.clone();
         fresh[0].1 = op_of(&sr, k as u32);
         let mut n = day_node(&fresh, present, &[]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-c.json"), &mut n, present).expect("the log");
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &tables, &cid.as_bytes(), &m, d, net).expect("read");
+        let got = crate::ccmds::day_notes_found(&mut n, &tables, &cid.as_bytes(), &m, d, net).expect("read");
         assert!(got.notes.is_empty() && got.said.as_deref().is_some_and(|s| s.contains("no note of its day is written yet")), "{:?}", got.said);
         let other: Vec<OLive<EpochTable>> = vec![OLive { id: Some(Hash::from_bytes([0x5e; 32])), ..tables[0].clone() }];
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &other, &cid.as_bytes(), &m, d, net).expect("read");
+        let got = crate::ccmds::day_notes_found(&mut n, &other, &cid.as_bytes(), &m, d, net).expect("read");
         assert!(got.notes.is_empty() && got.said.as_deref().is_some_and(|s| s.contains("no epoch table of the committee")), "{:?}", got.said);
-        let mut n = day_node(&listed[..1], present, &[&w1.tx, &w2.tx]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-d.json"), &mut n, present).expect("the log");
-        let got = crate::ccmds::day_notes_found(&mut n, &log, &tables, &cid.as_bytes(), &m, d, net).expect("read");
+        let mut n = day_node(&listed[..1], present, &[(d as u64 + 10, &w1.tx), (d as u64 + 20, &w2.tx)]);
+        let got = crate::ccmds::day_notes_found(&mut n, &tables, &cid.as_bytes(), &m, d, net).expect("read");
         assert!(got.notes.is_empty() && got.said.as_deref().is_some_and(|s| s.contains("stands at no output")), "{:?}", got.said);
         // The loop's step (`notes_found_at`), with the epoch table's file given (--epoch-table) and an option leg of M at D.
         let et_path = dir.join("epoch-table.json");
@@ -3233,7 +3204,7 @@ mod tests {
         write_json(&mp, &mv).expect("written");
         assert!(day_notes(&w3, &leg).is_empty(), "no DAA: not read without the node");
         assert_eq!(notes_unlanded(&w3, &[leg]), vec![(mp.display().to_string(), note1)]);
-        let mut n = day_node(&listed, present, &[&w1.tx, &w2.tx]);
+        let mut n = day_node(&listed, present, &[(d as u64 + 10, &w1.tx), (d as u64 + 20, &w2.tx)]);
         let mut alarms = vec![];
         notes_found_at(&w3, &mut n, vec![leg], present as i64, &mut alarms, &[], &mut |_| Ok(vec![]));
         assert_eq!(day_notes(&w3, &leg).iter().map(|(p, x)| (p.clone(), x.s, x.op, x.daa)).collect::<Vec<_>>(), vec![(mp.display().to_string(), note1, op_of(&w1, 1), d as u64 + 10)]);
@@ -3313,10 +3284,9 @@ mod tests {
         let leg = Leg::option([0x4d; 32], z.cid.as_bytes(), 100_000_000, 10 * 100_000_000, true, true, 10 * KAS, d, KAS / 2);
         let standing = vec![(at_of(CObj::Committee(z.c.s)), z.c.op, z.c.value, z.c.daa, z.cid)];
         let mut n = day_node(&standing, now as u64, &[]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-a.json"), &mut n, now as u64).expect("the log");
         let mut coins = |_: i64| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 20)]) };
         let anchors = vec![z.c.clone()];
-        let Rolled::Built(b, m, days) = roll_built(&w, &mut n, &log, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read") else { panic!("a roll") };
+        let Rolled::Built(b, m, days) = roll_built(&w, &mut n, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read") else { panic!("a roll") };
         assert_eq!((m, days.iter().map(|t| (t.day, t.pay)).collect::<Vec<_>>()), (1, vec![(d, xk(&z.f))]));
         b.sign(&z.keys).expect("signed");
         // D's table stands for the tables held: no roll.
@@ -3324,13 +3294,11 @@ mod tests {
         let mut listed = standing.clone();
         listed.push((at_of(CObj::DayTable(z.dt)), op_of(&z.sr, z.k as u32), KAS as u64, d as u64, z.cid));
         let mut n = day_node(&listed, now as u64, &[]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-b.json"), &mut n, now as u64).expect("the log");
-        assert!(matches!(roll_built(&w, &mut n, &log, &leg, &anchors, &tables, now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read"), Rolled::Stands));
+        assert!(matches!(roll_built(&w, &mut n, &leg, &anchors, &tables, now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE).expect("read"), Rolled::Stands));
         // The committee in the present's epoch already (rolled with other members or another roller than the tables held).
         let rolled = OLive { s: kpf_protocol::committee::Committee { from: d, ..z.c.s }, ..z.c.clone() };
         let mut n = day_node(&[(at_of(CObj::Committee(rolled.s)), rolled.op, rolled.value, rolled.daa, z.cid)], now as u64, &[]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-c.json"), &mut n, now as u64).expect("the log");
-        let got = roll_built(&w, &mut n, &log, &leg, &[rolled], &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
+        let got = roll_built(&w, &mut n, &leg, &[rolled], &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
         assert!(got.as_ref().is_err_and(|x| x.contains("stands in the present's epoch")), "{:?}", got.map(|x| matches!(x, Rolled::Built(..))));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3362,28 +3330,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
         let present = d as u64 + NOTE_LATE as u64 + 10;
-        let txs: Vec<&Transaction> = posts.iter().map(|s| &s.tx).collect();
+        let txs: Vec<(u64, &Transaction)> = posts.iter().map(|s| (d as u64 + 5, &s.tx)).collect();
         let mut n = day_node_plain(&listed, &plain, present, &txs);
-        let log = crate::posts::ChainLog::at(&dir.join("log-a.json"), &mut n, present).expect("the log");
         let fund = |_: &mut crate::node::Node<DayNode>| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 9)]) };
-        let got = crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE).expect("read");
+        let got = crate::posts::day_note_due(&mut n, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE).expect("read");
         let crate::posts::DayNoteDue::Built(b, note) = got else { panic!("the note's writing built") };
         assert_eq!((note.market, note.day, note.price, note.committee), (m, d, 11 * KAS, cid));
         b.sign(&z.keys).expect("signed");
         // One member's post alone: no quorum.
         let mut n = day_node_plain(&listed, &plain[..1], present, &txs[..1]);
-        let log = crate::posts::ChainLog::at(&dir.join("log-b.json"), &mut n, present).expect("the log");
-        assert!(matches!(crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Wait(None))));
+        assert!(matches!(crate::posts::day_note_due(&mut n, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Wait(None))));
         // The table spent for a note of the market: written already.
         let att = kpf_protocol::committee::Attestation::collect(&z.dt.as_epoch_table(), &cid, &m, d, &posts.iter().zip(&z.members).map(|(_, mk)| sign_price(mk, &cid, &m, d, 11 * KAS)).collect::<Vec<_>>()).expect("a quorum");
         let (bw, note1) = cb::day_write(&nth(&z.sr, z.k, z.dt, d as u64), &att, &[coin(xk(&z.f), 3)], &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE).expect("a note");
         let w1 = bw.sign(&z.keys).expect("signed");
         let spent = vec![listed[0].clone(), (at_of(CObj::DayTable(z.dt)), op_of(&w1, 0), KAS as u64, d as u64 + 10, z.cid), (at_of(CObj::DayNote(note1)), op_of(&w1, 1), KAS as u64, d as u64 + 10, z.cid)];
-        let mut all: Vec<&Transaction> = txs.clone();
-        all.push(&w1.tx);
+        let mut all: Vec<(u64, &Transaction)> = txs.clone();
+        all.push((d as u64 + 10, &w1.tx));
         let mut n = day_node_plain(&spent, &plain, present, &all);
-        let log = crate::posts::ChainLog::at(&dir.join("log-c.json"), &mut n, present).expect("the log");
-        assert!(matches!(crate::posts::day_note_due(&mut n, &log, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Written)));
+        assert!(matches!(crate::posts::day_note_due(&mut n, &tables, &cid, &m, d, net, &mut { fund }, &xk(&z.f), kpf_protocol::tx::MIN_FEE_RATE), Ok(crate::posts::DayNoteDue::Written)));
         // The loop's step: the epoch table given, an option leg of M at D, the note not found on chain.
         let et_path = dir.join("epoch-table.json");
         let ef = crate::files::ObjFile { op: op_of(&z.sr, 1), amount: z.sr.tx.outputs[1].value, daa: Some(d as u64), covenant_id: z.cid, redeem: CObj::EpochTable(z.et).redeem() };
@@ -3407,56 +3372,31 @@ mod tests {
 
     // ------------------------------------------------------------ live run 46: the committee as it stands
 
-    /// A node of a chain (live run 46): one chain block every 100 DAA from `start`, each accepting the transactions that
-    /// land at its DAA score (read through a merged block of its own), the outputs listed by address as given. The chain
-    /// it answers (its sink, `getVirtualChainFromBlock`) reaches the block `chain` alone, so that a test makes its listing
-    /// run ahead of its chain, as the node's listing ran ahead of the loop's reading of the chain in the run.
+    /// A node of a chain (live run 46): the transactions of its chain, each at its landing, given by their landings up to
+    /// the score `chain` alone (a later one the virtual block accepted, which no chain block gives yet), and the outputs
+    /// listed by address and under their ids as given, so that a test makes its listing run ahead of its chain blocks, as
+    /// the node's listing runs ahead of what a chain block gives.
     struct ChainNode {
-        start: u64,
-        blocks: Vec<Vec<Transaction>>,
-        chain: usize,
+        txs: Vec<(u64, Transaction)>,
+        chain: u64,
         listed: HashMap<String, Vec<Value>>,
     }
     impl ChainNode {
-        fn daa(&self, k: usize) -> u64 {
-            self.start + 100 * k as u64
-        }
         fn reach(&mut self, daa: u64) {
-            self.chain = ((daa - self.start) / 100) as usize;
+            self.chain = daa;
         }
     }
     impl crate::node::Transport for ChainNode {
         fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-            let at = |h: &str, p: char| h.strip_prefix(p).and_then(|x| x.parse::<usize>().ok());
+            let all: Vec<Value> = self.listed.values().flatten().cloned().collect();
             match method {
                 "getUtxosByAddresses" => Ok(json!({ "entries": params["addresses"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(|a| self.listed.get(a).cloned().unwrap_or_default()).collect::<Vec<_>>() })),
+                "getUtxosByCovenantIds" => Ok(crate::node::fake::under(&all, &params)),
                 "getMempoolEntriesByAddresses" => Ok(json!({ "entries": [] })),
-                "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": self.daa(self.chain), "sink": format!("c{}", self.chain) })),
-                "getVirtualChainFromBlock" => {
-                    let i = params["startHash"].as_str().and_then(|h| at(h, 'c')).ok_or("no such block")?;
-                    let added: Vec<usize> = (i + 1..=self.chain).collect();
-                    Ok(json!({
-                        "removedChainBlockHashes": [],
-                        "addedChainBlockHashes": added.iter().map(|k| format!("c{k}")).collect::<Vec<_>>(),
-                        "acceptedTransactionIds": added.iter().map(|&k| json!({ "acceptingBlockHash": format!("c{k}"), "acceptedTransactionIds": self.blocks[k].iter().map(|t| t.id().to_string()).collect::<Vec<_>>() })).collect::<Vec<_>>(),
-                    }))
-                }
-                "getBlock" => {
-                    let h = params["hash"].as_str().unwrap_or_default();
-                    if let Some(k) = at(h, 'c').filter(|k| *k < self.blocks.len()) {
-                        let mut v = json!({ "mergeSetBluesHashes": [format!("m{k}")], "mergeSetRedsHashes": [] });
-                        if k > 0 {
-                            v["selectedParentHash"] = json!(format!("c{}", k - 1));
-                        }
-                        return Ok(json!({ "block": { "header": { "daaScore": self.daa(k) }, "verboseData": v } }));
-                    }
-                    let k = at(h, 'm').filter(|k| *k < self.blocks.len()).ok_or_else(|| format!("no block {h}"))?;
-                    let bodies: Vec<Value> = self.blocks[k].iter().map(|t| {
-                        let mut v = kpf_protocol::tx::rpc_json(t);
-                        v["verboseData"] = json!({ "transactionId": t.id().to_string() });
-                        v
-                    }).collect();
-                    Ok(json!({ "block": { "transactions": bodies } }))
+                "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": self.chain, "sink": "c" })),
+                "getTransactionsByAcceptingBlock" => {
+                    let txs: Vec<(u64, &Transaction)> = self.txs.iter().filter(|(d, _)| *d <= self.chain).map(|(d, t)| (*d, t)).collect();
+                    crate::node::fake::accepted(&txs, &all, &params)
                 }
                 m => Err(format!("no answer for {m}")),
             }
@@ -3540,13 +3480,12 @@ mod tests {
     impl Rolls {
         /// The node at `now`: what landed by then in its chain and listed (the committee's newest output, the epoch table
         /// and the day table of the roll into D's epoch, the note where `note` and the members' posts' change where
-        /// `posts`), its chain to `now`.
+        /// `posts`), every transaction given by its landing to `now`.
         fn node(&self, now: i64, note: bool, posts: bool) -> crate::node::Node<ChainNode> {
             use kpf_protocol::committee_build::CObj;
             let net = Network::Testnet10;
-            let start = (self.d - 11 * self.e) as u64;
-            let mut blocks: Vec<Vec<Transaction>> = vec![vec![]; ((self.d + 2 * self.e) as u64 - start) as usize / 100 + 1];
-            let mut put = |daa: i64, tx: &Transaction| blocks[((daa as u64 - start) / 100) as usize].push(tx.clone());
+            let mut txs: Vec<(u64, Transaction)> = vec![];
+            let mut put = |daa: i64, tx: &Transaction| txs.push((daa as u64, tx.clone()));
             for (i, sg) in self.r.iter().enumerate() {
                 put(self.c[i + 1].daa as i64, &sg.tx);
             }
@@ -3586,9 +3525,7 @@ mod tests {
                     listed.entry(at).or_default().push(json!({ "outpoint": { "transactionId": sg.tx.id().to_string(), "index": 0 }, "utxoEntry": { "amount": sg.tx.outputs[0].value, "blockDaaScore": self.d + 100 } }));
                 }
             }
-            let mut n = ChainNode { start, blocks, chain: 0, listed };
-            n.reach(now as u64);
-            crate::node::Node::new(n)
+            crate::node::Node::new(ChainNode { txs, chain: now as u64, listed })
         }
 
         /// A loop's folder `name` under `dir`, given the committee's file of the epoch from D - 10 E (`--committee`), the
@@ -3617,12 +3554,12 @@ mod tests {
         dir
     }
 
-    /// Live run 46, decisions 45 and 46: the roll into D's epoch landed after the loop's log was read that round (here:
-    /// the node lists its output and its chain stops before it). Before, the roll was said not read, the output stood the
+    /// Live run 46, decisions 45 and 46: the roll into D's epoch listed before a chain block gives it (here: the node lists
+    /// its output at D + 200 and gives nothing past D + 199). Before, the roll was said not read, the output stood the
     /// next round and nothing more was read of it: its tables (D's day table named by its roller) were never known, and
-    /// at D + 1,900 the note a member wrote was "not found on chain" every round. Now the roll not read is kept in the
-    /// folder's record and read the next round, and the note is found and written into the folder; the record is the
-    /// committee as it stands, where a restart begins.
+    /// at D + 1,900 the note a member wrote was "not found on chain" every round. Now the roll not given is read the next
+    /// round (decision 135), and the note is found and written into the folder; the record is the committee as it
+    /// stands, where a restart begins.
     #[test]
     fn a_roll_not_read_is_read_the_next_round_and_the_day_note_found() {
         let z = rolls_world();
@@ -3631,9 +3568,9 @@ mod tests {
         let dir = scratch("roll-unread");
         let (w, leg) = z.folder(&dir, "loop");
         let mut alarms = vec![];
-        let mut n = z.node(d + 1206, true, false);
-        n.t.reach(d as u64 + 100);
-        notes_found_at(&w, &mut n, vec![leg], d + 1206, &mut alarms, &[], &mut |_| Ok(vec![]));
+        let mut n = z.node(d + 250, true, false);
+        n.t.reach(d as u64 + 199);
+        notes_found_at(&w, &mut n, vec![leg], d + 250, &mut alarms, &[], &mut |_| Ok(vec![]));
         assert!(day_notes(&w, &leg).is_empty() && alarms.is_empty(), "{alarms:?}");
         let mut n = z.node(d + 1900, true, false);
         notes_found_at(&w, &mut n, vec![leg], d + 1900, &mut alarms, &[], &mut |_| Ok(vec![]));
@@ -3641,7 +3578,7 @@ mod tests {
         let w1 = TransactionOutpoint { transaction_id: z.w1.tx.id(), index: 1 };
         assert_eq!(day_notes(&w, &leg).iter().map(|(_, x)| (x.s, x.op)).collect::<Vec<_>>(), vec![(z.note, w1)]);
         // A restart with no committee file: the record is the committee as it stands, the tables of D's roll known.
-        let f = crate::cfollow::follow_at(&mut n, &w.dir.join(crate::posts::LOG), net, &w.dir, &z.cid.as_bytes(), &[], &[], (d + 1900) as u64);
+        let f = crate::cfollow::follow_at(&mut n, net, &w.dir, &z.cid.as_bytes(), &[], &[], (d + 1900) as u64);
         assert!(f.standing && f.c.as_ref().map(|c| c.op) == Some(z.c[10].op), "{:?}", f.said);
         assert!(f.tables.iter().any(|t| t.s.pay == z.rollers[9] && t.s.covers(d)), "the tables of the roll into D's epoch");
         let _ = std::fs::remove_dir_all(&dir);
@@ -3657,9 +3594,9 @@ mod tests {
         let (w, leg) = z.folder(&dir, "loop");
         let mut alarms = vec![];
         let fund = |_: &mut crate::node::Node<ChainNode>| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 9)]) };
-        let mut n = z.node(d + 1206, false, true);
-        n.t.reach(d as u64 + 100);
-        assert!(notes_found_at(&w, &mut n, vec![leg], d + 1206, &mut alarms, &[], &mut { fund }).is_empty());
+        let mut n = z.node(d + 250, false, true);
+        n.t.reach(d as u64 + 199);
+        assert!(notes_found_at(&w, &mut n, vec![leg], d + 250, &mut alarms, &[], &mut { fund }).is_empty());
         let mut n = z.node(d + 1900, false, true);
         let writes = notes_found_at(&w, &mut n, vec![leg], d + 1900, &mut alarms, &[leg], &mut { fund });
         assert!(alarms.is_empty(), "{alarms:?}");
@@ -3668,28 +3605,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Live run 46, decision 46: a transaction that landed after the log was read is read on along the chain from the
-    /// log's newest block (`posts::body_at`; before, only back from its oldest, never reaching it).
+    /// Decision 134: a transaction is asked by its landing, and the one before it by the landing its input shows: the roll
+    /// into D's epoch by the landing the node lists its output with, and the roll it spent by the landing its committee's
+    /// input shows; one past what a chain block gives is not given.
     #[test]
-    fn a_transaction_newer_than_the_log_is_read() {
+    fn a_transaction_is_read_by_its_landing_and_the_one_before_by_its_input() {
         let z = rolls_world();
         let d = z.d;
-        let dir = scratch("body-after-log");
         let mut n = z.node(d + 1206, true, false);
-        n.t.reach(d as u64 + 100);
-        let log = crate::posts::ChainLog::at(&dir.join("log.json"), &mut n, (d + 1206) as u64).expect("the log");
-        n.t.reach((d + 1206) as u64);
-        let got = crate::posts::body_at(&mut n, &log, &z.r[9].tx.id().to_string(), Some(z.c[10].daa), &mut crate::posts::Bodies::default()).expect("read");
-        assert_eq!(got.map(|(t, daa)| (t.id(), daa)), Some((z.r[9].tx.id(), z.c[10].daa)));
-        let _ = std::fs::remove_dir_all(&dir);
+        let (tx, daa, landed) = crate::posts::tx_at(&mut n, &z.r[9].tx.id().to_string(), z.c[10].daa).expect("read").expect("given");
+        assert_eq!((tx.id(), daa), (z.r[9].tx.id(), z.c[10].daa));
+        let j = tx.inputs.iter().position(|i| i.previous_outpoint == z.c[9].op).expect("the committee's input");
+        assert_eq!(landed[j], Some(z.c[9].daa), "where the committee it spent landed");
+        n.t.reach(d as u64 + 199);
+        assert!(crate::posts::tx_at(&mut n, &z.r[10].tx.id().to_string(), z.c[11].daa).expect("asked").is_none(), "not given past the chain");
     }
 
     /// Live run 46, decision 47: a loop that follows from a committee file ten rolls back after the roll past D's epoch
     /// landed jumps to that newest roll; the roll into D's epoch between, of another roller, was never read, and its day
     /// table never found: the loop said every round that "the committee stands in the present's epoch already" and no
     /// note was found. Now the rolls between are read back along the committee's inputs, from the chain: D's table
-    /// stands (no roll) and the note is found. So too where the newest roll is found in the log's blocks and not at its
-    /// address (a node that lists no output's script).
+    /// stands (no roll) and the note is found. So too where the node lists no output's script (the outputs under the id
+    /// read whatever their scripts).
     #[test]
     fn the_rolls_jumped_are_read_back() {
         let z = rolls_world();
@@ -3704,10 +3641,9 @@ mod tests {
                     e["utxoEntry"].as_object_mut().expect("an entry").remove("scriptPublicKey");
                 }
             }
-            let log = crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), &mut n, now as u64).expect("the log");
             let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
             let mut coins = |_: i64| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 20)]) };
-            let got = roll_built(&w, &mut n, &log, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
+            let got = roll_built(&w, &mut n, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
             assert!(matches!(got, Ok(Rolled::Stands)), "{:?}", got.map(|x| matches!(x, Rolled::Built(..))));
             let (w2, _) = z.folder(&dir, &format!("notes-{k}"));
             let mut alarms = vec![];
@@ -3729,21 +3665,20 @@ mod tests {
         let dir = scratch("roll-after-race");
         let (w, leg) = z.folder(&dir, "loop");
         let mut alarms = vec![];
-        let mut n = z.node(d + 1206, true, false);
-        n.t.reach(d as u64 + 100);
-        notes_found_at(&w, &mut n, vec![leg], d + 1206, &mut alarms, &[], &mut |_| Ok(vec![]));
+        let mut n = z.node(d + 250, true, false);
+        n.t.reach(d as u64 + 199);
+        notes_found_at(&w, &mut n, vec![leg], d + 250, &mut alarms, &[], &mut |_| Ok(vec![]));
         let now = d + z.e + 100;
         let mut n = z.node(now, true, false);
-        let log = crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), &mut n, now as u64).expect("the log");
         let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
         let mut coins = |_: i64| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 20)]) };
-        let got = roll_built(&w, &mut n, &log, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
+        let got = roll_built(&w, &mut n, &leg, &anchors, &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
         assert!(matches!(got, Ok(Rolled::Stands)), "{:?}", got.map(|x| matches!(x, Rolled::Built(..))));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Decision 48: the committee not followed to the present (its newest output known spent, no roll of it standing, the
-    /// chain read showing none): no roll is built on it (before: a roll of the spent output, which the node refuses) and
+    /// Decision 48: the committee not followed to the present (its newest output known spent, nothing under its id that
+    /// writes one): no roll is built on it (before: a roll of the spent output, which the node refuses) and
     /// nothing is concluded of the day's epoch; said, looked at again next round.
     #[test]
     fn no_roll_on_a_committee_not_followed_to_the_present() {
@@ -3756,9 +3691,8 @@ mod tests {
         let now = d + e / 2 + 10;
         let leg = Leg::option([0x4d; 32], z.cid.as_bytes(), 100_000_000, 10 * 100_000_000, true, true, 10 * KAS, d, KAS / 2);
         let mut n = day_node(&[], now as u64, &[]);
-        let log = crate::posts::ChainLog::at(&dir.join("log.json"), &mut n, now as u64).expect("the log");
         let mut coins = |_: i64| -> R<Vec<KeyUtxo>> { Ok(vec![coin(xk(&z.f), 20)]) };
-        let got = roll_built(&w, &mut n, &log, &leg, &[z.c.clone()], &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
+        let got = roll_built(&w, &mut n, &leg, &[z.c.clone()], &[], now, &mut coins, kpf_protocol::tx::MIN_FEE_RATE);
         assert!(matches!(&got, Ok(Rolled::Wait(x)) if x.contains("not followed to the present")), "{:?}", got.map(|x| matches!(x, Rolled::Built(..))));
         let _ = std::fs::remove_dir_all(&dir);
     }

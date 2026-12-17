@@ -1,15 +1,24 @@
-//! The chain followed as the reference project's Indexer follows it (`vendor/kob/crates/kobd/src/indexer/follower.rs`),
-//! for the three readers of this tool: the watch's (`bwatch::read_chain`), the Indexer of a bilateral registry
-//! (`bsync::sync_read`) and the reserve-backed registry's (`xcmds::sync_read`, and its executor's rounds).
+//! The chain followed through the node's covenant index (rusty-kaspa v2.3.0; docs/DESIGN-OPTIONS.md, "As built, the
+//! covenant index", decisions 128 to 136), for the three readers of this tool: the watch's (`bwatch::read_chain`), the
+//! Indexer of a bilateral registry (`bsync::sync_read`) and the reserve-backed registry's (`xcmds::sync_read`, and its
+//! executor's rounds, of the feature `legacy`).
 //!
-//! The store is the reader's cursor file. It holds the chain behind the cursor (`chain`, the oldest first): each chain
-//! block read, and what the folder did of the transactions it accepted (`acts`: the files written, those moved to
-//! `spent/`, the lines added to `trades.jsonl` and `options.jsonl`, and the outpoints the transaction spent). The cursor (`hash`) is the
-//! newest block the folder applied. Blocks read after it wait, with their accepted ids, for the reader's walk, which
-//! needs the chain read up to the node's present.
+//! Every operation of a library spends a copy of one of its scripts and writes it again under the library's id
+//! (docs/ARCHITECTURE.md 15.20), and every object of a registry stands under the registry's id. So what happened in a
+//! registry since a reader's last reading is the transactions walked back from where the copies and the anchors stand
+//! now to where they stood (`walk`). The node lists them under their ids, each output with its landing (`Node::under`);
+//! each transaction is asked of the node by its landing and its id (`Node::accepted_at`), whole, every input with what
+//! it held and where it landed, so the one before it is asked the same way. Nothing of the chain's other traffic is read,
+//! and no chain is kept: the reader keeps where the copies stood (`stood`, a field of its store) and what its folder did
+//! of each transaction it read (`acts`: the files written, those moved to `spent/`, the lines added to `trades.jsonl`
+//! and `options.jsonl`, and the outpoints the transaction spent), for `ACTS_KEEP_DAA` after its landing.
 //!
-//! Each answer is asked from the newest block read. Its removed chain blocks are taken first: what the folder did of
-//! each is undone, the newest first. Then its added blocks are stored. Undone means:
+//! # A reorganization
+//!
+//! A transaction the folder applied is no longer accepted where an output it spent stands again (the node lists it), or
+//! where another transaction that a walk reads spends one of them too, and the node no longer gives it at its landing
+//! (`Store::undo_reorganized`, `gone_from`: one request an act so shown). What the folder did of it is undone, and of
+//! every transaction applied after it that spent what it wrote, the newest first:
 //! - a file the transaction wrote goes to `undone/`: its object was never made, and nothing is deleted;
 //! - a file it moved to `spent/` comes back: the object stands again; so does any file of `spent/` whose object's
 //!   output it spent, named in its act or not (another process keeping the folder may have moved it first: live run 44);
@@ -17,76 +26,47 @@
 //!   not made;
 //! - what it spent is the reader's place again (`stood`), and what it made is not.
 //!
-//! A transaction that the new chain accepts again is read again by the reader's walk, with its new landing.
+//! A transaction the new chain accepts again is read again by the walk, with its new landing. One accepted again at
+//! another landing whose outputs stand as they stood is not undone: its outputs are listed with the new landing, which a
+//! reader writes into the file of an object it lists.
 //!
-//! The present is an answer that adds and removes nothing, or one the node did not cut (`IdStep::uncut`, fewer than
-//! nine chain blocks, with no window asked). It is never a snapshot of the sink.
+//! # What a reader does not see
 //!
-//! # Failure policy (the reference's)
+//! The index lists what stands. An object written and spent between two readings stands at neither; it is read all the
+//! same where it went through a copy of the library (every operation does): the walk passes the transaction that wrote
+//! it and the one that spent it. An output the virtual block's merge set wrote is listed with the virtual's DAA score
+//! until a chain block accepts it, and no chain block of that score holds it yet: it is ahead (`AHEAD_DAA`), owed, and
+//! read in a round soon. A transaction the node no longer keeps (older than its retention) is not given: what it made
+//! is known from files only (said).
 //!
-//! - A transport error, a timeout, or `consensus is currently in a transitional ibd state`: nothing moves. The reader
-//!   says so and tries again (the loop's retry rounds). After a timeout each answer is asked within a window of blue
-//!   score ahead of the place read (`minConfirmationCount`, the reference's `rpc::window`): split on a timeout, grown
-//!   when fast, and given up once an answer asked whole reaches the present within its target.
-//! - `cannot find header`: the stored chain is walked back to the newest block the node knows (by halves), and what
-//!   the folder did above it is undone. The reading goes on from there.
-//! - None known, or `retention root`: the reading stops (`gap`), and nothing more is asked until the folder is begun
-//!   again (`--from-now`, or `--begin-from` another folder).
-//! - A removed list that contradicts the stored chain: the reading stops (`gap`). The tool never guesses.
-//! - The node removed chain blocks and added none: nothing moves, and it is asked again later.
+//! # Failure policy
 //!
-//! # What a round reads at most
-//!
-//! A `Budget`: so many answers, so many bytes of them, and so long by this machine's clock (checked between answers).
-//! Each answer is bounded by the node (2,480 merged blocks), by `ANSWER_WITHIN`, and after a timeout by the window.
+//! A transport error, a timeout, or `consensus is currently in a transitional ibd state`: nothing moves, the reader says
+//! so and tries again. The node's "no such transaction at that landing" is an answer: ahead or older, as above.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
-use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
+use kaspa_consensus_core::tx::{Transaction, TransactionInput, TransactionOutpoint};
 use serde_json::{json, Map, Value};
 
 use crate::cmds::R;
 use crate::files::{outpoint_from, read_json, write_json};
-use crate::node::{IdStep, Node, Transport};
+use crate::node::{ChainTx, Node, Transport};
 
-/// What the folder did is kept for chain blocks this many DAA deep: twelve hours at ten a second, the finality depth of
-/// rusty-kaspa at 10 BPS (`finality_duration` of twelve hours) and the reference's reorg window (`reorg_window_hours`).
-/// A block deeper is final: nothing of it can be undone.
-pub const REORG_WINDOW_DAA: u64 = 432_000;
-/// The newest chain blocks kept whatever the folder did of them: a removed list is held to them, and a rewind is found
-/// among them. About two to three minutes of chain; the reorganizations measured on testnet-10 remove one or two.
-pub const DENSE: usize = 1_000;
-/// The newest chain blocks whose accepted ids are kept behind the cursor (review T37-4: the node's index can list a
-/// spend after its block is read), and the most ids so kept.
-pub const RECENT: usize = 300;
-pub const RECENT_IDS: usize = 20_000;
+/// What the folder did of a transaction is kept this long after its landing: an hour at ten a second, far deeper than
+/// the reorganizations measured on testnet-10 (one or two chain blocks), so a reorganization finds the acts it undoes.
+pub const ACTS_KEEP_DAA: u64 = 36_000;
 /// An object is settled once its landing is this deep: the reference's settle depth (`settle_depth_daa`, about ten
 /// seconds at ten a second). A listing says it; the watch does not wait for it.
 pub const SETTLE_DAA: u64 = 100;
-/// A copy or an anchor the node lists, written by a transaction that no chain block of the store accepted, landed after
-/// the chain read while its landing is within this many DAA of the present: it is owed, and the next round reads on.
-/// Older, it is older than the stored chain (a gap, said). The node's list is newer than the chain read: it is asked
-/// after it, and it shows what the virtual block accepts before any chain block does (live run 36, second part).
+/// A copy or an anchor the node lists whose transaction no chain block of its landing gives yet, landed within this
+/// many DAA of the present, is ahead: the virtual block accepted it and a chain block takes it soon. It is owed, and the
+/// next round reads on. Older, it is older than the node keeps, or the reading's first: taken as standing, said.
 pub const AHEAD_DAA: u64 = SETTLE_DAA;
-/// An object the folder saw standing whose spender is not read is owed, and read on, until this many rounds read the
-/// chain to the present and `AHEAD_DAA` passed with it owed and nothing ahead: its spender is then older than the stored
-/// chain.
+/// An object the folder saw standing whose spender is not read is owed, and read on, until this many readings to the
+/// present and `AHEAD_DAA` passed with it owed and nothing ahead: its spender is then older than the reader's place.
 pub const OWED_ROUNDS: u32 = 3;
-/// A chain answer is waited for this long (each doubling of the window's timeout scale doubles it).
-pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
-/// A windowed answer should come in about this long: the window halves above it and doubles below half of it.
-const TARGET: Duration = Duration::from_secs(2);
-/// An answer should be about this large at the most (decision 122): the window opens, or halves, above it, and doubles
-/// only below half of it. The connection refuses a message above 16 MiB (`tungstenite`'s frame); live run 54's catch-up
-/// was refused one answer of 16.9 MB (2,480 chain blocks of some 52 accepted ids each, about 70 bytes an id).
-pub const BYTES_TARGET: usize = 4 << 20;
-
-/// Whether the connection refused an answer for its size (`tungstenite`: "Space limit exceeded: Message too long").
-pub fn too_large(x: &str) -> bool {
-    x.contains("Message too long") || x.contains("Space limit exceeded")
-}
 /// Where the reader writes its trades.
 pub const TRADES: &str = "trades.jsonl";
 /// Where a bilateral registry's reader writes the matches of series' orders and the closes of option positions at their
@@ -96,27 +76,14 @@ pub const OPTIONS: &str = "options.jsonl";
 const LINE_FILES: [&str; 2] = [TRADES, OPTIONS];
 /// Where the files of what was undone go.
 pub const UNDONE: &str = "undone";
+/// The form of a reader's store.
+pub const FORMAT: &str = "kpf-place/1";
 
-/// What a reading may take at most: answers, bytes, and time by this machine's clock (checked between answers).
-#[derive(Clone, Copy, Debug)]
-pub struct Budget {
-    pub answers: usize,
-    pub bytes: usize,
-    pub time: Duration,
-}
-
-/// A round of a loop: the watch's own reading, and a registry's folder kept on the loop's connection.
-pub const ROUND: Budget = Budget { answers: 16, bytes: 16 << 20, time: Duration::from_secs(3) };
-/// The watch's reading while a watched object's spender is unread (review T36-1: a lie is read whatever it costs).
-pub const MISSING: Budget = Budget { answers: 200, bytes: 256 << 20, time: Duration::from_secs(30) };
-/// A command run once (`registry sync`).
-pub const COMMAND: Budget = Budget { answers: 200, bytes: 256 << 20, time: Duration::from_secs(120) };
-
-/// What the folder did of one transaction accepted by a chain block.
+/// What the folder did of one transaction a reader read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Act {
     pub tx: String,
-    /// The landing it was given.
+    /// Its landing.
     pub daa: u64,
     /// Files it wrote, files it moved to `spent/` (names in the folder), lines it added (file, line).
     pub wrote: Vec<String>,
@@ -126,153 +93,13 @@ pub struct Act {
     pub ins: Vec<TransactionOutpoint>,
 }
 
-/// A chain block of the store.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Block {
-    pub hash: String,
-    /// The ids its answer said it accepted, kept while it is not walked and for the newest `RECENT` behind the cursor.
-    pub ids: Option<Vec<String>>,
-    pub acts: Vec<Act>,
-    /// The node's DAA score when it was read: its own is no later.
-    pub seen: u64,
-    /// The stored block before it is its parent on the chain.
-    pub linked: bool,
-}
-
-/// Why a reading stopped short.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Stop {
-    /// Nothing moved: it is asked again later.
-    Retry(String),
-    /// The reading stops until the folder is begun again.
-    Gap(String),
-}
-
-/// What one reading did.
-#[derive(Clone, Debug, Default)]
-pub struct Read {
-    pub answers: usize,
-    pub bytes: usize,
-    /// An answer reached the node's present: every block up to it is read.
-    pub reached: bool,
-    pub added: usize,
-    pub removed: usize,
-    /// Removed chain blocks the store does not hold: none of the folder's acts were in them, or they are older than
-    /// it keeps.
-    pub unknown: usize,
-    /// Stored blocks given up because the node did not know them (`cannot find header`).
-    pub rewound: usize,
-    /// What was undone, the newest first.
-    pub undone: Vec<Act>,
-    pub stop: Option<Stop>,
-}
-
-impl Read {
-    /// What it read and undid, in a line.
-    pub fn said(&self) -> String {
-        let mut s = format!("{} chain answer(s), {} bytes: {} chain block(s) added, {} removed", self.answers, self.bytes, self.added, self.removed);
-        if self.unknown > 0 {
-            s.push_str(&format!(" ({} of them held nothing of the folder's)", self.unknown));
-        }
-        if self.rewound > 0 {
-            s.push_str(&format!("; {} stored block(s) the node no longer knows given up", self.rewound));
-        }
-        if !self.undone.is_empty() {
-            s.push_str(&format!("; {} transaction(s) undone", self.undone.len()));
-        }
-        s.push_str(if self.reached { "; at the node's present" } else { "; not at the node's present yet" });
-        s
-    }
-
-    /// One line for each transaction undone.
-    pub fn undone_lines(&self) -> Vec<String> {
-        self.undone.iter().map(|a| format!("undone (a reorganization took it out of the chain): {} of DAA {}: {} file(s) to {UNDONE}/, {} back from spent/, {} trade line(s) taken out; read again where the chain accepts it again", &a.tx[..a.tx.len().min(8)], a.daa, a.wrote.len(), a.spent.len(), a.lines.len())).collect()
-    }
-}
-
-/// The window of blue score an answer is asked within, once an answer timed out (the reference's `BatchWindow`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Window {
-    pub cur: u64,
-    empty_at: u64,
-    timeout_at: u64,
-    pub scale: u32,
-}
-
-impl Window {
-    const MAX: u64 = 1 << 20;
-
-    fn new() -> Window {
-        Window { cur: 600, empty_at: 0, timeout_at: u64::MAX, scale: 1 }
-    }
-
-    /// The `minConfirmationCount` for a place at `blue` while the sink is at `sink`, and the blue score asked over.
-    fn plan(&self, blue: u64, sink: u64) -> (Option<u64>, u64) {
-        let until = blue.saturating_add(self.cur);
-        if sink > until {
-            (Some(sink - until), self.cur)
-        } else {
-            (None, sink.saturating_sub(blue))
-        }
-    }
-
-    fn moved(&mut self) {
-        self.scale = 1;
-        self.empty_at = 0;
-        self.timeout_at = u64::MAX;
-    }
-
-    /// An answer came in `took` of `bytes`: the window halves where it took longer than the target or was larger than
-    /// `BYTES_TARGET`, and doubles, bounded, where it took less than half the target and was less than half that size.
-    fn on_success(&mut self, took: Duration, bounded: bool, bytes: usize) {
-        self.moved();
-        if took > TARGET || bytes > BYTES_TARGET {
-            self.cur = (self.cur / 2).max(1);
-        } else if bounded && took < TARGET / 2 && bytes < BYTES_TARGET / 2 {
-            self.cur = self.cur.saturating_mul(2).min(Self::MAX);
-        }
-    }
-
-    fn on_empty(&mut self) {
-        self.empty_at = self.empty_at.max(self.cur);
-        let next = if self.timeout_at == u64::MAX { self.cur.saturating_mul(2).min(Self::MAX) } else { self.empty_at + (self.timeout_at - self.empty_at) / 2 };
-        if next > self.empty_at {
-            self.cur = next;
-        } else {
-            self.cur = self.timeout_at;
-            self.scale = (self.scale * 2).min(8);
-        }
-    }
-
-    fn on_timeout(&mut self, span: u64) {
-        self.cur = self.cur.min(span.max(1));
-        if self.empty_at >= self.cur {
-            self.empty_at = 0;
-        }
-        self.timeout_at = self.timeout_at.min(self.cur);
-        let next = if self.empty_at == 0 { self.cur / 4 } else { self.empty_at + (self.cur - self.empty_at.min(self.cur)) / 2 };
-        let next = next.max(self.empty_at + 1).max(1);
-        if next < self.cur {
-            self.cur = next;
-        } else {
-            self.scale = (self.scale * 2).min(8);
-        }
-    }
-}
-
-/// A reader's store: its cursor file.
+/// A reader's store: where its copies stood and what its folder did of each transaction it read (`acts`, the oldest
+/// first); the reader's own fields in `rest`.
 #[derive(Clone, Debug)]
 pub struct Store {
     path: PathBuf,
-    /// The reader's own fields of the file.
     pub rest: Map<String, Value>,
-    pub blocks: Vec<Block>,
-    /// `blocks[..walked]` the folder applied; the newest of them is the cursor.
-    pub walked: usize,
-    pub gap: Option<String>,
-    pub window: Option<Window>,
-    /// A block's blue score, asked of the node for the window.
-    blue: Option<(String, u64)>,
+    pub acts: Vec<Act>,
 }
 
 fn ops_json(ops: &HashSet<TransactionOutpoint>) -> Value {
@@ -304,107 +131,51 @@ impl Act {
             ins: v.get("ins").and_then(Value::as_array).map(|a| a.iter().filter_map(|o| outpoint_from(o).ok()).collect()).unwrap_or_default(),
         })
     }
+
+    /// Whether it changed nothing of the folder (a light act: what it spent alone, kept to find a reorganization).
+    fn light(&self) -> bool {
+        self.wrote.is_empty() && self.spent.is_empty() && self.lines.is_empty()
+    }
 }
 
 impl Store {
-    /// The store of the file `path`; none where there is no file. A file of the forms before (`kpf-watch-cursor/1`,
-    /// `kpf-cursor/2`) is read as a chain of one block: its place before (`prev`) where it kept one, so that the first
-    /// map covers what the place after it read (review T37-4).
+    /// The store of the file `path`; none where there is no file, or one of another form (a cursor of the chain a reader
+    /// kept before the covenant index: its reading begins again at the present).
     pub fn open(path: &Path) -> Option<Store> {
         let v = read_json(&path.display().to_string()).ok()?;
         let mut rest = v.as_object()?.clone();
-        let (blocks, walked) = match rest.remove("chain").and_then(|c| c.as_array().cloned()) {
-            Some(list) => {
-                let blocks: Vec<Block> = list
-                    .iter()
-                    .filter_map(|b| {
-                        Some(Block {
-                            hash: b.get("hash")?.as_str()?.to_string(),
-                            ids: b.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
-                            acts: b.get("acts").and_then(Value::as_array).map(|a| a.iter().filter_map(Act::from_json).collect()).unwrap_or_default(),
-                            seen: b.get("seen").and_then(Value::as_u64).unwrap_or(0),
-                            linked: b.get("linked").and_then(Value::as_bool).unwrap_or(false),
-                        })
-                    })
-                    .collect();
-                let walked = rest.get("walked").and_then(Value::as_u64).map(|w| w as usize).unwrap_or(blocks.len()).min(blocks.len());
-                (blocks, walked)
-            }
-            None => {
-                let at = rest.get("prev").or_else(|| rest.get("hash")).and_then(Value::as_str)?.to_string();
-                let seen = rest.get("daa").and_then(Value::as_u64).unwrap_or(0);
-                (vec![Block { hash: at, ids: None, acts: vec![], seen, linked: false }], 1)
-            }
-        };
-        if blocks.is_empty() {
+        if rest.get("format").and_then(Value::as_str) != Some(FORMAT) {
             return None;
         }
-        let gap = rest.remove("gap").and_then(|g| g.as_str().map(String::from));
-        let window = rest.remove("window").and_then(|w| {
-            Some(Window { cur: w.get("cur")?.as_u64()?, empty_at: w.get("empty")?.as_u64()?, timeout_at: w.get("timeout")?.as_u64()?, scale: w.get("scale")?.as_u64()? as u32 })
-        });
-        for k in ["prev", "walked", "read", "format"] {
-            rest.remove(k);
-        }
-        Some(Store { path: path.to_path_buf(), rest, blocks, walked, gap, window, blue: None })
+        let acts = rest.remove("acts").and_then(|a| a.as_array().map(|a| a.iter().filter_map(Act::from_json).collect())).unwrap_or_default();
+        rest.remove("format");
+        Some(Store { path: path.to_path_buf(), rest, acts })
     }
 
-    /// A store that begins at the chain block `hash` (the node's sink when it began), read at the DAA score `seen`.
-    pub fn begin(path: &Path, hash: &str, seen: u64) -> Store {
-        Store { path: path.to_path_buf(), rest: Map::new(), blocks: vec![Block { hash: hash.to_string(), ids: None, acts: vec![], seen, linked: false }], walked: 1, gap: None, window: None, blue: None }
+    /// A store that begins at the DAA score `seen`, nothing read before it.
+    pub fn begin(path: &Path, seen: u64) -> Store {
+        let mut rest = Map::new();
+        rest.insert("seen".into(), json!(seen));
+        Store { path: path.to_path_buf(), rest, acts: vec![] }
     }
 
     pub fn save(&self) -> R<()> {
         let mut v = self.rest.clone();
-        v.insert("format".into(), json!("kpf-chain/1"));
-        v.insert("hash".into(), json!(self.cursor()));
-        if self.walked < self.blocks.len() {
-            v.insert("read".into(), json!(self.read_to()));
-        }
-        v.insert("walked".into(), json!(self.walked));
-        let chain: Vec<Value> = self
-            .blocks
-            .iter()
-            .map(|b| {
-                let mut o = json!({ "hash": b.hash, "seen": b.seen, "linked": b.linked });
-                if let Some(ids) = &b.ids {
-                    o["ids"] = json!(ids);
-                }
-                if !b.acts.is_empty() {
-                    o["acts"] = Value::from(b.acts.iter().map(Act::to_json).collect::<Vec<_>>());
-                }
-                o
-            })
-            .collect();
-        v.insert("chain".into(), Value::from(chain));
-        if let Some(g) = &self.gap {
-            v.insert("gap".into(), json!(g));
-        }
-        if let Some(w) = &self.window {
-            v.insert("window".into(), json!({ "cur": w.cur, "empty": w.empty_at, "timeout": w.timeout_at, "scale": w.scale }));
-        }
+        v.insert("format".into(), json!(FORMAT));
+        v.insert("acts".into(), Value::from(self.acts.iter().map(Act::to_json).collect::<Vec<_>>()));
         write_json(&self.path, &Value::Object(v))
     }
 
-    /// The cursor: the newest block the folder applied (the oldest stored where none is).
-    pub fn cursor(&self) -> &str {
-        let i = self.walked.max(1).min(self.blocks.len());
-        &self.blocks[i - 1].hash
-    }
-
-    /// The newest block read: where the next answer is asked from.
-    pub fn read_to(&self) -> &str {
-        &self.blocks.last().expect("a store holds a block").hash
-    }
-
-    /// The node's DAA score when the newest block was read.
+    /// The node's DAA score at the last reading.
     pub fn seen(&self) -> u64 {
-        self.blocks.last().map(|b| b.seen).unwrap_or(0)
+        self.rest.get("seen").and_then(Value::as_u64).unwrap_or(0)
     }
 
-    /// Blocks read and not walked.
-    pub fn unwalked(&self) -> usize {
-        self.blocks.len() - self.walked
+    /// A reading at the DAA score `present` is done: it is the store's, and what is kept is pruned.
+    pub fn read_at(&mut self, present: u64) {
+        self.rest.insert("seen".into(), json!(present));
+        let floor = present.saturating_sub(ACTS_KEEP_DAA);
+        self.acts.retain(|a| a.daa >= floor);
     }
 
     /// A set of outpoints of the reader's fields.
@@ -421,168 +192,94 @@ impl Store {
         }
     }
 
-    /// Which chain block accepted which transaction, in the chain's order, over the blocks whose ids are kept: its
-    /// place (the later, the larger) and the block.
-    pub fn map(&self) -> HashMap<String, (usize, String)> {
-        let mut m = HashMap::new();
-        let mut k = 0usize;
-        for b in &self.blocks {
-            for id in b.ids.iter().flatten() {
-                m.entry(id.clone()).or_insert((k, b.hash.clone()));
-                k += 1;
-            }
-        }
-        m
+    /// Outpoints with their landings, of the reader's fields.
+    pub fn ats(&self, k: &str) -> Vec<(TransactionOutpoint, u64)> {
+        self.rest.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|o| Some((outpoint_from(o).ok()?, o.get("daa")?.as_u64()?))).collect()).unwrap_or_default()
     }
 
-    /// Keeps what the folder did of a transaction, under the chain block that accepted it. A transaction walked that
-    /// changed no file is kept too (a light act: what it spent), so that undoing it gives the reader's place back; a
-    /// light act is kept for the newest `DENSE` blocks alone.
-    pub fn record(&mut self, block: &str, act: Act) {
-        if act.wrote.is_empty() && act.spent.is_empty() && act.lines.is_empty() && act.ins.is_empty() {
+    /// Sets a field of outpoints with their landings; an empty one removes it.
+    pub fn set_ats(&mut self, k: &str, ats: &[(TransactionOutpoint, u64)]) {
+        if ats.is_empty() {
+            self.rest.remove(k);
+        } else {
+            let mut v: Vec<&(TransactionOutpoint, u64)> = ats.iter().collect();
+            v.sort_by_key(|(o, d)| (o.transaction_id.to_string(), o.index, *d));
+            v.dedup_by_key(|(o, _)| *o);
+            self.rest.insert(k.into(), Value::from(v.into_iter().map(|(o, d)| json!({ "txid": o.transaction_id.to_string(), "index": o.index, "daa": d })).collect::<Vec<_>>()));
+        }
+    }
+
+    /// Keeps what the folder did of a transaction it read. A transaction that changed no file is kept too (a light act:
+    /// what it spent), so that a reorganization that takes it out is found and the reader's place given back.
+    pub fn record(&mut self, act: Act) {
+        if act.light() && act.ins.is_empty() {
             return;
         }
-        if let Some(b) = self.blocks.iter_mut().rev().find(|b| b.hash == block) {
-            b.acts.push(act);
-        }
+        self.acts.retain(|a| a.tx != act.tx);
+        self.acts.push(act);
     }
 
-    /// Every block read is applied: the cursor is the newest. What is kept is pruned (`DENSE`, `RECENT`, the reorg
-    /// window from the DAA score `present`).
-    pub fn walked_all(&mut self, present: u64) {
-        self.walked = self.blocks.len();
-        self.prune(present);
+    /// What the acts kept spent, each with the transaction that spent it.
+    pub fn spent_by(&self) -> HashMap<TransactionOutpoint, String> {
+        self.acts.iter().flat_map(|a| a.ins.iter().map(|o| (*o, a.tx.clone()))).collect()
     }
 
-    fn prune(&mut self, present: u64) {
-        let len = self.blocks.len();
-        let mut kept = 0usize;
-        for i in (0..len).rev() {
-            if i >= self.walked {
-                continue;
-            }
-            let n = self.blocks[i].ids.as_ref().map_or(0, Vec::len);
-            if len - i <= RECENT && kept + n <= RECENT_IDS {
-                kept += n;
-            } else {
-                self.blocks[i].ids = None;
-            }
-        }
-        let floor = present.saturating_sub(REORG_WINDOW_DAA);
-        let walked = self.walked;
-        let mut out = Vec::with_capacity(len.min(DENSE + 64));
-        let (mut dropped, mut new_walked) = (false, 0usize);
-        for (i, mut b) in std::mem::take(&mut self.blocks).into_iter().enumerate() {
-            // (A light act beyond the dense blocks: no reorganization reaches it.)
-            if i + DENSE < len {
-                b.acts.retain(|a| !(a.wrote.is_empty() && a.spent.is_empty() && a.lines.is_empty()));
-            }
-            let keep = i + DENSE >= len || i + 1 >= walked || (!b.acts.is_empty() && b.seen >= floor);
-            if !keep {
-                dropped = true;
-                continue;
-            }
-            if dropped {
-                b.linked = false;
-                dropped = false;
-            }
-            if i < walked {
-                new_walked += 1;
-            }
-            out.push(b);
-        }
-        self.blocks = out;
-        self.walked = new_walked;
+    /// The landing of each transaction read, by its id, while its act is kept.
+    pub fn landings(&self) -> HashMap<String, u64> {
+        self.acts.iter().map(|a| (a.tx.clone(), a.daa)).collect()
     }
 
-    /// Takes the removed list `removed` (the newest first) off the stored chain: held to it first (a contradiction
-    /// changes nothing), then what the folder did of each removed block undone, the newest first. Returns whether the
-    /// block before what the answer adds is the newest left (the added blocks are linked to it).
-    fn take_removed(&mut self, dir: &Path, removed: &[String], stood: &mut HashSet<TransactionOutpoint>, r: &mut Read) -> Result<bool, String> {
-        let mut i = self.blocks.len();
-        let mut skip = false;
-        let mut linked = true;
-        for (j, h) in removed.iter().enumerate() {
-            if i > 0 && self.blocks[i - 1].hash == *h {
-                i -= 1;
-                skip = !self.blocks[i].linked;
-                linked = self.blocks[i].linked;
-                continue;
+    /// Undoes what the folder did of the transactions `hit` names, and of every transaction read after one of them that
+    /// spent what it wrote (a reorganization: the module's documentation), the newest first; each removed from the
+    /// store. `stood` is the reader's place, given back what each spent. Returns the acts as undone.
+    pub fn undo_where(&mut self, dir: &Path, stood: &mut HashSet<TransactionOutpoint>, hit: &dyn Fn(&Act) -> bool) -> Vec<Act> {
+        let mut gone: HashSet<String> = self.acts.iter().filter(|a| hit(a)).map(|a| a.tx.clone()).collect();
+        if gone.is_empty() {
+            return vec![];
+        }
+        // (What spent the output of an undone one was never accepted either.)
+        loop {
+            let more: Vec<String> = self.acts.iter().filter(|a| !gone.contains(&a.tx) && a.ins.iter().any(|o| gone.contains(&o.transaction_id.to_string()))).map(|a| a.tx.clone()).collect();
+            if more.is_empty() {
+                break;
             }
-            if j == 0 {
-                return Err(format!("the node's first removed chain block {h} is not the block it was asked from ({})", self.read_to()));
-            }
-            if self.blocks[..i].iter().any(|b| b.hash == *h) {
-                return Err(format!("the node removed the chain block {h}, which the store holds below a block it did not remove"));
-            }
-            if i > 0 && !skip {
-                return Err(format!("the node removed the chain block {h} where the stored chain has {} next", self.blocks[i - 1].hash));
-            }
-            r.unknown += 1;
-            linked = false;
+            gone.extend(more);
         }
         let mut by_op = SpentFiles::default();
-        for b in self.blocks.drain(i..).rev() {
-            for a in b.acts.iter().rev() {
-                r.undone.push(undo(dir, a, stood, &mut by_op));
-            }
+        let mut undone = vec![];
+        for a in self.acts.iter().rev().filter(|a| gone.contains(&a.tx)) {
+            undone.push(undo(dir, a, stood, &mut by_op));
         }
-        self.walked = self.walked.min(i);
-        r.removed += removed.len();
-        Ok(linked && i > 0)
+        self.acts.retain(|a| !gone.contains(&a.tx));
+        undone
     }
 
-    /// The node does not know the newest block read: the newest stored block it knows is found by halves (a node that
-    /// knows a block knows those before it), and what the folder did above it undone.
-    fn rewind<T: Transport>(&mut self, n: &mut Node<T>, dir: &Path, stood: &mut HashSet<TransactionOutpoint>, r: &mut Read) -> Result<(), Stop> {
-        let mut known = |h: &str| -> Result<bool, Stop> {
-            match n.block(h, false) {
-                Ok(_) => Ok(true),
-                Err(x) if x.contains("node rejected the request") => Ok(false),
-                Err(x) => Err(Stop::Retry(format!("getBlock: {x}"))),
-            }
-        };
-        let hs: Vec<String> = self.blocks.iter().map(|b| b.hash.clone()).collect();
-        if !known(&hs[0])? {
-            return Err(Stop::Gap(format!("the node knows none of the {} stored chain block(s): it pruned them, or it is another network or a node begun again", hs.len())));
+    /// Undoes the acts of a reorganization that `listed` (what the node lists standing now) and `conflicts` (outpoints a
+    /// walk read spent by another transaction than the act's) show: an act whose input stands again, or whose input
+    /// another transaction spends, and whose transaction the node no longer gives at its landing (`gone`, asked of each
+    /// such act alone: an act the node still gives is not undone, whatever a listing of another moment shows).
+    pub fn undo_reorganized(&mut self, dir: &Path, stood: &mut HashSet<TransactionOutpoint>, listed: &HashSet<TransactionOutpoint>, conflicts: &HashSet<TransactionOutpoint>, gone: &mut dyn FnMut(&Act) -> bool) -> Vec<Act> {
+        if listed.is_empty() && conflicts.is_empty() {
+            return vec![];
         }
-        let (mut lo, mut hi) = (0usize, hs.len() - 1);
-        while lo < hi {
-            let mid = (lo + hi).div_ceil(2);
-            if known(&hs[mid])? {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        let mut by_op = SpentFiles::default();
-        for b in self.blocks.drain(lo + 1..).rev() {
-            r.rewound += 1;
-            for a in b.acts.iter().rev() {
-                r.undone.push(undo(dir, a, stood, &mut by_op));
-            }
-        }
-        self.walked = self.walked.min(lo + 1);
-        self.blue = None;
-        Ok(())
-    }
-
-    /// Pushes an answer's added blocks, with the ids each accepted.
-    fn push(&mut self, step: &IdStep, linked: bool, seen: u64) -> Result<(), String> {
-        let ids: HashMap<&str, &Vec<String>> = step.groups.iter().map(|(h, v)| (h.as_str(), v)).collect();
-        // (One set of the stored hashes an answer, not a scan of the store a block: live run 54's store held 42,091.)
-        let held: HashSet<String> = self.blocks.iter().map(|b| b.hash.clone()).collect();
-        for (k, h) in step.hashes.iter().enumerate() {
-            if held.contains(h) || step.hashes[..k].contains(h) {
-                return Err(format!("the node added the chain block {h}, which the store holds already"));
-            }
-            self.blocks.push(Block { hash: h.clone(), ids: Some(ids.get(h.as_str()).map(|v| (*v).clone()).unwrap_or_default()), acts: vec![], seen, linked: k > 0 || linked });
-        }
-        Ok(())
+        let hit: HashSet<String> = self.acts.iter().filter(|a| a.ins.iter().any(|o| listed.contains(o) || conflicts.contains(o))).filter(|a| gone(a)).map(|a| a.tx.clone()).collect();
+        self.undo_where(dir, stood, &|a: &Act| hit.contains(&a.tx))
     }
 }
 
-/// The files of a folder's `spent/` by the outpoint each holds (`outpoint`), listed once for the undos of one answer
+/// Whether the node no longer gives the act's transaction at its landing (`Store::undo_reorganized`): a node that does not
+/// answer leaves the act as it is.
+pub fn gone_from<T: Transport>(n: &mut Node<T>, a: &Act) -> bool {
+    let Ok(id) = kpf_protocol::error::hex32(&a.tx).map(kaspa_consensus_core::tx::TransactionId::from_bytes) else { return false };
+    matches!(n.accepted_at(a.daa, &id), Ok(None))
+}
+
+/// One line for each transaction undone.
+pub fn undone_lines(undone: &[Act]) -> Vec<String> {
+    undone.iter().map(|a| format!("undone (a reorganization took it out of the chain): {} of DAA {}: {} file(s) to {UNDONE}/, {} back from spent/, {} trade line(s) taken out; read again where the chain accepts it again", &a.tx[..a.tx.len().min(8)], a.daa, a.wrote.len(), a.spent.len(), a.lines.len())).collect()
+}
+
+/// The files of a folder's `spent/` by the outpoint each holds (`outpoint`), listed once for the undos of one reading
 /// and only where one is undone.
 #[derive(Default)]
 struct SpentFiles(Option<HashMap<TransactionOutpoint, Vec<String>>>);
@@ -688,8 +385,8 @@ pub struct Shot {
     mark: u64,
 }
 
-/// The reader's own files, never an object's.
-const OWN: [&str; 3] = ["watch-cursor.json", "watch-state.json", "cursor.json"];
+/// The readers' own files, never an object's.
+const OWN: [&str; 3] = ["watch-place.json", "watch-state.json", "place.json"];
 
 fn names_of(d: &Path) -> HashMap<String, (Option<std::time::SystemTime>, u64)> {
     std::fs::read_dir(d)
@@ -748,332 +445,164 @@ pub fn depth_said(daa: Option<u64>, now: Option<u64>) -> String {
     }
 }
 
-/// Where a reader's copies and anchors stood at the cursor, and what the node's list showed that the chain read does
-/// not explain (live run 36, second part: the list is asked after the chain, and a transaction that landed between the
-/// two was taken for read).
+/// Where a reader's copies and anchors stand after a reading, and what of the node's list it did not read.
 #[derive(Clone, Debug, Default)]
 pub struct Place {
     pub stood: HashSet<TransactionOutpoint>,
-    /// Listed, written by a transaction of no block read, landed within `AHEAD_DAA` of the present: it landed after the
-    /// chain read. Owed: never in the place, and the next round reads on.
+    /// Listed, its transaction not given at its landing, landed within `AHEAD_DAA` of the present: a chain block takes
+    /// it soon. Owed: never in the place, and the next round reads on.
     pub ahead: Vec<(TransactionOutpoint, u64)>,
-    /// Listed, written by a transaction of no block read, landed before that: older than the stored chain. Taken as
-    /// standing, and said.
+    /// Its transaction not given, landed before that: older than the node keeps, or than the reader's first reading.
+    /// Taken as standing, and said.
     pub older: Vec<(TransactionOutpoint, u64)>,
 }
 
 impl Place {
-    /// The place at the cursor. `before`: the place before the reading, as an undo left it. `walked`: the transactions
-    /// walked, in the chain's order, each with what it spent and the copies and anchors it wrote. `listed`: the copies
-    /// and anchors the node lists, each with its landing. `map`: the store's map of the chain read (`Store::map`).
-    /// `present`: the DAA score asked before the reading.
+    /// The place where a reading begins: every copy and anchor the node lists stands.
+    pub fn at_begin(listed: &[(TransactionOutpoint, u64)]) -> Place {
+        Place { stood: listed.iter().map(|(o, _)| *o).collect(), ..Place::default() }
+    }
+
+    /// The place after a reading. `before`: the place before it, as an undo left it. `walked`: the transactions read, in
+    /// the chain's order, each with what it spent and the copies and anchors it wrote. `listed`: the copies and anchors
+    /// the node lists, each with its landing. `ahead` and `older`: what the walk could not read (`Walk`).
     ///
-    /// The list is held to the chain read, never taken for it: a copy or an anchor that stood is kept; one written by a
-    /// transaction of a block read stands (the watch walks only where a watched object went); one written by a
-    /// transaction of no block read is ahead or older. What stood before and is listed no more stays, since its spender
-    /// may lie beyond the reading; it goes only where nothing is ahead and no block read wrote it.
-    pub fn at_cursor(before: &HashSet<TransactionOutpoint>, walked: &[(Vec<TransactionOutpoint>, Vec<TransactionOutpoint>)], listed: &[(TransactionOutpoint, u64)], map: &HashMap<String, (usize, String)>, present: u64) -> Place {
+    /// A transaction read moves the place from what it spent to what it wrote. With nothing ahead, the place is what the
+    /// node lists. With something ahead, an outpoint ahead is not in the place, and what stood before it stays (its
+    /// spender may be that transaction): the next reading walks from it to there.
+    pub fn after(before: &HashSet<TransactionOutpoint>, walked: &[(Vec<TransactionOutpoint>, Vec<TransactionOutpoint>)], listed: &[(TransactionOutpoint, u64)], ahead: &[(TransactionOutpoint, u64)], older: &[(TransactionOutpoint, u64)]) -> Place {
+        let key = |(o, d): &(TransactionOutpoint, u64)| (*d, o.transaction_id.to_string(), o.index);
+        let mut ahead = ahead.to_vec();
+        let mut older = older.to_vec();
+        ahead.sort_by_key(key);
+        ahead.dedup();
+        older.sort_by_key(key);
+        older.dedup();
+        if ahead.is_empty() {
+            return Place { stood: listed.iter().map(|(o, _)| *o).collect(), ahead, older };
+        }
         let mut stood = before.clone();
-        let mut wrote: HashSet<TransactionOutpoint> = HashSet::new();
         for (ins, outs) in walked {
             for i in ins {
                 stood.remove(i);
-                wrote.remove(i);
             }
             stood.extend(outs.iter().copied());
-            wrote.extend(outs.iter().copied());
         }
-        let shown: HashSet<TransactionOutpoint> = listed.iter().map(|(o, _)| *o).collect();
-        let read = |o: &TransactionOutpoint| map.contains_key(&o.transaction_id.to_string());
-        let (mut ahead, mut older) = (vec![], vec![]);
-        for (o, d) in listed {
-            if stood.contains(o) {
-                continue;
-            }
-            if read(o) {
-                stood.insert(*o);
-            } else if d.saturating_add(AHEAD_DAA) > present {
-                ahead.push((*o, *d));
-            } else {
-                older.push((*o, *d));
-                stood.insert(*o);
-            }
-        }
-        if ahead.is_empty() {
-            stood.retain(|o| shown.contains(o) || wrote.contains(o) || read(o));
-        }
-        let key = |(o, d): &(TransactionOutpoint, u64)| (*d, o.transaction_id.to_string(), o.index);
-        ahead.sort_by_key(key);
-        older.sort_by_key(key);
+        let not: HashSet<TransactionOutpoint> = ahead.iter().map(|(o, _)| *o).collect();
+        stood.extend(listed.iter().map(|(o, _)| *o).filter(|o| !not.contains(o)));
         Place { stood, ahead, older }
     }
 
-    /// The place where a reading begins, at the present `present` (the node's sink asked with it): what the list shows
-    /// landed before it. One that landed at it or after is ahead: a chain block after the sink accepts it, and the
-    /// next round reads it.
-    pub fn at_begin(listed: &[(TransactionOutpoint, u64)], present: u64) -> Place {
-        let (mut stood, mut ahead) = (HashSet::new(), vec![]);
-        for (o, d) in listed {
-            if *d < present {
-                stood.insert(*o);
-            } else {
-                ahead.push((*o, *d));
-            }
-        }
-        Place { stood, ahead, older: vec![] }
-    }
-
-    /// The landing of the newest copy or anchor ahead, said: "N copy or anchor output(s) ... (the newest landed at DAA d)".
+    /// The landing of the newest copy or anchor ahead, said.
     pub fn ahead_said(&self) -> Option<String> {
         let newest = self.ahead.iter().map(|(_, d)| *d).max()?;
-        Some(format!("{} copy or anchor output(s) the node lists were written by transactions the chain read does not hold yet (they landed after it; the newest at DAA {newest}): owed, and read on in a round soon", self.ahead.len()))
+        Some(format!("{} copy or anchor output(s) the node lists were written by transactions no chain block gives at their landing yet (the virtual block accepted them; the newest at DAA {newest}): owed, and read on in a round soon", self.ahead.len()))
     }
 }
 
-/// Reads the chain into the store from its newest block read, to the node's present or the budget `b`: each answer's
-/// removed blocks undone first (their acts' outpoints given back to `stood`, the reader's place), then its added blocks
-/// stored, read at the DAA score `seen`. The store is saved where something was undone, and at the end.
-pub fn read<T: Transport>(n: &mut Node<T>, s: &mut Store, dir: &Path, b: &Budget, stood: &mut HashSet<TransactionOutpoint>, seen: u64) -> Read {
-    let mut r = Read::default();
-    if let Some(g) = &s.gap {
-        r.stop = Some(Stop::Gap(g.clone()));
-        return r;
-    }
-    let began = Instant::now();
-    loop {
-        if r.answers >= b.answers || r.bytes >= b.bytes || (r.answers > 0 && began.elapsed() >= b.time) {
-            break;
-        }
-        let at = s.read_to().to_string();
-        // The window, once an answer timed out: the place's blue score (asked once a place) and the sink's.
-        let (min_conf, span) = match s.window.clone() {
-            None => (None, u64::MAX),
-            Some(w) => {
-                let blue = match s.blue.clone().filter(|(h, _)| *h == at) {
-                    Some((_, v)) => Some(v),
-                    None => match n.block(&at, false).map(|(v, _)| v.get("header").and_then(|h| h.get("blueScore")).and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|t| t.parse().ok())))) {
-                        Ok(Some(v)) => {
-                            s.blue = Some((at.clone(), v));
-                            Some(v)
-                        }
-                        // (A place the node does not show: asked whole, and the answer says what it knows of it.)
-                        Ok(None) => None,
-                        Err(x) if x.contains("node rejected the request") => None,
-                        Err(x) => {
-                            r.stop = Some(Stop::Retry(format!("the blue score of the place read: {x}")));
-                            break;
-                        }
-                    },
-                };
-                match blue.map(|v| n.sink_blue().map(|sink| w.plan(v, sink))) {
-                    None => (None, u64::MAX),
-                    Some(Ok(p)) => p,
-                    Some(Err(x)) => {
-                        r.stop = Some(Stop::Retry(format!("getSinkBlueScore: {x}")));
-                        break;
-                    }
-                }
-            }
-        };
-        let within = ANSWER_WITHIN * s.window.as_ref().map_or(1, |w| w.scale);
-        let t0 = Instant::now();
-        let step = match n.chain_ids_at(&at, min_conf, within) {
-            Ok(x) => x,
-            Err(x) if x.contains("cannot find header") => {
-                if let Err(stop) = s.rewind(n, dir, stood, &mut r) {
-                    if let Stop::Gap(g) = &stop {
-                        s.gap = Some(g.clone());
-                    }
-                    r.stop = Some(stop);
-                    let _ = s.save();
-                    return r;
-                }
-                let _ = s.save();
-                r.answers += 1;
-                continue;
-            }
-            Err(x) if x.contains("retention root") => {
-                let g = format!("the node no longer keeps the chain from the block read ({x}): it pruned it");
-                s.gap = Some(g.clone());
-                r.stop = Some(Stop::Gap(g));
-                let _ = s.save();
-                return r;
-            }
-            // (Decision 122: an answer larger than the connection takes. The window opens, or narrows, as after a timeout,
-            // and the reading goes on in pieces on a new connection: the refused frame's bytes are still on the old one.)
-            Err(x) if too_large(&x) => {
-                let w = s.window.get_or_insert_with(Window::new);
-                w.on_timeout(span);
-                let cur = w.cur;
-                r.answers += 1;
-                println!("the chain's answer from {at} was larger than the connection takes ({x}): asked again within a window of {cur} blue score, on a new connection");
-                if let Err(y) = n.reopen() {
-                    r.stop = Some(Stop::Retry(format!("{x}; the node was not connected again: {y}")));
-                    let _ = s.save();
-                    return r;
-                }
-                continue;
-            }
-            Err(x) => {
-                if x.contains("did not answer") {
-                    let w = s.window.get_or_insert_with(Window::new);
-                    w.on_timeout(span);
-                    r.stop = Some(Stop::Retry(format!("{x}: asked again within a window of {} blue score", w.cur)));
-                } else {
-                    r.stop = Some(Stop::Retry(x));
-                }
-                let _ = s.save();
-                return r;
-            }
-        };
-        r.answers += 1;
-        r.bytes += step.bytes;
-        if !step.removed.is_empty() && step.hashes.is_empty() {
-            r.stop = Some(Stop::Retry("the node removed chain blocks and added none: nothing moves, asked again".into()));
-            break;
-        }
-        let bounded = min_conf.is_some();
-        if step.removed.is_empty() && step.hashes.is_empty() {
-            if bounded {
-                if let Some(w) = s.window.as_mut() {
-                    w.on_empty();
-                }
-                continue;
-            }
-            if t0.elapsed() < TARGET {
-                s.window = None;
-            }
-            r.reached = true;
-            break;
-        }
-        let undone = r.undone.len();
-        let linked = match s.take_removed(dir, &step.removed, stood, &mut r) {
-            Ok(l) => l,
-            Err(why) => {
-                let g = format!("the node's removed list contradicts the stored chain: {why}. Another node, or a fault: nothing more is read");
-                s.gap = Some(g.clone());
-                r.stop = Some(Stop::Gap(g));
-                let _ = s.save();
-                return r;
-            }
-        };
-        if let Err(why) = s.push(&step, linked, seen) {
-            let g = format!("the node's answer contradicts the stored chain: {why}. Another node, or a fault: nothing more is read");
-            s.gap = Some(g.clone());
-            r.stop = Some(Stop::Gap(g));
-            let _ = s.save();
-            return r;
-        }
-        r.added += step.hashes.len();
-        if r.undone.len() > undone {
-            let _ = s.save();
-        }
-        if let Some(w) = s.window.as_mut() {
-            w.on_success(t0.elapsed(), bounded, step.bytes);
-        } else if step.bytes > BYTES_TARGET && !step.uncut() {
-            // (Decision 122: an answer asked whole that came larger than the target, short of the present: the next ones
-            // are asked within a window, so that none passes what the connection takes.)
-            s.window = Some(Window::new());
-        }
-        if !bounded && step.uncut() {
-            // (Asked whole and answered within the target at the present: the window is no longer needed, and its two
-            // requests an answer are no longer asked.)
-            if t0.elapsed() < TARGET {
-                s.window = None;
-            }
-            r.reached = true;
-            break;
-        }
-    }
-    let _ = s.save();
-    r
+/// What a walk read.
+#[derive(Clone, Debug, Default)]
+pub struct Walk {
+    /// The transactions read, in the chain's order (`chain_order`).
+    pub txs: Vec<ChainTx>,
+    /// Listed outpoints whose transaction the node does not give at their landing, landed within `AHEAD_DAA` of the
+    /// present (owed), and those older or not listed (said).
+    pub ahead: Vec<(TransactionOutpoint, u64)>,
+    pub older: Vec<(TransactionOutpoint, u64)>,
+    /// Outpoints a transaction read spends that a transaction the folder applied spent too: that one was taken out of
+    /// the chain (`Store::undo_reorganized`).
+    pub conflicts: HashSet<TransactionOutpoint>,
+    /// The transactions asked of the node.
+    pub asked: usize,
 }
 
-/// The message of a reading that stopped for good, and what the operator does.
-pub fn gap_said(g: &str, what: &str) -> String {
-    format!("the reading of the chain is stopped: {g}. Nothing more of the chain is read into {what} until it is begun again: with --from-now (it goes on from the present; what happened meanwhile is known from files only), or with --begin-from DIR (another folder's files and place)")
+/// The transactions that moved the copies and anchors from where they stood to where they stand: from each of `heads`
+/// (an outpoint the node lists that is not in the place, with its landing) back to an outpoint of `stop` (the place),
+/// each transaction asked by its landing and id (`Node::accepted_at`), and its inputs that `ours` takes followed by
+/// their landings. `keep(t, index)` holds a transaction to having written one of ours at the outpoint walked: one that
+/// only looks like it (the same script under another id, which anyone can make) is followed no further and not read.
+/// `spent` is what the transactions the folder applied spent, each with its transaction: an input spent there by
+/// another is a conflict, and the walk stops at it. `present`: the DAA score of the reading.
+#[allow(clippy::too_many_arguments)]
+pub fn walk<T: Transport>(n: &mut Node<T>, heads: &[(TransactionOutpoint, u64)], stop: &HashSet<TransactionOutpoint>, spent: &HashMap<TransactionOutpoint, String>, present: u64, ours: &dyn Fn(&TransactionInput) -> bool, keep: &dyn Fn(&ChainTx, u32) -> bool) -> R<Walk> {
+    let mut w = Walk::default();
+    let mut queue: Vec<(TransactionOutpoint, u64, bool)> = heads.iter().map(|(o, d)| (*o, *d, true)).collect();
+    // (The oldest landing last: the newest is walked first, and each transaction's inputs after it.)
+    queue.sort_by_key(|(o, d, _)| (*d, o.transaction_id.to_string(), o.index));
+    let mut done: HashSet<TransactionOutpoint> = HashSet::new();
+    let mut got: HashMap<kaspa_consensus_core::tx::TransactionId, ChainTx> = HashMap::new();
+    let mut tried: HashSet<kaspa_consensus_core::tx::TransactionId> = HashSet::new();
+    while let Some((op, daa, head)) = queue.pop() {
+        if !done.insert(op) || stop.contains(&op) {
+            continue;
+        }
+        let id = op.transaction_id;
+        if got.contains_key(&id) || !tried.insert(id) {
+            continue;
+        }
+        w.asked += 1;
+        let Some(t) = n.accepted_at(daa, &id)? else {
+            if head && daa.saturating_add(AHEAD_DAA) > present {
+                w.ahead.push((op, daa));
+            } else {
+                w.older.push((op, daa));
+            }
+            continue;
+        };
+        if !keep(&t, op.index) {
+            continue;
+        }
+        for (j, i) in t.tx.inputs.iter().enumerate() {
+            let p = i.previous_outpoint;
+            if !ours(i) || stop.contains(&p) || done.contains(&p) {
+                continue;
+            }
+            if let Some(by) = spent.get(&p) {
+                if *by != id.to_string() {
+                    w.conflicts.insert(p);
+                }
+                continue;
+            }
+            match t.landed.get(j).copied().flatten() {
+                Some(d) => queue.push((p, d, false)),
+                None => w.older.push((p, 0)),
+            }
+        }
+        got.insert(id, t);
+    }
+    w.txs = chain_order(got.into_values().collect());
+    Ok(w)
+}
+
+/// Transactions in the chain's order: by landing, and of one landing each after those whose outputs it spends (one
+/// chain block accepts a transaction and the one that spends it, in that order), else by id.
+pub fn chain_order(mut txs: Vec<ChainTx>) -> Vec<ChainTx> {
+    txs.sort_by_key(|t| (t.daa, t.id.to_string()));
+    let mut out: Vec<ChainTx> = Vec::with_capacity(txs.len());
+    let mut i = 0;
+    while i < txs.len() {
+        let mut j = i;
+        while j < txs.len() && txs[j].daa == txs[i].daa {
+            j += 1;
+        }
+        let mut group: Vec<ChainTx> = txs[i..j].to_vec();
+        while !group.is_empty() {
+            let ids: HashSet<kaspa_consensus_core::tx::TransactionId> = group.iter().map(|t| t.id).collect();
+            let k = group.iter().position(|t| !t.tx.inputs.iter().any(|x| x.previous_outpoint.transaction_id != t.id && ids.contains(&x.previous_outpoint.transaction_id))).unwrap_or(0);
+            out.push(group.remove(k));
+        }
+        i = j;
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node::Node;
-    use std::collections::{BTreeMap, VecDeque};
-
-    /// A node of a chain of named blocks: `chain` is its selected chain, `side` the blocks it knows off it, `ids` what each
-    /// accepted, `forgotten` those it no longer knows. An answer from a block on the chain adds what follows it (at most
-    /// `cap` blocks); from one off it, it removes back to the chain first. `script` answers in order before all that.
-    #[derive(Default)]
-    struct ChainNode {
-        chain: Vec<String>,
-        side: Vec<String>,
-        ids: BTreeMap<String, Vec<String>>,
-        forgotten: HashSet<String>,
-        cap: usize,
-        script: VecDeque<Result<Value, String>>,
-        asked: Vec<String>,
-        retention: bool,
-        sink_blue: u64,
-        /// The `minConfirmationCount` of each chain request.
-        conf: Vec<Value>,
-    }
-
-    impl Transport for ChainNode {
-        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-            match method {
-                "getVirtualChainFromBlock" => {
-                    let start = params["startHash"].as_str().unwrap_or("").to_string();
-                    self.asked.push(start.clone());
-                    self.conf.push(params["minConfirmationCount"].clone());
-                    if let Some(a) = self.script.pop_front() {
-                        return a;
-                    }
-                    if self.retention {
-                        return Err("node rejected the request: the queried hash does not have retention root on its chain".into());
-                    }
-                    if self.forgotten.contains(&start) || (!self.chain.contains(&start) && !self.side.contains(&start)) {
-                        return Err(format!("node rejected the request: cannot find header {start}"));
-                    }
-                    // (A side block's removed list: it and the side blocks before it, back to the chain.)
-                    let mut removed = vec![];
-                    let mut from = start.clone();
-                    if let Some(k) = self.side.iter().position(|h| *h == start) {
-                        removed.extend(self.side[..=k].iter().rev().cloned());
-                        from = self.chain[self.side_base()].clone();
-                    }
-                    let at = self.chain.iter().position(|h| *h == from).unwrap_or(0);
-                    let added: Vec<String> = self.chain[at + 1..].iter().take(if self.cap == 0 { usize::MAX } else { self.cap }).cloned().collect();
-                    let groups: Vec<Value> = added.iter().map(|h| json!({ "acceptingBlockHash": h, "acceptedTransactionIds": self.ids.get(h).cloned().unwrap_or_default() })).collect();
-                    Ok(json!({ "removedChainBlockHashes": removed, "addedChainBlockHashes": added, "acceptedTransactionIds": groups }))
-                }
-                "getBlock" => {
-                    let h = params["hash"].as_str().unwrap_or("");
-                    if self.forgotten.contains(h) || (!self.chain.iter().any(|x| x == h) && !self.side.iter().any(|x| x == h)) {
-                        return Err(format!("node rejected the request: block {h} not found"));
-                    }
-                    Ok(json!({ "block": { "header": { "blueScore": 7_000, "daaScore": 7_000 } } }))
-                }
-                "getSinkBlueScore" => Ok(json!({ "blueScore": self.sink_blue })),
-                "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": 7_000, "sink": self.chain.last() })),
-                m => Err(format!("no answer for {m}")),
-            }
-        }
-    }
-
-    impl ChainNode {
-        /// Where the side blocks leave the chain: the index of the chain block they follow (`side_base` in `reorg`).
-        fn side_base(&self) -> usize {
-            self.ids.get("#base").and_then(|v| v.first()).and_then(|x| x.parse().ok()).unwrap_or(0)
-        }
-
-        /// The newest `depth` chain blocks set aside (the side blocks, the oldest first) and `new` put in their place.
-        fn reorg(&mut self, depth: usize, new: &[&str]) {
-            let at = self.chain.len() - depth;
-            self.side = self.chain.split_off(at);
-            self.ids.insert("#base".into(), vec![(at - 1).to_string()]);
-            self.chain.extend(new.iter().map(|s| s.to_string()));
-        }
-    }
+    use kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE;
+    use kaspa_consensus_core::tx::{TransactionId, TransactionOutput};
+    use std::collections::BTreeMap;
+    use std::time::Duration;
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("kpf-follow-{tag}-{}", std::process::id()));
@@ -1083,7 +612,106 @@ mod tests {
     }
 
     fn op(t: u8, i: u32) -> TransactionOutpoint {
-        TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([t; 32]), index: i }
+        TransactionOutpoint { transaction_id: TransactionId::from_bytes([t; 32]), index: i }
+    }
+
+    /// A node that gives transactions by their landing: `at` holds each transaction with the DAA score of the chain
+    /// block that accepted it; what it spent landed where `at` says of the transaction that wrote it.
+    #[derive(Default)]
+    struct Landings {
+        at: BTreeMap<String, (u64, Transaction)>,
+        asked: Vec<(u64, String)>,
+    }
+
+    impl Transport for Landings {
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            assert_eq!(method, "getTransactionsByAcceptingBlock");
+            let daa = params["acceptingBlock"]["daaScore"].as_u64().expect("a DAA score");
+            let mut out = vec![];
+            for id in params["transactionIds"].as_array().expect("ids") {
+                let id = id.as_str().expect("an id").to_string();
+                self.asked.push((daa, id.clone()));
+                match self.at.get(&id) {
+                    Some((d, t)) if *d == daa => {
+                        let mut v = kpf_protocol::tx::rpc_json(t);
+                        v["verboseData"] = json!({ "transactionId": id });
+                        for (k, i) in t.inputs.iter().enumerate() {
+                            let landed = self.at.get(&i.previous_outpoint.transaction_id.to_string()).map(|(d, _)| *d);
+                            v["inputs"][k]["verboseData"] = json!({ "utxoEntry": { "amount": 1, "blockDaaScore": landed } });
+                        }
+                        out.push(v);
+                    }
+                    _ => return Err(format!("node rejected the request: the transaction {id} is not accepted at DAA {daa}")),
+                }
+            }
+            Ok(json!({ "transactions": out }))
+        }
+    }
+
+    /// A transaction that spends `ins` and writes `outs` outputs, told apart by its lock time.
+    fn tx(lock: u64, ins: &[TransactionOutpoint], outs: usize) -> Transaction {
+        let inputs = ins.iter().map(|o| TransactionInput::new_with_compute_budget(*o, vec![0x51], 0, 0)).collect();
+        let outputs = (0..outs).map(|_| TransactionOutput { value: 1, script_public_key: Default::default(), covenant: None }).collect();
+        Transaction::new(1, inputs, outputs, lock, SUBNETWORK_ID_NATIVE, 0, vec![])
+    }
+
+    fn at(t: &Transaction, i: u32) -> TransactionOutpoint {
+        TransactionOutpoint { transaction_id: t.id(), index: i }
+    }
+
+    /// A copy walked back from where it stands to where it stood: three transactions on it, each asked by its landing,
+    /// the one before by the landing its input shows; read in the chain's order. Nothing more is asked once the walk
+    /// meets the place.
+    #[test]
+    fn a_copy_is_walked_back_by_its_landings_to_where_it_stood() {
+        let c0 = op(0x10, 0);
+        let (t1, t2) = (tx(1, &[c0], 1), tx(2, &[], 1));
+        let t2 = tx(2, &[at(&t1, 0)], t2.outputs.len());
+        let t3 = tx(3, &[at(&t2, 0)], 1);
+        let mut l = Landings::default();
+        for (d, t) in [(7_001, &t1), (7_005, &t2), (7_005, &t3)] {
+            l.at.insert(t.id().to_string(), (d, t.clone()));
+        }
+        let mut n = Node::new(l);
+        let stop: HashSet<TransactionOutpoint> = [c0].into_iter().collect();
+        let w = walk(&mut n, &[(at(&t3, 0), 7_005)], &stop, &HashMap::new(), 7_100, &|_| true, &|_, _| true).expect("walked");
+        assert_eq!(w.txs.iter().map(|t| t.tx.id()).collect::<Vec<_>>(), vec![t1.id(), t2.id(), t3.id()], "the chain's order: t2 before t3, which spends it, at one landing");
+        assert_eq!(w.asked, 3);
+        assert!(w.ahead.is_empty() && w.older.is_empty() && w.conflicts.is_empty());
+        assert_eq!(n.t.asked.iter().map(|(d, _)| *d).collect::<Vec<_>>(), vec![7_005, 7_005, 7_001], "each by its landing");
+    }
+
+    /// A listed output whose transaction no chain block of its landing gives yet: ahead where it landed within
+    /// `AHEAD_DAA` of the present, older before. An input the node does not say the landing of: older. A transaction
+    /// that does not write one of ours at the outpoint walked is followed no further.
+    #[test]
+    fn what_the_node_does_not_give_is_ahead_or_older() {
+        let t1 = tx(1, &[op(0x10, 0)], 1);
+        let mut n = Node::new(Landings::default());
+        let w = walk(&mut n, &[(at(&t1, 0), 7_050), (op(0x20, 0), 6_000)], &HashSet::new(), &HashMap::new(), 7_100, &|_| true, &|_, _| true).expect("walked");
+        assert_eq!((w.ahead, w.older), (vec![(at(&t1, 0), 7_050)], vec![(op(0x20, 0), 6_000)]));
+        let mut l = Landings::default();
+        l.at.insert(t1.id().to_string(), (7_001, t1.clone()));
+        let mut n = Node::new(l);
+        let w = walk(&mut n, &[(at(&t1, 0), 7_001)], &HashSet::new(), &HashMap::new(), 7_100, &|_| true, &|_, _| true).expect("walked");
+        assert_eq!(w.older, vec![(op(0x10, 0), 0)], "its input's landing not given");
+        let w = walk(&mut n, &[(at(&t1, 0), 7_001)], &HashSet::new(), &HashMap::new(), 7_100, &|_| true, &|_, _| false).expect("walked");
+        assert!(w.txs.is_empty() && w.older.is_empty(), "a look-alike: not read, not followed");
+    }
+
+    /// A walk that meets an output a transaction the folder applied spent, spent by another: a conflict (that one was
+    /// taken out), and the walk stops there.
+    #[test]
+    fn a_walk_that_meets_what_an_applied_transaction_spent_is_a_conflict() {
+        let c0 = op(0x10, 0);
+        let t1 = tx(1, &[c0], 1);
+        let mut l = Landings::default();
+        l.at.insert(t1.id().to_string(), (7_001, t1.clone()));
+        let mut n = Node::new(l);
+        let spent: HashMap<TransactionOutpoint, String> = [(c0, op(0x77, 0).transaction_id.to_string())].into_iter().collect();
+        let w = walk(&mut n, &[(at(&t1, 0), 7_001)], &HashSet::new(), &spent, 7_100, &|_| true, &|_, _| true).expect("walked");
+        assert_eq!(w.conflicts, [c0].into_iter().collect());
+        assert_eq!(w.txs.len(), 1);
     }
 
     /// A file written again is written by the transaction, whatever the clock and the length say (the flake of the two
@@ -1101,7 +729,7 @@ mod tests {
             write_json(&dir.join(name), &v).expect("written");
             set(name);
         }
-        let tx = Transaction::new(0, vec![], vec![], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let tx = Transaction::new(0, vec![], vec![], 0, SUBNETWORK_ID_NATIVE, 0, vec![]);
         let shot = Shot::of(&dir);
         // (Written again with the same bytes, its time put back: only the write itself shows. `same.json` is not touched.)
         write_json(&dir.join("again.json"), &v).expect("written again");
@@ -1125,7 +753,7 @@ mod tests {
     fn an_option_line_is_kept_under_its_act_and_taken_out_when_undone() {
         let dir = tmp("options");
         std::fs::write(dir.join(OPTIONS), "{\"kind\":\"option match\",\"txid\":\"before\"}\n").expect("a line before");
-        let tx = Transaction::new(0, vec![], vec![], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let tx = Transaction::new(0, vec![], vec![], 0, SUBNETWORK_ID_NATIVE, 0, vec![]);
         let shot = Shot::of(&dir);
         let (opt, trade) = ("{\"kind\":\"option close\"}", "{\"kind\":\"match\"}");
         std::fs::write(dir.join(OPTIONS), format!("{}{opt}\n", std::fs::read_to_string(dir.join(OPTIONS)).expect("read"))).expect("an option line");
@@ -1141,8 +769,8 @@ mod tests {
     }
 
     /// An act as a reader leaves it: the transaction `t` (its id, of the byte `t`) wrote `made.json` and moved
-    /// `was.json` to `spent/`, added a trade line, and spent the outpoint `(was, 0)`.
-    fn applied(dir: &Path, t: u8, made: &str, was: &str) -> Act {
+    /// `was.json` to `spent/`, added a trade line, and spent the outpoint `(was, 0)` (`ins`).
+    fn applied(dir: &Path, t: u8, made: &str, was: &str, ins: TransactionOutpoint) -> Act {
         std::fs::write(dir.join(made), "{}").expect("written");
         if dir.join(was).exists() {
             std::fs::rename(dir.join(was), dir.join("spent").join(was)).expect("moved");
@@ -1150,255 +778,80 @@ mod tests {
         let line = format!("{{\"txid\":\"{t}\"}}");
         let old = std::fs::read_to_string(dir.join(TRADES)).unwrap_or_default();
         std::fs::write(dir.join(TRADES), format!("{old}{line}\n")).expect("a trade");
-        Act { tx: op(t, 0).transaction_id.to_string(), daa: 7_000, wrote: vec![made.into()], spent: vec![was.into()], lines: vec![(TRADES.into(), line)], ins: vec![op(t.wrapping_sub(1), 0)] }
+        Act { tx: op(t, 0).transaction_id.to_string(), daa: 7_000, wrote: vec![made.into()], spent: vec![was.into()], lines: vec![(TRADES.into(), line)], ins: vec![ins] }
     }
 
-    fn node(blocks: &[&str]) -> Node<ChainNode> {
-        Node::new(ChainNode { chain: blocks.iter().map(|s| s.to_string()).collect(), ..Default::default() })
-    }
-
-    /// The store read to `c3` and walked, with the act of the transaction 0x31 under `c2` and of 0x32 under `c3`.
-    fn walked(dir: &Path, n: &mut Node<ChainNode>) -> Store {
-        let mut s = Store::begin(&dir.join("cursor.json"), "c0", 7_000);
-        let mut stood = HashSet::new();
-        let r = read(n, &mut s, dir, &ROUND, &mut stood, 7_000);
-        assert!(r.reached && r.stop.is_none(), "{r:?}");
-        std::fs::write(dir.join("p0.json"), "{}").expect("a position");
-        let a = applied(dir, 0x31, "s1.json", "p0.json");
-        s.record("c2", a);
-        let b = applied(dir, 0x32, "s2.json", "s1.json");
-        s.record("c3", b);
-        s.walked_all(7_000);
-        s.save().expect("saved");
-        s
-    }
-
-    /// A reorganization of the newest block: `c3` set aside for `c3x`. Its act is undone (`s2.json` to `undone/`,
-    /// `s1.json` back from `spent/`, its trade line out, what it spent the place again); `c2`'s stands. Of the one
-    /// before too: `c2` and `c3` set aside, both undone, the newest first, and the position stands again.
+    /// A reorganization found by the outputs: the transaction 0x31 spent the copy 0x30 and wrote 0x31's; 0x32 spent that
+    /// and wrote 0x32's. The node lists 0x30's copy again (0x31 was taken out): both are undone, the newest first (what
+    /// 0x32 wrote to `undone/`, what 0x31 spent back), the place given back 0x30's copy. A conflict (another transaction
+    /// spends 0x31's output) undoes 0x32 alone. Kept in the store's file between.
     #[test]
-    fn a_reorganization_of_the_newest_block_and_of_the_one_before_is_undone() {
-        for depth in [1usize, 2] {
-            let dir = tmp(&format!("reorg{depth}"));
-            let mut n = node(&["c0", "c1", "c2", "c3"]);
-            let mut s = walked(&dir, &mut n);
-            let new: Vec<String> = (0..depth).map(|k| format!("x{k}")).collect();
-            n.t.reorg(depth, &new.iter().map(String::as_str).collect::<Vec<_>>());
+    fn a_reorganization_is_found_by_the_outputs_and_undone() {
+        for conflict in [false, true] {
+            let dir = tmp(&format!("reorg{conflict}"));
+            let path = dir.join("place.json");
+            let mut s = Store::begin(&path, 7_000);
+            std::fs::write(dir.join("p0.json"), "{}").expect("a position");
+            s.record(applied(&dir, 0x31, "s1.json", "p0.json", op(0x30, 0)));
+            s.record(applied(&dir, 0x32, "s2.json", "s1.json", op(0x31, 0)));
+            s.save().expect("saved");
+            let mut s = Store::open(&path).expect("kept");
+            assert_eq!(s.acts.len(), 2);
             let mut stood: HashSet<TransactionOutpoint> = [op(0x32, 0)].into_iter().collect();
-            let r = read(&mut n, &mut s, &dir, &ROUND, &mut stood, 7_100);
-            assert!(r.reached && r.stop.is_none(), "{r:?}");
-            assert_eq!((r.removed, r.added, r.undone.len()), (depth, depth, depth), "{r:?}");
+            let (listed, conflicts): (HashSet<_>, HashSet<_>) = if conflict { (HashSet::new(), [op(0x31, 0)].into_iter().collect()) } else { ([op(0x30, 0)].into_iter().collect(), HashSet::new()) };
+            let undone = s.undo_reorganized(&dir, &mut stood, &listed, &conflicts, &mut |_| true);
             assert!(dir.join(UNDONE).join("s2.json").is_file() && !dir.join("s2.json").exists(), "the newest made is undone");
             assert!(!stood.contains(&op(0x32, 0)), "the place: not what it made");
-            assert!(stood.contains(&op(if depth == 1 { 0x31 } else { 0x30 }, 0)), "the place: what the oldest undone spent");
-            let trades = std::fs::read_to_string(dir.join(TRADES)).expect("trades");
-            if depth == 1 {
+            if conflict {
+                assert_eq!(undone.len(), 1);
                 assert!(dir.join("s1.json").is_file() && dir.join("spent").join("p0.json").is_file(), "s1 stands again; the position stays spent");
-                assert_eq!(trades.lines().count(), 1, "{trades}");
+                assert!(stood.contains(&op(0x31, 0)));
             } else {
+                assert_eq!(undone.iter().map(|a| a.tx.clone()).collect::<Vec<_>>(), vec![op(0x32, 0).transaction_id.to_string(), op(0x31, 0).transaction_id.to_string()], "the newest first");
                 assert!(dir.join(UNDONE).join("s1.json").is_file() && dir.join("p0.json").is_file(), "s1 undone; the position stands again");
-                assert_eq!(trades.lines().count(), 0, "{trades}");
+                assert!(stood.contains(&op(0x30, 0)));
+                assert_eq!(std::fs::read_to_string(dir.join(TRADES)).expect("trades").lines().count(), 0);
             }
-            let back = Store::open(&dir.join("cursor.json")).expect("saved");
-            assert_eq!(back.read_to(), new.last().expect("a block"), "read on to the new chain");
+            assert!(s.undo_reorganized(&dir, &mut stood, &listed, &conflicts, &mut |_| true).is_empty(), "once");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
-    /// The chase of live run 36: the place read set aside within a second, the node adding a block or two each answer.
-    /// The reading ends at the first answer the node did not cut: one answer, the removed block taken first.
+    /// The acts kept for `ACTS_KEEP_DAA` after their landing; a light act (no file) is kept for its inputs, one of nothing
+    /// not at all; a store of the form before (a cursor of the chain) is none.
     #[test]
-    fn a_reading_ends_at_an_answer_the_node_did_not_cut() {
-        let dir = tmp("chase");
-        let mut n = node(&["c0", "c1", "c2"]);
-        let mut s = Store::begin(&dir.join("cursor.json"), "c2", 7_000);
-        s.blocks = vec![Block { hash: "c1".into(), ids: None, acts: vec![], seen: 7_000, linked: false }, Block { hash: "c2".into(), ids: Some(vec![]), acts: vec![], seen: 7_000, linked: true }];
-        s.walked = 2;
-        n.t.reorg(1, &["d2", "d3"]);
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_010);
-        assert!(r.reached && r.answers == 1, "one answer: {r:?}");
-        assert_eq!((r.removed, r.unknown, s.read_to()), (1, 0, "d3"));
-        // (A cut answer is read on: nine blocks.)
-        let mut n = node(&["c0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "c1"]);
-        n.t.cap = 9;
-        let mut s = Store::begin(&dir.join("cursor.json"), "c0", 7_000);
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_010);
-        assert!(r.reached && r.answers == 2 && s.read_to() == "c1", "{r:?}");
+    fn acts_are_kept_for_an_hour_and_a_cursor_of_the_chain_is_no_store() {
+        let dir = tmp("keep");
+        let mut s = Store::begin(&dir.join("place.json"), 7_000);
+        s.record(Act { tx: "a".into(), daa: 7_000, ins: vec![op(1, 0)], ..Act::default() });
+        s.record(Act { tx: "b".into(), daa: 7_000, ..Act::default() });
+        assert_eq!(s.acts.len(), 1, "a light act is kept, one of nothing is not");
+        s.read_at(7_000 + ACTS_KEEP_DAA);
+        assert_eq!(s.acts.len(), 1);
+        s.read_at(7_001 + ACTS_KEEP_DAA);
+        assert!(s.acts.is_empty() && s.seen() == 7_001 + ACTS_KEEP_DAA);
+        write_json(&dir.join("cursor.json"), &json!({ "format": "kpf-chain/1", "hash": "c0", "chain": [] })).expect("written");
+        assert!(Store::open(&dir.join("cursor.json")).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `cannot find header`: the stored chain is walked back to the newest block the node knows and what the folder did
-    /// above it undone. None known: a gap, and nothing more is asked. `retention root`: a gap.
+    /// The place after a reading. Nothing ahead: what the node lists. Something ahead: a transaction read moves the place
+    /// from what it spent to what it wrote, the outpoint ahead is not in it, and what stood before it stays; older is
+    /// taken as standing. At the beginning, everything listed.
     #[test]
-    fn a_place_the_node_does_not_know_is_rewound_and_none_known_is_a_gap() {
-        let dir = tmp("rewind");
-        let mut n = node(&["c0", "c1", "c2", "c3"]);
-        let mut s = walked(&dir, &mut n);
-        n.t.forgotten = ["c3".to_string(), "c2".to_string()].into_iter().collect();
-        n.t.chain.truncate(2);
-        n.t.chain.extend(["y2".to_string()]);
-        let mut stood = HashSet::new();
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut stood, 7_100);
-        assert_eq!((r.rewound, r.undone.len()), (2, 2), "{r:?}");
-        assert!(r.reached && s.read_to() == "y2", "read on from c1: {r:?}");
-        assert!(dir.join("p0.json").is_file(), "the position stands again");
-        // None known.
-        let mut n2 = node(&["z0"]);
-        let r = read(&mut n2, &mut s, &dir, &ROUND, &mut stood, 7_200);
-        assert!(matches!(&r.stop, Some(Stop::Gap(g)) if g.contains("knows none")), "{r:?}");
-        let asked = n2.t.asked.len();
-        let r = read(&mut n2, &mut s, &dir, &ROUND, &mut stood, 7_300);
-        assert!(matches!(r.stop, Some(Stop::Gap(_))) && n2.t.asked.len() == asked, "a gap asks nothing more");
-        assert!(Store::open(&dir.join("cursor.json")).expect("saved").gap.is_some(), "kept in the file");
-        // Retention root.
-        let mut s = Store::begin(&dir.join("r.json"), "c0", 7_000);
-        let mut n3 = node(&["c0"]);
-        n3.t.retention = true;
-        let r = read(&mut n3, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-        assert!(matches!(&r.stop, Some(Stop::Gap(g)) if g.contains("pruned")), "{r:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A removed list that contradicts the stored chain stops the reading and changes nothing: a first removed block
-    /// that is not the place asked from, and one that skips a stored block.
-    #[test]
-    fn a_removed_list_that_contradicts_the_stored_chain_stops_the_reading() {
-        for (tag, removed) in [("first", vec!["c2"]), ("skip", vec!["c3", "c1"])] {
-            let dir = tmp(&format!("contra-{tag}"));
-            let mut n = node(&["c0", "c1", "c2", "c3"]);
-            let mut s = walked(&dir, &mut n);
-            n.t.script.push_back(Ok(json!({ "removedChainBlockHashes": removed, "addedChainBlockHashes": ["q1"], "acceptedTransactionIds": [] })));
-            let mut stood = HashSet::new();
-            let r = read(&mut n, &mut s, &dir, &ROUND, &mut stood, 7_100);
-            assert!(matches!(&r.stop, Some(Stop::Gap(g)) if g.contains("contradicts")), "{tag}: {r:?}");
-            assert!(r.undone.is_empty() && dir.join("s2.json").is_file() && s.read_to() == "c3", "{tag}: nothing changed");
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-
-    /// A transport error, a timeout, the node's IBD and a reorganization with nothing added move nothing; a timeout asks
-    /// the next answer within a window of blue score (`minConfirmationCount`).
-    #[test]
-    fn failures_move_nothing_and_a_timeout_asks_within_a_window() {
-        let dir = tmp("fail");
-        let mut n = node(&["c0", "c1"]);
-        let mut s = Store::begin(&dir.join("cursor.json"), "c0", 7_000);
-        for no in ["node 127.0.0.1 closed the connection", "node rejected the request: consensus is currently in a transitional ibd state"] {
-            n.t.script.push_back(Err(no.into()));
-            let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-            assert!(matches!(r.stop, Some(Stop::Retry(_))) && s.read_to() == "c0", "{no}");
-        }
-        n.t.script.push_back(Ok(json!({ "removedChainBlockHashes": ["c0"], "addedChainBlockHashes": [], "acceptedTransactionIds": [] })));
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-        assert!(matches!(&r.stop, Some(Stop::Retry(m)) if m.contains("added none")) && s.read_to() == "c0" && s.blocks.len() == 1);
-        n.t.script.push_back(Err("node ws://x did not answer getVirtualChainFromBlock within 10 s".into()));
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-        assert!(matches!(&r.stop, Some(Stop::Retry(m)) if m.contains("window of 150 blue score")), "{r:?}");
-        assert_eq!(s.read_to(), "c0");
-        // (The sink 2,000 blue score ahead of the place (7,000): asked within 150 of it.)
-        n.t.sink_blue = 9_000;
-        let one = Budget { answers: 1, ..ROUND };
-        read(&mut n, &mut s, &dir, &one, &mut HashSet::new(), 7_000);
-        assert_eq!(n.t.conf.last(), Some(&json!(9_000 - 7_150)), "a window asked through minConfirmationCount");
-        n.t.sink_blue = 7_100;
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-        assert!(r.reached && s.read_to() == "c1", "{r:?}");
-        assert_eq!(n.t.conf.last(), Some(&Value::Null), "the sink within the window: asked whole");
-        assert!(s.window.is_none(), "the window given up at the present");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Decision 122 (live run 54: `registry sync --catch-up` refused "Space limit exceeded: Message too long: 16928758 >
-    /// 16777216" at the same answer every time, its store growing): an answer larger than the connection takes opens the
-    /// window as a timeout does, the connection is taken again, and the same reading goes on in pieces to the present. An
-    /// answer asked whole of more than `BYTES_TARGET`, short of the present, opens the window for the next ones; one of a
-    /// window above it halves it.
-    #[test]
-    fn an_answer_too_large_for_the_connection_is_read_in_pieces() {
-        let dir = tmp("large");
-        let mut n = node(&["c0", "c1", "c2"]);
-        n.t.sink_blue = 9_000;
-        let mut s = Store::begin(&dir.join("cursor.json"), "c0", 7_000);
-        n.t.script.push_back(Err("node ws://x: Space limit exceeded: Message too long: 16928758 > 16777216".into()));
-        let r = read(&mut n, &mut s, &dir, &ROUND, &mut HashSet::new(), 7_000);
-        assert!(r.reached && r.stop.is_none() && s.read_to() == "c2", "read on to the present in the same reading: {r:?}");
-        assert_eq!(n.t.conf.get(1), Some(&json!(9_000 - 7_150)), "the next answer asked within a window of 150 blue score");
-        // (A large answer asked whole, short of the present: the next ones within a window.)
-        let ids: Vec<String> = (0..70_000).map(|k| format!("{k:064x}")).collect();
-        let many: Vec<String> = (0..9).map(|k| format!("m{k}")).collect();
-        let mut n = node(&["c0", "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "c9"]);
-        n.t.sink_blue = 9_000;
-        let groups: Vec<Value> = many.iter().enumerate().map(|(k, h)| json!({ "acceptingBlockHash": h, "acceptedTransactionIds": if k == 0 { ids.clone() } else { vec![] } })).collect();
-        n.t.script.push_back(Ok(json!({ "removedChainBlockHashes": [], "addedChainBlockHashes": many, "acceptedTransactionIds": groups })));
-        let mut s = Store::begin(&dir.join("cursor2.json"), "c0", 7_000);
-        let one = Budget { answers: 1, ..ROUND };
-        let r = read(&mut n, &mut s, &dir, &one, &mut HashSet::new(), 7_000);
-        assert!(r.bytes > BYTES_TARGET && !r.reached && s.read_to() == "m8", "{r:?}");
-        assert!(s.window.is_some(), "the next answers asked within a window");
-        let mut w = Window::new();
-        w.on_success(Duration::from_millis(10), true, BYTES_TARGET + 1);
-        assert_eq!(w.cur, 300, "an answer of a window above the target halves it");
-        w.on_success(Duration::from_millis(10), true, BYTES_TARGET / 2 + 1);
-        assert_eq!(w.cur, 300, "nor grows while above half of it");
-        w.on_success(Duration::from_millis(10), true, 1_000);
-        assert_eq!(w.cur, 600, "and doubles below half of it, quick");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The budget: a reading of a long chain stops at its answers; the cursor (the newest walked) stays, the place read
-    /// moves, and the next reading goes on from it. What is pruned after a walk keeps the newest `DENSE` blocks, and ids
-    /// for `RECENT`.
-    #[test]
-    fn a_reading_stops_at_its_budget_and_goes_on_from_the_place_read() {
-        let dir = tmp("budget");
-        let blocks: Vec<String> = (0..200).map(|k| format!("b{k}")).collect();
-        let mut n = node(&blocks.iter().map(String::as_str).collect::<Vec<_>>());
-        n.t.cap = 10;
-        let mut s = Store::begin(&dir.join("cursor.json"), "b0", 7_000);
-        let small = Budget { answers: 4, bytes: 1 << 30, time: Duration::from_secs(60) };
-        let r = read(&mut n, &mut s, &dir, &small, &mut HashSet::new(), 7_000);
-        assert!(!r.reached && r.answers == 4 && s.read_to() == "b40" && s.cursor() == "b0", "{r:?}");
-        let mut k = 0;
-        while !read(&mut n, &mut s, &dir, &small, &mut HashSet::new(), 7_000).reached {
-            k += 1;
-        }
-        assert_eq!((k, s.read_to(), s.unwalked()), (4, "b199", 199));
-        assert_eq!(s.map().len(), 0, "no transaction accepted");
-        s.walked_all(7_000);
-        assert_eq!(s.cursor(), "b199");
-        assert!(s.blocks.iter().filter(|b| b.ids.is_some()).count() <= RECENT);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Live run 36, second part: the place at the cursor is held to the chain read, never taken from the list. A copy
-    /// written by a transaction of no block read and landed within `AHEAD_DAA` of the present is ahead: not in the place,
-    /// and what stood before stays (its spender may be that transaction). One landed before that is older: taken as
-    /// standing. A transaction walked moves the place from what it spent to what it wrote. With nothing ahead, what
-    /// stood, is listed no more and was written by no block read goes.
-    #[test]
-    fn the_place_at_the_cursor_is_the_chain_reads_and_never_the_lists() {
-        let map: HashMap<String, (usize, String)> = [(op(0x41, 0).transaction_id.to_string(), (0, "c1".to_string()))].into_iter().collect();
+    fn the_place_after_a_reading() {
         let before: HashSet<TransactionOutpoint> = [op(0x30, 0), op(0x31, 0)].into_iter().collect();
-        // A match that landed after the reading spent 0x30's copy and wrote 0x50's; 0x41 (read) moved 0x31's to its own.
         let walked = vec![(vec![op(0x31, 0)], vec![op(0x41, 0)])];
         let listed = [(op(0x41, 0), 7_000), (op(0x50, 0), 7_095), (op(0x20, 0), 6_000)];
-        let p = Place::at_cursor(&before, &walked, &listed, &map, 7_100);
-        assert_eq!(p.ahead, vec![(op(0x50, 0), 7_095)], "landed after the reading: owed");
-        assert_eq!(p.older, vec![(op(0x20, 0), 6_000)], "older than the stored chain: said");
-        assert!(!p.stood.contains(&op(0x50, 0)), "never taken from the list");
-        assert!(p.stood.contains(&op(0x30, 0)), "what stood stays: its spender lies beyond the reading");
-        assert!(p.stood.contains(&op(0x41, 0)) && !p.stood.contains(&op(0x31, 0)), "the walked transaction moved the place");
+        let p = Place::after(&before, &walked, &listed, &[(op(0x50, 0), 7_095)], &[(op(0x20, 0), 6_000)]);
+        assert!(!p.stood.contains(&op(0x50, 0)), "ahead: never in the place");
+        assert!(p.stood.contains(&op(0x30, 0)), "what stood stays: its spender is ahead");
+        assert!(p.stood.contains(&op(0x41, 0)) && !p.stood.contains(&op(0x31, 0)), "the transaction read moved the place");
         assert!(p.stood.contains(&op(0x20, 0)), "older: taken as standing");
-        // The next reading holds the match: it is walked, and 0x30's copy goes from the place.
-        let map2: HashMap<String, (usize, String)> = [(op(0x50, 0).transaction_id.to_string(), (1, "c2".to_string()))].into_iter().collect();
-        let q = Place::at_cursor(&p.stood, &[(vec![op(0x30, 0)], vec![op(0x50, 0)])], &listed, &map2, 7_110);
-        assert!(q.ahead.is_empty() && q.stood.contains(&op(0x50, 0)) && !q.stood.contains(&op(0x30, 0)), "{q:?}");
-        // Nothing ahead: what stood, is listed no more and no block read wrote, goes.
-        let r = Place::at_cursor(&[op(0x30, 0), op(0x20, 0)].into_iter().collect(), &[], &[(op(0x20, 0), 6_000)], &HashMap::new(), 7_200);
-        assert_eq!(r.stood, [op(0x20, 0)].into_iter().collect::<HashSet<_>>());
-        // Where a reading begins, what landed at the present or after is ahead.
-        let b = Place::at_begin(&[(op(0x20, 0), 6_999), (op(0x50, 0), 7_000)], 7_000);
-        assert!(b.stood.contains(&op(0x20, 0)) && !b.stood.contains(&op(0x50, 0)) && b.ahead.len() == 1);
+        assert!(p.ahead_said().expect("said").contains("7095"));
+        let q = Place::after(&p.stood, &[(vec![op(0x30, 0)], vec![op(0x50, 0)])], &listed, &[], &[]);
+        assert_eq!(q.stood, listed.iter().map(|(o, _)| *o).collect::<HashSet<_>>(), "nothing ahead: what is listed");
+        assert_eq!(Place::at_begin(&listed).stood.len(), 3);
     }
 
     #[test]

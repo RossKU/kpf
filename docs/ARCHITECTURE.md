@@ -3501,6 +3501,16 @@ folder began from the folder a loop left three hours before and read to the pres
 gone since; the node was asked the ids of 584,418 transactions of the chain, 50 MB in 93 calls. That is what
 three hours cost, and a day and a half is ten times it: a folder to begin from is better a recent one.
 
+**On the covenant index (17 December 2026; docs/DESIGN-OPTIONS.md, "As built, the covenant index", decisions 128 to
+136).** A folder no longer follows the chain's accepted transactions. It lists what stands under the library's and
+the registry's ids (`getUtxosByCovenantIds`, rusty-kaspa v2.3.0, a node run with `--utxoindex --covenant-index`) and
+walks the library's copies back from where they stand to where they stood, each transaction asked by the landing its
+output or its spender's input shows (`getTransactionsByAcceptingBlock`). A folder away for hours reads the registry's
+operations of those hours, not the ids of every transaction of the chain; a reorganization is found by the outputs
+(an input of a transaction read stands again, or another spends it, and the node no longer gives it at its landing).
+What the node no longer keeps is still not seen: a folder begun at the present knows what was written before it from
+files only (`--begin-from`, a file given, `registry read-tx`).
+
 ### 15.25 What a user holds, brought into one position (30 November 2026; the tool's; built; on a node after live run 31)
 
 **Why.** A venue has one position a market: every fill adds to it and its entry is the average. Here whoever

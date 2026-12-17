@@ -185,6 +185,11 @@ impl Wire for FakeNode {
             }
             "getBlockDagInfo" => Ok(json!({"network": "testnet-10", "virtualDaaScore": d, "sink": m.chain.last().unwrap().0})),
             "getSinkBlueScore" => Ok(json!({"blueScore": d})),
+            "getUtxosByCovenantIds" => Ok(kpf_cli::node::fake::under(&m.outputs().into_values().flatten().collect::<Vec<_>>(), p)),
+            "getTransactionsByAcceptingBlock" => {
+                let txs: Vec<(u64, &kaspa_consensus_core::tx::Transaction)> = m.chain.iter().flat_map(|(_, d, b)| b.iter().map(move |t| (*d, t))).collect();
+                kpf_cli::node::fake::accepted(&txs, &m.base.values().flatten().cloned().collect::<Vec<_>>(), p)
+            }
             "getVirtualChainFromBlock" => m.answer(p["startHash"].as_str().unwrap()),
             "getBlock" => m.block(p["hash"].as_str().unwrap()).ok_or_else(|| format!("node rejected the request: block {} not found", p["hash"])),
             "getMempoolEntry" => {

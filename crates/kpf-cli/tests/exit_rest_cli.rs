@@ -570,6 +570,18 @@ impl Wire for FakeNode {
             }
             "subscribe" | "unsubscribe" => json!({"id": 1}),
             "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            "getUtxosByCovenantIds" => kpf_cli::node::fake::under(&st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]),
+            "getTransactionsByAcceptingBlock" => {
+                let txs = kpf_cli::node::fake::txs_of_blocks(&st.blocks);
+                let refs: Vec<(u64, &kaspa_consensus_core::tx::Transaction)> = txs.iter().map(|(d, t)| (*d, t)).collect();
+                match kpf_cli::node::fake::accepted(&refs, &st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]) {
+                    Ok(p) => p,
+                    Err(x) => {
+                        self.incoming.push_back(json!({"id": v["id"], "error": {"message": x}}).to_string());
+                        return Ok(());
+                    }
+                }
+            }
             "getVirtualChainFromBlock" => st.chain.get(v["params"]["startHash"].as_str().unwrap()).cloned().unwrap_or_else(|| json!({"acceptedTransactionIds": [], "addedChainBlockHashes": []})),
             "getBlock" => {
                 let h = v["params"]["hash"].as_str().unwrap();
