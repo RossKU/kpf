@@ -301,7 +301,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--pay-bps 5] [--withdraw-surplus] [--withdraw-first]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
-                   --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
+                   --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now]]
                    the watch's loop over the keys' positions in DIR
                    (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. A round: the other side's wrong statements
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
@@ -394,10 +394,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
-                   liquidates, offers, sets off, takes or marks. With --node it reads the chain each round, from
-                   DIR/watch-cursor.json as `registry sync` follows it (what a reorganization takes out undone to
-                   DIR/undone and read again from the new chain; a lie is disputed as soon as it is read, settled or
-                   not; --from-now begins its reading at the present); without, the folder alone, one round unless
+                   liquidates, offers, sets off, takes or marks. With --node it reads the chain each round through the
+                   node's covenant index, its place in DIR/watch-place.json, as `registry sync` reads (what a
+                   reorganization takes out undone to DIR/undone and read again from the new chain; a lie is disputed
+                   as soon as it is read, settled or not; --from-now begins its reading at the present); without, the
+                   folder alone, one round unless
                    --rounds. --listen: one connection, subscribed to the DAA score and to the
                    outputs of the watched objects and the funder; a round where one changes, where the score reaches
                    a time the folder waits for, where a file is written into DIR, and --resync-daa DAA after the
@@ -428,9 +429,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    carry, counted each round.
                    Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9): where no --signed-prices DIR is given, the
                    members' posts of each price disputed in the folder are read at the node (waiting, and in the chain
-                   of DIR/posts-chain.json, begun KEEP_DAA back), held to the epoch table of their time (an
-                   --epoch-table FILE, or a table of the committee followed on chain from the files given or the log,
-                   DIR/committee-ID16.json), and the note is written from them; a statement carries the position's legs
+                   from the price's time on, each transaction asked by its landing), held to the epoch table of their
+                   time (an --epoch-table FILE, or a table of the committee followed on chain under its id from the
+                   files given or its record, DIR/committee-ID16.json), and the note is written from them; a statement carries the position's legs
                    in its own payload and a dispute of a price writes the hint kpf-ask-1 and the legs in its own (the
                    members hold them to the statement's own transaction, never trusting a hint); two prices of one key
                    read are proof (DIR/proof-*.json),
@@ -3010,7 +3011,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {

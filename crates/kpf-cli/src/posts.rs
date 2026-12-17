@@ -8,11 +8,12 @@
 //! where that transaction disputes a price point at the hint's time.
 //!
 //! What the node is asked, stated and bounded: `getMempoolEntriesByAddresses` and `getUtxosByAddresses` of the addresses
-//! read (the keys of one epoch table, fifteen at the most, or the two dispute scripts' addresses); the chain's accepted ids
-//! from the reader's log (`getVirtualChainFromBlock`, as the watch reads them), kept `KEEP_DAA` back, a new log begun
-//! that far back by the selected parents' headers (review IR13, IR13-1: once, at most `BEGIN_STEPS_MAX` headers); and,
-//! for each transaction read, the block that accepted it and its merge set's bodies (`getBlock`), each transaction read
-//! once a process (IR13-8). A walk back along the spends of one coin reads at most `WALK_MAX` transactions.
+//! read (the keys of one epoch table, fifteen at the most, or the two dispute scripts' addresses), each output with its
+//! landing; and each transaction read, asked by its landing (`getTransactionsByAcceptingBlock`: rusty-kaspa v2.3.0,
+//! decision 134), whole with where each of its inputs landed, so that the one before it is asked the same way; each
+//! transaction read once a process (IR13-8). No log of the chain is kept: a reader begun at any time reads every post and
+//! dispute that stands or that a walk back from what stands passes, `KEEP_DAA` back (review IR13, IR13-1). A walk back
+//! along the spends of one coin reads at most `WALK_MAX` transactions.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,146 +30,34 @@ use serde_json::{json, Value};
 
 use crate::cmds::R;
 use crate::files::{read_json, write_json};
-use crate::node::{chain_tx, Node, Transport};
+use crate::node::{Node, Transport};
 
-/// How far back the reader's log keeps the chain's accepted ids: one epoch of the testnet's committee (five minutes),
-/// past the answer of any dispute (its period, 600 DAA at the tool's default).
+/// How far back a reader reads the disputes and the posts it answers: one epoch of the testnet's committee (five
+/// minutes), past the answer of any dispute (its period, 600 DAA at the tool's default).
 pub(crate) const KEEP_DAA: u64 = 3_000;
 /// The most transactions a walk back along one coin's spends reads.
 pub(crate) const WALK_MAX: usize = 48;
 /// A day of DAA: the window of a member's budget (`--post-max`).
 pub(crate) const DAY_DAA: u64 = 864_000;
-/// The most selected parents a new log walks back, to the chain block `KEEP_DAA` behind the present (review IR13,
-/// IR13-1: it began thirty blocks back, and a reader begun after the posts landed read none of them).
-pub(crate) const BEGIN_STEPS_MAX: usize = 20_000;
 /// The most coins of its own key a member's roll spends (`roll_duty`).
 const ROLL_COINS_MAX: usize = 16;
 /// The most transactions read and kept in a process (IR13-8: a transaction read once is read for good).
 const READ_KEPT: usize = 8_192;
-/// The most chain answers one reading takes.
-const ANSWERS_MAX: usize = 64;
 
-fn num(v: Option<&Value>) -> Option<u64> {
-    v.and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
-}
-
-/// The chain blocks a reader of posts and disputes keeps, each with the ids it accepted: from it, a transaction whose
-/// output the node lists is found in the block that accepted it. Kept in a file of the reader's folder.
-pub(crate) struct ChainLog {
-    path: PathBuf,
-    tip: String,
-    /// The node's present when it was last read.
-    at: u64,
-    /// (chain block, the present when it was read, the ids it accepted), the oldest first.
-    blocks: Vec<(String, u64, Vec<String>)>,
-}
-
-impl ChainLog {
-    /// The log of `path`, read on to the node's present; begun `KEEP_DAA` behind the present where there is none, where
-    /// it is older than `KEEP_DAA`, or where the node no longer knows its place. So a reader begun at any time reads every
-    /// transaction of the last `KEEP_DAA` (review IR13, IR13-1): a dispute still answerable, its statement and every post
-    /// of it landed within that.
-    pub(crate) fn at<T: Transport>(path: &Path, n: &mut Node<T>, present: u64) -> R<ChainLog> {
-        let kept = read_json(&path.display().to_string()).ok().and_then(|v| ChainLog::from_json(path, &v));
-        let mut log = match kept {
-            Some(l) if l.at + KEEP_DAA >= present => l,
-            _ => ChainLog::begin(path, n, present)?,
-        };
-        if let Err(x) = log.read(n, present) {
-            if !x.contains("cannot find header") {
-                return Err(x);
-            }
-            log = ChainLog::begin(path, n, present)?;
-            log.read(n, present)?;
-        }
-        log.save()?;
-        Ok(log)
-    }
-
-    /// A new log, its place the chain block `KEEP_DAA` behind `present` (by the headers' DAA scores, walking back the
-    /// selected parents from the sink: at most `BEGIN_STEPS_MAX`).
-    fn begin<T: Transport>(path: &Path, n: &mut Node<T>, present: u64) -> R<ChainLog> {
-        let (at, sink) = n.dag()?;
-        let target = present.saturating_sub(KEEP_DAA);
-        let h = back_to(n, &sink, target);
-        Ok(ChainLog { path: path.to_path_buf(), tip: h, at, blocks: vec![] })
-    }
-
-    /// The chain block `k` blocks before the newest of the log; none where it holds `k` or fewer.
-    pub(crate) fn behind(&self, k: usize) -> Option<String> {
-        let i = self.blocks.len().checked_sub(k + 1)?;
-        Some(self.blocks[i].0.clone())
-    }
-
-    /// The chain blocks of the log after `after` (all of them where it is none of them), the oldest first.
-    pub(crate) fn blocks_after(&self, after: Option<&str>) -> Vec<String> {
-        let from = after.and_then(|a| self.blocks.iter().position(|(h, _, _)| h == a)).map_or(0, |k| k + 1);
-        self.blocks[from..].iter().map(|(h, _, _)| h.clone()).collect()
-    }
-
-    fn from_json(path: &Path, v: &Value) -> Option<ChainLog> {
-        let blocks = v.get("blocks")?.as_array()?.iter().filter_map(|b| Some((b.get(0)?.as_str()?.to_string(), b.get(1)?.as_u64()?, b.get(2)?.as_array()?.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()))).collect();
-        Some(ChainLog { path: path.to_path_buf(), tip: v.get("tip")?.as_str()?.to_string(), at: v.get("at")?.as_u64()?, blocks })
-    }
-
-    pub(crate) fn save(&self) -> R<()> {
-        write_json(&self.path, &json!({ "format": "kpf-post-chain/1", "tip": self.tip, "at": self.at, "blocks": self.blocks.iter().map(|(h, d, ids)| json!([h, d, ids])).collect::<Vec<_>>() }))
-    }
-
-    fn read<T: Transport>(&mut self, n: &mut Node<T>, present: u64) -> R<()> {
-        for _ in 0..ANSWERS_MAX {
-            let step = n.chain_ids(&self.tip)?;
-            for h in &step.removed {
-                if let Some(k) = self.blocks.iter().rposition(|(b, _, _)| b == h) {
-                    self.blocks.truncate(k);
-                }
-            }
-            let ids: HashMap<&str, &Vec<String>> = step.groups.iter().map(|(b, v)| (b.as_str(), v)).collect();
-            for h in &step.hashes {
-                self.blocks.push((h.clone(), present, ids.get(h.as_str()).map(|v| (*v).clone()).unwrap_or_default()));
-            }
-            if let Some(t) = &step.tip {
-                self.tip = t.clone();
-            }
-            if step.added == 0 || step.uncut() {
-                break;
-            }
-        }
-        self.at = present;
-        self.blocks.retain(|(_, d, _)| d + KEEP_DAA >= present);
-        Ok(())
-    }
-
-    /// Which chain block of the log accepted which transaction.
-    pub(crate) fn map(&self) -> HashMap<String, String> {
-        let mut m = HashMap::new();
-        for (h, _, ids) in &self.blocks {
-            for i in ids {
-                m.insert(i.clone(), h.clone());
-            }
-        }
-        m
-    }
-}
-
-/// The blocks read for one reading (a block's merge set and bodies are read once).
-#[derive(Default)]
-pub(crate) struct Bodies {
-    heads: HashMap<String, (u64, Vec<String>)>,
-    bodies: HashMap<String, Vec<Value>>,
-}
+/// A transaction read from the chain: itself, its landing, and where each of its inputs landed (`ChainTx::landed`).
+pub(crate) type Got = (Transaction, u64, Vec<Option<u64>>);
 
 thread_local! {
     /// The transactions read in this process, by id, with their landing (review IR13, IR13-8: a member's loop read every
     /// walk again each round).
-    static READ: std::cell::RefCell<HashMap<String, (Transaction, u64)>> = std::cell::RefCell::new(HashMap::new());
+    static READ: std::cell::RefCell<HashMap<String, Got>> = std::cell::RefCell::new(HashMap::new());
 }
 
-fn kept_read(id: &str) -> Option<(Transaction, u64)> {
+fn kept_read(id: &str) -> Option<Got> {
     READ.with(|r| r.borrow().get(id).cloned())
 }
 
-fn keep_read(id: &str, t: &(Transaction, u64)) {
+fn keep_read(id: &str, t: &Got) {
     READ.with(|r| {
         let mut r = r.borrow_mut();
         if r.len() >= READ_KEPT {
@@ -178,189 +67,33 @@ fn keep_read(id: &str, t: &(Transaction, u64)) {
     });
 }
 
-/// The chain block `acc`'s DAA score and merge set, read once.
-fn head_of<T: Transport>(n: &mut Node<T>, acc: &str, c: &mut Bodies) -> R<(u64, Vec<String>)> {
-    if !c.heads.contains_key(acc) {
-        let (b, _) = n.block(acc, false)?;
-        let daa = num(b.pointer("/header/daaScore")).ok_or("a chain block without its DAA score")?;
-        let list = |k: &str| b.get("verboseData").and_then(|v| v.get(k)).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default();
-        c.heads.insert(acc.to_string(), (daa, [list("mergeSetBluesHashes"), list("mergeSetRedsHashes")].concat()));
-    }
-    Ok(c.heads[acc].clone())
-}
-
-/// The bodies of the merged block `h`, read once.
-fn bodies_of<'a, T: Transport>(n: &mut Node<T>, h: &str, c: &'a mut Bodies) -> R<&'a Vec<Value>> {
-    if !c.bodies.contains_key(h) {
-        let (b, _) = n.block(h, true)?;
-        c.bodies.insert(h.to_string(), b.get("transactions").and_then(Value::as_array).cloned().unwrap_or_default());
-    }
-    Ok(&c.bodies[h])
-}
-
-/// The transaction `id` among the blocks the chain block `acc` merged, with `acc`'s DAA score.
-fn tx_in_block<T: Transport>(n: &mut Node<T>, acc: &str, id: &str, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
-    let (daa, merged) = head_of(n, acc, c)?;
-    for h in &merged {
-        if let Some(t) = bodies_of(n, h, c)?.iter().find(|t| t.pointer("/verboseData/transactionId").and_then(Value::as_str) == Some(id)) {
-            let ct = chain_tx(t, daa)?;
-            if ct.tx.id().to_string() == id {
-                let got = (ct.tx, daa);
-                keep_read(id, &got);
-                return Ok(Some(got));
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// The transaction `id` as the chain holds it, with the DAA score of the chain block that accepted it, where the log
-/// knows that block (or this process read it before): the block's merge set read, and each merged block's bodies until
-/// it is found.
-pub(crate) fn body<T: Transport>(n: &mut Node<T>, map: &HashMap<String, String>, id: &str, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
+/// The transaction `id` as the chain block of the DAA score `daa` accepted it (`Node::accepted_at`, rusty-kaspa v2.3.0:
+/// decision 134), with its landing and where each of its inputs landed, so that the one before it is asked the same
+/// way; read once a process. `None` where the node does not give it there.
+pub(crate) fn tx_at<T: Transport>(n: &mut Node<T>, id: &str, daa: u64) -> R<Option<Got>> {
     if let Some(t) = kept_read(id) {
         return Ok(Some(t));
     }
-    let Some(acc) = map.get(id) else { return Ok(None) };
-    tx_in_block(n, &acc.clone(), id, c)
+    let Ok(tid) = kpf_protocol::error::hex32(id).map(kaspa_consensus_core::tx::TransactionId::from_bytes) else { return Ok(None) };
+    let Some(t) = n.accepted_at(daa, &tid)? else { return Ok(None) };
+    let got = (t.tx, t.daa, t.landed);
+    // (Kept where the node said where each input landed: one it did not is asked again.)
+    if got.2.iter().all(Option::is_some) {
+        keep_read(id, &got);
+    }
+    Ok(Some(got))
 }
 
-/// How far above a transaction's DAA score `body_at` jumps before it steps back block by block.
-const BODY_JUMP_ABOVE: u64 = 300;
-
-/// An ancestor of the block `from` whose DAA score is `target` or below, found in few requests (live run 37: a walk of
-/// one selected parent a request read 3,000 headers over a link of a quarter second each, minutes in which a member did
-/// not sign): from the header's highest level of parents down (a block's level is set by its proof of work, so on a
-/// network of low difficulty the lower levels' parents are the block's own parents), the parent of that level is taken
-/// while its score stays above `target`, then the selected parents for the last steps. At most `BEGIN_STEPS_MAX` headers are read; where the node answers no
-/// more, the last block reached.
-pub(crate) fn back_to<T: Transport>(n: &mut Node<T>, from: &str, target: u64) -> String {
-    let mut h = from.to_string();
-    let mut level = usize::MAX;
-    let mut asked = 0usize;
-    while asked < BEGIN_STEPS_MAX {
-        let Ok((b, _)) = n.block(&h, false) else { break };
-        asked += 1;
-        if num(b.pointer("/header/daaScore")).is_some_and(|d| d <= target) {
-            break;
-        }
-        let levels = b.pointer("/header/parentsByLevel").and_then(Value::as_array).map_or(0, Vec::len);
-        level = level.min(levels.saturating_sub(1));
-        let mut moved = false;
-        while level > 0 && asked < BEGIN_STEPS_MAX {
-            if let Some(p) = b.pointer(&format!("/header/parentsByLevel/{level}/0")).and_then(Value::as_str).filter(|p| *p != h) {
-                asked += 1;
-                if let Ok((pb, _)) = n.block(p, false) {
-                    if num(pb.pointer("/header/daaScore")).is_some_and(|d| d > target) {
-                        h = p.to_string();
-                        moved = true;
-                        break;
-                    }
-                }
-            }
-            level -= 1;
-        }
-        if moved {
-            continue;
-        }
-        match b.pointer("/verboseData/selectedParentHash").and_then(Value::as_str) {
-            Some(p) if p != h => h = p.to_string(),
-            _ => break,
-        }
+/// Where the output `op` that the input `j` of `tx` spends landed: the node's populated input where it gave one
+/// (`landed`), else the output as the node lists it at the address of the script the input shows (its signature
+/// script's last push: an object's or a copy's), standing while `tx` waits at the node.
+pub(crate) fn landed_of<T: Transport>(n: &mut Node<T>, tx: &Transaction, landed: &[Option<u64>], j: usize, net: Network) -> R<Option<u64>> {
+    if let Some(d) = landed.get(j).copied().flatten() {
+        return Ok(Some(d));
     }
-    h
-}
-
-/// The transaction `id`, from the log, else (where it landed before the log began: review IR13, IR13-1) from the chain
-/// block whose DAA score `daa` is, the score its output is listed with, found walking back the selected parents from the
-/// log's oldest block (at most `BEGIN_STEPS_MAX`); where it landed after the log was read (live run 46), read on along
-/// the chain from the log's newest block (`accepted_after`).
-pub(crate) fn body_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, id: &str, daa: Option<u64>, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
-    if let Some(t) = body(n, &log.map(), id, c)? {
-        return Ok(Some(t));
-    }
-    let Some(target) = daa else { return Ok(None) };
-    // (Live run 46: a roll of the committee landed after the log was read this round, and the node listed its output; the
-    // walk below, from the log's oldest block back, never reaches a block newer than the log, so its tables were never
-    // read. A transaction no older than the log is read on along the chain from the log's newest block.)
-    if target.saturating_add(KEEP_DAA) >= log.at {
-        if let Some(t) = accepted_after(n, &log.tip, id, c)? {
-            return Ok(Some(t));
-        }
-    }
-    let first = log.blocks.first().map(|(h, _, _)| h.clone()).unwrap_or_else(|| log.tip.clone());
-    // (Live run 37: a roll of the committee an hour old was looked for one selected parent a request, up to 20,000 of
-    // them, and the loop that needed its tables answered nothing for an hour. The walk jumps to a little above the
-    // target first, by the headers' parents of higher levels, then steps.)
-    let mut h = back_to(n, &first, target.saturating_add(BODY_JUMP_ABOVE));
-    for _ in 0..BEGIN_STEPS_MAX {
-        let (d, _) = head_of(n, &h, c)?;
-        if d == target {
-            if let Some(t) = tx_in_block(n, &h, id, c)? {
-                return Ok(Some(t));
-            }
-        }
-        if d < target {
-            return Ok(None);
-        }
-        let (b, _) = n.block(&h, false)?;
-        match b.pointer("/verboseData/selectedParentHash").and_then(Value::as_str) {
-            Some(p) if p != h => h = p.to_string(),
-            _ => return Ok(None),
-        }
-    }
-    Ok(None)
-}
-
-/// The most chain answers read forward for one transaction (`accepted_after`): about ten mergeset limits each (`IdStep::
-/// uncut`), so some 20,000 DAA at the testnet's ten blocks a second.
-const FORWARD_ANSWERS: usize = 8;
-
-/// The transaction `id` read on along the chain from the block `start` (`getVirtualChainFromBlock` with the accepted
-/// ids, `FORWARD_ANSWERS` answers at the most): the chain block that accepted it found, then its body there.
-fn accepted_after<T: Transport>(n: &mut Node<T>, start: &str, id: &str, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
-    let mut tip = start.to_string();
-    for _ in 0..FORWARD_ANSWERS {
-        let step = n.chain_ids(&tip)?;
-        if let Some((acc, _)) = step.groups.iter().find(|(_, ids)| ids.iter().any(|x| x == id)) {
-            return tx_in_block(n, &acc.clone(), id, c);
-        }
-        match &step.tip {
-            Some(t) => tip = t.clone(),
-            None => break,
-        }
-        if step.added == 0 || step.uncut() {
-            break;
-        }
-    }
-    Ok(None)
-}
-
-/// The transaction `id`, which the chain accepted at a DAA score of `from` or later (a step of the committee spends an
-/// output of a roll to `from`, which a lock time of `from` at the least wrote), read from the chain whatever the reader's
-/// log holds (live run 46: the rolls between a committee's file and its newest roll were never read): the chain read on
-/// from a block at or below `from` (`back_to` from the sink: few headers), `FORWARD_ANSWERS` answers at the most.
-pub(crate) fn tx_since<T: Transport>(n: &mut Node<T>, id: &str, from: u64, c: &mut Bodies) -> R<Option<(Transaction, u64)>> {
-    if let Some(t) = kept_read(id) {
-        return Ok(Some(t));
-    }
-    let (_, sink) = n.dag()?;
-    let start = back_to(n, &sink, from.saturating_sub(1));
-    accepted_after(n, &start, id, c)
-}
-
-/// Every transaction the chain block `h` accepted (the bodies of its merge set), with its DAA score.
-pub(crate) fn block_txs<T: Transport>(n: &mut Node<T>, h: &str, c: &mut Bodies) -> R<Vec<(Transaction, u64)>> {
-    let (daa, merged) = head_of(n, h, c)?;
-    let mut out = vec![];
-    for m in &merged {
-        for t in bodies_of(n, m, c)?.clone() {
-            if let Ok(ct) = chain_tx(&t, daa) {
-                out.push((ct.tx, daa));
-            }
-        }
-    }
-    Ok(out)
+    let Some(i) = tx.inputs.get(j) else { return Ok(None) };
+    let Some(redeem) = kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()) else { return Ok(None) };
+    Ok(n.utxos(&[p2sh_address(&redeem, net)])?.into_iter().find(|u| u.op == i.previous_outpoint).map(|u| u.daa))
 }
 
 /// The transactions waiting at the node that spend from or pay to `addrs`, each once.
@@ -392,35 +125,36 @@ pub(crate) struct Seen {
     pub post: Post,
 }
 
-/// The transactions of the keys `keys` that wait at the node or that the chain of the log accepted at `since` or later:
-/// the coins the node lists at the keys' addresses, and back along the coins of those keys each spent (an earlier post
-/// of a member is spent by its next one). Each once: its id, its landing (none while it waits), the transaction.
-pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<(String, Option<u64>, Transaction)>> {
+/// The transactions of the keys `keys` that wait at the node or that the chain accepted at `since` or later: the coins
+/// the node lists at the keys' addresses, each asked by its landing, and back along the coins of those keys each spent
+/// (an earlier post of a member is spent by its next one), each by the landing its input shows. Each once: its id, its
+/// landing (none while it waits), the transaction.
+pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<(String, Option<u64>, Transaction)>> {
     let addrs: Vec<String> = keys.iter().map(|k| p2pk_address(k, net)).collect();
     let spks: Vec<_> = keys.iter().map(kpf_protocol::tx::p2pk_spk).collect();
     let mut out: Vec<(String, Option<u64>, Transaction)> = waiting(n, &addrs)?.into_iter().map(|t| (t.id().to_string(), None, t)).collect();
-    let map = log.map();
-    let mut c = Bodies::default();
-    let mut queue: Vec<(String, u32)> = n.utxos(&addrs)?.iter().filter(|u| u.covenant_id.is_none() && u.daa >= since).map(|u| (u.op.transaction_id.to_string(), u.op.index)).collect();
+    let mut queue: Vec<(String, u32, u64)> = n.utxos(&addrs)?.iter().filter(|u| u.covenant_id.is_none() && u.daa >= since).map(|u| (u.op.transaction_id.to_string(), u.op.index, u.daa)).collect();
     queue.sort();
     queue.dedup();
     let mut done: HashSet<String> = HashSet::new();
     let mut steps = 0;
-    while let Some((id, at)) = queue.pop() {
+    while let Some((id, at, landing)) = queue.pop() {
         if done.contains(&id) || steps >= WALK_MAX * keys.len().max(1) {
             continue;
         }
-        let Some((tx, daa)) = body(n, &map, &id, &mut c)? else { continue };
+        let Some((tx, daa, landed)) = tx_at(n, &id, landing)? else { continue };
         steps += 1;
         // (A coin of one of the keys, or the walk leaves them.)
         if tx.outputs.get(at as usize).is_none_or(|o| !spks.contains(&o.script_public_key)) || daa < since {
             continue;
         }
         done.insert(id.clone());
-        for i in &tx.inputs {
+        for (j, i) in tx.inputs.iter().enumerate() {
             let prev = i.previous_outpoint.transaction_id.to_string();
-            if map.contains_key(&prev) && !done.contains(&prev) {
-                queue.push((prev, i.previous_outpoint.index));
+            if let Some(d) = landed.get(j).copied().flatten().filter(|d| *d >= since) {
+                if !done.contains(&prev) {
+                    queue.push((prev, i.previous_outpoint.index, d));
+                }
             }
         }
         if !out.iter().any(|(x, _, _)| *x == id) {
@@ -431,8 +165,8 @@ pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network
 }
 
 /// The posts of the keys `keys` (`txs_at`).
-pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<Seen>> {
-    Ok(txs_at(n, log, net, keys, since)?.into_iter().filter_map(|(id, daa, t)| post_of(&t).map(|post| Seen { id, daa, post })).collect())
+pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<Seen>> {
+    Ok(txs_at(n, net, keys, since)?.into_iter().filter_map(|(id, daa, t)| post_of(&t).map(|post| Seen { id, daa, post })).collect())
 }
 
 /// The signed prices an input's signature script carries as an attest of an epoch table (`post::attest_records`): the
@@ -447,37 +181,39 @@ fn attest_in(i: &kaspa_consensus_core::tx::TransactionInput) -> Option<Vec<Recor
 /// other writer's (docs/DESIGN-PRICE-BAND.md 5, "As built, small": two prices of one key for one time are proof against
 /// it wherever they stand, in two posts, a post and a note, or two notes). A note's transaction spends one of the table's
 /// copies by its attest and writes it again, so the notes against a table are the transactions along each standing
-/// copy's spends: those waiting at the node, and, from each copy the node lists at the table's address, back along the
-/// copies each note spent, in the chain of the log (what is older than the log is not read, as a post is not). Each
-/// signed price once, each held to verify for `committee` (what it says of its market and time is the caller's to
-/// take). The node is asked a listing and a list of waiting transactions for each table, and the blocks of each
-/// transaction read once a process (`body`); at most `WALK_MAX` transactions in all.
-pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, tables: &[EpochTable], committee: &[u8; 32], c: &mut Bodies) -> R<Vec<Record>> {
-    let map = log.map();
+/// copy's spends: those waiting at the node, and, from each copy the node lists at the table's address (by its landing),
+/// back along the copies each note spent, each by the landing its input shows (one of a waiting transaction by the
+/// copy's listing: `landed_of`). Each signed price once, each held to verify for `committee` (what it says of its
+/// market and time is the caller's to take). The node is asked a listing and a list of waiting transactions for each
+/// table, and each transaction once a process (`tx_at`); at most `WALK_MAX` transactions in all.
+pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, net: Network, tables: &[EpochTable], committee: &[u8; 32]) -> R<Vec<Record>> {
     let mut out: Vec<Record> = vec![];
     let mut done: HashSet<String> = HashSet::new();
     let mut steps = 0;
-    // (What a transaction's attests carry, and the transactions that wrote the copies they spent.)
-    let mut take = |tx: &Transaction, queue: &mut Vec<String>| {
-        for i in &tx.inputs {
+    // (What a transaction's attests carry, and the transactions that wrote the copies they spent, with their landings.)
+    let mut take = |n: &mut Node<T>, tx: &Transaction, landed: &[Option<u64>], queue: &mut Vec<(String, u64)>| -> R<()> {
+        for (j, i) in tx.inputs.iter().enumerate() {
             let Some(rs) = attest_in(i) else { continue };
             for r in rs {
                 if kpf_protocol::committee::price_verifies(&r.sp, committee, &r.market) && !out.contains(&r) {
                     out.push(r);
                 }
             }
-            queue.push(i.previous_outpoint.transaction_id.to_string());
+            if let Some(d) = landed_of(n, tx, landed, j, net)? {
+                queue.push((i.previous_outpoint.transaction_id.to_string(), d));
+            }
         }
+        Ok(())
     };
     for t in tables {
         let at = p2sh_address(&CObj::EpochTable(*t).redeem(), net);
-        let mut queue: Vec<String> = n.utxos(std::slice::from_ref(&at))?.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*committee)).map(|u| u.op.transaction_id.to_string()).collect();
+        let mut queue: Vec<(String, u64)> = n.utxos(std::slice::from_ref(&at))?.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*committee)).map(|u| (u.op.transaction_id.to_string(), u.daa)).collect();
         for tx in waiting(n, std::slice::from_ref(&at))? {
             if done.insert(tx.id().to_string()) {
-                take(&tx, &mut queue);
+                take(n, &tx, &[], &mut queue)?;
             }
         }
-        while let Some(id) = queue.pop() {
+        while let Some((id, landing)) = queue.pop() {
             if steps >= WALK_MAX {
                 break;
             }
@@ -485,8 +221,8 @@ pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: N
                 continue;
             }
             steps += 1;
-            if let Some((tx, _)) = body(n, &map, &id, c)? {
-                take(&tx, &mut queue);
+            if let Some((tx, _, landed)) = tx_at(n, &id, landing)? {
+                take(n, &tx, &landed, &mut queue)?;
             }
         }
     }
@@ -504,6 +240,8 @@ pub(crate) struct DisputeSeen {
     pub lib: [u8; 32],
     /// The dispute's transaction.
     pub tx: Transaction,
+    /// Where each of its inputs landed, where the node gave it (empty while it waits).
+    pub landed: Vec<Option<u64>>,
 }
 
 /// The two scripts every dispute spends a copy of (docs/RESEARCH-COMMITTEE-ONCHAIN.md 2.1): every copy keeps its script,
@@ -521,28 +259,27 @@ fn copy_spent(tx: &Transaction) -> Option<TransactionOutpoint> {
     tx.inputs.iter().find(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| codes.contains(&&l[..]))).map(|i| i.previous_outpoint)
 }
 
-/// The disputes of the libraries `libs` that wait at the node or that the chain of the log accepted at `since` or later:
-/// the copies of the two dispute scripts the node lists under those libraries' ids, and back along each copy's spends
-/// (a dispute, a lapse or a dismiss spends a copy and writes it again).
-pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<DisputeSeen>> {
+/// The disputes of the libraries `libs` that wait at the node or that the chain accepted at `since` or later: the
+/// copies of the two dispute scripts the node lists under those libraries' ids, each asked by its landing, and back along
+/// each copy's spends (a dispute, a lapse or a dismiss spends a copy and writes it again), each by the landing its input
+/// shows.
+pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<DisputeSeen>> {
     let addrs = dispute_addresses(net);
     let listed = n.utxos(&addrs)?;
     let of_lib: HashMap<TransactionOutpoint, [u8; 32]> = listed.iter().filter_map(|u| u.covenant_id.map(|c| (u.op, c.as_bytes()))).filter(|(_, c)| libs.contains(c)).collect();
     let mut out: Vec<DisputeSeen> = vec![];
     for t in waiting(n, &addrs)? {
         let (Some(d), Some(lib)) = (dispute_of(&t), copy_spent(&t).and_then(|o| of_lib.get(&o).copied())) else { continue };
-        out.push(DisputeSeen { id: t.id().to_string(), daa: None, d, ask: kpf_protocol::post::ask_of(&t), lib, tx: t.clone() });
+        out.push(DisputeSeen { id: t.id().to_string(), daa: None, d, ask: kpf_protocol::post::ask_of(&t), lib, tx: t.clone(), landed: vec![] });
     }
-    let map = log.map();
-    let mut c = Bodies::default();
-    let mut queue: Vec<(String, u32, [u8; 32])> = listed.iter().filter(|u| u.daa >= since).filter_map(|u| of_lib.get(&u.op).map(|l| (u.op.transaction_id.to_string(), u.op.index, *l))).collect();
+    let mut queue: Vec<(String, u32, [u8; 32], u64)> = listed.iter().filter(|u| u.daa >= since).filter_map(|u| of_lib.get(&u.op).map(|l| (u.op.transaction_id.to_string(), u.op.index, *l, u.daa))).collect();
     let mut done: HashSet<String> = HashSet::new();
     let mut steps = 0;
-    while let Some((id, at, lib)) = queue.pop() {
+    while let Some((id, at, lib, landing)) = queue.pop() {
         if done.contains(&id) || steps >= WALK_MAX * 2 {
             continue;
         }
-        let Some((tx, daa)) = body(n, &map, &id, &mut c)? else { continue };
+        let Some((tx, daa, landed)) = tx_at(n, &id, landing)? else { continue };
         steps += 1;
         if daa < since || tx.outputs.get(at as usize).and_then(|o| o.covenant).map(|b| b.covenant_id.as_bytes()) != Some(lib) {
             continue;
@@ -550,13 +287,16 @@ pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Ne
         done.insert(id.clone());
         if let Some(d) = dispute_of(&tx) {
             if !out.iter().any(|s| s.id == id) {
-                out.push(DisputeSeen { id: id.clone(), daa: Some(daa), d, ask: kpf_protocol::post::ask_of(&tx), lib, tx: tx.clone() });
+                out.push(DisputeSeen { id: id.clone(), daa: Some(daa), d, ask: kpf_protocol::post::ask_of(&tx), lib, tx: tx.clone(), landed: landed.clone() });
             }
         }
         if let Some(prev) = copy_spent(&tx) {
             let p = prev.transaction_id.to_string();
-            if map.contains_key(&p) && !done.contains(&p) {
-                queue.push((p, prev.index, lib));
+            let j = tx.inputs.iter().position(|i| i.previous_outpoint == prev).unwrap_or(0);
+            if let Some(d) = landed.get(j).copied().flatten().filter(|d| *d >= since) {
+                if !done.contains(&p) {
+                    queue.push((p, prev.index, lib, d));
+                }
             }
         }
     }
@@ -573,15 +313,20 @@ pub(crate) const STATEMENT_STEPS: usize = 128;
 
 /// The position the statement a dispute spends was stated on, as its own `state` transaction shows it (`post::Shown`,
 /// held to the position it spent), with that transaction: from the output the dispute spends, back along the library's
-/// objects each transaction spent, while each landed at the statement's time or later, each found in the log. `Err`: why
-/// not.
-pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, d: &DisputeSeen, c: &mut Bodies) -> Result<(kpf_protocol::post::Shown, Transaction), String> {
-    let map = log.map();
+/// objects each transaction spent, while each landed at the statement's time or later, each asked by the landing its
+/// spender's input shows (`landed_of`: the dispute's own, where it waits, by the statement's listing). `Err`: why not.
+pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<(kpf_protocol::post::Shown, Transaction), String> {
     let mut op = d.d.statement;
+    let j = d.tx.inputs.iter().position(|i| i.previous_outpoint == op).ok_or("the dispute spends no statement")?;
+    let mut landing = landed_of(n, &d.tx, &d.landed, j, net)?;
     for _ in 0..STATEMENT_STEPS {
         let id = op.transaction_id.to_string();
-        let Some((tx, daa)) = body(n, &map, &id, c)? else {
-            return Err(format!("the transaction {} that wrote the statement (or a step back to it) is not in the log of the chain this reader keeps (it keeps {KEEP_DAA} DAA back from the present)", &id[..16]));
+        let got = match landing {
+            Some(at) => tx_at(n, &id, at)?,
+            None => None,
+        };
+        let Some((tx, daa, landed)) = got else {
+            return Err(format!("the transaction {} that wrote the statement (or a step back to it) is not given by the node at its landing ({})", &id[..16], landing.map_or("not known".to_string(), |d| format!("DAA {d}"))));
         };
         if (daa as i64) < d.d.t0 {
             return Err(format!("a step back from the statement landed at DAA {daa}, before the statement's time {}: no statement's own transaction on the way", d.d.t0));
@@ -590,6 +335,8 @@ pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, d: &Di
             return Ok((s, tx));
         }
         op = kpf_protocol::post::object_spent(&tx, &d.lib).ok_or("a step back from the statement spends no object of the library")?;
+        let k = tx.inputs.iter().position(|i| i.previous_outpoint == op).unwrap_or(0);
+        landing = landed_of(n, &tx, &landed, k, net)?;
     }
     Err(format!("no statement's own transaction within {STATEMENT_STEPS} steps back"))
 }
@@ -600,10 +347,9 @@ pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, d: &Di
 /// writes to is read (review IR13, IR13-3: a side filled the walk of its own address with its own transactions, and the
 /// legs a loop wrote there were never read): the statement's own transaction is found from the dispute, and nobody but
 /// its stater wrote it. `Err`: why not (and then the member does not post: a hint alone is not believed).
-pub(crate) fn market_read<T: Transport>(n: &mut Node<T>, log: &ChainLog, d: &DisputeSeen) -> Result<([u8; 32], [u8; 32], &'static str), String> {
+pub(crate) fn market_read<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<([u8; 32], [u8; 32], &'static str), String> {
     let i = d.d.point.map(|p| (p / 2 - 1).max(0) as usize).ok_or("not a dispute of a point")?;
-    let mut c = Bodies::default();
-    let (shown, stx) = statement_of(n, log, d, &mut c)?;
+    let (shown, stx) = statement_of(n, d, net)?;
     let at = |l: &kpf_protocol::post::Legs| l.market_of(i);
     if let Some(l) = kpf_protocol::post::legs_in(&d.tx.payload).filter(|l| shown.holds(l)) {
         return at(&l).map(|(c, m)| (c, m, "the dispute's own payload")).ok_or_else(|| "the legs hold no leg of that point".to_string());
@@ -800,9 +546,6 @@ pub(crate) fn kept(dir: &Path, key: &[u8; 32], committee: &[u8; 32], market: &[u
     [kept_name(t0, key, market), format!("price-{t0}-{}.json", &to_hex(key)[..8])].iter().find_map(|name| crate::ccmds::price_from(&dir.join(name).display().to_string(), committee, market).ok().filter(|t| t.key == *key && t.t0 == t0))
 }
 
-/// The file of a reader's log, in its folder.
-pub(crate) const LOG: &str = "posts-chain.json";
-
 /// The committee of the file `path` as it stands at the node: the file's, or (it was rolled since, by this member's loop
 /// or another's) the committee a roll of it by some epochs wrote, found at the node under the committee's id. `Err`
 /// where neither stands: another changed its members, and its newest file is needed.
@@ -868,7 +611,7 @@ pub(crate) struct Member<'a> {
     /// The market it signs and answers: its market file's, or a token's (`member run --token-market`), of that file's
     /// committee.
     pub market: [u8; 32],
-    /// Where its signed prices are kept (`--dir`), with its log and its journals of what it saw.
+    /// Where its signed prices are kept (`--dir`), with its record of the committee and its journals of what it saw.
     pub dir: PathBuf,
     pub libs: Vec<[u8; 32]>,
     /// What its posts may pay a day, in sompi (`--post-max`).
@@ -897,6 +640,33 @@ const DAY_ASKED: &str = "the day of its market (unasked)";
 /// How long after a day a member's loop says it holds no kept signature of it (thirty seconds: it signs a time 20 DAA
 /// after it, `--lag`).
 const DAY_QUIET: i64 = 300;
+/// How long after its post of a day a member's loop sends it again where the post is neither waiting at the node nor in
+/// the chain (a minute: dropped, or lost with its process; decision 138).
+const DAY_REPOST: u64 = 600;
+
+/// The mark a member's loop writes once its post of the day `d` of `market` is read in the chain (decision 138): the
+/// day is done, and its kept signature may leave the folder.
+pub(crate) fn day_seen_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
+    dir.join(format!("day-post-{d}-{}.seen", &to_hex(market)[..8]))
+}
+
+/// The days of `market` (of `len` DAA) whose signature by `key` is kept in `dir` and whose post is not seen in the chain
+/// (no mark), within the day table's life at `now` (decision 138): a day missed by a round that failed, or by a process
+/// that stopped, is posted by the next round, of this process or the next.
+fn kept_days(dir: &Path, key: &[u8; 32], market: &[u8; 32], len: i64, now: i64) -> Vec<i64> {
+    let end = format!("-{}-{}.json", &to_hex(key)[..8], &to_hex(market)[..8]);
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten()
+        .filter_map(|f| f.file_name().to_string_lossy().strip_prefix("price-").and_then(|r| r.strip_suffix(&end)).and_then(|n| n.parse::<i64>().ok()))
+        .filter(|d| kpf_protocol::options::is_day_of(market, *d, len) && *d <= now && *d + kpf_protocol::options::DAY_TABLE_LIFE > now && !day_seen_mark(dir, *d, market).exists())
+        .collect()
+}
+
+/// When the member's journal says it last sent a post of `market` at `t0` (its DAA then).
+fn journal_sent_at(key_path: &str, committee: &[u8; 32], market: &[u8; 32], t0: i64) -> Option<u64> {
+    let (jc, jm) = (to_hex(committee), to_hex(market));
+    journal(key_path).iter().filter(|l| l["committee"].as_str() == Some(jc.as_str()) && l["market"].as_str() == Some(jm.as_str()) && l["t0"].as_i64() == Some(t0)).filter_map(|l| l["daa"].as_u64()).max()
+}
 
 /// What a member's loop did in one round of answers.
 #[derive(Default, Debug)]
@@ -965,22 +735,22 @@ impl Member<'_> {
 
     /// The committee followed on chain from the member's folder, its `--committee` file and its tables (review IR13,
     /// IR13-2); what it says of a change, said.
-    pub(crate) fn follow(&self, node: &mut crate::tcmds::N, log: &ChainLog, now: u64) -> crate::cfollow::Followed {
+    pub(crate) fn follow(&self, node: &mut crate::tcmds::N, now: u64) -> crate::cfollow::Followed {
         if node.is_none() {
             return Default::default();
         }
         // (Live run 37: a file written before its transaction was accepted holds no DAA; it is read with the node, and
-        // one that cannot be read is said: without it the committee is looked for in every block of the log.)
+        // one that cannot be read is said: without it the committee is followed from the outputs under its id alone.)
         let mut anchors: Vec<OLive<kpf_protocol::committee::Committee>> = vec![];
         let file = self.committee.borrow().clone();
         for p in file.iter() {
             match committee_file_at(p, node, self.net) {
                 Ok(c) => anchors.push(c),
-                Err(x) => println!("the committee's file {p} is not read ({x}): the committee is looked for in the chain read instead, which takes longer"),
+                Err(x) => println!("the committee's file {p} is not read ({x}): the committee is followed from the outputs under its id alone"),
             }
         }
         let Some(n) = node.as_mut() else { return Default::default() };
-        let f = crate::cfollow::follow(n, log, self.net, &self.dir, &self.m.committee_id, &anchors, &self.tables.borrow(), now);
+        let f = crate::cfollow::follow(n, self.net, &self.dir, &self.m.committee_id, &anchors, &self.tables.borrow(), now);
         for s in &f.said {
             println!("{s}");
         }
@@ -1028,7 +798,7 @@ pub(crate) fn committee_file_at(path: &str, node: &mut crate::tcmds::N, net: Net
 
 /// One round of a member's answers (items 1 and 2 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2): the epoch rolled where
 /// no table covers the present, the tables its rolls wrote retired once they may be; then the disputes of its libraries
-/// read (waiting, and in the chain of its log), and for each that disputes a price of its market (its own transaction
+/// read (waiting, and in the chain `KEEP_DAA` back), and for each that disputes a price of its market (its own transaction
 /// says a price point; its hint names the committee, the market and the time) within the dispute's period: its kept
 /// signature of that time, where it holds one and its key is in that time's epoch table, posted once a market and a
 /// time (several records in one post), within `--post-max` a day. Its own posts are read first, waiting and in the
@@ -1038,17 +808,20 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let committee = mb.m.committee_id;
     let market = mb.market;
     let mut out = Round::default();
-    let log = {
-        let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;
-        ChainLog::at(&mb.dir.join(LOG), n, now)?
-    };
+    if node.is_none() {
+        return Err("--answer reads the chain: give --node URL".into());
+    }
     // (The committee followed on chain, whatever files the member began with: review IR13, IR13-2.)
-    let followed = mb.follow(node, &log, now);
+    let followed = mb.follow(node, now);
     roll_duty(mb, node, now, &followed);
     let tables = mb.tables_with(&followed);
     let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;
     let since = now.saturating_sub(KEEP_DAA);
-    let disputes = disputes_of(n, &log, mb.net, &mb.libs, since)?;
+    // (Decision 137: disputes not read this round leave the days to post; the round's error is said after them.)
+    let (disputes, unread) = match disputes_of(n, mb.net, &mb.libs, since) {
+        Ok(d) => (d, None),
+        Err(x) => (vec![], Some(format!("the disputes were not read this round: {x}"))),
+    };
     let mut asked: Vec<(i64, String)> = vec![];
     for s in &disputes {
         let what = format!("the dispute {} ({} of the library {}, kind {} of DAA {})", &s.id[..16.min(s.id.len())], s.d.script, &to_hex(&s.lib)[..16], s.d.kind, s.d.t0);
@@ -1063,7 +836,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         // (The market of the leg disputed: the statement's legs, held to its own transaction, whatever the hint says.
         // Where those are not read, nothing is posted: a hint alone is the disputer's word, and a post on it spends a
         // member's budget for any market a griefer names (review IR13, IR13-4).)
-        let (c, m) = match market_read(n, &log, s) {
+        let (c, m) = match market_read(n, s, mb.net) {
             Ok((c, m, from)) => {
                 match s.ask {
                     Some(a) if a.committee != c || a.market != m || a.t0 != s.d.t0 => println!("{what}: its hint names the market {} of DAA {}; the statement's legs (read from {from}, held to its own transaction) say the market {}: the statement's is taken", &to_hex(&a.market)[..16], a.t0, &to_hex(&m)[..16]),
@@ -1086,25 +859,27 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         }
     }
     // (Options, step O0: docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2. With --post-days, each grid time of the last ten
-    // minutes that is a day of its market is asked of the member unasked, as a dispute asks it: its kept signature of it
-    // posted once. A day it cannot post is said once.)
+    // minutes that is a day of its market, and each day whose signature it keeps (decision 138: kept until its post is
+    // seen in the chain, within the day table's life), is asked of the member unasked, as a dispute asks it: its kept
+    // signature of it posted once, and again where that post is lost. A day it cannot post is said once.)
     if let Some(len) = mb.days {
-        for d in kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len) {
-            // (A day its journal says it posted is not read at the node again.)
-            if !asked.iter().any(|(t, _)| *t == d) && published(mb.key_path, &[], &mb.key, &committee, &market, d).is_empty() {
+        let mut days = kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len);
+        days.extend(kept_days(&mb.dir, &mb.key, &market, len, now as i64));
+        for d in days {
+            if !asked.iter().any(|(t, _)| *t == d) && !day_seen_mark(&mb.dir, d, &market).exists() {
                 asked.push((d, DAY_ASKED.to_string()));
             }
         }
     }
     if asked.is_empty() {
         if mb.notes {
-            day_notes_duty(mb, node, &log, &tables, now);
+            day_notes_duty(mb, node, &tables, now);
         }
-        return Ok(out);
+        return unread.map_or(Ok(out), Err);
     }
     asked.sort();
     let first = asked.iter().map(|(t, _)| *t).min().unwrap_or(0).max(0) as u64;
-    let mine = posts_of(n, &log, mb.net, &[mb.key], first)?;
+    let mine = posts_of(n, mb.net, &[mb.key], first)?;
     let mut records = vec![];
     for (t0, did) in &asked {
         let day = did == DAY_ASKED;
@@ -1121,13 +896,31 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             continue;
         };
         let before = published(mb.key_path, &mine, &mb.key, &committee, &market, *t0);
-        if before == [sp.price] {
+        // (Decision 138: a day's post read in the chain is done, its mark written; one waiting at the node is waited for;
+        // one its journal says was sent and that is neither, DAY_REPOST after it, is sent again, the same signature (two
+        // identical signatures are never proof).)
+        let mut lost = false;
+        if day {
+            let ours = |s: &Seen| s.post.committee == committee && s.post.records.iter().any(|r| r.market == market && r.sp.t0 == *t0 && r.sp.key == mb.key && r.sp.price == sp.price);
+            if mine.iter().any(|s| s.daa.is_some() && ours(s)) {
+                let _ = std::fs::write(day_seen_mark(&mb.dir, *t0, &market), format!("{now}\n"));
+                continue;
+            }
+            if mine.iter().any(|s| s.daa.is_none() && ours(s)) {
+                continue;
+            }
+            lost = before == [sp.price] && journal_sent_at(mb.key_path, &committee, &market, *t0).is_none_or(|at| at + DAY_REPOST <= now);
+            if lost {
+                println!("the day of its market at DAA {t0}: its post (its journal) is neither waiting at the node nor in the chain: sent again");
+            }
+        }
+        if before == [sp.price] && !lost {
             if !day {
                 println!("posted already: its price {} KAS of DAA {t0} (read from its journal and the chain): not posted again", crate::args::fmt_kas(sp.price as i128));
             }
             continue;
         }
-        if !before.is_empty() {
+        if !before.is_empty() && !lost {
             say(format!("NOT POSTED: this key published {:?} for DAA {t0} and keeps {}: a second price for one time is proof against the member", before, sp.price));
             continue;
         }
@@ -1177,7 +970,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let n = node.as_mut().expect("a node");
     if let Ok(t) = table_for(&tables, &committee, asked[0].0, Some(&mut *n), mb.net) {
         let keys: Vec<[u8; 32]> = t.s.members.iter().filter(|x| x.taken()).map(|x| x.key).collect();
-        if let Ok(all) = posts_of(n, &log, mb.net, &keys, first) {
+        if let Ok(all) = posts_of(n, mb.net, &keys, first) {
             let records = records_of(&all, &committee);
             for r in &records {
                 if asked.iter().any(|(t, _)| *t == r.sp.t0) && r.market == market {
@@ -1194,9 +987,9 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         }
     }
     if mb.notes {
-        day_notes_duty(mb, node, &log, &tables, now);
+        day_notes_duty(mb, node, &tables, now);
     }
-    Ok(out)
+    unread.map_or(Ok(out), Err)
 }
 
 /// What `day_note_due` finds of the day note of a market at a day.
@@ -1220,10 +1013,10 @@ pub(crate) enum DayNoteDue {
 /// (the newest not yet at its chain block, live run 44: a second note of 1 KAS) wait for the next round. Another writing
 /// that waits at the node spends the same table: `Wait`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn day_note_due<T: Transport>(n: &mut Node<T>, log: &ChainLog, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network, coins: &mut dyn FnMut(&mut Node<T>) -> R<Vec<kpf_protocol::tx::KeyUtxo>>, change_to: &[u8; 32], rate: u64) -> R<DayNoteDue> {
+pub(crate) fn day_note_due<T: Transport>(n: &mut Node<T>, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network, coins: &mut dyn FnMut(&mut Node<T>) -> R<Vec<kpf_protocol::tx::KeyUtxo>>, change_to: &[u8; 32], rate: u64) -> R<DayNoteDue> {
     let table = table_for(tables, committee, d, Some(&mut *n), net)?;
     let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|x| x.taken()).map(|x| x.key).collect();
-    let seen = posts_of(n, log, net, &keys, d.max(0) as u64)?;
+    let seen = posts_of(n, net, &keys, d.max(0) as u64)?;
     let signed = kpf_protocol::post::of_table(&table.s, committee, market, d, &records_of(&seen, committee));
     if Attestation::collect(&table.s, committee, market, d, &signed).is_err() {
         return Ok(DayNoteDue::Wait(None));
@@ -1238,7 +1031,7 @@ pub(crate) fn day_note_due<T: Transport>(n: &mut Node<T>, log: &ChainLog, tables
     // markets of the hour alone leave this one to write. Where the writings are not all read back (the newest not yet at
     // its chain block, live run 44: a second note of 1 KAS), the round waits and reads again.)
     if day.op.index == 0 {
-        let found = crate::ccmds::day_notes_found(n, log, &known, committee, market, d, net)?;
+        let found = crate::ccmds::day_notes_found(n, &known, committee, market, d, net)?;
         if !found.notes.is_empty() {
             return Ok(DayNoteDue::Written);
         }
@@ -1266,7 +1059,7 @@ fn day_note_mark(dir: &Path, d: i64, market: &[u8; 32]) -> PathBuf {
 /// note written by spending the day table of that time (found at the node by the members of its epoch's table), paid by
 /// the member's key, once (a mark in its folder); the note's file written to its folder (`--dir`) as well as to the out
 /// dir. Said, never an error of the round.
-fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, tables: &[OLive<EpochTable>], now: u64) {
+fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, tables: &[OLive<EpochTable>], now: u64) {
     let (committee, market) = (mb.m.committee_id, mb.market);
     if mb.days != Some(kpf_protocol::options::DAY_DAA) {
         return;
@@ -1291,7 +1084,7 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, log: &ChainLog, table
                 }
                 Ok(coins)
             };
-            let (b, note) = match day_note_due(n, log, tables, &committee, &market, d, mb.net, &mut coins_of, &mb.key, mb.rate())? {
+            let (b, note) = match day_note_due(n, tables, &committee, &market, d, mb.net, &mut coins_of, &mb.key, mb.rate())? {
                 DayNoteDue::Built(b, note) => (b, note),
                 DayNoteDue::Written => {
                     println!("the day of its market at DAA {d}: its day note is written already (the day table was spent for one of this market): not written again");
@@ -1396,7 +1189,7 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
         let live = match (&f.c, path) {
             (Some(c), _) => c.clone(),
             (None, Some(p)) => committee_live(&p, node, mb.net, now as i64)?,
-            (None, None) => return Err(format!("no epoch table of the committee covers the present DAA {now}, and the committee is not known to this member (none of it in its log of the chain): give --committee FILE, or an epoch table of it, and the member's loop rolls it")),
+            (None, None) => return Err(format!("no epoch table of the committee covers the present DAA {now}, and the committee is not known to this member (none of it under its id at the node): give --committee FILE, or an epoch table of it, and the member's loop rolls it")),
         };
         let Some(m) = live.s.roll_steps(now as i64) else {
             return Err(format!("the committee was rolled to [{}, {}) and no table of that roll is known to this member: its roll's transaction was not read", live.s.from, live.s.from + live.s.p.epoch));
@@ -1505,7 +1298,7 @@ fn retire_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
 /// `--signed-price FILE` (as `price sign` and `member run` write them; of one committee, each signed by `--key`), in one
 /// post (at most six), on a coin of the member key's own address (the node's list, or `--funding FILE`), its change
 /// back to that address. With a node, what the key already published is read first (its journal of posts, beside its key
-/// file, and its posts waiting and in the chain of the log `--dir DIR`/posts-chain.json): a time posted is refused, a
+/// file, and its posts waiting and in the chain, `KEEP_DAA` back): a time posted is refused, a
 /// second price for it above all (proof against the member).
 pub fn price_post_cmd(a: &crate::args::Args) -> R<()> {
     crate::ocmds::only(a, &["signed-price", "dir"])?;
@@ -1538,9 +1331,8 @@ pub fn price_post_cmd(a: &crate::args::Args) -> R<()> {
         Some(n) => {
             let dir = PathBuf::from(a.get("dir").unwrap_or("kpf-out"));
             std::fs::create_dir_all(&dir).map_err(|x| format!("{}: {x}", dir.display()))?;
-            let log = ChainLog::at(&dir.join(LOG), n, now)?;
             let first = records.iter().map(|r| r.sp.t0).min().unwrap_or(0).max(0) as u64;
-            posts_of(n, &log, net, &[key], first)?
+            posts_of(n, net, &[key], first)?
         }
         None => vec![],
     };
@@ -1590,15 +1382,14 @@ pub(crate) fn tables_given(a: &crate::args::Args, flag: &str, net: Network) -> R
 }
 
 /// The members' posts of one market and time (`price posts`, `price write --from-chain`): the epoch table of the time
-/// (`table_for`), every post of its members read (waiting at the node, and in the chain of the log in `dir`), the
+/// (`table_for`), every post of its members read (waiting at the node, and in the chain from the time on), the
 /// signed prices the table takes. Says each record of that market and time, and two prices of one key (their proof
 /// written into `dir`).
 pub(crate) fn read_market<T: Transport>(n: &mut Node<T>, net: Network, dir: &Path, given: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], t0: i64, said: bool) -> R<(OLive<EpochTable>, Vec<SignedPrice>)> {
     let present = n.check_network()?;
     std::fs::create_dir_all(dir).map_err(|x| format!("{}: {x}", dir.display()))?;
-    let log = ChainLog::at(&dir.join(LOG), n, present)?;
     // (The committee followed on chain from the tables given: review IR13, IR13-2.)
-    let f = crate::cfollow::follow(n, &log, net, dir, committee, &[], given, present);
+    let f = crate::cfollow::follow(n, net, dir, committee, &[], given, present);
     if said {
         for s in &f.said {
             println!("{s}");
@@ -1608,9 +1399,9 @@ pub(crate) fn read_market<T: Transport>(n: &mut Node<T>, net: Network, dir: &Pat
     tables.extend(f.tables);
     let table = table_for(&tables, committee, t0, Some(&mut *n), net)?;
     let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|m| m.taken()).map(|m| m.key).collect();
-    let seen = posts_of(n, &log, net, &keys, t0.max(0) as u64)?;
+    let seen = posts_of(n, net, &keys, t0.max(0) as u64)?;
     if said {
-        println!("posts of the market {} at DAA {t0}: the epoch table [{}, {}) of {} member(s); {} post(s) of them read (waiting at the node, and in the chain of {})", &to_hex(market)[..16], table.s.from, table.s.until, keys.len(), seen.len(), dir.join(LOG).display());
+        println!("posts of the market {} at DAA {t0}: the epoch table [{}, {}) of {} member(s); {} post(s) of them read (waiting at the node, and in the chain from DAA {t0})", &to_hex(market)[..16], table.s.from, table.s.until, keys.len(), seen.len());
         for s in &seen {
             for r in s.post.records.iter().filter(|r| s.post.committee == *committee && r.market == *market && r.sp.t0 == t0) {
                 let member = table.s.members.iter().position(|x| x.taken() && x.key == r.sp.key);

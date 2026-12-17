@@ -224,6 +224,11 @@ impl Wire for FakeNode {
                 }
                 "getBlockDagInfo" => Some(Ok(json!({"network": "testnet-10", "virtualDaaScore": d, "sink": m.chain.last().unwrap().0}))),
                 "getSinkBlueScore" => Some(Ok(json!({"blueScore": d}))),
+                "getUtxosByCovenantIds" => Some(Ok(kpf_cli::node::fake::under(&m.outputs().into_values().flatten().collect::<Vec<_>>(), p))),
+                "getTransactionsByAcceptingBlock" => {
+                    let txs: Vec<(u64, &kaspa_consensus_core::tx::Transaction)> = m.chain.iter().flat_map(|(_, d, b)| b.iter().map(move |t| (*d, t))).collect();
+                    Some(kpf_cli::node::fake::accepted(&txs, &m.base.values().flatten().cloned().collect::<Vec<_>>(), p))
+                }
                 "getVirtualChainFromBlock" => Some(m.answer(p["startHash"].as_str().unwrap())),
                 "getBlock" => Some(m.block(p["hash"].as_str().unwrap()).ok_or_else(|| format!("node rejected the request: block {} not found", p["hash"]))),
                 "getMempoolEntry" => {
@@ -282,6 +287,7 @@ impl Wire for FakeNode {
                 let t = kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap();
                 json!({"transactionId": t.id().to_string()})
             }
+            "getUtxosByCovenantIds" => kpf_cli::node::fake::under(&st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]),
             "getVirtualChainFromBlock" => json!({"acceptedTransactionIds": [], "addedChainBlockHashes": []}),
             m => {
                 self.incoming.push_back(json!({"id": v["id"], "error": {"message": format!("the test's node answers no {m}")}}).to_string());

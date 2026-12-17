@@ -25,7 +25,9 @@ built: "As built, O3b", decisions 92 to 106, at the end; and what it left, the t
 reserve owner's loop on its written options and the Indexer's reading of O3a and O3b, with no script: "As built, O3c",
 decisions 107 to 115. A send kept from its submit to its files, the chain's reading of the 249 form's option statements and
 their applies, a catch-up read in pieces, and one transaction read into a folder by hand, after live run 54's lost mark:
-"As built, after the lost statement", decisions 120 to 124.
+"As built, after the lost statement", decisions 120 to 124. The chain read through the covenant index of rusty-kaspa
+v2.3.0 (the catch-up and the chain's store removed), and a member's day posts kept through a failed connection: "As
+built, the covenant index", decisions 128 to 138.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -2653,3 +2655,183 @@ after; `kpf show --object RB.json --node URL` of B's reserve file shows what it 
 reserve enough to pay the mark (the line's "KAS short", or more where it names the other rows' test): within a round or
 two of the deposit landing, the loop states the mark ("the reserve's file in the folder pays it") and applies it after
 its period ("applied with the writer's reserve").
+
+## As built, the covenant index (17 December 2026)
+
+Built from `1445c40` (the workspace on rusty-kaspa v2.3.0) by one builder of the tool; nothing run on a node: the
+public node of the runs is of v2.1.0 and has neither call. Two calls of v2.3.0 change how the tool reads the chain.
+`getUtxosByCovenantIds` (rusty-kaspa PR #1152) lists the outputs that stand under covenant ids, by pages of a budget of
+weighted reads, each output with its landing (`blockDaaScore`). `getTransactionsByAcceptingBlock` (PR #1164) gives
+transactions whole by the chain block that accepted them, named by its hash or its DAA score, every input populated
+with what it held and where it landed. Every script of a library stands under the library's id, every object of a
+registry under the registry's, and every object of the committee under the committee's (docs/ARCHITECTURE.md 15.20,
+`contracts/KpfObject.sil`). **No script, no library and no pinned artifact changed.**
+
+Read in the sources (`~/.cargo/git/checkouts/rusty-kaspa-*/2607c46`), not asked of a node:
+
+- The JSON method names are `getUtxosByCovenantIds` and `getTransactionsByAcceptingBlock` (`RpcApiOps`, camelCase;
+  both in the wRPC router). The first's params are `{"covenantIds", "scriptPublicKeys", "fromDaaScore", "toDaaScore",
+  "cursor", "budget"}` (the scripts a list always sent, empty for every script; the range inclusive); its answer
+  `{"entries": [{"address", "outpoint", "utxoEntry"}], "nextCursor"}`, the cursor of four fields sent back as it came,
+  null at the last page. The entries come in the index's order: the id, the landing, the script, the outpoint. A page's
+  budget: a seek 10, a step 1; 1,000 where none is said, above 5,000 refused without `--unsaferpc`; a page's entries
+  never more than its budget. It needs a node started with **`--utxoindex --covenant-index`** (else "NoCovenantIndex";
+  the founder's note named `--utxoindex` alone).
+- The second's params `{"acceptingBlock": {"daaScore": N} | {"hash": HEX}, "transactionIds": [...]}` (1 to 8,192
+  ids), its answer `{"transactions": [...]}` in the order asked, each with `verboseData.transactionId` and every input's
+  `verboseData.utxoEntry` (`amount`, `scriptPublicKey`, `blockDaaScore`, `covenantId`). A DAA score names the chain
+  block of exactly that score in the node's selected chain when asked (a binary search of the selected chain store);
+  none there, or an id the block did not accept, or older than the node's retention root, and the whole request is
+  refused.
+- **A UTXO entry's `blockDaaScore` is the DAA score of the chain block whose merge set accepted the transaction that
+  wrote it** (`consensus/src/pipeline/virtual_processor/utxo_validation.rs`, `calculate_utxo_state`: each accepted
+  transaction is added to the diff at the accepting block's score; the populated inputs of the second call come from
+  that block's diff). So `getTransactionsByAcceptingBlock({daaScore: entry.blockDaaScore}, [txid])` gives the
+  transaction that wrote an output listed, and an input's populated entry gives the landing of the one before it. One
+  exception: the virtual block's own merge set is applied at the virtual's score, so an output it accepted is listed
+  with that score until a chain block takes it, and no chain block of that score holds it yet.
+
+Decided while building:
+
+128. **A transaction is asked by its landing.** Every reader of the chain (the registry's folder, the loop, the
+    committee's follow, the members' posts and disputes, a day's notes) reads a transaction by the DAA score of the
+    chain block that accepted it (`Node::accepted_at`): the landing an output is listed with, or the landing the input
+    that spent it shows (`ChainTx::landed`). So what happened in a registry since a reading is walked back from where the
+    library's copies stand to where they stood (`follow::walk`, the loop's `walk_with`), as before, but each step is one
+    request of a few kilobytes, and nothing else is read: no chain of accepted ids, no block's merge set and bodies. The
+    walk ends at an outpoint that stood (the reader's place, `stood`), and orders what it read by landing and, at one
+    landing, each transaction after those whose outputs it spends (`follow::chain_order`). A match's two orders' landings
+    are the landings its inputs show (`bsync::landings_of`): no search for an order older than the reading is needed
+    where the node populated them.
+129. **The copies listed under the library's id.** The loop's copies (`snapshot`), the registry's folder's copies,
+    anchors and objects (`bsync::look`), and a copy a command takes (`tcmds::found`, so `script_in_as`, `copy_at`, the
+    take's copy of `buy` and `order match`) are listed by covenant id (`Node::under`, its pages, a budget of 5,000 a
+    page), not by the P2SH address of each script: one request whatever the number of scripts, and no output another
+    sends to a script's address is listed. A command's copy is listed with its script as a filter (each landing under
+    the id a seek of the node's). What waits at the node is still asked by address (`getMempoolEntriesByAddresses`),
+    and the notifications stay by address: the index notifies nothing (`UtxosChanged` of the watched objects and the
+    funder, the DAA score).
+130. **What a reader cannot read is ahead or older.** A copy listed whose transaction no chain block of its landing
+    gives, landed within `AHEAD_DAA` (100) of the present, was accepted by the virtual block: ahead, owed, read in a round
+    soon; the place stays where it stood so the next walk reaches it. Older, or an input of a transaction read whose
+    transaction the node does not give: older than the node keeps (its retention, about a day and a half on
+    testnet-10), or than the reader's first reading; taken as standing and said, what it made known from files only.
+    So **no reading stops** (the gaps of the chain reading, a pruned cursor, a contradicting removed list, are gone), and
+    a reader away a day reads its registry's day, not the chain's: `--catch-up` and the cursor's stored chain (303 MB in
+    live run 55) are removed.
+131. **A reorganization is found by the outputs.** The reader keeps what its folder did of each transaction it read
+    (`follow::Act`, an hour after its landing: `ACTS_KEEP_DAA`), with what it spent. Where an output an act spent is
+    listed again, or a transaction a walk reads spends one of them (a conflict), and the node no longer gives the act's
+    transaction at its landing (`follow::gone_from`, one request an act so shown: lists of two moments, a watched
+    address's and the copies', never undo what the node still gives), that transaction is no longer accepted: it is
+    undone, and every act that spent what it wrote, the newest first, as before (files to `undone/`, those it spent back
+    from `spent/` or found by the outpoint it spent, its lines out, the place given back), and read again where the new
+    chain accepts it. The loop ends its round there and reads again in a round soon (the undo moved files it had
+    listed). A transaction accepted again at another landing with the same outputs is not undone: the listing's new
+    landing is written into the file of a watched object (the loop) and of the registry's (`classify`).
+132. **The registry's folder reads no object older than its place from the index.** The listing shows every object
+    under the registry's id, but the folder reads only what its walk passes. Reading each object it does not hold from
+    its own transaction would read every user's object at a folder's first reading, and those older than the node keeps
+    not at all; it was built (`9794543`) and taken out (`2ab0444`). A folder begun at the present knows what was written before it
+    from files only, as before: `--begin-from DIR`, a file given, `registry read-tx` (decision 133), and its own sends'
+    records (decision 120). An object of the folder that stands no more and whose spender no walk read is owed, then put
+    in `gone/`, as before (live run 36, rule 1).
+133. **`registry read-tx` asks the accepting block.** `--txid ID --daa DAA` (the DAA score of the chain block that
+    accepted it: an output of it the node lists says it) or `--block HASH` (that block's hash, its landing the block's
+    score); `--store CURSOR.json` and a block that only holds the transaction are gone with the chain store. The records
+    of sends (`DIR/sending`, decision 120) stay: a reading rebuilds from the chain what the transaction shows, and a
+    record keeps what it does not (decision 121's note applied to its reserve). They are resolved by the folder's
+    reader (the loop's round, `registry sync` of a registry's folder, `registry read-tx --dir DIR`), a transaction the
+    reader read found by its act (`Store::landings`) where none of its outputs is listed.
+134. **The members' posts and disputes are read by their landings.** The posts' log of the chain (`posts-chain.json`,
+    3,000 DAA of accepted ids read forward each round, begun by walking headers back) is removed. A member's posts are
+    its coins listed at its address, each asked by its landing, and back along its coins by the landings its inputs
+    show, `KEEP_DAA` back; a dispute by the copies of the dispute scripts, the same way; a statement a dispute spends by
+    the landing the dispute's input shows (one waiting at the node: the statement's output listed at its address);
+    a note's writings of a table and of a day table back along the table's spends. Each transaction is read once a
+    process (`posts::tx_at`).
+135. **The committee is followed under its id.** Each round where the newest output known does not stand at its
+    address, or something is unread: one listing under the committee's id, and each transaction that wrote an output
+    there and was not read before (kept in the record, `committee-ID16.json`) asked by its landing, the newest first,
+    32 a round: a step of the committee gives its tables, and the committee it wrote is the newest where it stands; from a
+    roll the steps before it are read back by the landings its committee input shows (live run 46's rolls jumped
+    past). A roll the virtual block accepted is read the next round. The scan of the log's blocks is gone. A reader
+    given nothing of the committee follows it the same way from the id a leg or a dispute names: the loop that reads
+    the members' posts takes the tables of the roll that wrote the committee's newest output (before: it said to give
+    an epoch table, the roll that wrote a `--committee FILE` never read).
+136. **What the virtual chain is still read for.** A citation's witness (`price cite`, `ncmds::witness_of`) proves a
+    transaction among everything its chain block accepted, so it still asks `getVirtualChainFromBlock` once, and the
+    block. Nothing else reads it.
+137. **A member's answers on a connection of their own, a fresh one where one fails.** On 17 December 2026 three of
+    the four members of the market m-o3b (`member run --answer --post-days`, a node of v2.1.0) failed every answer
+    round at the node's present: "Message too long: 17 to 20 MB > 16777216", a frame over the websocket's limit on
+    the connection that also listened to the dispute scripts' addresses (most likely an answer of the posts' log of the
+    chain, `getVirtualChainFromBlock`, of that size on a busy testnet: not verified). Nothing reopened it, and their day posts for DAA 651,636,000
+    were never sent: no day note, and the option positions of that day could not close at it. Now: the answers' requests
+    run on a connection that listens to nothing, and the dispute scripts' addresses are listened to on another
+    (`ccmds::answer_turn`, `own_connection`); a websocket whose read or send failed is never read again
+    (`TungWire::dead`: the rest of a frame over the limit would be read as the next frame), every later use failing at
+    once with the first error; a round that failed on its connection, or whose connection does not answer after it,
+    lets it go and runs once more at once on a fresh one; a listening connection that failed is let go, the rest of
+    its wait slept, and opened again the next round; the signer's connection likewise (`signer_again`). Disputes not
+    read leave the round's days to post (said; the round's error after them). And nothing the member reads is a reply
+    of unbounded size any more: its posts and the disputes by the covenant index's pages (a budget of 5,000) and one
+    transaction a request (decisions 128 and 134).
+138. **A day's signature kept until its post is seen.** 2.8, 1 and 8.2, 2 said "keeps it until a day note of it
+    stands"; the signer kept 200 grid times (about half an hour), and a round looked ten minutes back, so on 17
+    December 2026 a member begun again after its failed rounds held no signature of the day and looked no further.
+    Now, with `--post-days`, the signer keeps a signature whose time is a day of its market until the member's post of
+    it is read in the chain (`day-post-D-MARKET8.seen` in `--dir`, written by the round that reads it), within the day
+    table's thirty days (`DAY_TABLE_LIFE`); the marks leave after those. Each round asks, beside the days of the last
+    ten minutes, every day whose signature it keeps and has not seen (`posts::kept_days`): posted where it was not;
+    waited for where its post waits at the node; sent again, the same signature (two identical signatures are no
+    proof), where its journal says it was sent and it is neither waiting nor in the chain `DAY_REPOST` (600 DAA) after.
+    So a day missed by failed rounds or a stopped process is posted by the next round, of this process or the next,
+    while the day table may still write its note. A signature let go before this change is not made again: a past time
+    is never signed anew.
+
+| What was so | Now | Where |
+|---|---|---|
+| The registry's folder followed the virtual chain from its cursor (every user's accepted ids, about 70 bytes each), its store growing (303 MB in live run 55) and its answers over the connection's 16 MiB; a folder half an hour behind asked `--catch-up` | One listing under the library's id and the registry's, and the registry's own transactions by their landings (decisions 128 to 130); `--catch-up` removed | `follow.rs` (rewritten), `bsync.rs` (`look`, `walk`, `sync_read`), `xcmds.rs` (the legacy reading the same way) |
+| The loop read the same chain from `watch-cursor.json` each round, and the copies by fifty addresses a request | The copies under the library's id (decision 129), its place in `watch-place.json`, the walk by landings | `bwatch.rs` (`read_chain`, `snapshot`, `walk_with`) |
+| A reorganization found by the removed chain blocks | By the outputs: an input of an act listed again, or spent by another (decision 131) | `follow.rs` (`Store::undo_reorganized`) |
+| A lost object read by hand (`registry read-tx --block`, `--store`) | `read-tx` by `--daa` or `--block`, no store (decisions 132 and 133) | `bwatch.rs` (`read_tx_cmd`) |
+| A copy found at its P2SH address, any output there listed | Under the library's id, its script given (decision 129) | `tcmds.rs` (`found`) |
+| The members' posts, disputes and day notes from a log of the chain | By their landings (decision 134) | `posts.rs`, `ccmds.rs` (`day_notes_found`) |
+| The committee followed by the log's blocks | Under its id (decision 135) | `cfollow.rs` |
+| A member's answers on the connection that listens, never reopened; a websocket read again after a failed read | A connection of their own, a fresh one where one fails, a failed websocket never read again (decision 137) | `ccmds.rs` (`answer_turn`, `signer_again`), `node.rs` (`TungWire::dead`) |
+| A day's signature let go with the 200 grid times kept, a missed day looked for ten minutes back | Kept until its post is seen, posted by the next round within the day table's life (decision 138) | `ccmds.rs` (the signer's folder), `posts.rs` (`kept_days`, `day_seen_mark`) |
+
+**What a reader does not see, and what the loops do of it.** The index lists what stands, at the moment of each page
+(a listing of several pages is not one moment: an output written while they are read is listed where its id and landing
+come after the page read, else next time). An object written and spent between two readings stands at neither; it is
+read all the same where it went through a copy of the library, which every operation does: the walk passes the
+transaction that wrote it and the one that spent it, and the loop follows what a spender read this round made to its
+own spender in the same round (live run W3). So a counterparty's statement on a watched position, and its dispute and
+answer, are read even where all landed between two rounds: the position stands no more (its address's notification
+wakes the round), the walk reads the copies of the statement's and the dispute's scripts first (review IR3-5) and newest
+first by landing (review T36-1), and a dispute's deadline is counted from the landings read. What a reader cannot read
+is said: ahead (read in a round soon, the loop's round unfinished) or older than the node keeps. What is older than a
+folder's place is known from files (decision 132). The loop's own sends are resolved from their records first
+(decision 120).
+
+**Removed**: the chain store (`follow::Store`'s blocks, `Window`, `Budget`, `read`, `Read`, `Stop`, `gap_said`,
+`too_large`, the stored chain's map), `node::IdStep`, `Cursor`, `chain_ids_at`, `sink_blue`, `bwatch::fetch_accepted`,
+`posts::ChainLog`, `Bodies`, `body`, `body_at`, `back_to`, `accepted_after`, `tx_since`, `block_txs`, `cfollow::scan`,
+`xcmds::read_on`, `standing_at`, `BEHIND_MAX`, `budget_of`, `SYNC_SHORT`; the flag `--catch-up` (`registry sync`,
+`executor run --sync-dir`, `legacy exec-run`), and `--store` of `registry read-tx`; the files `cursor.json`,
+`watch-cursor.json` and `posts-chain.json` (a folder's place is now `place.json`, a loop's `watch-place.json`; a cursor
+of before is no place, and its reading begins at the present).
+
+**Tests**: the CLI's suite 426 (119 of the library's own), all passed: the tests' nodes answer the two calls
+(`node::fake`); the reorganizations of the Indexer and the loop read by the outputs (`indexer_cli`, `listen_cli`); the
+members' committee followed under its id (`auditIR13_posts_cli`); a reply over the connection's limit and a day missed
+(`posts_cli`, decisions 137 and 138). `bilateral5_cli`'s shell of two statements passes alone and failed under the
+machine's load of two suites at once (its feed's readings are written at the test's start).
+
+**Not verified** (until a node of v2.3.0 with `--utxoindex --covenant-index` runs it): every answer's shape as the node
+writes it (read from the sources' serde and their own tests, not from a node); the refusals' words (any refusal of
+`getTransactionsByAcceptingBlock` but a transitional state is taken for "not given there"); how far back the node gives
+transactions on testnet-10 (its retention root); how the budget of 5,000 serves a library of some 300 copies with a
+script given (each landing under the id one seek); the time of a reading against the chain reading it replaces; a
+reorganization on the node.

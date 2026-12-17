@@ -42,6 +42,9 @@ struct Fake {
     base: Vec<Value>,
     submitted: Vec<Transaction>,
     k: usize,
+    /// Methods whose next answer is a frame over the client's limit (16 MiB), once each: a reply too long, as a node of
+    /// v2.1.0 sent three members of market m-o3b on 17 December 2026 (decision 137).
+    oversize: Vec<String>,
 }
 
 impl Fake {
@@ -163,6 +166,11 @@ impl Fake {
                     None => Err("transaction not found in the mempool".into()),
                 }
             }
+            "getUtxosByCovenantIds" => Ok(kpf_cli::node::fake::under(&self.outputs().into_values().map(|(_, e)| e).collect::<Vec<_>>(), p)),
+            "getTransactionsByAcceptingBlock" => {
+                let txs: Vec<(u64, &Transaction)> = self.chain.iter().flat_map(|(_, d, b)| b.iter().map(move |t| (*d, t))).collect();
+                kpf_cli::node::fake::accepted(&txs, &self.base, p)
+            }
             "getVirtualChainFromBlock" => {
                 let start = p["startHash"].as_str().unwrap_or("");
                 let i = self.chain.iter().position(|(h, _, _)| h == start).ok_or_else(|| format!("node rejected the request: cannot find header {start}"))?;
@@ -221,7 +229,17 @@ fn serve(st: Arc<Mutex<Fake>>) -> String {
                     match ws.read() {
                         Ok(tungstenite::Message::Text(t)) => {
                             let v: Value = serde_json::from_str(&t).unwrap();
-                            let r = st.lock().unwrap().answer(v["method"].as_str().unwrap_or(""), &v["params"]);
+                            let method = v["method"].as_str().unwrap_or("").to_string();
+                            let (r, big) = {
+                                let mut f = st.lock().unwrap();
+                                let big = f.oversize.iter().position(|m| *m == method).map(|k| f.oversize.remove(k)).is_some();
+                                (f.answer(&method, &v["params"]), big)
+                            };
+                            if big {
+                                let pad = "x".repeat(17 << 20);
+                                let _ = ws.send(tungstenite::Message::Text(json!({"id": v["id"], "method": method, "params": {"pad": pad}}).to_string()));
+                                return;
+                            }
                             let f = match r {
                                 Ok(p) => json!({"id": v["id"], "method": v["method"], "params": p}),
                                 Err(x) => json!({"id": v["id"], "error": {"message": x}}),
@@ -1051,6 +1069,62 @@ fn an_epoch_nobody_rolled_is_rolled_by_the_members_loop_before_it_posts() {
     w.mine(36_055);
     let out = w.answer(&w.members[0], 36_060, &["--committee", &w.committee]);
     assert!(!out.contains("== committee roll"), "{out}");
+}
+
+/// The kept signature of `key` of the time `t0` in its folder (`posts::kept_name`).
+fn kept_file(w: &W, key: &str, t0: u64) -> Option<PathBuf> {
+    let dir = w.dir_of(key);
+    std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("price-{t0}-")) && p.to_string_lossy().ends_with(".json"))
+}
+
+/// Decision 137 (17 December 2026, market m-o3b: three members' answer rounds failed every round on a frame of 17 to 20
+/// MB over the connection's limit of 16 MiB, and their day posts were never sent). The node's first answer under a
+/// covenant id is over that limit: the connection is let go, the round runs again at once on a fresh one, and the day
+/// is posted.
+#[test]
+fn a_reply_over_the_connections_limit_costs_a_connection_not_the_day_post() {
+    let w = world("oversize", "10", 33_500);
+    let hour = kpf_protocol::options::market_hour(&w.market_id());
+    let d = 33_600 + 100 * hour as u64;
+    let m0 = w.members[0].clone();
+    w.sign(&m0, d + 20);
+    w.node.lock().unwrap().oversize.push("getUtxosByCovenantIds".into());
+    let out = w.answer(&m0, d + 40, &["--post-days", "--day-daa", "2400"]);
+    assert!(out.contains("Message too long"), "the frame over the limit: {out}");
+    assert!(out.contains("the answers' connection to the node failed: let go, and the round run again on a fresh one"), "{out}");
+    assert!(out.contains(&format!("price post: 1 record(s), DAA {d}")) && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
+    assert_eq!(posts(&w.submitted()).len(), 1, "posted once");
+    assert!(w.node.lock().unwrap().oversize.is_empty());
+}
+
+/// Decision 138 (17 December 2026, market m-o3b: the members' answer rounds failed through their market's day, and
+/// once begun again their signature of the day was gone with the 200 grid times kept, and the day's ten minutes past).
+/// A member's loop begun again 6,520 DAA after its market's day (beyond the ten minutes a round looks back), its
+/// signatures kept ten grid times: the day's signature stays through the signer's clearing, and is posted; it stays in
+/// the folder until the post is read in the chain (its mark), and leaves with the others at the next clearing after.
+#[test]
+fn a_day_missed_is_posted_by_the_next_loop_and_its_signature_kept_until_seen() {
+    let w = world("dayback", "10", 33_500);
+    let hour = kpf_protocol::options::market_hour(&w.market_id());
+    let d = 33_600 + 100 * hour as u64;
+    let m0 = w.members[0].clone();
+    w.sign(&m0, d + 20);
+    let day = kept_file(&w, &m0, d).expect("the day's signature kept");
+    let args = ["--post-days", "--day-daa", "2400", "--keep", "10"];
+    let out = w.answer(&m0, d + 6_520, &args);
+    assert!(out.contains(&format!("the day of its market at DAA {d}: its kept signature posted unasked")) && out.contains(&format!("price post: 1 record(s), DAA {d}")) && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
+    assert!(day.is_file(), "kept until its post is seen in the chain");
+    let sent = posts(&w.submitted());
+    assert_eq!((sent.len(), sent[0].records[0].sp.t0), (1, d as i64));
+    // (Its post landed: the next round reads it, marks the day, and posts nothing.)
+    w.mine(d + 6_525);
+    let out = w.answer(&m0, d + 6_530, &args);
+    assert!(!out.contains("price post:"), "{out}");
+    let mark = format!("{}/day-post-{d}-{}.seen", w.dir_of(&m0), &kpf_protocol::error::to_hex(&w.market_id())[..8]);
+    assert!(std::path::Path::new(&mark).is_file(), "the day marked seen");
+    // (Seen: the next signature's round lets it go with the others.)
+    w.answer(&m0, d + 6_620, &args);
+    assert!(!day.exists(), "the day's signature, seen, left the folder");
 }
 
 /// Options, step O0 (docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2): a member's loop with `--post-days` posts its kept

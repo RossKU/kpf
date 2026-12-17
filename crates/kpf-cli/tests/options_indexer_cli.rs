@@ -59,6 +59,18 @@ impl Wire for FakeNode {
             }
             "subscribe" | "unsubscribe" => json!({"id": 1}),
             "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            "getUtxosByCovenantIds" => kpf_cli::node::fake::under(&st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]),
+            "getTransactionsByAcceptingBlock" => {
+                let txs = kpf_cli::node::fake::txs_of_blocks(&st.blocks);
+                let refs: Vec<(u64, &kaspa_consensus_core::tx::Transaction)> = txs.iter().map(|(d, t)| (*d, t)).collect();
+                match kpf_cli::node::fake::accepted(&refs, &st.outputs.values().flatten().cloned().collect::<Vec<_>>(), &v["params"]) {
+                    Ok(p) => p,
+                    Err(x) => {
+                        self.incoming.push_back(json!({"id": v["id"], "error": {"message": x}}).to_string());
+                        return Ok(());
+                    }
+                }
+            }
             "getVirtualChainFromBlock" => st.chain.get(v["params"]["startHash"].as_str().unwrap()).cloned().unwrap_or_else(|| json!({"acceptedTransactionIds": [], "addedChainBlockHashes": [], "removedChainBlockHashes": []})),
             "getBlock" => {
                 let h = v["params"]["hash"].as_str().unwrap();
@@ -192,7 +204,7 @@ impl Chain {
 }
 
 fn unrebuilt(d: &str) -> Vec<Value> {
-    read(&format!("{d}/cursor.json")).get("unrebuilt").and_then(Value::as_array).cloned().unwrap_or_default()
+    read(&format!("{d}/place.json")).get("unrebuilt").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
 /// The day note of the position's option leg at `price` (a band of that price alone, a spread of 10 bp), under the
@@ -246,7 +258,7 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
     let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
     let dir = h.p("registry");
-    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1", "--catch-up"].iter().map(|s| s.to_string()).collect();
+    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
     run_args(sync.clone(), ch.node(30_060)).unwrap();
     ch.block(30_100, vec![place_a]);
     ch.block(30_200, vec![place_b]);
@@ -337,6 +349,7 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     assert_eq!((shown[0]["price"].as_str(), shown[0]["strike"].as_str(), shown[0]["units"].as_str()), (Some("11"), Some("10"), Some("10")));
     // A reorganization takes the apply's block out: the close's line out, the statement stands again.
     let mut blocks = ch.blocks.clone();
+    blocks.remove(&format!("c{}", ch.k));
     block(&mut blocks, "x8", day + 805, &[]);
     let mut chain = ch.chain.clone();
     chain.insert(format!("c{}", ch.k), answer(&[("x8", &[])], &[&format!("c{}", ch.k)]));
@@ -374,7 +387,7 @@ fn the_indexer_keeps_the_options_behind_a_reserve() {
     let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
     let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
     let dir = h.p("registry");
-    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1", "--catch-up"].iter().map(|s| s.to_string()).collect();
+    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
     run_args(sync.clone(), ch.node(30_060)).unwrap();
     // O3a: A's reserve, A's order naming it, B's in the position, their match.
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);

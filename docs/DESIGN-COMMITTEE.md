@@ -1113,7 +1113,9 @@ it, and an executor matched, merged and took out what it was told to. Tool, not 
   (`getVirtualChainFromBlockV2`, as KOB's indexer does without pause next to a node of its own) and cost thirty to a
   hundred times as much (docs/LIVE-4.md, tenth and eleventh parts: 4 MB against 0.2 MB a reading, 25 to 85 MB
   against 0.5 MB for a user back after some minutes). A reading further back than half an hour is asked for by name
-  (`--catch-up`), or skipped (`--from-now`).
+  (`--catch-up`), or skipped (`--from-now`). (Since 17 December 2026 a folder lists what stands under its registry's
+  id and reads the registry's own transactions by their landings: `--catch-up` is removed; docs/DESIGN-OPTIONS.md,
+  decisions 128 to 130.)
 - **`book-sync`**: a folder brought to the present. A user runs it to learn what became of its order or its position
   (a match, a merge, a novation, a claim made on it), with nobody sending a file; `--only KEY` writes the files of
   that key's objects only.
