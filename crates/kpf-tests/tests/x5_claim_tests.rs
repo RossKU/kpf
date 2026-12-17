@@ -46,7 +46,7 @@ fn split_twins(c: &SilAbiArtifact) -> [(TransactionOutpoint, UtxoEntry); 2] {
 
 /// Distinct ids: the required output script is P2SH(template with tag = own id), a function of the id
 /// (validateOutputState rebuilds prefix || new state || suffix and compares the P2SH,
-/// `vendor/kob/vendor/silverscript/silverscript-lang/src/compiler/compile/state.rs:292-329`). One output has one
+/// `vendor/silverscript/silverscript-lang/src/compiler/compile/state.rs:292-329`). One output has one
 /// script, so it satisfies at most one of two claimers with different ids.
 #[test]
 fn x5_one_output_cannot_satisfy_two_distinct_ids() {

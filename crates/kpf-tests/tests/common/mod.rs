@@ -6,7 +6,7 @@
 //! `#[path]` is not possible either: it declares `pub mod kron;`, calls `kob_protocol` (`kcc20_33_program`) and
 //! resolves every source against KOB's own `contracts/` tree (`repo_root`). What IS reused by path dependency is
 //! everything below those helpers: KOB's vendored SilverScript compiler and ABI encoder
-//! (`vendor/kob/vendor/silverscript/*`) and the same rusty-kaspa v2.1.0 crates. The functions here follow
+//! (`vendor/silverscript/*`) and the same rusty-kaspa v2.3.0 crates. The functions here follow
 //! `vendor/kob/crates/kob-tests/tests/common/mod.rs:102-216` (compile, encode an entry, push the redeem script,
 //! execute an input with the covenant context) and the signing helper of
 //! `vendor/kob/crates/kob-tests/tests/kob/kob_kron_v2_buy_tests.rs:541-550`.

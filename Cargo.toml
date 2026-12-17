@@ -1,28 +1,42 @@
 [workspace]
 resolver = "2"
-members = ["crates/kpf-protocol", "crates/kpf-artifacts", "crates/kpf-cli", "crates/kpf-tests"]
-# vendor/kob is a separate workspace (a pinned clone of KOB); its crates are used as path dependencies only.
-exclude = ["vendor"]
+members = [
+    "crates/kpf-protocol",
+    "crates/kpf-artifacts",
+    "crates/kpf-cli",
+    "crates/kpf-tests",
+    "vendor/silverscript/silverscript-lang",
+    "vendor/silverscript/silverscript-abi",
+]
+# vendor/kob is a separate workspace (a clone of KOB), not used by the build.
+exclude = ["vendor/kob"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "ISC"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
-# Same rusty-kaspa release as KOB (vendor/kob/Cargo.toml): covenants, tx v1, compute budget.
-kaspa-consensus-core = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-txscript = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-txscript-errors = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-addresses = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-hashes = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-seq-commit = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0" }
-kaspa-smt = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.1.0", features = ["test-utils"] }
-# KOB's vendored SilverScript v1.0.0 compiler and ABI, by path into the pinned clone.
-silverscript-lang = { path = "vendor/kob/vendor/silverscript/silverscript-lang" }
-silverscript-abi = { path = "vendor/kob/vendor/silverscript/silverscript-abi" }
+# rusty-kaspa v2.3.0: covenants, tx v1, compute budget; the UTXO index by covenant id.
+kaspa-consensus-core = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-txscript = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-txscript-errors = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-addresses = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-hashes = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-seq-commit = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0" }
+kaspa-smt = { git = "https://github.com/kaspanet/rusty-kaspa", tag = "v2.3.0", features = ["test-utils"] }
+# The vendored SilverScript compiler and ABI (vendor/silverscript/UPSTREAM.md).
+silverscript-lang = { path = "vendor/silverscript/silverscript-lang" }
+silverscript-abi = { path = "vendor/silverscript/silverscript-abi" }
+blake2b_simd = "1.0.2"
+faster-hex = "0.10"
+indexmap = "2.7.0"
+rand = "0.8.5"
+serde_bytes = "0.11"
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 secp256k1 = { version = "0.29.0", features = ["global-context", "rand-std", "serde"] }
 blake3 = "1.8.5"
 sha2 = "0.10"
