@@ -150,14 +150,13 @@ The registry (the library of the live forms and its registry: `library create --
                    rests, its fee and clock: one book a market); an order's file gets its terms where a match taught
                    them or a market given, at a dispute period and bond rate known, hashes to them, else it is
                    said as of terms not known here. Read through the node's covenant index (a node of rusty-kaspa
-                   v2.3.0 started with --utxoindex --covenant-index): the outputs under the library's id and the
+                   v2.3.0 that keeps its UTXO index and its covenant index): the outputs under the library's id and the
                    registry's listed, and where a copy or an anchor moved since the last reading (DIR/place.json)
                    the transactions that moved it walked back, each asked by its landing; nothing of the chain's
                    other traffic is read, so a folder away for a day reads what its registry did, not the chain.
                    A transaction read whose input stands again (a reorganization) is undone first (what it wrote to
                    DIR/undone, what it spent back from DIR/spent, its trade's line out) and read again where the new
-                   chain accepts it. An object of the registry the folder does not hold is read from its own
-                   transaction (16 a reading). What is ahead of the reading (a transaction no chain block of its
+                   chain accepts it. What is ahead of the reading (a transaction no chain block of its
                    landing gives yet) and an object spent whose spender is not read yet are owed (OWED lines; read
                    on), never put aside; an object goes to DIR/gone only where its spender is older than the folder's
                    place (an ALARM line). --from-now begins the reading again at the present. The count says how many

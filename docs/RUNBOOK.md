@@ -61,18 +61,18 @@ alone spends most of its seconds starting).
 5. Your folder of the chain: `kpf registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL
    [--market M.json ...]`; a folder begun from another's: `--begin-from OTHERDIR` (nothing of it believed: 15.24a). The
    registry sync of a library of the live forms rebuilds orders, positions, statements, disputes, offered sides, tickets,
-   reserves and notes; its `--only` is of the retired registry and is refused. A folder that stood still half an hour
-   asks `--catch-up` (it asks the node which transactions the chain accepted since) or `--from-now`; a node keeps about a
-   day and a half, past that only `--from-now` (15.24a). The chain is followed from `DIR/cursor.json` as the
-   reference's Indexer follows it (`docs/LIVE-36.md`, "The chain followed as the reference follows it"): a block a
-   reorganization takes out is undone first (what its transactions wrote goes to
-   `DIR/undone/`, what they spent comes back from `DIR/spent/`, a trade's line is taken out) and read again where the
-   new chain accepts it. A reading short of the node's present (it says so: 200 answers, or two minutes, a run) applies
-   nothing past it: run it again. "The reading of the chain is stopped" (the node pruned the cursor, knows
-   none of the stored blocks, or contradicts them) asks nothing more until you begin again: `--from-now`, or
-   `--begin-from OTHERDIR`. The count's "N of M settled" is of objects 100 DAA deep: a reorganization can still undo
-   the rest, and the folder follows it. The node's list of outputs is asked after the chain and is newer than it: what
-   it shows is held to the chain read, never taken for it (`docs/LIVE-36.md`, "Live run 36, second part"). An `OWED:`
+   reserves and notes; its `--only` is of the retired registry and is refused. It reads through the node's covenant
+   index (a node of rusty-kaspa v2.3.0 started with `--utxoindex --covenant-index`; `docs/DESIGN-OPTIONS.md`, "As built,
+   the covenant index"): the outputs under the library's id and the registry's are listed, and where a copy of a script
+   or an anchor moved since the folder's last reading (`DIR/place.json`) the transactions that moved it are walked back,
+   each asked by its landing. Nothing of the chain's other traffic is read, so a folder that stood still a day reads
+   what its registry did, not the chain; the node keeps about a day and a half of transactions, and what is older is
+   said and known from files only (`--from-now` begins the reading again at the present). A transaction the folder read
+   whose input stands again (a reorganization) is undone first (what it wrote goes to `DIR/undone/`, what it spent
+   comes back from `DIR/spent/`, a trade's line is taken out) and read again where the new chain accepts it. The
+   count's "N of M settled" is of objects 100 DAA deep: a reorganization can still undo the rest, and the folder follows it. A copy
+   the node lists whose transaction no chain block of its landing gives yet (the virtual block accepted it) is owed and
+   read on. An `OWED:`
    line is what landed after the reading, an object spent whose spender is not read yet, or an output under the
    registry not rebuilt: run it again in a moment (a loop that keeps the folder does, and alarms each line every round).
    An `ALARM:` line names what went to `DIR/gone/` (its spender older than the chain read: never one that may lie just
@@ -335,15 +335,13 @@ learns from it each round the positions of your keys that it does not hold (a se
 "newly watched", and watches them from the next round on. The markets of `--feed-log MARKET=FILE` named by their files
 are given to a bilateral registry's folder (the terms of its orders). What that folder owes (what landed after its
 reading, a spender not read yet, an output not rebuilt) is an `ALARM` every round until it is read, and a round soon
-reads on (5 DAA, the pause doubling to 40 while it owes). The registry's folder takes sixteen chain answers a round
-at the most, after your own duties; a folder far behind is read on a round every 5 DAA until it is at the present. The
-loop's own reading of the chain (`DIR/watch-cursor.json`) is followed as `registry sync`'s: what a reorganization takes
-out is undone to `DIR/undone/` and read again from the new chain, with its new landing (every time the loop waits for is
-counted from it again); what one round reads is applied to the end of each chain of spends (a statement read again
-and your dispute of it read with it: the statement to `DIR/spent/` in that round); a lie is disputed as soon as it is
-read, settled or not; a dispute of yours that a reorganization removes and the new chain does not take is sent again on
-its coin, which stands again. `--from-now`
-begins the loop's reading at the present (a stopped reading says so every round). What it asked and heard is the line in
+reads on (5 DAA, the pause doubling to 40 while it owes). The registry's folder is read after your own duties. The
+loop's own reading of the chain (`DIR/watch-place.json`) is through the covenant index as `registry sync`'s: what a
+reorganization takes out is undone to `DIR/undone/` and read again from the new chain, with its new landing (every
+time the loop waits for is counted from it again); what one round reads is applied to the end of each chain of spends
+(a statement read again and your dispute of it read with it: the statement to `DIR/spent/` in that round); a lie is
+disputed as soon as it is read, settled or not; a dispute of yours that a reorganization removes and the new chain does
+not take is sent again on its coin, which stands again. `--from-now` begins the loop's reading at the present. What it asked and heard is the line in
 `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see them land,
 or kill them past their time; so its disputes past the last time to dispute.
 

@@ -14,9 +14,7 @@
 //! is fetched; else the transactions that moved the copies and anchors are walked back from where they stand to where
 //! they stood, each asked by its landing (`Node::accepted_at`), and read in the chain's order, what each did kept for
 //! an hour. Every operation of the family spends a copy of one of the library's scripts, so the copies' walk reaches
-//! each, the objects written and spent between two readings among them. An object under the registry that the folder
-//! does not hold and no transaction read made (the files of a send a process lost, an object older than the folder's
-//! first reading) is read from its own transaction, by its landing (`RECOVER_MAX` a reading; decision 132).
+//! each, the objects written and spent between two readings among them.
 //!
 //! What the listing shows and the walk did not read is owed (`follow::Place`): a copy whose transaction no chain block
 //! of its landing gives yet (the virtual block accepted it) is read on in a round soon; an object that stands no more and
@@ -68,9 +66,6 @@ use crate::node::ChainTx;
 use crate::tcmds::{tx_file, N};
 use crate::xcmds::{place_file, present, settled_said, Owes};
 
-/// The most objects under the registry that the folder does not hold one reading reads from their own transactions
-/// (decision 132).
-const RECOVER_MAX: usize = 16;
 
 // (Options, step O1: the option objects under the registry, its series' orders, the matches and closes at the day, and the
 // day notes. docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
@@ -810,68 +805,6 @@ fn keep_listed(f: &Folder, seen: &Seen) -> R<()> {
     Ok(())
 }
 
-/// Decision 132: the outputs under the registry that the node lists, that the folder does not hold (of its objects, its
-/// options' and its anchors), that this reading did not make and that no reading tried before, each read from its own
-/// transaction by its landing (`Node::accepted_at`) and applied as the walk applies one (`apply`): an object of a
-/// lineage older than the folder's first reading, and with it what that transaction spent of the folder (an object whose
-/// spender the folder never read: to `spent/`). `RECOVER_MAX` transactions a reading, the oldest landing first, each
-/// once: an output its transaction does not rebuild is kept in the store (`foreign`), said once, and not tried again
-/// while it stands; one whose transaction no chain block of its landing gives yet is read in a round soon. What it made.
-#[allow(clippy::too_many_arguments)]
-fn recover(node: &mut N, f: &mut Folder, seen: &Seen, st: &mut Store, unrebuilt: &HashSet<TransactionOutpoint>, made: &[TransactionOutpoint], present: u64, owes: &mut Owes) -> R<Vec<TransactionOutpoint>> {
-    let rid = Hash::from_bytes(f.id);
-    let held: HashSet<TransactionOutpoint> = f.items.iter().map(|(_, l)| l.f.op).chain(f.opts.iter().map(|(_, l)| l.f.op)).chain(seen.anchors.iter().map(|u| u.op)).collect();
-    let listed: HashSet<TransactionOutpoint> = seen.list.iter().map(|u| u.op).collect();
-    let mut foreign = st.ops("foreign");
-    foreign.retain(|o| listed.contains(o));
-    let mut want: Vec<&ListedUtxo> = seen.list.iter().filter(|u| u.covenant_id == Some(rid) && !held.contains(&u.op) && !made.contains(&u.op) && !unrebuilt.contains(&u.op) && !foreign.contains(&u.op)).collect();
-    want.sort_by_key(|u| (u.daa, u.op.transaction_id.to_string(), u.op.index));
-    let mut out = vec![];
-    let mut tried: HashSet<TransactionId> = HashSet::new();
-    for u in want {
-        let id = u.op.transaction_id;
-        if tried.contains(&id) {
-            continue;
-        }
-        if tried.len() >= RECOVER_MAX {
-            owes.read_on = true;
-            break;
-        }
-        tried.insert(id);
-        let n = node.as_mut().ok_or("--node URL is needed")?;
-        let Some(t) = n.accepted_at(u.daa, &id)? else {
-            if u.daa.saturating_add(follow::AHEAD_DAA) > present {
-                owes.read_on = true;
-            } else {
-                foreign.insert(u.op);
-                owes.once.push(format!("the output {}:{} under the registry (landed at DAA {}) is not in the folder, and the node does not give its transaction (older than it keeps): whoever holds its file has it", u.op.transaction_id, u.op.index, u.daa));
-            }
-            continue;
-        };
-        let shot = follow::Shot::of(&f.dir);
-        let ap = apply(f, &t, &landings_of(std::slice::from_ref(&t)))?;
-        if let Some(l) = &ap.line {
-            println!("{l}");
-        }
-        let mut act = follow::act_since(&f.dir, &shot, &t.tx, t.daa);
-        for n in ap.aside {
-            if !act.spent.contains(&n) {
-                act.spent.push(n);
-            }
-        }
-        st.record(act);
-        out.extend(ap.made.iter().copied());
-        for o in seen.list.iter().filter(|x| x.op.transaction_id == id && x.covenant_id == Some(rid) && !held.contains(&x.op) && !ap.made.contains(&x.op)) {
-            foreign.insert(o.op);
-            owes.once.push(format!("the output {}:{} under the registry (landed at DAA {}) is not in the folder, and its transaction, read from the node, does not rebuild it: whoever holds its file has it", o.op.transaction_id, o.op.index, o.daa));
-        }
-        println!("read from its own transaction (an object of the registry the folder did not hold): {} at DAA {}: {} object(s) made", &id.to_string()[..8], t.daa, ap.made.len());
-        f.reload();
-    }
-    st.set_ops("foreign", &foreign);
-    Ok(out)
-}
-
 /// The objects owed (`DIR/place.json`): each with the DAA it was first owed at and the readings to the present since.
 fn owed_in(st: &Store) -> HashMap<TransactionOutpoint, (u64, u32)> {
     st.rest.get("owed").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| Some((outpoint_from(x).ok()?, (x.get("since")?.as_u64()?, x.get("rounds")?.as_u64()? as u32)))).collect()).unwrap_or_default()
@@ -952,8 +885,7 @@ fn classify(f: &Folder, seen: &Seen, st: &mut Store, ahead: bool, made: &[Transa
 /// `registry sync` of a bilateral registry, returning the addresses its folder lists now (what a loop that listens watches
 /// for it). The present is asked once, the outputs under the library's id and the registry's listed once (`look`),
 /// what a reorganization took out undone first (`follow::Store::undo_reorganized`), and the transactions fetched only
-/// where a copy or an anchor moved (`walk`), each by its landing; then the objects of the registry the folder does not
-/// hold read from their own transactions (`recover`). What the list shows and the walk did not read is owed
+/// where a copy or an anchor moved (`walk`), each by its landing. What the list shows and the walk did not read is owed
 /// (`follow::Place`); what the folder owes is said, and `xcmds::SYNC_OWES` keeps it for a loop.
 pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     for flag in ["market1", "dispute-daa", "bond-bps", "exit-daa", "only"] {
@@ -983,10 +915,10 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         crate::sending::resolve_all(&f.dir, n, landings.as_ref(), &mut owes.once);
         f.reload();
     }
-    let (mut st, seen, place, mut made) = match before {
+    let (mut st, seen, place, made) = match before {
         None => {
             let seen = look(&mut node, &f)?;
-            println!("the folder's reading of the chain begins this moment (DAA {daa}): what entered the registry before it is known from its files, and from the objects of the registry that stand, each read from its own transaction (those of this machine's commands, and those given: put them in {})", f.dir.display());
+            println!("the folder's reading of the chain begins this moment (DAA {daa}): what entered the registry before it is known from files only (those of this machine's commands, and those given: put them in {})", f.dir.display());
             let place = Place::at_begin(&seen.listed);
             (Store::begin(&path, daa), seen, place, vec![])
         }
@@ -1057,8 +989,6 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         owes.keep.push(s);
         owes.read_on = true;
     }
-    // (Decision 132: what stands under the registry and the folder does not hold, read from its own transaction.)
-    made.extend(recover(&mut node, &mut f, &seen, &mut st, &unrebuilt, &made, daa, &mut owes)?);
     keep_listed(&f, &seen)?;
     classify(&f, &seen, &mut st, !place.ahead.is_empty(), &made, daa, &mut owes)?;
     st.set_ops("stood", &place.stood);

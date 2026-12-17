@@ -13,9 +13,12 @@ finalize) is a separate exercise: section 7; guaranteed fast settlement (guarant
 
 ## 1. What must exist before
 
-1. **A testnet-10 node you control or may use**, synced, started with the UTXO index and the JSON wRPC listener, for
-   example `kaspad --testnet --netsuffix=10 --utxoindex --rpclisten-json=127.0.0.1:18210` (check the flag names with
-   `kaspad --help` of your version; the JSON wRPC port of a testnet node is 18210). `kpf` talks plain `ws://` only (no TLS is
+1. **A testnet-10 node you control or may use**, synced, of rusty-kaspa v2.3.0 or later, started with the UTXO index,
+   its covenant index and the JSON wRPC listener, for example `kaspad --testnet --netsuffix=10 --utxoindex
+   --covenant-index --rpclisten-json=127.0.0.1:18210` (check the flag names with `kaspad --help` of your version; the
+   JSON wRPC port of a testnet node is 18210). The readers of the chain (`registry sync`, the loops, a member's
+   answers) list outputs by covenant id (`getUtxosByCovenantIds`, which needs `--covenant-index`) and ask transactions
+   by the chain block that accepted them (`getTransactionsByAcceptingBlock`); a node of v2.1.0 has neither. `kpf` talks plain `ws://` only (no TLS is
    linked) and has no default node: pass `--node ws://127.0.0.1:18210` every time. For a remote node use an SSH tunnel
    you control. Do not use a node you are not allowed to use, and do not point `kpf` at a public resolver.
 2. **A funded key.** `kpf keygen` makes it; fund its `kaspatest:` address with testnet-10 coins from a faucet or by mining.
