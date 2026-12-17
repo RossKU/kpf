@@ -2653,3 +2653,83 @@ after; `kpf show --object RB.json --node URL` of B's reserve file shows what it 
 reserve enough to pay the mark (the line's "KAS short", or more where it names the other rows' test): within a round or
 two of the deposit landing, the loop states the mark ("the reserve's file in the folder pays it") and applies it after
 its period ("applied with the writer's reserve").
+
+## As built, the library compiled for size (17 December 2026)
+
+Built from `1445c40` (rusty-kaspa v2.3.0) by one builder of the tool; nothing run on a node. The library's scripts and
+the transactions that run them made smaller; the tables, what was tried and what is next are in `docs/SIZE-V23.md`.
+**A new library**: every script of the library of the live forms (86 names, the same as before, at 9 KAS a copy) and
+the object's script `KpfObject` compiled anew, so every address changes; the committee's scripts and every pinned
+artifact of the legacy families are as they were (but `KpfResAnswerPrice` of the 171-byte family, which holds
+`KpfPriceCite`'s address). Decided:
+
+139. **The engine of v2.3.0 is v2.1.0's for KPF's opcodes.** `crypto/txscript/src` of rusty-kaspa v2.1.0 (`01b532e`)
+    and v2.3.0 (`2607c46`), file by file: a stack item caches its truthiness (`OP_CAT` drops the cache; the rule of a
+    true item is the same), `OP_TXINPUTSPKSUBSTR` and `OP_TXOUTPUTSPKSUBSTR` read the parts of a script public key in
+    place of its bytes (a test there holds them equal for every range), `OP_ZKPRECOMPILE` is deprecated (no KPF script
+    uses it), errors carry their own type; the covenant opcodes (`OP_INPUTCOVENANTID`, `OP_COVINPUTCOUNT`,
+    `OP_COVINPUTIDX`, `OP_COVOUTPUTCOUNT`, `OP_COVOUTPUTIDX`, `OP_OUTPUTCOVENANTID`), the meter (a pushed byte a script
+    unit; a move between the stacks and `ROLL` push nothing) and `consensus/core/src/mass` (the compute mass: the
+    bytes, ten a byte of the outputs' scripts, 100 a compute budget unit) are unchanged.
+140. **The library is compiled for size.** The SilverScript fork has `CompileOptions::optimize_size`, off by default
+    (vendor/silverscript/UPSTREAM.md, change 5); `kpf-artifacts` compiles the library's scripts and `KpfObject` with it
+    (`LIBRARY_OPTIONS`), and the committee's, `KpfPriceNote`, `KpfFeePool` and the legacy families' with the default,
+    so their bytes and the lengths other scripts are written for (`NOTE_PRE`, `NOTE_SUF`, `NOTE_MID_LEN`,
+    `DAY_SUF_LEN`) stay. Each rewrite leaves the same stacks and fails on the same inputs; the compiler's tests run
+    contracts compiled both ways in the engine on random inputs. The library is 27.2 % smaller (371,646 bytes to
+    270,483 with the object), a match behind a written option 19.5 % (15,157 bytes to 12,195, its compute mass 18,997 to 15,835).
+141. **An index a script reads an input by is the engine's to hold.** `OP_INPUTCOVENANTID`, `OP_TXINPUTSCRIPTSIGLEN`,
+    `OP_TXINPUTSCRIPTSIGSUBSTR`, `OP_TXINPUTDAASCORE` and `tx.inputs[i]` fail on an index below zero or past the
+    inputs, which fails the transaction as a `require` does. So `KpfObject` holds no range of `l` (it reads its id at
+    once) and no `slotOf` a range of `j` (it reads its signature script at once); each still holds the index to be
+    another input than its own. `k` of `KpfObject` stays held to 0, 1 or 2 (a place 3 would read the age's push), and
+    the places of `who` stay of eight bytes (docs/spec/forms.md, "Indices the engine refuses").
+142. **`OP_COVINPUTIDX` finds the take and the order.** A match behind a reserve (`KpfOrderMatchBehind.match`,
+    `KpfOrderMatchBehindOption.write`) is told its take as a place among the inputs of the library's id (`ta`, `tb`:
+    1, and 2 where both sides are behind, after the match's own copy), and a take (`KpfResTakeLeg`,
+    `KpfResTakeOption`) its side's order as a place among the inputs of the reserve's id (`jo`: 0 the long's, 1 the
+    short's, as before since the orders are inputs 0 and 1). The engine's own reading makes the input one of that id,
+    so neither holds its range or its id; the take still holds its order to be another input than the reserve, and
+    the match the reserve the take names to be of the orders' id and neither order.
+143. **What is on chain for readers stays in this branch.** The live forms' deposits, matches, applies and answers
+    carry no payload; a statement carries the position's legs (155 to 182 bytes), which the committee's members read
+    to find the market of a disputed price (the statement shows the legs' root alone); an option's order carries its
+    series (240 bytes), which the registry's and the Indexer's readers take (decisions 49 to 51 and 115). An order
+    naming a reserve shows its series whole in `tpl` already: once the readers (`bsync.rs`, on the covenant index since
+    decisions 128 to 138) read it there, its payload goes, and an order in the position may show its terms whole in
+    place of their hash and the payload (231 bytes in place of 273).
+144. **Not done** (docs/SIZE-V23.md, "Tried and rejected"): places of one byte, `who` replaced by the covenant, the
+    entries' size checks of their arguments, the committee's scripts compiled for size. **The largest cut left** is
+    one script an entry: a match carries its script's `end` and `release` too.
+145. **The pins are the new library's.** The tests that pin a script's bytes, its deepest stack, a transaction's bytes
+    or a fee at the relay floor pin the new values (each test's comment keeps the history); a padded liquidation's
+    point 0 answer of a library written before (review IR26-5) fits the standard masses at 176 rows of the seed now,
+    so the two tests of it (`auditIR26_dead.rs`, the loop's in `bwatch.rs`) pad 240 rows, where it does not and the
+    loop disputes a row. `size_v23_cli.rs` holds the typical transactions at or below
+    `docs/SIZE-V23.md`'s sizes, and `size_v23_indices.rs` the indices of decisions 141 and 142 refused at the engine.
+
+| Finding | What was so | Now | Where |
+|---|---|---|---|
+| Code the compiler emitted for an `if` that assigns | The assigned variable sunk back under every binding above its old slot (three bytes a binding) | The two paths meet in the cheaper layout (decision 140) | `vendor/silverscript/.../compile/statement.rs` |
+| A helper of one `return` | Its arguments copied and kept to the entry's end, its result held in a temporary | Inlined as an expression | `.../inline_functions.rs` |
+| A binding's last read | A copy (`PICK`), the binding dropped at the end | A move (`ROLL`) | `.../compile/expression.rs`, `statement.rs` |
+| Ranges of an index in every script | `require(j >= 0)`, `require(j < tx.inputs.length)` | The engine's (decision 141) | the 86 `slotOf`, `KpfObject` |
+| The take's input and the order's | Told and held to their range and id | Found by `OpCovInputIdx` (decision 142) | `KpfOrderMatchBehind*`, `KpfResTake*`, `either_build.rs`, `option_build.rs` |
+
+**Tests**: `silverscript-lang` (the peephole's, the constants', the reorderings' and the sweep's; `size_tests.rs`:
+contracts compiled both ways accepting the same on random inputs, an argument evaluated where the body does not read
+it), `size_v23_indices.rs` (new: a take's place naming the match's own copy, past the library's inputs or below zero,
+an order's place naming the other order, the reserve, past the id's inputs or below zero, an object named by an input
+past the inputs, below zero or itself, a place of `who` past the inputs: each refused at the script that reads it),
+`size_v23_cli.rs` (new: the typical transactions built, verified and held to their sizes).
+
+**Totals** (debug builds): `cargo test --workspace --no-fail-fast` before the merge of main, 1,739 passed and one
+failed (`bwatch.rs`'s IR26-5 test, run before its padding was raised; it passes since), `indexer_cli` stopped from
+outside and run again; the compiler's 104 (`silverscript-lang`); `kpf-artifacts check` (the pinned test) passes;
+`tools/check-words.py` 0 on the changed documents; `tools/check-sil-comments.py` 0 errors.
+
+**Not verified**: anything on a node.
+
+**For the node** (run by the founder's operator): this is a new library. `library create --form bilateral` writes
+it (the 86 scripts at 9 KAS a copy, as before); a reserve, an order and a position of the library before stay there
+and are worked with the tool built before this commit. The committee and its markets are the same files.

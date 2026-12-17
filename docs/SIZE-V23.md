@@ -1,0 +1,156 @@
+# Sizes on rusty-kaspa v2.3.0: the library compiled for size (17 December 2026)
+
+The library's scripts and the transactions that run them made smaller, after the workspace moved to rusty-kaspa v2.3.0
+(`1445c40`). A match behind a written option was 15,157 bytes and a compute mass of 18,997 in the offline walk (15,278
+and 20,118 on testnet-10, docs/LIVE-55.md); the founder's measure is about 1 kB reasonable and more than 3 kB huge. The
+decisions are 139 to 145 of docs/DESIGN-OPTIONS.md, "As built, the library compiled for size". Nothing was run on a
+node: **the library is a new one** (every script's bytes, so every address, changed), and the committee is the same.
+
+## What made it smaller
+
+Three levers were looked at, in the order asked; the third gave almost all of it.
+
+1. **Covenant opcodes, and the indices the engine refuses** (decisions 141 and 142). `OpCovInputIdx` (the input `k`
+   of a covenant id) finds an input the script would otherwise be told and hold: the take of a match behind a reserve
+   (`KpfOrderMatchBehind`, `KpfOrderMatchBehindOption`: `ta`, `tb` are now places among the library's inputs) and the
+   order of a take (`KpfResTakeLeg`, `KpfResTakeOption`: `jo` a place among the reserve's id's inputs). And an index a
+   script reads an input by is held by the engine: `KpfObject` and every `slotOf` (84 scripts) hold no range of their
+   index (the engine refuses one below zero or past the inputs at the first read). 8 bytes a call of `slotOf`, two
+   `require`s of `KpfObject` (in every object input), 21 to 24 bytes a take: about 1,100 bytes over the library, a
+   small part of what the compiler gave (`KpfOrderPlace` 803 bytes from the old source and 795 from the new, both
+   compiled for size; `KpfResTakeLeg` 2,720 and 2,696). The `who` places, the object's place `k` and `l != self`
+   stay (docs/spec/forms.md, "Indices the engine refuses", says why).
+2. **What is on chain only for readers** (decision 143). The live forms' typical transactions carry little: no
+   payload at a deposit, a match, an apply or an answer; the position's legs at a statement (155 to 182 bytes, which
+   the committee's members read to find the market of a disputed price: the statement shows only the legs' root); the
+   series at an option's order (240 bytes). The series is also in the placement's `tpl` where the order names a
+   reserve (its terms whole, the exposure rule), so 240 bytes there say twice what the chain says once; it is left as
+   it is in this branch, since the registry's and the Indexer's readers take the series from the payload
+   (`bsync.rs`, decisions 49 to 51 and 115), as they still do on v2.3.0's covenant index (decisions 128 to 138): once
+   they read `tpl`, the payload of such an order goes (and an order in the position may show its terms whole, 231
+   bytes, in place of their hash and the payload, 273). Nothing else of these transactions is there only
+   for readers: an object's state is a hash in its script, the index returns outputs and not states, and the loops
+   rebuild the objects these transactions make from their arguments (decision 121), not from a payload.
+3. **The compiler** (decision 140; vendor/silverscript/UPSTREAM.md, change 5). The SilverScript fork compiles the
+   library with `CompileOptions::optimize_size` (`kpf_artifacts::LIBRARY_OPTIONS`); the committee's scripts and the
+   legacy families keep the default and their bytes. Each rewrite leaves the same stacks and fails on the same inputs:
+   - an `if`'s two paths meet in the cheaper of the two layouts (a variable assigned in one branch was sunk back under
+     every binding above its old slot, at three bytes a binding; now the other path lifts it by one `ROLL`);
+   - a reordering by `ROLL` where shorter than through the altstack, and a block's locals dropped in one sweep
+     (`TOALTSTACK`, `2DROP`s, `FROMALTSTACK`) where shorter than one by one;
+   - a function of one `return` inlined as an expression, its parameters replaced by the arguments (each argument is
+     still evaluated once: an argument read twice, or not at all, is bound as before), so no copy of `mv` or `said` is
+     made to read eight bytes of it; a function that returns nothing inlined in a block, its locals gone after it;
+   - arithmetic of constants done at compile time, where the VM would do it without failing;
+   - the last read of a binding moves it (`ROLL`) instead of copying it (`PICK`), at the same cost, so nothing is left
+     to drop and every binding below it is one shallower; `x = f(x)` moves the old `x`;
+   - a peephole pass: copies by `2DUP`, `3DUP`, `2OVER`, `DUP`; `2DROP`; `EQUALVERIFY`, `NUMEQUALVERIFY`,
+     `CHECKSIGVERIFY`; `NIP`; `1ADD`, `1SUB`; two pushes joined by `CAT` as one push.
+
+## The scripts
+
+The library of the live forms (86 scripts) and the object's script, compiled as their manifests pin them
+(`cargo run -p kpf-artifacts -- write`). Before: `1445c40`; after: this branch.
+
+| Family | Scripts | Before | After | Change |
+|---|---|---|---|---|
+| shared (10) | 10 | 17,838 | 13,440 | -24.7 % |
+| object (KpfObject) | 1 | 204 | 178 | -12.7 % |
+| both margins (19) | 19 | 53,886 | 38,715 | -28.2 % |
+| a switch a side (28) | 28 | 109,546 | 74,665 | -31.8 % |
+| token (11) | 11 | 31,795 | 18,520 | -41.8 % |
+| options O1 (7) | 7 | 42,281 | 31,539 | -25.4 % |
+| options O2 (4) | 4 | 84,907 | 71,159 | -16.2 % |
+| options O3 (7) | 7 | 31,189 | 22,267 | -28.6 % |
+| **the library and the object** | 87 | **371,646** | **270,483** | **-27.2 %** |
+
+The scripts the typical transactions below run, and the largest of the library:
+
+| Script | Before | After | Change |
+|---|---|---|---|
+| `KpfObject` | 204 | 178 | -12.7 % |
+| `KpfBackedDeposit` | 630 | 521 | -17.3 % |
+| `KpfOrderPlace` | 1,018 | 795 | -21.9 % |
+| `KpfOrderMatchBehind` | 4,594 | 3,688 | -19.7 % |
+| `KpfResTakeLeg` | 3,771 | 2,696 | -28.5 % |
+| `KpfOrderMatchBehindOption` | 8,157 | 6,368 | -21.9 % |
+| `KpfResTakeOption` | 3,520 | 2,425 | -31.1 % |
+| `KpfBiStateBehind` | 4,559 | 3,137 | -31.2 % |
+| `KpfBiStateOptionBehind` | 3,806 | 2,789 | -26.7 % |
+| `KpfStmtDisputePoint` | 2,803 | 1,974 | -29.6 % |
+| `KpfBiAnswerWithdrawOptionBehind` | 3,941 | 2,799 | -29.0 % |
+| `KpfBiRiskOption` | 21,792 | 17,110 | -21.5 % |
+| `KpfStmtApply` | 1,579 | 1,206 | -23.6 % |
+| `KpfBiApplyWithdrawBehind` | 6,678 | 4,324 | -35.3 % |
+| `KpfBiApplyWithdrawOptionBehind` | 5,448 | 3,445 | -36.8 % |
+| `KpfResApplyLeftOptionBilateral` | 3,594 | 2,416 | -32.8 % |
+| `KpfBiRiskOptionLegs` | 72,239 | 62,295 | -13.8 % |
+
+## The typical transactions
+
+Built offline, each verified in the script engine (`crates/kpf-cli/tests/size_v23_cli.rs`, which holds each at or
+below the "after" here): bytes and compute mass as the command line says them, and the payload's bytes.
+
+| Transaction | Bytes before | Bytes after | Change | Compute mass before | after | Payload |
+|---|---|---|---|---|---|---|
+| futures: reserve deposit | 1,716 | 1,581 | -7.9 % | 4,816 | 4,681 | 0 |
+| futures: order place, behind | 2,278 | 2,029 | -10.9 % | 5,848 | 5,499 | 0 |
+| futures: order place, in the position | 2,108 | 1,859 | -11.8 % | 5,678 | 5,329 | 0 |
+| futures: order match, beside the take | 11,875 | 9,816 | -17.3 % | 15,875 | 13,616 | 0 |
+| futures: position withdraw (a mark) | 6,516 | 5,068 | -22.2 % | 10,016 | 8,368 | 155 |
+| futures: statement apply, with the reserve | 9,427 | 7,021 | -25.5 % | 12,857 | 10,251 | 0 |
+| option: order place, writer behind | 2,547 | 2,298 | -9.8 % | 6,117 | 5,868 | 240 |
+| option: order match, beside the take | 15,157 | 12,195 | -19.5 % | 18,997 | 15,835 | 0 |
+| option: order match, holder behind | 9,789 | 7,948 | -18.8 % | 12,289 | 10,448 | 0 |
+| option: position withdraw (the holder's mark) | 6,249 | 5,180 | -17.1 % | 10,119 | 8,950 | 182 |
+| option: statement apply, with the reserve | 8,135 | 6,080 | -25.3 % | 11,565 | 9,310 | 0 |
+| option: position withdraw (the writer's) | 5,937 | 4,894 | -17.6 % | 9,337 | 8,194 | 182 |
+| option: statement dispute | 3,794 | 2,939 | -22.5 % | 5,994 | 5,039 | 0 |
+| option: statement answer, beside the companion | 28,542 | 22,692 | -20.5 % | 32,632 | 26,582 | 0 |
+| option: position close at the day | 5,938 | 4,895 | -17.6 % | 9,338 | 8,195 | 182 |
+| option: statement apply (the close) | 2,692 | 2,293 | -14.8 % | 5,612 | 5,113 | 0 |
+| option: reserve apply-note | 5,708 | 4,478 | -21.5 % | 8,928 | 7,598 | 0 |
+
+The payload's bytes are counted in the bytes. A match behind a written option is 12,195 bytes, of which its two
+scripts (`KpfOrderMatchBehindOption` 6,368 and `KpfResTakeOption` 2,425) are 72 %: three objects (`KpfObject`, 178
+bytes each) and the arguments are most of the rest.
+
+The compute mass is the bytes, ten grams a byte of the outputs' scripts, and 100 grams a compute budget unit of each
+input (`ceil((script units - 9,999) / 10,000)`, a script unit a byte pushed and 100,000 a signature check). A byte of
+script is a gram; moving a binding (`ROLL`, `TOALTSTACK`) pushes nothing, so the rewrites cost no script units.
+
+## Tried and rejected
+
+- **Places of one byte** (`who` of 3 bytes in place of 24): 21 bytes an operation's input, but every script's parsing
+  of `who`, every object's check and every builder change, and an index of 128 or more could no longer be named. Not
+  done in this branch; worth doing with the next change of `KpfObject`.
+- **`who` replaced by the covenant**: an object that let any input of the library spend it where that input names an
+  input of the object's id would ask every operation to hold every input of the id (most do, by `OpCovInputCount`,
+  some do not). Not safe without reading all 86.
+- **`l != self` and `k` of `KpfObject`**: `k` above 2 would read the age's push as a place (an object at input 8 named
+  by an age of nothing), so it stays; `l != self` is implied only by a rule of the whole library (no script writes an
+  object under the library's id), so it stays.
+- **The entry's size checks of its arguments** (`SIZE 9 LESSTHAN VERIFY` of an `int`, some 6,000 bytes over the
+  library): the compiler's own type safety; a check by `BIN2NUM` would be shorter but refuse non-minimal numbers it
+  takes now. Kept.
+- **The committee's scripts compiled for size**: their addresses are the committee's on testnet-10, and the day
+  table's script is written for the day note's lengths. Kept as they are.
+
+## What is next, by size
+
+- A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds
+  `match`, `write`, `end` and `release`. One script an entry is the largest cut left, a library of more scripts.
+- `KpfBiRiskOptionLegs` is 62,295 bytes (from 72,239): an answer of a position of options of several legs is a
+  transaction of some 70 kB.
+- The 240 bytes of an option order's payload (above), with the readers' rewrite.
+- `PICK`s are still 29 % of the library's bytes: dropping a binding whose last read is in a branch, or in a statement
+  the moves do not reach, would take more of them below a depth of 16.
+
+## How it was measured
+
+- The engine: `crypto/txscript/src` of the cargo checkouts of rusty-kaspa `01b532e` (v2.1.0) and `2607c46` (v2.3.0)
+  compared file by file; `consensus/core/src/mass` and `hashing` too.
+- The scripts: the manifests of `contracts/artifacts/` before and after; a script's size from its source:
+  `cargo run -p kpf-artifacts -- size contracts/X.sil`.
+- The transactions: `cargo test -p kpf-cli --test size_v23_cli -- --nocapture` (the lines `SIZE ...`), the same test
+  run on a copy of `1445c40` for "before".

@@ -21,6 +21,19 @@ its state. A script of the library opens the state it is shown and holds it to t
 
 `state = blake2b(push(fixed) + moving)`, where `push(x)` is `0x20` and the 32 bytes of `x`.
 
+**Indices the engine refuses** (docs/SIZE-V23.md, decisions 141 and 142). An input's index a script is told is held by
+the engine wherever the script reads that input: `OpInputCovenantId`, `OpTxInputScriptSigLen`,
+`OpTxInputScriptSigSubstr`, `OpTxInputDaaScore` and `tx.inputs[i]` fail on an index below zero or at or past the
+inputs, and that failure fails the transaction as a `require` would. So `KpfObject` holds no range of `l` (it reads
+`OpInputCovenantId(l)` at once), and `slotOf` no range of `j` (it reads `OpTxInputScriptSigLen(j)` at once); `l` is
+held to another input than the object's own, and `j` to another than the operation's, as before. An index found by
+`OpCovInputIdx(id, k)` (the input `k` of the id `id`, in the transaction's order) is an input of that id by the
+engine's own reading, or the engine refuses `k`: `KpfOrderMatchBehind` and `KpfOrderMatchBehindOption` find each take
+as an input of the library's id (`ta`, `tb`: 1 and 2 after the match's own copy), and `KpfResTakeLeg` and
+`KpfResTakeOption` find the side's order as an input of the reserve's id (`jo`: 0 the long's, 1 the short's), with no
+range or id of their own to hold. A place of `who` is still eight bytes, and the place `k` of `KpfObject` is still held
+to 0, 1 or 2: a place past the 24 bytes would read the age that follows them.
+
 ## The moving part
 
 171 bytes for a reserve-backed position (legacy: side A is paid as far as its reserve holds) and for a reserve (of
