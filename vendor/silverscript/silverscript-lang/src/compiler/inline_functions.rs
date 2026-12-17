@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::ast::visit::{AstVisitorMut, NameKind, walk_expr_mut};
 use crate::debug_info::SourceSpan;
 
 use super::*;
@@ -9,6 +10,7 @@ const INLINE_LOCAL_PREFIX: &str = "__inline";
 pub(super) fn lower_inline_functions<'i>(
     contract: &ContractAst<'i>,
     debug_recorder: &mut DebugRecorder<'i>,
+    optimize_size: bool,
 ) -> Result<ContractAst<'i>, CompilerError> {
     let functions = contract
         .functions
@@ -17,7 +19,10 @@ pub(super) fn lower_inline_functions<'i>(
         .cloned()
         .map(|function| (function.name.clone(), function))
         .collect::<HashMap<_, _>>();
-    let mut inliner = Inliner { functions, fresh_counter: 0, debug_recorder };
+    // KPF: the size rewrites change which statements stand where, which debug
+    // infos record; they apply only where none are recorded.
+    let optimize_size = optimize_size && !debug_recorder.is_active();
+    let mut inliner = Inliner { functions, fresh_counter: 0, debug_recorder, optimize_size };
 
     let lowered_functions = contract
         .functions
@@ -43,6 +48,7 @@ struct Inliner<'i, 'd> {
     functions: HashMap<String, FunctionAst<'i>>,
     fresh_counter: usize,
     debug_recorder: &'d mut DebugRecorder<'i>,
+    optimize_size: bool,
 }
 
 impl<'i, 'd> Inliner<'i, 'd> {
@@ -159,7 +165,15 @@ impl<'i, 'd> Inliner<'i, 'd> {
             }
             Statement::FunctionCall { name, args, span, name_span } => {
                 if let Some(function) = self.inline_target(name) {
-                    lowered.extend(self.inline_call(&function, args, None, scope, visited_functions, *span)?);
+                    let inlined = self.inline_call(&function, args, None, scope, visited_functions, *span)?;
+                    if self.optimize_size {
+                        // KPF: a call that returns nothing leaves nothing its
+                        // caller reads, so its arguments and locals end with it,
+                        // in a block, and no later code reaches past them.
+                        self.push_lowered_statement(&mut lowered, Statement::Block { body: inlined, span: *span });
+                    } else {
+                        lowered.extend(inlined);
+                    }
                 } else {
                     let (prelude, renamed_args) = self.lower_exprs(args, scope, visited_functions)?;
                     lowered.extend(prelude);
@@ -369,6 +383,94 @@ impl<'i, 'd> Inliner<'i, 'd> {
         Ok(lowered)
     }
 
+    /// KPF: a call of a function whose body is one `return e` becomes `e`
+    /// itself, its parameters replaced: by the argument where it is a literal,
+    /// a name or `this.` something, or where the parameter is read once, and by
+    /// a variable bound to the argument otherwise (the binding the call made of
+    /// every argument before). No temporary holds the result. An expression
+    /// evaluates each of its parts once and has no branch (ternaries are lowered
+    /// before), and it has no effect but its value or a failure of the whole
+    /// script, so where an argument is evaluated within it changes nothing.
+    /// Each argument put in place is cast to its parameter's type, so that the
+    /// body sees the type it was written for. Returns None where the body is not
+    /// one return, or where it calls a function that is not one return itself.
+    fn inline_expression(
+        &mut self,
+        function: &FunctionAst<'i>,
+        args: &[Expr<'i>],
+        prelude: &mut Vec<Statement<'i>>,
+        visited_functions: &mut HashSet<String>,
+        span: span::Span<'i>,
+    ) -> Result<Option<Expr<'i>>, CompilerError> {
+        let [Statement::Return { exprs, .. }] = function.body.as_slice() else {
+            return Ok(None);
+        };
+        let [return_expr] = exprs.as_slice() else {
+            return Ok(None);
+        };
+        if function.params.iter().any(|param| matches!(param.type_ref.base, TypeBase::Custom(_) | TypeBase::Tuple(_))) {
+            return Ok(None);
+        }
+        if visited_functions.contains(&function.name) {
+            return Err(CompilerError::Unsupported(format!("recursive function call: {}", function.name)));
+        }
+
+        let mut local_scope = HashMap::new();
+        let placeholders: Vec<String> = function
+            .params
+            .iter()
+            .map(|param| {
+                let placeholder = self.fresh_name(&format!("param_{}", param.name));
+                local_scope.insert(param.name.clone(), placeholder.clone());
+                placeholder
+            })
+            .collect();
+        visited_functions.insert(function.name.clone());
+        let lowered = self.lower_expr(return_expr, &local_scope, visited_functions);
+        visited_functions.remove(&function.name);
+        let (body_prelude, mut body) = lowered?;
+        if !body_prelude.is_empty() {
+            return Ok(None);
+        }
+
+        let mut replacements = HashMap::new();
+        for ((param, arg), placeholder) in function.params.iter().zip(args).zip(&placeholders) {
+            let mut uses = CountUses { name: placeholder, count: 0 };
+            uses.visit_expr(&mut body.clone());
+            let simple = matches!(
+                arg.kind,
+                ExprKind::Int(_)
+                    | ExprKind::Temporal(_)
+                    | ExprKind::Bool(_)
+                    | ExprKind::Byte(_)
+                    | ExprKind::DateLiteral(_)
+                    | ExprKind::Identifier(_)
+                    | ExprKind::Introspection(_)
+            );
+            let replacement = if simple || uses.count == 1 {
+                let matching_literal = (param.type_ref.is_int() && matches!(arg.kind, ExprKind::Int(_)))
+                    || (param.type_ref.is_bool() && matches!(arg.kind, ExprKind::Bool(_)));
+                if matching_literal { arg.clone() } else { Expr::call(param.type_ref.type_name(), vec![arg.clone()]) }
+            } else {
+                let bound = self.fresh_name(&param.name);
+                prelude.push(Statement::VariableDefinition {
+                    type_ref: param.type_ref.clone(),
+                    modifiers: Vec::new(),
+                    name: bound.clone(),
+                    expr: Some(arg.clone()),
+                    span,
+                    type_span: param.type_span,
+                    modifier_spans: Vec::new(),
+                    name_span: param.name_span,
+                });
+                Expr::identifier(bound)
+            };
+            replacements.insert(placeholder.clone(), replacement);
+        }
+        Substitute { replacements: &replacements }.visit_expr(&mut body);
+        Ok(Some(body))
+    }
+
     fn inline_target(&self, name: &str) -> Option<FunctionAst<'i>> {
         self.functions.get(name).cloned().filter(|function| !function.entrypoint) // TODO: Store this information in a separate set for efficiency
     }
@@ -530,6 +632,11 @@ impl<'i, 'd> Inliner<'i, 'd> {
                             function.name
                         )));
                     }
+                    if self.optimize_size
+                        && let Some(inlined) = self.inline_expression(&function, &args, &mut prelude, visited_functions, span)?
+                    {
+                        return Ok((prelude, inlined));
+                    }
                     let temp_name = self.fresh_name(name);
                     let binding = ParamAst {
                         type_ref: function.return_types[0].clone(),
@@ -680,5 +787,36 @@ impl<'i, 'd> Inliner<'i, 'd> {
 
     fn rename_name(&self, name: &str, scope: &HashMap<String, String>) -> String {
         scope.get(name).cloned().unwrap_or_else(|| name.to_string())
+    }
+}
+
+/// KPF: how many times an expression reads `name`.
+struct CountUses<'a> {
+    name: &'a str,
+    count: usize,
+}
+
+impl<'i> AstVisitorMut<'i> for CountUses<'_> {
+    fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: span::Span<'i>) {
+        if kind == NameKind::IdentifierExpr && name == self.name {
+            self.count += 1;
+        }
+    }
+}
+
+/// KPF: an expression with each name of `replacements` replaced by its expression.
+struct Substitute<'a, 'i> {
+    replacements: &'a HashMap<String, Expr<'i>>,
+}
+
+impl<'i> AstVisitorMut<'i> for Substitute<'_, 'i> {
+    fn visit_expr(&mut self, expr: &mut Expr<'i>) {
+        if let ExprKind::Identifier(name) = &expr.kind
+            && let Some(replacement) = self.replacements.get(name)
+        {
+            *expr = replacement.clone();
+            return;
+        }
+        walk_expr_mut(self, expr);
     }
 }

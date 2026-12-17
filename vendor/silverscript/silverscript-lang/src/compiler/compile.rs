@@ -20,6 +20,7 @@ mod const_eval;
 mod emitter;
 mod expression;
 mod helpers;
+mod peephole;
 mod stack_analysis;
 mod state;
 mod statement;
@@ -67,7 +68,7 @@ pub(super) fn compile_contract_impl<'i>(
     validate_declaration_names(&covenant_lowered_contract)?;
     let ternary_lowered_contract = lower_ternaries(&covenant_lowered_contract, &constants)?;
     let read_input_state_lowered_contract = lower_read_input_state_calls(&ternary_lowered_contract)?;
-    let inline_lowered_contract = lower_inline_functions(&read_input_state_lowered_contract, &mut debug_recorder)?;
+    let inline_lowered_contract = lower_inline_functions(&read_input_state_lowered_contract, &mut debug_recorder, options.optimize_size)?;
     let structs = build_struct_registry(&inline_lowered_contract)?;
     let validate_output_state_lowered_contract = lower_validate_output_state(&inline_lowered_contract, &structs, &constants)?;
     let struct_array_param_groups = dynamic_struct_array_param_groups(&validate_output_state_lowered_contract, &structs)?;
@@ -80,6 +81,12 @@ pub(super) fn compile_contract_impl<'i>(
     validate_declaration_names(&lowered_contract)?; // This is a sanity check to ensure that lowering didn't introduce any duplicate names.
     let mut lowered_constants = flatten_constructor_args_env(&covenant_lowered_contract.params, constructor_args, &structs)?;
     lowered_constants.extend(lowered_contract.constants.iter().map(|constant| (constant.name.clone(), constant.expr.clone())));
+    // KPF: arithmetic of constants done here, where no debug info is recorded.
+    let lowered_contract = if options.optimize_size && !options.record_debug_infos {
+        super::fold_constants::fold_constant_arithmetic(&lowered_contract, &lowered_constants)
+    } else {
+        lowered_contract
+    };
 
     let EntrypointMetadata { dispatches, covenant_entrypoints, delegate_entrypoint } =
         build_entrypoint_metadata(&covenant_lowered_contract, &constants, &structs, &covenant_abi_names)?;
@@ -107,6 +114,7 @@ pub(super) fn compile_contract_impl<'i>(
         debug_recorder.record_contract_scope(&inline_lowered_contract, constructor_args, &structs)?;
 
         let (bytecode, state_layout) = compile_contract_bytecode_iteration(
+            options.optimize_size,
             &lowered_contract,
             &lowered_constants,
             bytecode_size,
@@ -280,6 +288,7 @@ fn maximum_canonical_data_push_size(payload_size: usize) -> Result<usize, Compil
 }
 
 fn compile_contract_bytecode_iteration<'i>(
+    optimize_size: bool,
     lowered_contract: &ContractAst<'i>,
     lowered_constants: &HashMap<String, Expr<'i>>,
     bytecode_size: Option<i64>,
@@ -298,6 +307,7 @@ fn compile_contract_bytecode_iteration<'i>(
     let state_end = checked_add(state_start, state_push_bytecode.len())?;
     let state_layout = CompiledStateLayout { start: state_start, len: state_push_bytecode.len() };
     let compiled_entrypoints = compile_entrypoint_bytecodes(
+        optimize_size,
         lowered_contract,
         state_end,
         lowered_constants,
@@ -320,6 +330,7 @@ fn compile_contract_bytecode_iteration<'i>(
 }
 
 fn compile_entrypoint_bytecodes<'i>(
+    optimize_size: bool,
     lowered_contract: &ContractAst<'i>,
     state_end: usize,
     lowered_constants: &HashMap<String, Expr<'i>>,
@@ -332,6 +343,7 @@ fn compile_entrypoint_bytecodes<'i>(
     for func in &lowered_contract.functions {
         if func.entrypoint {
             let compiled = compile_entrypoint_function(
+                optimize_size,
                 func,
                 &lowered_contract.params,
                 &lowered_contract.fields,
@@ -425,7 +437,7 @@ pub fn compile_debug_expr<'i>(
     let expr = lower_array_append_expr(expr, types, constants)?;
     let type_ref = infer_expr_type(&expr, constants, types)?;
     let stack_bindings = StackBindings::from_depths(stack_bindings.clone());
-    let env = ExprEnv { constants, stack_bindings: &stack_bindings, types, bytecode_size: None, contract_constants: &empty_constants };
+    let env = ExprEnv { constants, stack_bindings: &stack_bindings, types, bytecode_size: None, contract_constants: &empty_constants, rolls: None };
     let mut emitter = ScriptEmitter::new(&mut builder, 0);
     compile_expr(&expr, Some(&type_ref), &env, &mut emitter)?;
     Ok((builder.drain(), type_ref.type_name()))

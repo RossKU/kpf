@@ -63,3 +63,26 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
    (`kaspa-txscript-zk-sdk`, rusty-kaspa #1196): the dependency is gone, and `r0.g16.verify` is refused by
    the compiler as unsupported (its opcode is deprecated in v2.3.0). No KPF script uses it. The script
    engine of v2.3.0 runs the same opcodes as v2.1.0.
+5. **Shorter code of the same effect, `CompileOptions::optimize_size`** (off by default, so that what was
+   compiled without it keeps its bytes; KPF's library is compiled with it: `kpf_artifacts::LIBRARY_OPTIONS`,
+   docs/SIZE-V23.md). Where debug infos are recorded the rewrites that move byte offsets do not apply.
+   - `compile/statement.rs`: an `if` joins its two paths in the cheaper of the two layouts (an `if`
+     without `else` gets an `else` that lifts the assigned variables, where that is shorter than sinking
+     them on the other path); the else branch is compiled ahead into a scratch builder to learn its layout.
+   - `stack_bindings.rs`: a reordering by `ROLL` alone where shorter than through the altstack; a block's
+     locals dropped in one sweep (the bindings kept above parked on the altstack, the dropped two at a
+     time with `2DROP`) where shorter than one by one.
+   - `inline_functions.rs`: a call of a function whose body is one `return e` becomes `e`, its parameters
+     replaced by the arguments (cast to the parameter's type) where an argument is a literal or a name, or
+     read once; other arguments are bound as before. A call that returns nothing is inlined in a block.
+   - `fold_constants.rs` (new): `+ - * / %` of integer constants computed at compile time where the VM
+     would compute it without failing.
+   - `compile/expression.rs`, `compile/statement.rs`: the last read of a binding owned by the block (at an
+     entry's top level, its parameters too) moves it (`ROLL`) instead of copying it (`PICK`), found by a
+     counting pass over the expression; only in a definition, a `require`, an assignment and an `if`'s
+     condition, never in a ternary.
+   - `compile/peephole.rs` (new): copies re-emitted with `2DUP`, `3DUP`, `2OVER`, `DUP`; `DROP DROP` as
+     `2DROP`; `EQUAL VERIFY`, `NUMEQUAL VERIFY`, `CHECKSIG VERIFY` fused; `SWAP DROP` as `NIP`; `1 ADD`,
+     `1 SUB`, `0..2 ROLL`, `TOALTSTACK FROMALTSTACK` and `SIZE [NIP] 1 DIV` shortened.
+   - Tests: `compile/peephole.rs`, `fold_constants.rs`, `stack_bindings.rs` and `size_tests.rs` (contracts
+     compiled both ways and run in the engine on random inputs: each accepts what the other accepts).
