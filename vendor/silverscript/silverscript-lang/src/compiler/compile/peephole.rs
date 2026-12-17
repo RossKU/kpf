@@ -16,11 +16,11 @@
 //!   VERIFY` are their VERIFY forms; `SWAP DROP` is `NIP`; `1 ADD` and `1 SUB`
 //!   are `1ADD` and `1SUB`; `1 ROLL` is `SWAP` and `2 ROLL` is `ROT`; `0 ROLL`
 //!   and `TOALTSTACK FROMALTSTACK` do nothing; `SIZE 1 DIV` and `SIZE NIP 1
-//!   DIV` are `SIZE` and `SIZE NIP`.
+//!   DIV` are `SIZE` and `SIZE NIP`; two pushes joined by `CAT` are one push.
 
 use kaspa_txscript::opcodes::codes::*;
 use kaspa_txscript::script_builder::ScriptBuilder;
-use kaspa_txscript::{deserialize_i64, serialize_i64};
+use kaspa_txscript::{MAX_SCRIPT_ELEMENT_SIZE, deserialize_i64, serialize_i64};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Instr {
@@ -31,6 +31,20 @@ struct Instr {
 impl Instr {
     fn op(opcode: u8) -> Self {
         Self { opcode, raw: vec![opcode] }
+    }
+
+    /// The bytes a push puts on the stack, where it is a push.
+    fn pushed(&self) -> Option<Vec<u8>> {
+        match self.opcode {
+            Op0 => Some(vec![]),
+            Op1Negate => Some(vec![0x81]),
+            Op1..=Op16 => Some(vec![self.opcode - Op1 + 1]),
+            0x01..=0x4b => Some(self.raw[1..].to_vec()),
+            OpPushData1 => Some(self.raw[2..].to_vec()),
+            OpPushData2 => Some(self.raw[3..].to_vec()),
+            OpPushData4 => Some(self.raw[5..].to_vec()),
+            _ => None,
+        }
     }
 
     /// The number a push holds where it is a minimally encoded small number.
@@ -68,6 +82,14 @@ fn parse(bytecode: &[u8]) -> Option<Vec<Instr>> {
         i += len;
     }
     Some(out)
+}
+
+/// The canonical push of `data` (the one `ScriptBuilder::add_data` writes).
+fn push_of(data: &[u8]) -> Instr {
+    let mut builder = ScriptBuilder::new();
+    builder.add_data(data).expect("a push of at most one element");
+    let raw = builder.drain();
+    Instr { opcode: raw[0], raw }
 }
 
 fn pick_instrs(depth: i64) -> Vec<Instr> {
@@ -219,6 +241,21 @@ fn fuse_pairs(instrs: Vec<Instr>) -> (Vec<Instr>, bool) {
                 continue;
             }
         }
+        // Two pushes joined are one push of the joined bytes, where that fits
+        // one push. (The constant parts of an address: 0x0000, OP_BLAKE2B,
+        // 0x20 and the hash, OP_EQUAL.)
+        if instr.opcode == OpCat && out.len() >= 2 {
+            let n = out.len();
+            if let (Some(a), Some(b)) = (out[n - 2].pushed(), out[n - 1].pushed())
+                && a.len() + b.len() <= MAX_SCRIPT_ELEMENT_SIZE
+            {
+                let joined = push_of(&[a, b].concat());
+                out.truncate(n - 2);
+                out.push(joined);
+                changed = true;
+                continue;
+            }
+        }
         if let Some(last) = out.last()
             && let Some(fused) = fuse_pair(last, &instr)
         {
@@ -325,6 +362,17 @@ mod tests {
         assert_eq!(same_effect(&[Op1, OpRoll, Op2, OpRoll, Op0, OpRoll], 4), vec![OpSwap, OpRot]);
         assert_eq!(same_effect(&[OpDup, OpEqual, OpVerify], 2), vec![OpDup, OpEqualVerify]);
         assert_eq!(same_effect(&[Op5, Op1, OpAdd, Op1, OpSub, Op5, OpNumEqual, OpVerify], 1), vec![Op5, Op1Add, Op1Sub, Op5, OpNumEqualVerify]);
+    }
+
+    #[test]
+    fn pushes_joined_are_one_push() {
+        // The constant head of an address around a hash on the stack: 0x0000 OP_BLAKE2B, then 0x20.
+        let script = [0x02, 0x00, 0x00, 0x01, 0xaa, OpCat, 0x01, 0x20, OpCat, OpSwap, OpCat];
+        assert_eq!(same_effect(&script, 1), vec![0x04, 0x00, 0x00, 0xaa, 0x20, OpSwap, OpCat]);
+        // Small numbers are their bytes; an empty push joins to nothing.
+        assert_eq!(same_effect(&[Op5, Op0, OpCat, Op1Negate, OpCat], 0), vec![0x02, 0x05, 0x81]);
+        // One byte from 1 to 16 is pushed as OP_N, as the builder pushes it.
+        assert_eq!(same_effect(&[Op0, Op7, OpCat], 0), vec![Op7]);
     }
 
     #[test]

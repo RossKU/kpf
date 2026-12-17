@@ -80,9 +80,11 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
    - `compile/expression.rs`, `compile/statement.rs`: the last read of a binding owned by the block (at an
      entry's top level, its parameters too) moves it (`ROLL`) instead of copying it (`PICK`), found by a
      counting pass over the expression; only in a definition, a `require`, an assignment and an `if`'s
-     condition, never in a ternary.
+     condition, never in a ternary. `x = f(x)` moves the old x at its last read in `f(x)` and binds the new
+     value on top, with nothing to drop.
    - `compile/peephole.rs` (new): copies re-emitted with `2DUP`, `3DUP`, `2OVER`, `DUP`; `DROP DROP` as
      `2DROP`; `EQUAL VERIFY`, `NUMEQUAL VERIFY`, `CHECKSIG VERIFY` fused; `SWAP DROP` as `NIP`; `1 ADD`,
-     `1 SUB`, `0..2 ROLL`, `TOALTSTACK FROMALTSTACK` and `SIZE [NIP] 1 DIV` shortened.
+     `1 SUB`, `0..2 ROLL`, `TOALTSTACK FROMALTSTACK` and `SIZE [NIP] 1 DIV` shortened; two pushes joined by
+     `CAT` pushed as one.
    - Tests: `compile/peephole.rs`, `fold_constants.rs`, `stack_bindings.rs` and `size_tests.rs` (contracts
      compiled both ways and run in the engine on random inputs: each accepts what the other accepts).

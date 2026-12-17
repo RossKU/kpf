@@ -592,7 +592,17 @@ fn compile_assign_statement<'i>(
         }
 
         let expected_type = type_ref.clone();
+        // KPF: `x = f(x)` reads the old x for the last time in f(x): it is
+        // moved there, and the new value is bound on top with nothing to drop.
+        // Where the expression does not read x, x is dropped as before.
+        if ctx.optimize_size && !ctx.debug_recorder.is_active() {
+            ctx.dying.insert(name.to_string());
+        }
         ctx.compile_expr(expr, Some(&expected_type))?;
+        if !ctx.stack_bindings.contains(name) {
+            ctx.stack_bindings.push_binding(name);
+            return Ok(Vec::new());
+        }
         ctx.stack_bindings.emit_update_stack_for_rebinding(name, ctx.builder)?;
         return Ok(Vec::new());
     }
