@@ -187,7 +187,8 @@ where it pays; less `I`, what the holder's marks took of the option, not below n
 exercised at its entry e, `max(e - K, 0) n` of a call and `max(K - e, 0) n` of a put, at the leg's scale, rounded
 down, nothing where it was never marked) and every holding fee leg's fee from its clock to t0 + Q, signed as the
 leg's direction says, no more than its payer has where it pays. The end's own rules hold: a due below 0.1 KAS goes to
-the other side, a note holds its leasts, the vault note holds its 1 KAS. Call `G` A's gain so computed (the premiums and the fees; nothing else moves).
+the other side, a note holds its leasts, the vault note holds its 1 KAS. Call `G` A's gain so computed (the premiums
+and the fees; nothing else moves).
 
 | Family (form) | The outputs bound (`outs`) | What a reserve does when its note is applied |
 |---|---|---|
