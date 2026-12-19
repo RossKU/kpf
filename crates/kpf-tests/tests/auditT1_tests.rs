@@ -772,7 +772,10 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
         // Where the four conditions live: the entry body, plus any `goesOn`/`ends` the entry calls.
         let func = |n: &str| -> Option<String> { code.split(&format!("function {n}()")).nth(1).map(|b| b.split("\n    }").next().unwrap().to_string()) };
         let ends_fn = code.split("function ends(").nth(1).map(|b| b.split("\n    }").next().unwrap().to_string());
-        let goes_on = func("goesOn");
+        // (docs/DESIGN-STAKE-CAP.md decision 206: KpfStmtApply's copy goes on with the fee and the rest of a kept bond,
+        // `goesOn(int more)`.)
+        let goes_on = func("goesOn").or_else(|| code.split("function goesOn(int more)").nth(1).map(|b| b.split("
+    }").next().unwrap().to_string()));
         if let Some(b) = &goes_on {
             assert_eq!(b.matches("require(").count(), 4, "{name}: goesOn asks four things");
         }
