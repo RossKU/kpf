@@ -92,8 +92,8 @@ contract KpfBiApplyWithdrawOptionBehind(int init_version) {
     // of the position `position`, and it stood: it landed at its time t0 or
     // later, within the max delay, and a dispute period has passed since,
     // read from the lock time, unless it landed late. A statement that stands
-    // again waits a dispute period from it (KpfStmtApply's tests). Its one entry is flag 3. What it returns is the first time it
-    // could be applied.
+    // again waits a dispute period from it (KpfStmtApply's tests). Its one
+    // entry is flag 3. What it returns is the first time it could be applied.
     function stood(int j, byte[] rs, byte[32] position, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
         require(outs.length == 41);
         require(outs.slice(0, 1) == byte[](0x03));

@@ -1364,7 +1364,7 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // (KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind and KpfBiAnswerCloseLegsBehind read no number of a trace not the
 // position's): it was f9658491. The corrections of review IR26 (KpfBiStateBehind and KpfBiStateLegsBehind hold what is
 // said to six rows; KpfBiAnswerCloseLegsBehind holds the count before its legs): it was eb9cab1e.)
-const EITHER_MANIFEST: &str = "38bbee528b42779fb670153f3c51936c9aafcecbfcd31e1b7ab37f439112d04b";
+const EITHER_MANIFEST: &str = "749dc887b04a50eb1bc97223e4a452f349030db452521dc89a5c15108a0c4b99";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the

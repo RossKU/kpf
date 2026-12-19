@@ -92,10 +92,11 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
     // of the position `position`, and it stood: it landed at its time t0 or
     // later, within the max delay, and a dispute period has passed after it,
     // read from the lock time, unless it landed late. A statement that stands
-    // again waits a dispute period from it (KpfStmtApply's tests). What it returns is the first time it could be applied. It is of
-    // kind 2, or of kind 3 (a step, docs/DESIGN-LAYOUT-W3.md, 2.3), and its
-    // first entry is flag 3: a whole liquidation, of kind 3 too, writes a
-    // note of flag 0 that KpfStmtApply applies, and is never given back here.
+    // again waits a dispute period from it (KpfStmtApply's tests). What it
+    // returns is the first time it could be applied. It is of kind 2, or of
+    // kind 3 (a step, docs/DESIGN-LAYOUT-W3.md, 2.3), and its first entry is
+    // flag 3: a whole liquidation, of kind 3 too, writes a note of flag 0 that
+    // KpfStmtApply applies, and is never given back here.
     function stood(int j, byte[] rs, byte[32] position, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
         require(kind == 2 || kind == 3);
         require(outs.slice(0, 1) == byte[](0x03));
