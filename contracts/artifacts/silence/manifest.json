@@ -20,7 +20,7 @@
       "artifact_sha256": "ef769a4bb6e46169b931ce4511825ae6a9b334785571b350999eec748f4f52d1",
       "script_len": 3509,
       "source": "contracts/KpfBiStateNoPriceBehind.sil",
-      "source_sha256": "051276bdb7833a931f91cea954738cbd25332ff987a07ade145cb7e48a84612b"
+      "source_sha256": "264e53ec9c1c4f7e4fef8342751c4f328ddfce989f903449744b07627f5c5066"
     },
     "KpfBiStateNoPriceOptionBehind": {
       "artifact": "KpfBiStateNoPriceOptionBehind.json",

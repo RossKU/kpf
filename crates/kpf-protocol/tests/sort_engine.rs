@@ -1220,7 +1220,7 @@ fn out_sizes_stacks_and_genesis() {
     }
     // A library written before the out (the 56 of 9 December 2026, before token collateral too) is still read; one with
     // the out is read too; one with the out and without another of the 62 is refused.
-    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS, &kpf_protocol::option_artifacts::OPTION_BEHIND, &kpf_protocol::option_artifacts::OPTION_WRITER].iter().any(|l| l.contains(n));
+    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS, &kpf_protocol::option_artifacts::OPTION_BEHIND, &kpf_protocol::option_artifacts::OPTION_WRITER, &kpf_protocol::silence_artifacts::SILENCE].iter().any(|l| l.contains(n));
     let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !later(n)).collect();
     assert_eq!(before.len(), 56);
     let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");

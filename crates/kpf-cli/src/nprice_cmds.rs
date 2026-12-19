@@ -37,13 +37,13 @@ unanswered for Q, a day at the least, anyone applies the fallback close, the pos
                    the first DAA it can be applied and what answers it. By hand with --force: the loop states one only
                    for an exit its side waits on; never to hold off a liquidation (answered within a minute under a
                    speaking committee, for half its bond)
-  statement answer --statement NOPRICE.json (--price-note FILE | --day-note FILE) [--rkey KEY]   ends it by a price of
-                   the leg's committee and market at or after t0 (a citation at a node), or by a day note of a day at
-                   or after t0 (D's note alone where it asks one): of a time within 1,800 DAA of t0 half the bond to
-                   --rkey (the funder's key by default) and the rest to the other side; later, or D's note, 0.1 KAS to
-                   --rkey and the rest back to the stater. The position's file written again
-  statement apply  --statement NOPRICE.json   from Q after its landing: the fallback close, its notes' files written
-  statement void   --statement NOPRICE.json   landed past its max delay: the position again, most of the bond back
+  (A statement of no price's file is taken by `statement answer --statement FILE --day-note FILE | --price-note FILE
+   [--rkey KEY]`: a price of the leg's committee and market at or after t0, a citation at a node or a day note of a day
+   at or after t0, D's note alone where it asks one; within 1,800 DAA of t0 half the bond to the answer's key, the
+   funder's by default, and the rest to the other side; later, or D's note, 0.1 KAS to it and the rest back to the
+   stater. `statement apply --statement FILE` from Q after its landing writes the fallback close and its notes' files;
+   `statement void --statement FILE` of one landed past its max delay gives the position back, most of the bond to
+   its stater. No point of it is disputed. The loop's job no-price and its answers: `executor run --no-price-after`.)
 ";
 
 /// The help's words a buyer or a seller reads at an order, a match and a position (docs/DESIGN-SILENCE.md 5.3, review

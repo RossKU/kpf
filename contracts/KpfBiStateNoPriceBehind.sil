@@ -300,9 +300,9 @@ contract KpfBiStateNoPriceBehind(int init_version) {
 
         // The bond. Twice the greatest of the lesser margin, the counter
         // margin asked of the stater, and what the note asks of a reserve not
-        // the stater's own, whole, at the bond
-        // rate, rounded down, a note's least at the least. A token position's
-        // adds a part of what its token counts at its cap.
+        // the stater's own, whole, at the bond rate, rounded down, a note's
+        // least at the least. A token position's adds a part of what its
+        // token counts at its cap.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
         int keep = iAt(mv, BKEEP_AT - 9 * (side - 1));
