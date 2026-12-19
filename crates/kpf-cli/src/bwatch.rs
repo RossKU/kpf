@@ -217,6 +217,13 @@ struct State {
     /// The option positions the option taker's matches made: the position's hash, what it asks of the take budget, the
     /// series' day (counted in the budget until then: an option is not closed before its day).
     otook: Vec<(String, i64, i64)>,
+    /// The committee's silence (docs/DESIGN-SILENCE.md, decision 183): the exits of the participant's own keys that wait
+    /// on a silent committee, each a close or a liquidation of its key whose price was disputed and not answered: the
+    /// position's id, the leg's place (1 on), the side, and the statement's time.
+    np_waits: Vec<(String, i64, i64, i64)>,
+    /// Decision 184 (review S1): the markets the loop states no statement of no price on by itself until a DAA, after its
+    /// own there was answered by a price of its time whose note landed more than `P_PRICE` after it (an aimed silence).
+    np_rest: Vec<(String, i64)>,
 }
 
 impl State {
@@ -246,6 +253,8 @@ impl State {
             merged: v.get("merged").and_then(|m| Some((m.get("took")?.as_array()?.iter().filter_map(|o| crate::files::outpoint_from(o).ok()).collect(), m.get("at")?.as_i64()?))),
             otaking: strs("optionTaking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
             otook: strs("optionTook").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("day")?.as_i64()?))).collect(),
+            np_waits: strs("noPriceWaits").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("leg")?.as_i64()?, x.get("side")?.as_i64()?, x.get("t0")?.as_i64()?))).collect(),
+            np_rest: strs("noPriceRest").iter().filter_map(|x| Some((x.get("market")?.as_str()?.to_string(), x.get("until")?.as_i64()?))).collect(),
         }
     }
 
@@ -286,6 +295,8 @@ impl State {
                 "merged": self.merged.as_ref().map(|(took, at)| json!({"took": took.iter().map(|o| json!({"txid": o.transaction_id.to_string(), "index": o.index})).collect::<Vec<_>>(), "at": at})),
                 "optionTaking": self.otaking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
                 "optionTook": self.otook.iter().map(|(p, c, d)| json!({"position": p, "cost": c, "day": d})).collect::<Vec<_>>(),
+                "noPriceWaits": self.np_waits.iter().map(|(p, k, side, t0)| json!({"position": p, "leg": k, "side": side, "t0": t0})).collect::<Vec<_>>(),
+                "noPriceRest": self.np_rest.iter().map(|(m, u)| json!({"market": m, "until": u})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -1741,7 +1752,10 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         }
         wanted.push((leg, t0, proved));
     }
-    if wanted.is_empty() {
+    // (The committee's silence, decision 181: each statement of no price of the folder that asks no day and that no note
+    // of the folder answers.)
+    let silent = noprice::posts_wanted(w, all);
+    if wanted.is_empty() && silent.is_empty() {
         return;
     }
     // (Without a node the posts are not read: where the loop would answer, it says why, `posted_att`.)
@@ -1837,9 +1851,58 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             POSTED.with(|p| p.borrow_mut().push(Posted { committee: leg.committee, market: leg.market, t0, got }));
         }
     }
+    // (The committee's silence, decision 181: the members' posts of each such statement's market read from its t0 on; the
+    // earliest time from t0 at which those of the epoch table of that time reach the quorum is kept, and the loop writes
+    // the note that answers the statement from them, `noprice::duties`.)
+    for (leg, t0) in silent {
+        if !followed.iter().any(|(c, _)| *c == leg.committee) {
+            let f = crate::cfollow::follow(n, w.net, &w.dir, &leg.committee, &anchors, &given, now.max(0) as u64);
+            for s in &f.said {
+                println!("{s}");
+            }
+            followed.push((leg.committee, f));
+        }
+        let mut tables = given.clone();
+        tables.extend(followed.iter().filter(|(c, _)| *c == leg.committee).flat_map(|(_, f)| f.tables.iter().cloned()));
+        let m = &to_hex(&leg.market)[..16];
+        match posted_from(n, w.net, &tables, &leg, t0) {
+            Ok(Some((t, table, signed))) => {
+                println!("posts: the market {m} from DAA {t0} (a statement of no price): {} member(s) of the epoch table [{}, {}) posted DAA {t}, the quorum", signed.len(), table.s.from, table.s.until);
+                POSTED.with(|p| p.borrow_mut().push(Posted { committee: leg.committee, market: leg.market, t0: t, got: Ok((table, signed)) }));
+            }
+            Ok(None) => println!("posts: the market {m} from DAA {t0} (a statement of no price): no time from it at which the members' posts reach the quorum yet"),
+            Err(x) => alarms.push(format!("the members' posts of the market {m} from DAA {t0} (a statement of no price) were not read: {x}")),
+        }
+    }
     for (committee, records, c) in read {
         forfeit_pass(w, node, pool, &committee, &records, now, alarms, c.as_ref());
     }
+}
+
+/// The members' posts of `leg`'s market from `t0` on, read at the node (decision 181): the earliest time from `t0` at
+/// which the posts of the members of the epoch table of that time (`posts::table_for` among `tables`) reach the quorum,
+/// with that table and the signed prices it takes. None where no time does yet.
+#[allow(clippy::type_complexity)]
+fn posted_from(n: &mut crate::node::Node<crate::node::WsTransport>, net: Network, tables: &[OLive<kpf_protocol::committee::EpochTable>], leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<Option<(i64, OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::SignedPrice>)>, String> {
+    let mut keys: Vec<[u8; 32]> = tables.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(leg.committee)).flat_map(|t| t.s.members.iter().filter(|m| m.taken()).map(|m| m.key).collect::<Vec<_>>()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    if keys.is_empty() {
+        return Err(format!("no epoch table of the committee {} is given (--epoch-table FILE) nor found on chain: a member table says whose posts make a price", &to_hex(&leg.committee)[..16]));
+    }
+    let seen = crate::posts::posts_of(n, net, &keys, t0.max(0) as u64)?;
+    let records = crate::posts::records_of(&seen, &leg.committee);
+    let mut times: Vec<i64> = records.iter().filter(|r| r.market == leg.market && r.sp.t0 >= t0).map(|r| r.sp.t0).collect();
+    times.sort_unstable();
+    times.dedup();
+    for t in times {
+        let Ok(table) = crate::posts::table_for(tables, &leg.committee, t, Some(&mut *n), net) else { continue };
+        let signed = kpf_protocol::post::of_table(&table.s, &leg.committee, &leg.market, t, &records);
+        if !kpf_protocol::committee::Attestation::windows(&table.s, &leg.committee, &leg.market, t, &signed).is_empty() {
+            return Ok(Some((t, table, signed)));
+        }
+    }
+    Ok(None)
 }
 
 /// Item 4 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: two prices of one key for one market and time among the posts and
@@ -2032,9 +2095,17 @@ fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], l
         Some(v) => format!("no quorum window of the members' prices proves {} {}: they prove it {} (review IR13-11)", what, verdict(want.right), verdict(v)),
         None => format!("no quorum window of the members' prices proves {} either way (its price lies between the band's narrow and wide ends, review IR13-11): unanswered, it lapses at P_PRICE, both bonds back", what),
     })?;
+    let (p, said) = note_sent(w, node, pool, lib, &table, &att)?;
+    Ok(Err(format!("{said}; its note {} is cited in a round once it is in a block, and the disputed price of {what} answered {} by it", p.display(), verdict(want.right))))
+}
+
+/// The committee's price note written by the loop from the quorum window `att` of the members' prices on `table`
+/// (`KpfPriceWrite`, paid by the funder) under the library `lib`; its file written to the folder before it lands, to be
+/// cited in a round once it is in a block. The file's path, and what it says of the note.
+fn note_sent(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], table: &OLive<kpf_protocol::committee::EpochTable>, att: &kpf_protocol::committee::Attestation) -> R<(PathBuf, String)> {
     let s = script(w, lib, "KpfPriceWrite", node)?;
     let coin = coin_of(w, pool)?;
-    let (b, nt) = kpf_protocol::thin_build::price_write(lib, &s, (&table, &att), w.funder, payer(w, &coin)).map_err(e)?;
+    let (b, nt) = kpf_protocol::thin_build::price_write(lib, &s, (table, att), w.funder, payer(w, &coin)).map_err(e)?;
     let from = match node.as_mut() {
         Some(n) => {
             let mut h = n.dag()?.1;
@@ -2051,7 +2122,86 @@ fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], l
     let v = crate::ncmds::note_json(lib, &sg.tx.id().to_string(), &from, &nt);
     let p = w.dir.join(format!("{tag}-note.json"));
     write_json(&p, &v)?;
-    Ok(Err(format!("price write: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), its band {} to {} KAS, from {} member(s)' {}; its note {} is cited in a round once it is in a block, and the disputed price of {what} answered {} by it", &to_hex(&nt.market)[..16], nt.t0, fmt_kas(nt.price as i128), nt.spread_bps, fmt_kas(nt.lo as i128), fmt_kas(nt.hi as i128), att.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts, read from the chain" }, p.display(), verdict(want.right))))
+    Ok((p, format!("price write: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), its band {} to {} KAS, from {} member(s)' {}", &to_hex(&nt.market)[..16], nt.t0, fmt_kas(nt.price as i128), nt.spread_bps, fmt_kas(nt.lo as i128), fmt_kas(nt.hi as i128), att.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts, read from the chain" })))
+}
+
+/// A leg of `committee`'s `market` alone: what the readers of the members' prices and of the notes are asked of.
+fn leg_of(committee: &[u8; 32], market: &[u8; 32]) -> kpf_protocol::cross::XLeg {
+    kpf_protocol::cross::XLeg { market: *market, committee: *committee, ..kpf_protocol::cross::XLeg::none() }
+}
+
+/// The committee's price notes of the folder of `market` and `committee` under the library `lib` of a time at or after
+/// `t0` (decision 181), the earliest first: their paths and times.
+fn notes_from(w: &Watch, lib: &[u8; 32], market: &[u8; 32], committee: &[u8; 32], t0: i64) -> Vec<(String, i64)> {
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
+    let mut v: Vec<(String, i64)> = rd
+        .flatten()
+        .map(|f| f.path().display().to_string())
+        .filter(|p| p.ends_with("-note.json"))
+        .filter_map(|p| {
+            let n = read_json(&p).ok()?;
+            let s = |k: &str| n.get(k).and_then(Value::as_str).map(String::from);
+            let t = n.get("t0").and_then(Value::as_i64)?;
+            let fits = s("kind").as_deref() == Some("price note") && s("market") == Some(to_hex(market)) && s("committee").is_none_or(|c| c == to_hex(committee)) && s("library") == Some(to_hex(lib)) && t >= t0;
+            fits.then_some((p, t))
+        })
+        .collect();
+    v.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    v
+}
+
+/// The latest time of a price of `market` and `committee` the loop has seen (decision 183): a price note of the folder
+/// (any library), a day note of the folder, a member's post read this round, a member's signed price of `--signed-prices`.
+fn price_seen(w: &Watch, market: &[u8; 32], committee: &[u8; 32]) -> Option<i64> {
+    let mut seen: Vec<i64> = vec![];
+    if let Ok(rd) = std::fs::read_dir(&w.dir) {
+        for p in rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(".json")) {
+            let Ok(v) = read_json(&p) else { continue };
+            let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+            if s("kind").as_deref() == Some("price note") && s("market") == Some(to_hex(market)) && s("committee").is_none_or(|c| c == to_hex(committee)) {
+                seen.extend(v.get("t0").and_then(Value::as_i64));
+            }
+            if v.get("dayNote").is_some() {
+                if let Ok((_, n)) = crate::ccmds::day_note_fields(&p) {
+                    if n.market == *market && n.committee == *committee {
+                        seen.push(n.day);
+                    }
+                }
+            }
+        }
+    }
+    POSTED.with(|p| seen.extend(p.borrow().iter().filter(|x| x.committee == *committee && x.market == *market && x.got.as_ref().is_ok_and(|(_, s)| !s.is_empty())).map(|x| x.t0)));
+    if let Some(dir) = w.a.get("signed-prices") {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for p in rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(".json")) {
+                if let Ok(sp) = crate::ccmds::price_from(&p, committee, market) {
+                    seen.push(sp.t0);
+                }
+            }
+        }
+    }
+    seen.into_iter().max()
+}
+
+/// The earliest time from `t0` at which the members' prices of `leg`'s market the loop holds reach a quorum (decision
+/// 181): those of `--signed-prices DIR` on `--epoch-table`, else the posts this round read (`posts_pass`); with the epoch
+/// table and its quorum windows, the widest first. `Err`: why none.
+#[allow(clippy::type_complexity)]
+fn quorum_from(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -> Result<(i64, OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::Attestation>), String> {
+    let mut times: Vec<i64> = match w.a.get("signed-prices") {
+        Some(dir) => std::fs::read_dir(dir).map_err(|x| format!("--signed-prices {dir}: {x}"))?.flatten().filter_map(|f| crate::ccmds::price_from(&f.path().display().to_string(), &leg.committee, &leg.market).ok()).map(|sp| sp.t0).filter(|t| *t >= t0).collect(),
+        None => POSTED.with(|p| p.borrow().iter().filter(|x| x.committee == leg.committee && x.market == leg.market && x.t0 >= t0).map(|x| x.t0).collect()),
+    };
+    times.sort_unstable();
+    times.dedup();
+    let mut why = format!("no member's {} of the market {} at a time from DAA {t0} {}", if w.a.has("signed-prices") { "signed price" } else { "post" }, &to_hex(&leg.market)[..16], if w.a.has("signed-prices") { "is in --signed-prices" } else { "that reaches the quorum was read this round (with --node, the members' posts are read from t0)" });
+    for t in times {
+        match windows_at(w, leg, t, node) {
+            Ok((table, windows)) => return Ok((t, table, windows)),
+            Err(x) => why = x,
+        }
+    }
+    Err(why)
 }
 
 /// Item 4: a disputed price (the point 2i) of a statement on a position of 183 bytes answered with the committee's price
@@ -2823,7 +2973,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 10b: the committee's silence (`bwatch_noprice.rs`): every statement of no price of the folder answered by a
     // price the folder holds or applied from Q, always; the participant's own stated where its exit waits (job no-price).
-    if let Err(x) = unpanicked(|| noprice::duties(w, node, &mut pool, &all, now, &mut alarms)) {
+    if let Err(x) = unpanicked(|| noprice::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms)) {
         alarms.push(format!("the duties of the committee's silence stopped on {x}: they are done again a round later"));
     }
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).

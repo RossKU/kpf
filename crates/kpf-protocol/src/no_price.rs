@@ -729,22 +729,99 @@ impl NoPriceObj {
 /// The three state scripts of a statement of no price.
 pub const STATE_SCRIPTS: [&str; 3] = ["KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind"];
 
+/// The arguments an input's signature script shows to the entry of one of `names` it spends a copy of, by their names:
+/// the script, and each argument's bytes. None where it spends a copy of none of them, or another entry's.
+fn entry_args(i: &kaspa_consensus_core::tx::TransactionInput, names: &[&'static str]) -> Option<(&'static str, Vec<(String, Vec<u8>)>)> {
+    let mut p = crate::thin_read::pushes(&i.signature_script)?;
+    let (redeem, tag) = (p.pop()?, p.pop()?);
+    let name = names.iter().copied().find(|n| crate::silence_artifacts::script(n) == Some(&redeem[..]))?;
+    let abi = crate::silence_artifacts::base(name)?;
+    let (_, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
+    if e.params.len() != p.len() {
+        return None;
+    }
+    Some((name, e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
+}
+
+fn arg_of(args: &[(String, Vec<u8>)], k: &str) -> Option<Vec<u8>> {
+    args.iter().find(|(n, _)| n == k).map(|(_, b)| b.clone())
+}
+
 /// The statement of no price a transaction states, read from the signature script of the copy of a state script it
 /// spends (decision 134's reading, as a member reads a dispute): the script, its `t0` and what it says.
 pub fn stated_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(&'static str, i64, Vec<u8>)> {
     for i in &tx.inputs {
-        let Some(mut p) = crate::thin_read::pushes(&i.signature_script) else { continue };
-        let (Some(redeem), Some(tag)) = (p.pop(), p.pop()) else { continue };
-        let Some(name) = STATE_SCRIPTS.into_iter().find(|n| crate::silence_artifacts::script(n) == Some(&redeem[..])) else { continue };
-        let abi = crate::silence_artifacts::base(name)?;
-        let (_, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
-        if e.params.len() != p.len() {
-            continue;
-        }
-        let arg = |k: &str| e.params.iter().position(|q| q.name == k).and_then(|j| p.get(j).cloned());
-        let (t0, said) = (crate::thin_read::num(&arg("t0")?)?, arg("said")?);
+        let Some((name, args)) = entry_args(i, &STATE_SCRIPTS) else { continue };
+        let (Some(t0), Some(said)) = (arg_of(&args, "t0").and_then(|b| crate::thin_read::num(&b)), arg_of(&args, "said")) else { continue };
         if said.len() == SAID_LEN {
             return Some((name, t0, said));
+        }
+    }
+    None
+}
+
+/// The position a transaction's statement of no price is stated on, as its state script is shown it (decision 187):
+/// what `Silent` holds, read back from the copy's arguments (the moving part, the family, the base, the terms and the
+/// legs by the mask, the token leg the last of 144 bytes), with its `t0` and what it says. None where it states none, or
+/// its legs do not read by the mask.
+pub fn shown_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(Silent, i64, Vec<u8>)> {
+    for i in &tx.inputs {
+        let Some((name, args)) = entry_args(i, &STATE_SCRIPTS) else { continue };
+        let num = |k: &str| arg_of(&args, k).and_then(|b| crate::thin_read::num(&b));
+        let (Some(moving), Some(terms), Some(t0), Some(said)) = (arg_of(&args, "moving"), arg_of(&args, "terms"), num("t0"), arg_of(&args, "said")) else { continue };
+        let (fam, base) = match name {
+            "KpfBiStateNoPrice" => (num("fam")?, num("base")?),
+            "KpfBiStateNoPriceBehind" => (num("fam")?, 0),
+            _ => (FAM_OPTIONS, num("base")?),
+        };
+        let legs = match arg_of(&args, "leg") {
+            Some(l) => vec![l],
+            None => {
+                let (all, mask) = (arg_of(&args, "legs")?, num("mask")?);
+                let n = (at8(&moving, 157) % MARK).max(0) as usize;
+                let mut v = vec![];
+                let mut at = 0;
+                for k in 0..n {
+                    let len = if fam == FAM_TOKEN && k + 1 == n { 144 } else if mask >> k & 1 == 1 { if fam == FAM_OPTIONS { 138 } else { 129 } } else { 111 };
+                    v.push(all.get(at..at + len)?.to_vec());
+                    at += len;
+                }
+                if at != all.len() {
+                    continue;
+                }
+                v
+            }
+        };
+        if said.len() == SAID_LEN {
+            return Some((Silent { fam, base, terms, legs, moving }, t0, said));
+        }
+    }
+    None
+}
+
+/// The token position `s` shows, where it is one (decision 187: the registry, which keeps no token position's file,
+/// rebuilds a statement of no price of one from its state transaction alone).
+pub fn token_of(s: &Silent) -> Option<crate::token::TokenPosition> {
+    if s.fam != FAM_TOKEN {
+        return None;
+    }
+    let (tl, others) = s.legs.split_last()?;
+    let legs: Vec<crate::cross::XLeg> = others.iter().map(|l| (l.len() == 111).then(|| crate::thin::leg_read(l)).flatten()).collect::<Option<_>>()?;
+    let t = crate::token::TokenPosition::from_parts(&s.terms, legs, crate::token::TokenLeg::read(tl)?, &s.moving).ok()?;
+    (Silent::of_token(&t) == *s).then_some(t)
+}
+
+/// The answer of a statement of no price a transaction sends (`KpfBiAnswerNoPrice.answer`), read from the signature
+/// script of the copy it spends: the statement's `t0`, what it says (its leg's committee and market among it) and the
+/// day of the day note it is answered by (0 where a citation answers it). Wherever one stands, the committee of that
+/// leg signed a price of that market at or after `t0` (decision 185: the count docs/DESIGN-SILENCE.md 5.3 says).
+pub fn answered_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(i64, Vec<u8>, i64)> {
+    for i in &tx.inputs {
+        let Some((_, args)) = entry_args(i, &["KpfBiAnswerNoPrice"]) else { continue };
+        let num = |k: &str| arg_of(&args, k).and_then(|b| crate::thin_read::num(&b));
+        let (Some(t0), Some(said), Some(day)) = (num("t0"), arg_of(&args, "said"), num("dday")) else { continue };
+        if said.len() == SAID_LEN {
+            return Some((t0, said, day));
         }
     }
     None

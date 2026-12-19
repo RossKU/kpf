@@ -170,6 +170,16 @@ fn the_loop_answers_applies_and_states() {
     assert!(!out.contains("the holder's statement of no price sent"), "{out}");
     let out = w.looped(&w.a, &dir, w.day + 36_200, &["--jobs", "keep,no-price", "--key", &a]);
     assert!(out.contains(&format!("no day note of D {}", w.day)) && out.contains("the holder's statement of no price sent"), "{out}");
+    // Its statement in a folder (decision 182): D's day note is what answers it, looked for on chain and written from the
+    // members' day posts by the loop of a side, with job days or without; offline, said.
+    let stated = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).find(|p| p.ends_with("-statement-of-no-price.json")).expect("the holder's statement");
+    let mut v = read(&stated);
+    v["daa"] = json!(w.day + 36_110);
+    std::fs::write(&stated, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let asks = folder(&w.h, "asks", &[&stated]);
+    let out = w.looped(&w.b, &asks, w.day + 36_300, &["--jobs", "keep"]);
+    assert!(out.contains(&format!("at its day DAA {}, which a statement of no price asks: the loop looks for it on chain with --node, and writes it where the members' day posts reach the quorum (decision 182)", w.day)), "{out}");
+    assert!(out.contains("D's day note answers it") && out.contains("decision 182"), "{out}");
     let dir = folder(&w.h, "noted", &[&w.pos]);
     day_note(&w.pos, w.day, 11 * KAS, &format!("{dir}/dn-day-note.json"));
     let out = w.looped(&w.a, &dir, w.day + 36_200, &["--jobs", "keep,no-price", "--key", &a]);

@@ -250,6 +250,10 @@ fn stated(w: &W, s: &Silent, held: i64, side: i64, k: usize, t0: i64, what: &str
     let sg = w.ok(&format!("{what}: stated"), &b);
     // (A member reads the statement's time and words from its own transaction, as it reads a dispute: decision 158.)
     assert_eq!(np::stated_in(&sg.tx), Some((s.script(), t0, said.clone())), "{what}: read from its transaction");
+    // (Decision 187: the position it is shown read back from its transaction, a token position's whole.)
+    assert_eq!(np::shown_in(&sg.tx), Some((s.clone(), t0, said.clone())), "{what}: the position shown, read from its transaction");
+    assert_eq!(np::token_of(s).map(|t| Silent::of_token(&t)), (s.fam == np::FAM_TOKEN).then(|| s.clone()), "{what}: a token position rebuilt from what it shows");
+    assert_eq!(np::answered_in(&sg.tx), None, "{what}: a statement answers nothing");
     assert_eq!((sg.tx.outputs[0].value as i64), held + st.bond, "{what}: the statement holds the position's coins and the bond");
     (nth(&sg, 0, st, t0 as u64 + 10), st, said)
 }
@@ -623,6 +627,8 @@ fn answer_by_citation() {
         let (b, h) = np::no_price_answer(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Cite(&w.script("KpfPriceCite"), &c), xk(&w.c), w.payer(&f)).expect("the answer");
         assert_eq!(h, how, "a citation of {t}");
         let sg = w.ok(&format!("answered by a citation of {t}"), &b);
+        // (Decision 185: a reader counts the committee's answers from the answer's own arguments.)
+        assert_eq!(np::answered_in(&sg.tx), Some((T0, said.clone(), 0)), "the answer read from its transaction: a citation");
         assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&w.lib, &st.position) && o.value as i64 == held), "the position again, its stater's time written");
         let (to_c, to_other) = if how == Ending::False { (st.bond / 2, st.bond - st.bond / 2) } else { (np::ENDER_PAY, st.bond - np::ENDER_PAY) };
         assert_eq!(paid_to(&sg, &xk(&w.c)), to_c);
@@ -699,6 +705,8 @@ fn answer_by_day_note() {
     assert_eq!(h, Ending::Ended);
     let sg = w.ok("no day note of D answered by D's note", &b);
     assert_eq!(paid_to(&sg, &xk(&w.a)), st.bond - np::ENDER_PAY);
+    assert_eq!(np::answered_in(&sg.tx), Some((t1, said.clone(), d)), "the answer read from its transaction: D's day note (decision 185)");
+    assert_eq!(np::stated_in(&sg.tx), None, "an answer states nothing");
     let f = w.coin(t1 as u64);
     let b = np::no_price_answer_as(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&dn), xk(&w.c), Ending::False, w.payer(&f)).expect("built");
     w.refused("D's note paid as a false statement", &b);

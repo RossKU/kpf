@@ -1196,7 +1196,10 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     for w in warnings_43(tpl.t.late_daa, tpl.dispute_period, &[1, 2, 3, 4, 5, 6], None) {
         println!("{w}");
     }
-    println!("{}", crate::nprice_cmds::order_words(tpl.t.quiet_daa));
+    // (Decision 185: the committee's answers of statements of no price read at the node, in the library --lib or the
+    // anchor's file names.)
+    let lib_named = if a.has("lib") { lib_of(a).ok() } else { a.get("anchor").and_then(|p| read_json(p).ok()).and_then(|v| v.get("library").and_then(Value::as_str).and_then(|h| hex32(h).ok())) };
+    println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, tpl.t.quiet_daa, lib_named.as_ref(), &committee, &market));
     let side_way = match a.need("direction")? {
         "long" => LONG,
         "short" => SHORT,
@@ -1411,7 +1414,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
         println!("a holding fee of {} sompi a unit a day ({} KAS a day): the {} pays the {}; counted from DAA {} (the later order's landing{})", f.fee.abs(), fmt_kas(f.day(&m.position.legs[0]) as i128), if f.fee > 0 { "long (A)" } else { "short (B)" }, if f.fee > 0 { "short (B)" } else { "long (A)" }, f.from, now.map(|t| format!(", {} DAA before this match", t - f.from)).unwrap_or_default());
     }
     println!("{}", if m.position.marked() { "the position is MARKED (both orders were): it may be merged across markets" } else { "the position is of this market alone (an order was not marked)" });
-    println!("{}", crate::nprice_cmds::order_words(m.position.t.quiet_daa));
+    println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, m.position.t.quiet_daa, Some(&ll.lib), &tpl.terms.committee, &tpl.terms.market));
     println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); its births {} (each of its side's order: docs/DESIGN-LAYOUT-W3.md, \"As built, build BIRTH\")", fmt_kas(n as i128 * 100_000_000 / tpl.terms.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), kpf_protocol::bilateral::births_hex(&m.position.birth));
     sent(a, "order match", &sg, net, &mut node, &ll.lib, &made)
 }
@@ -1691,7 +1694,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     println!("{}", crate::entrance::one_book_told(bound));
     told(cell).iter().for_each(|s| println!("{s}"));
     crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, true).iter().for_each(|s| println!("{s}"));
-    println!("{}", crate::nprice_cmds::order_words(tpl.t.quiet_daa));
+    println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, tpl.t.quiet_daa, Some(&lib), &committee, &market));
     if let Some(w) = crate::entrance::epoch_told(tpl.t.late_daa, tpl.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
         println!("{w}");
     }
@@ -4533,6 +4536,12 @@ pub fn show_cmd(a: &Args) -> R<()> {
     let at_now = if a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
     let with_fee = matches!(&l.obj, BilateralObj::Position(x) | BilateralObj::Statement { on: x, .. } | BilateralObj::Pointed { on: x, .. } if x.has_fee());
     println!("{}: state hash {} (a bilateral object: both sides isolated, no reserve, {})", l.obj.kind(), to_hex(&l.obj.hash()), if with_fee { "a holding fee" } else { "no fee" });
+    // (Decision 185: the committee's answers of statements of no price read at the node, of the first leg's committee.)
+    let first = match &l.obj {
+        BilateralObj::Position(x) | BilateralObj::Statement { on: x, .. } | BilateralObj::Pointed { on: x, .. } => x.legs.first().copied(),
+        _ => None,
+    };
+    let answered = first.and_then(|g| crate::nprice_cmds::answers_read(a, &mut node, net, Some(&l.lib), &g.committee, &g.market));
     let position = |x: &Bilateral| {
         println!("  A {} margin {} KAS; the counter margin A keeps (asked by B) {} KAS", p2pk_address(&x.a_key, net), fmt_kas(x.a_margin as i128), fmt_kas(x.counter_margin_of(SIDE_A) as i128));
         println!("  B {} margin {} KAS; the counter margin B keeps (asked by A) {} KAS", p2pk_address(&x.b_key, net), fmt_kas(x.b_margin as i128), fmt_kas(x.counter_margin_of(SIDE_B) as i128));
@@ -4542,7 +4551,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         for line in fee_lines(x, at_now) {
             println!("{line}");
         }
-        println!("  {}", crate::nprice_cmds::order_words(x.t.quiet_daa));
+        println!("  {}", crate::nprice_cmds::order_words(x.t.quiet_daa, answered.as_ref()));
         if x.flagged() {
             println!("  the count carries the flag of a holding fee: {}", crate::entrance::FEE_NO_NET);
         }

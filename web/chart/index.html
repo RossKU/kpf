@@ -33,10 +33,12 @@
 <details id="detail" hidden><summary>The index this market is held to</summary><pre id="feedtext"></pre><div id="feednote">The feed's definition: the market's id hashes this text (<code>kpf c-check --market FILE --feed FILE</code> says whether it does). A stated price is right within the market's tolerance of it; a trade on the board states none.</div></details>
 <table id="trades" aria-label="The newest trades"></table>
 <table id="options" aria-label="The market's options" hidden></table>
+<table id="silence" aria-label="The committee's silence of the market" hidden></table>
 <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" integrity="sha384-6pZys+XyCH0tACkmBDDBmI3cqbXjHWKKPtaZLx45PUShrKwmpQljmRsBkU58Ln1F" crossorigin="anonymous"></script>
 <script>
 // A static page: it draws the files `kpf candles` writes beside it (candles-1m.json, -5m, -1h, -1d; trades.json; and
-// options.json, the market's matches of series' orders, closes at the day and day notes, where a registry keeps them).
+// options.json, the market's matches of series' orders, closes at the day and day notes, where a registry keeps them;
+// silence.json, the committee's silence: statements of no price, their answers, voids and fallback closes).
 // `?dir=PATH` reads them from another folder; `?title=XAG/KAS` names the market.
 const q = new URLSearchParams(location.search);
 // (A folder of this site alone: a path with a scheme or a host would draw another site's files.)
@@ -106,6 +108,17 @@ async function draw() {
       for (const x of o.slice(0, 20)) oline([new Date(x.t).toLocaleString(), x.kind, x.type ? x.type + ' ' + x.strike : '', x.day, x.price, x.units], 'td');
       ot.hidden = o.length === 0;
     } catch (e) { ot.hidden = true; }
+    // (The committee's silence, where silence.json is beside the candles and holds any: built of text, as the trades. A
+    // fallback close pays the position as its last strike left it.)
+    const st = document.getElementById('silence');
+    try {
+      const s = await get('silence.json');
+      st.replaceChildren();
+      const sline = (cells, tag) => { const tr = st.insertRow(); for (const c of cells) { const e = document.createElement(tag); e.textContent = c == null ? '' : c; tr.appendChild(e); } };
+      sline(['time', 'the silence', 'since (DAA)', 'side', 'bond (KAS)', 'what'], 'th');
+      for (const x of s.slice(0, 20)) sline([new Date(x.t).toLocaleString(), x.kind, x.t0, x.side, x.bond, x.what], 'td');
+      st.hidden = s.length === 0;
+    } catch (e) { st.hidden = true; }
     // The table below can bring a scroll bar, which makes the page narrower: the chart is sized again.
     chart.resize(box.clientWidth, box.clientHeight);
   } catch (e) { note.textContent = 'no data: ' + e.message; }

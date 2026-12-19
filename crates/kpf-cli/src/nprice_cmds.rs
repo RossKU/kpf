@@ -43,14 +43,64 @@ unanswered for Q, a day at the least, anyone applies the fallback close, the pos
    funder's by default, and the rest to the other side; later, or D's note, 0.1 KAS to it and the rest back to the
    stater. `statement apply --statement FILE` from Q after its landing writes the fallback close and its notes' files;
    `statement void --statement FILE` of one landed past its max delay gives the position back, most of the bond to
-   its stater. No point of it is disputed. The loop's job no-price and its answers: `executor run --no-price-after`.)
+   its stater. No point of it is disputed. The loop's job no-price and its answers: `executor run --no-price-after`:
+   it answers every statement of no price of its folder, writing the price note from the members' prices of a time
+   from t0 where none stands, and D's day note from their day posts; with the job, it states the participant's own
+   for an option's close at the day, or for a close or liquidation whose price was disputed and lapsed, after
+   --no-price-after with no price of the market seen, never while its side is below its line. An order, a match and
+   `show` of a position say how many statements of no price the market's committee has answered on chain, read at
+   the node with --node; an order or a match with --dir reads them in a registry's folder the Indexer keeps.)
 ";
 
 /// The help's words a buyer or a seller reads at an order, a match and a position (docs/DESIGN-SILENCE.md 5.3, review
-/// S3, S5): what a third of the committee's weight can do by stopping, and the market's Q.
-pub fn order_words(q: i64) -> String {
+/// S3, S5): what a third of the committee's weight can do by stopping, the market's Q, and what the tool read of the
+/// committee's answers to statements of no price on chain (`answers_read`, decision 185).
+pub fn order_words(q: i64, ans: Option<&Answered>) -> String {
     let q = q.max(np::QUIET_LEAST);
-    format!("THE COMMITTEE'S SILENCE: if a third of this committee's weight stops signing this market, either side may state that no price came since a time. Unanswered for Q ({} DAA, {} here), the position is paid as its last strike left it: futures at their entries, an option settled at its last strike or its premium back to its holder, whichever pays the holder more. Whoever lost since the last strike gains by it, so mark often. This committee has not yet answered one on chain as far as this tool reads (it reads no chain here): until it does, a false one may stand after Q (docs/DESIGN-SILENCE.md 5.3)", q, if q == np::QUIET_LEAST { "a day".to_string() } else { format!("{:.1} days", q as f64 / 864_000.0) })
+    let read = match ans {
+        Some(x) if x.committee > 0 => format!("This committee has answered {} statement(s) of no price on chain, {} of this market ({}): its members post for one", x.committee, x.market, x.from),
+        Some(x) => format!("This committee has not yet answered one on chain ({}): until it does, a false one may stand after Q", x.from),
+        None => "This committee has not yet answered one on chain as far as this tool reads (it read no chain here: give --node URL, or --dir of a registry's folder the Indexer keeps): until it does, a false one may stand after Q".to_string(),
+    };
+    format!("THE COMMITTEE'S SILENCE: if a third of this committee's weight stops signing this market, either side may state that no price came since a time. Unanswered for Q ({} DAA, {} here), the position is paid as its last strike left it: futures at their entries, an option settled at its last strike or its premium back to its holder, whichever pays the holder more. Whoever lost since the last strike gains by it, so mark often. {read} (docs/DESIGN-SILENCE.md 5.3)", q, if q == np::QUIET_LEAST { "a day".to_string() } else { format!("{:.1} days", q as f64 / 864_000.0) })
+}
+
+/// What the tool read of a committee's answers to statements of no price on chain (decision 185): how many name a leg of
+/// the committee, how many of them of the market, and where they were read.
+#[derive(Clone, Debug)]
+pub struct Answered {
+    pub committee: usize,
+    pub market: usize,
+    pub from: String,
+}
+
+/// The Indexer's file of the committee's silence in a registry's folder (decision 186): a line a statement of no price,
+/// its answer, its void and its fallback close, kept under the act of the transaction that added it.
+pub const SILENCE_LINES: &str = "silence.jsonl";
+
+/// The answers of statements of no price naming a leg of `committee` (and of them `market`) that the tool reads here
+/// (decision 185): at the node (`--node`), those of the library `lib` (`posts::no_price_answers_of`: every copy of
+/// `KpfBiAnswerNoPrice` under its id walked back, each answer read from its own arguments); else those of the Indexer's
+/// lines of a registry's folder `--dir` (`DIR/silence.jsonl`). None where it reads neither.
+pub(crate) fn answers_read(a: &Args, node: &mut N, net: Network, lib: Option<&[u8; 32]>, committee: &[u8; 32], market: &[u8; 32]) -> Option<Answered> {
+    if let (Some(n), Some(lib)) = (node.as_mut(), lib) {
+        return Some(match crate::posts::no_price_answers_of(n, net, &[*lib], 0) {
+            Ok(v) => {
+                let of = |m: bool| v.iter().filter(|(_, _, _, _, said, _)| np::said_read(said).is_some_and(|(_, _, _, mk, c, _)| c == *committee && (!m || mk == *market))).count();
+                Answered { committee: of(false), market: of(true), from: format!("read at the node: {} answer(s) of the library {} walked back", v.len(), &to_hex(lib)[..16]) }
+            }
+            Err(x) => Answered { committee: 0, market: 0, from: format!("the node's reading of the library's answers failed: {x}") },
+        });
+    }
+    let dir = a.get("dir")?;
+    let text = std::fs::read_to_string(std::path::Path::new(dir).join(SILENCE_LINES)).ok()?;
+    let lines: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["kind"] == "no price answered" && v["committee"] == to_hex(committee).as_str()).collect();
+    Some(Answered { committee: lines.len(), market: lines.iter().filter(|v| v["market"] == to_hex(market).as_str()).count(), from: format!("read in the Indexer's lines of {dir}") })
+}
+
+/// `order_words` with what `answers_read` reads.
+pub(crate) fn order_words_read(a: &Args, node: &mut N, net: Network, q: i64, lib: Option<&[u8; 32]>, committee: &[u8; 32], market: &[u8; 32]) -> String {
+    order_words(q, answers_read(a, node, net, lib, committee, market).as_ref())
 }
 
 /// A position of any family of the live forms, as its file keeps it.
@@ -353,17 +403,13 @@ fn note_made(fp: &FamPos, s: &Silent, to: [u8; 32], at: usize, r: i64, ak: i64, 
     let z = [0u8; 32];
     let note = |n: EitherNote, legs: Vec<kpf_protocol::cross::XLeg>, fees: Vec<Option<kpf_protocol::bilateral::HoldingFee>>| (n.hash() == to).then(|| Made2::Obj(at, BilateralObj::Either(EitherObj::Note { n, legs, fees }), None));
     let behind = |e: &Either, root: [u8; 32]| -> Option<Made2> {
-        let o = 3 - r;
-        let (payee, key) = if e.nb() == 2 { (e.sid_of(o), s.key_of(o)) } else { (z, s.key_of(o)) };
-        let fees = if e.x.has_fee() { e.x.fees.clone() } else { vec![] };
-        note(EitherNote { sid: e.sid_of(r), root, side: r, payee, key, asked: ak }, e.x.legs.clone(), fees)
+        let b = behind_note(e, s, root, r, ak);
+        (b.hash() == to).then(|| Made2::Obj(at, b, None))
     };
     match fp {
         FamPos::Tok(t) => {
-            let ts = t.tl.side;
-            let vn = VaultNoteLive { leg: t.tl, to: s.key_of(3 - ts), u: 0, owner: s.key_of(ts) };
-            if vn.hash() == to {
-                let o = TokenObj::Note(vn);
+            let o = vault_note(t, s);
+            if o.hash() == to {
                 let fields = serde_json::json!({ "kind": o.kind(), "token": to_hex(&o.encode()), "library": to_hex(lib), "state": format!("{o:?}") });
                 return Some(Made2::File(at, "vault-note".into(), fields, pinned::kit().object(lib, &to)));
             }
@@ -382,6 +428,22 @@ fn note_made(fp: &FamPos, s: &Silent, to: [u8; 32], at: usize, r: i64, ak: i64, 
         }
         FamPos::Bi(_) => None,
     }
+}
+
+/// The note of side `r`, behind its reserve, that the fallback close of a position of 249 bytes of futures legs `e`
+/// writes (asking `ak` of that reserve; `root` the legs' root, of a token position the chain of the legs before the
+/// token's), as `reserve apply-note` reads it.
+fn behind_note(e: &Either, s: &Silent, root: [u8; 32], r: i64, ak: i64) -> BilateralObj {
+    let o = 3 - r;
+    let payee = if e.nb() == 2 { e.sid_of(o) } else { [0u8; 32] };
+    let fees = if e.x.has_fee() { e.x.fees.clone() } else { vec![] };
+    BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: e.sid_of(r), root, side: r, payee, key: s.key_of(o), asked: ak }, legs: e.x.legs.clone(), fees })
+}
+
+/// The vault note the fallback close of the token position `t` writes: every unit back to the token side's key (u 0).
+fn vault_note(t: &TokenPosition, s: &Silent) -> TokenObj {
+    let ts = t.tl.side;
+    TokenObj::Note(VaultNoteLive { leg: t.tl, to: s.key_of(3 - ts), u: 0, owner: s.key_of(ts) })
 }
 
 /// `statement void` of a statement of no price that landed past its max delay.
@@ -411,10 +473,12 @@ fn void_cmd(a: &Args) -> R<()> {
 /// committee's silence, as the registry's folder and the Indexer rebuild it (docs/DESIGN-SILENCE.md 7.3): of a position of
 /// any family, the statement of no price its state transaction says (its `said` and `t0` read from the copy's
 /// arguments, its statement the model's of the position); of a statement of no price, the position again (an answer), the
-/// position its void writes again and the note of a side behind its fallback close writes. Each its file's object: a
-/// bilateral object or an option object; a token position's and the vault note are not rebuilt here.
-pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Value, value: u64, landed: Option<u64>) -> (Vec<BilateralObj>, Vec<OptionObj>) {
-    let (mut b, mut o): (Vec<BilateralObj>, Vec<OptionObj>) = (vec![], vec![]);
+/// position its void writes again and the notes its fallback close writes (the note of a side behind, O3a's note of no
+/// legs, a token position's vault note: decision 187). Each its file's object: a bilateral object, an option object or a
+/// token object.
+#[allow(clippy::type_complexity)]
+pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Value, value: u64, landed: Option<u64>) -> (Vec<BilateralObj>, Vec<OptionObj>, Vec<TokenObj>) {
+    let (mut b, mut o, mut tk): (Vec<BilateralObj>, Vec<OptionObj>, Vec<TokenObj>) = (vec![], vec![], vec![]);
     if let Ok(Some(fp)) = FamPos::of_file(v) {
         if let Some((_, t0, said)) = np::stated_in(tx) {
             let s = fp.silent();
@@ -424,10 +488,10 @@ pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Va
                 b.push(BilateralObj::NoPrice(NoPriceObj { on: s.bound(side, t0), st, said, field, family }));
             }
         }
-        return (b, o);
+        return (b, o, tk);
     }
-    let Some(Ok(BilateralObj::NoPrice(no))) = v.get("bilateral").and_then(Value::as_str).map(|h| from_hex(h).map_err(e).and_then(|x| BilateralObj::decode(&x).map_err(e))) else { return (b, o) };
-    let Ok(fp) = FamPos::of_bytes(no.field, &no.family) else { return (b, o) };
+    let Some(Ok(BilateralObj::NoPrice(no))) = v.get("bilateral").and_then(Value::as_str).map(|h| from_hex(h).map_err(e).and_then(|x| BilateralObj::decode(&x).map_err(e))) else { return (b, o, tk) };
+    let Ok(fp) = FamPos::of_bytes(no.field, &no.family) else { return (b, o, tk) };
     let mut fams = vec![fp.clone()];
     if let Some(d) = landed {
         if !no.st.in_time(d) {
@@ -435,23 +499,174 @@ pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Va
         }
     }
     let z = [0u8; 32];
-    // (The note of a side behind of a position of 249 bytes of futures legs, or of no legs of O3a.)
-    if let (Some((_, r, ak)), FamPos::Ei(x)) = (no.on.fallback(no.st.t0, no.st.held), &fp) {
-        let other = 3 - r;
-        let payee = if x.nb() == 2 { x.sid_of(other) } else { z };
-        let fees = if x.x.has_fee() { x.x.fees.clone() } else { vec![] };
-        b.push(BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: x.sid_of(r), root: no.on.root(), side: r, payee, key: no.on.key_of(other), asked: ak }, legs: x.x.legs.clone(), fees }));
-    }
-    if let FamPos::Opt(op) = &fp {
-        b.push(BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: op.sid_a, root: z, side: 0, payee: z, key: z, asked: 0 }, legs: vec![], fees: vec![] }));
+    let fallback = no.on.fallback(no.st.t0, no.st.held);
+    match &fp {
+        // (The note of a side behind of a position of 249 bytes of futures legs.)
+        FamPos::Ei(x) => {
+            if let Some((_, r, ak)) = fallback.filter(|(_, r, _)| *r > 0) {
+                b.push(behind_note(x, &no.on, no.on.root(), r, ak));
+            }
+        }
+        // (O3a's note of no legs.)
+        FamPos::Opt(op) => b.push(BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: op.sid_a, root: z, side: 0, payee: z, key: z, asked: 0 }, legs: vec![], fees: vec![] })),
+        // (A token position's vault note, every unit back to its side's key; on the 249 form the note of the side behind
+        // too, its root the chain of the legs before the token's: decision 187.)
+        FamPos::Tok(t) => {
+            tk.push(vault_note(t, &no.on));
+            if let Some((_, r, ak)) = fallback.filter(|(_, r, _)| *r > 0 && no.on.behind_form()) {
+                b.push(behind_note(&Either { x: t.x.clone(), sid_a: t.sids[0], sid_b: t.sids[1] }, &no.on, no.on.roots().1, r, ak));
+            }
+        }
+        FamPos::Bi(_) => {}
     }
     for f in fams {
         match f {
             FamPos::Bi(x) => b.push(BilateralObj::Position(x)),
             FamPos::Ei(x) => b.push(BilateralObj::Either(EitherObj::Position(x))),
             FamPos::Opt(x) => o.push(OptionObj::Position(x)),
-            FamPos::Tok(_) => {}
+            FamPos::Tok(x) => tk.push(TokenObj::Position(x)),
         }
     }
-    (b, o)
+    (b, o, tk)
+}
+
+/// A statement of no price of a token position that `tx` states, rebuilt from its state transaction alone (decision
+/// 187): a registry's folder keeps no token position's file, so the position is read from what the copy is shown
+/// (`no_price::shown_in`, `token_of`), and what it held from the statement's output less its bond.
+pub(crate) fn stated_token(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<BilateralObj> {
+    let Some((s, t0, said)) = np::shown_in(tx) else { return vec![] };
+    let (Some(t), Some((side, k, ..)), Some(v0)) = (np::token_of(&s), np::said_read(&said), tx.outputs.first().map(|o| o.value as i64)) else { return vec![] };
+    let Some(held) = s.bond(side, t0, v0).map(|b| v0 - b) else { return vec![] };
+    let Ok((st, again)) = s.statement(side, k as usize, t0, held) else { return vec![] };
+    if again != said {
+        return vec![];
+    }
+    let (field, family) = FamPos::Tok(t).bound(side, t0).file_bytes();
+    vec![BilateralObj::NoPrice(NoPriceObj { on: s.bound(side, t0), st, said, field, family })]
+}
+
+/// The Indexer's line of a statement of no price `no` that the transaction `t` made (decision 186): its market and
+/// committee, its time, the day it asks, its side, its bond, Q and the DAA its fallback close applies from.
+pub(crate) fn stated_line(t: &crate::node::ChainTx, no: &NoPriceObj) -> Value {
+    let (side, _, asked, market, committee, _) = np::said_read(&no.said).unwrap_or((0, 0, 0, [0; 32], [0; 32], [0; 32]));
+    serde_json::json!({ "daa": t.daa, "txid": t.tx.id().to_string(), "kind": "no price stated", "market": to_hex(&market), "committee": to_hex(&committee), "t0": no.st.t0, "day": if asked > 0 { Value::from(asked) } else { Value::Null }, "side": if side == 1 { "A" } else { "B" }, "bond": no.st.bond.to_string(), "q": no.st.dispute_period, "appliesFrom": no.applies_from(t.daa), "what": if asked > 0 { format!("no day note of D {asked}") } else { format!("no price since DAA {}", no.st.t0) } })
+}
+
+/// The Indexer's line of what the transaction `t` did of the statement of no price `no` it spent (the file `l`): answered
+/// by a price (false: a price of its time, half the bond to whoever answered and half to the other side; ended: a later
+/// price or D's day note, the bond back less 0.1 KAS), its fallback close applied at the last strike, or voided late.
+/// None where it spent it otherwise.
+pub(crate) fn ended_line(t: &crate::node::ChainTx, l: &crate::bilateral_cmds::Loaded, no: &NoPriceObj) -> Option<Value> {
+    let (name, _) = crate::bwatch::spender_of(&t.tx, &l.f.op)?;
+    let (_, _, asked, market, committee, other) = np::said_read(&no.said)?;
+    let paid = |key: &[u8; 32], v: i64| t.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(key) && o.value as i64 == v);
+    let (kind, what) = match name {
+        "KpfBiAnswerNoPrice" if asked == 0 && paid(&other, no.st.bond - no.st.bond / 2) => ("no price answered", "false: answered by a price of its time; half its bond to whoever answered, half to the other side".to_string()),
+        "KpfBiAnswerNoPrice" => ("no price answered", format!("ended: answered by {}; its bond back to its stater less 0.1 KAS", if asked > 0 { "D's day note" } else { "a later price" })),
+        "KpfStmtApply" => ("fallback close", "fallback close at the last strike: futures at their entries, an option unwound less what its holder's marks took".to_string()),
+        "KpfStmtVoid" => ("no price voided", "voided: landed past its max delay, most of its bond back".to_string()),
+        _ => return None,
+    };
+    Some(serde_json::json!({ "daa": t.daa, "txid": t.tx.id().to_string(), "kind": kind, "market": to_hex(&market), "committee": to_hex(&committee), "t0": no.st.t0, "day": if asked > 0 { Value::from(asked) } else { Value::Null }, "bond": no.st.bond.to_string(), "what": what }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE;
+    use kaspa_consensus_core::tx::Transaction;
+    use kpf_protocol::bilateral::{bilateral_match, match_stamp, BilateralOrder, BilateralTerms};
+    use kpf_protocol::cmarket::CMarket;
+    use kpf_protocol::cross::XTerms;
+    use kpf_protocol::either::BEHIND_LEAST;
+    use kpf_protocol::token::TokenLeg;
+
+    const KAS: i64 = 100_000_000;
+    const SC: i64 = 100_000_000;
+    const P10: i64 = 1_000_000_000;
+    const T0: i64 = 6_500;
+
+    /// A long 10 units at 10 against B, 6 KAS of margin each, as the model's match writes it.
+    fn position() -> (Bilateral, [u8; 32]) {
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = BilateralTerms { t: XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 }, market: market.id(), committee: market.committee_id, scale: SC, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let lo = BilateralOrder { tpl: t.hash(), owner: kpf_protocol::fixtures::pubkey(1), direction: 1, left: 10 * SC, price: P10, margin: 6 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let sh = BilateralOrder { owner: kpf_protocol::fixtures::pubkey(2), direction: 2, ..lo };
+        (bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), 10 * SC, P10).expect("the model's match").position.stamped(match_stamp(6_000, 6_000)), market.committee_id)
+    }
+
+    /// The file of side `side`'s statement of no price naming leg `k` of the token position `t` (holding `held`) at T0, and
+    /// the statement.
+    fn stated(t: &TokenPosition, held: i64, side: i64, k: usize) -> (Value, NoPriceObj) {
+        let fp = FamPos::Tok(t.clone());
+        let s = fp.silent();
+        let (st, said) = s.statement(side, k, T0, held).expect("a statement of no price");
+        let (field, family) = bound_family(&fp, side, T0);
+        let no = NoPriceObj { on: s.bound(side, T0), st, said, field, family };
+        (serde_json::json!({ "bilateral": to_hex(&BilateralObj::NoPrice(no.clone()).encode()) }), no)
+    }
+
+    /// Decision 187: what the registry's folder rebuilds of a statement of no price of a token position: the position its
+    /// answer writes again (the one the statement binds), the vault note its fallback close writes, and on the 249 form the
+    /// note of the side behind; each the very state the statement's outputs bind.
+    #[test]
+    fn a_token_positions_silence_is_rebuilt() {
+        let tx = Transaction::new(kpf_protocol::tx::TX_VERSION, vec![], vec![], 0, SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let (x, committee) = position();
+        let leg = TokenLeg { market: [0x71; 32], committee, scale: SC, cap: 2 * KAS, amount: 5 * SC, side: 1, h: 2_000, vault: [0x72; 32] };
+        // Both margins in the position (183 bytes).
+        let t = TokenPosition::of(x.clone(), leg).expect("a token position");
+        let held = t.x.pot() + np::VAULT_VALUE;
+        let (v, no) = stated(&t, held, 2, 1);
+        let (b, o, tk) = sync_candidates(&tx, &v, (held + no.st.bond) as u64, Some(T0 as u64 + 10));
+        assert!(o.is_empty() && b.is_empty(), "nothing of another family");
+        assert!(tk.iter().any(|c| matches!(c, TokenObj::Position(_)) && c.hash() == no.st.position), "the position the answer writes again");
+        let list = no.st.outs.list();
+        let vault = (0..list.len()).find(|i| no.st.outs.is_note(*i)).map(|i| list[i].to).expect("the fallback close's vault note");
+        assert!(tk.iter().any(|c| matches!(c, TokenObj::Note(_)) && c.hash() == vault), "the vault note the fallback close writes");
+        // Landed late: the position its void writes again too.
+        let (_, _, late) = sync_candidates(&tx, &v, (held + no.st.bond) as u64, Some(T0 as u64 + 500));
+        assert_eq!(late.iter().filter(|c| matches!(c, TokenObj::Position(_))).count(), 2, "the position again and the one its void writes");
+        // B behind its reserve (249 bytes), the token leg named.
+        let e = Either { x: Bilateral { b_margin: 0, ..x }, sid_a: [0; 32], sid_b: [0x5b; 32] };
+        let t = TokenPosition::of_behind(e, leg).expect("a token position of 249 bytes");
+        let held = t.x.a_margin + BEHIND_LEAST + np::VAULT_VALUE;
+        let (v, no) = stated(&t, held, 2, 2);
+        let (b, _, tk) = sync_candidates(&tx, &v, (held + no.st.bond) as u64, Some(T0 as u64 + 10));
+        let list = no.st.outs.list();
+        assert!(!list[0].key && !no.st.outs.is_note(0), "the note of the side behind first");
+        assert!(b.iter().any(|c| c.hash() == list[0].to), "the note of B's reserve the fallback close writes");
+        let vault = (0..list.len()).find(|i| no.st.outs.is_note(*i)).map(|i| list[i].to).expect("the vault note");
+        assert!(tk.iter().any(|c| c.hash() == vault), "the vault note");
+        assert!(tk.iter().any(|c| matches!(c, TokenObj::Position(_)) && c.hash() == no.st.position), "the position again");
+    }
+
+    /// Decision 187: a statement of no price of a token position, which a registry's folder keeps no file of, rebuilt
+    /// from its state transaction alone, as the statement's own file keeps it.
+    #[test]
+    fn a_token_positions_statement_is_rebuilt_from_its_transaction() {
+        use kaspa_consensus_core::tx::TransactionOutpoint;
+        use kpf_protocol::tx::{KeyUtxo, MIN_FEE_RATE};
+        let keys = kpf_protocol::fixtures::keyset(&[1, 2, 9]);
+        let f = kpf_protocol::fixtures::pubkey(9);
+        let op = |n: u32| TransactionOutpoint::new(kaspa_consensus_core::tx::TransactionId::from_bytes([n as u8; 32]), n);
+        let funds = vec![KeyUtxo { outpoint: op(1), amount: 3_000 * KAS as u64, daa: 6_000, key: f }];
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: f, rate: MIN_FEE_RATE }).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let (x, committee) = position();
+        let leg = TokenLeg { market: [0x71; 32], committee, scale: SC, cap: 2 * KAS, amount: 5 * SC, side: 1, h: 2_000, vault: [0x72; 32] };
+        let t = TokenPosition::of(x, leg).expect("a token position");
+        let s = Silent::of_token(&t);
+        let held = t.x.pot() + np::VAULT_VALUE;
+        let script = scripts.iter().find(|c| c.s == s.script()).expect("the state script's copy");
+        let pos = OLive { s: s.clone(), value: held as u64, id: Some(Hash::from_bytes(lib)), op: op(2), daa: 6_000 };
+        let coins = vec![KeyUtxo { outpoint: op(3), amount: 1_000 * KAS as u64, daa: 6_000, key: f }];
+        let (b, _, _) = np::no_price_state(&lib, &pos, script, 2, 1, T0, Payer { funds: &coins, change_to: f, rate: MIN_FEE_RATE }).expect("B's statement");
+        let sg = b.sign(&keys).expect("signed");
+        let (v, no) = stated(&t, held, 2, 1);
+        let BilateralObj::NoPrice(again) = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement of no price") };
+        assert_eq!(again, no);
+        assert_eq!(stated_token(&sg.tx), vec![BilateralObj::NoPrice(no)], "the statement its file keeps, from its transaction alone");
+    }
 }

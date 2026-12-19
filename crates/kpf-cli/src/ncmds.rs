@@ -149,6 +149,16 @@ pub(crate) fn favour_of(a: &Args) -> R<Option<bool>> {
 }
 
 /// The citation of the note of the file `path`, and the chain block's commitment it leads to.
+/// The DAA score of the chain block that accepted the note of the file `path`, read at the node as its citation reads
+/// that block (docs/DESIGN-SILENCE.md, decision 184: a note of a statement's time that landed late).
+pub(crate) fn note_landed(path: &str, n: &mut Node<WsTransport>) -> R<u64> {
+    let f = note_file(path)?;
+    let step = n.chain_ids(&f.from)?;
+    let (block, _) = step.iter().find(|(_, ids)| ids.iter().any(|i| *i == f.txid)).cloned().ok_or(format!("no chain block after {} has accepted {} yet", f.from, f.txid))?;
+    let (b, _) = n.block(&block, false)?;
+    num(b.get("header").and_then(|h| h.get("daaScore"))).ok_or_else(|| "a header without its DAA score".to_string())
+}
+
 pub(crate) fn cited_of(path: &str, n: &mut Node<WsTransport>) -> R<(Cited, Hash)> {
     let f = note_file(path)?;
     let (tx, w, commit) = witness_of(n, &f.txid, &f.from)?;

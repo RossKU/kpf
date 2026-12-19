@@ -535,7 +535,7 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
     if let Some(rpath) = a.get("reserve") {
         return place_behind_cmd(a, net, &mut node, rpath, &s, o, &lib, &anchor, &keys, &fu);
     }
-    println!("{}", crate::nprice_cmds::order_words(s.terms.t.quiet_daa));
+    println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, s.terms.t.quiet_daa, Some(&lib), &s.terms.committee, &s.terms.market));
     if side_way == LONG {
         let p = s.premium(left, o.price) as i64;
         if margin < p {
@@ -783,7 +783,7 @@ fn match_cmd(a: &Args) -> R<()> {
     let (long, short) = (OLive { daa: ll.f.known_daa()?, ..live(&ll, l) }, OLive { daa: sl.f.known_daa()?, ..live(&sl, r) });
     let (b, m) = ob::option_match_tx(&ll.lib, &s, &long, &short, &script, n, x, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
     let p = &m.position;
-    println!("{}", crate::nprice_cmds::order_words(s.terms.t.quiet_daa));
+    println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, s.terms.t.quiet_daa, Some(&ll.lib), &s.terms.committee, &s.terms.market));
     println!("matched: {} units of the {} at a premium of {} KAS a unit: {} KAS moves to the writer's margin; A (the holder) {} KAS, B (the writer) {} KAS; the base of every bond {} KAS ({} KAS a statement)", n as f64 / s.terms.scale as f64, if s.is_call() { "call" } else { "put" }, fmt_kas(x as i128), fmt_kas(m.premium as i128), fmt_kas(p.x.a_margin as i128), fmt_kas(p.x.b_margin as i128), fmt_kas(p.base as i128), fmt_kas(p.bond_of(1) as i128));
     let sg = b.sign(&keys).map_err(e)?;
     let mut made = vec![OMade::Obj(0, OptionObj::Position(p.clone()))];
@@ -1196,7 +1196,8 @@ fn show_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let l = oload(a.need("object")?, &mut node, net)?;
     if let OptionObj::Position(p) = &l.obj {
-        println!("{}", crate::nprice_cmds::order_words(p.x.t.quiet_daa));
+        let ans = p.legs.first().and_then(|g| crate::nprice_cmds::answers_read(a, &mut node, net, Some(&l.lib), &g.committee, &g.market));
+        println!("{}", crate::nprice_cmds::order_words(p.x.t.quiet_daa, ans.as_ref()));
     }
     let p = match &l.obj {
         OptionObj::Position(p) => p.clone(),

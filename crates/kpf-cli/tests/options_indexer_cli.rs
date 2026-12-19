@@ -361,6 +361,110 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     drop(h);
 }
 
+/// The committee's silence in the Indexer (docs/DESIGN-SILENCE.md, decisions 185 and 186): B's statement of no price
+/// on an option position at 31,000, rebuilt from its state transaction, a line `no price stated`; answered by the day
+/// note of the option's day, later than t0 + 1,800 (the silence ended), the position again, a line `no price answered`;
+/// B's second at the day, "no day note of D", applied from Q, a line `fallback close`. `market candles` writes the
+/// market's four lines, the newest first, for the page; an order placed with the registry's folder (`--dir`) counts the
+/// committee's one answer from them. Nothing unrebuilt.
+#[test]
+fn the_indexer_keeps_the_committees_silence() {
+    let mut h = H::new("silence-indexer");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let lib = h.lib(&funder, 4, &["--no-copies"]);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let day = kpf_cli::series_cmds::series_from(&sf).unwrap().day as u64;
+    let last = (day - 2_500).to_string();
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let place_a = tx_in(&d);
+    let long = h.obj(&d, "series order", 30_100);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
+    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let place_b = tx_in(&d);
+    let short = h.obj(&d, "series order", 30_200);
+    let (d, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchOption")]);
+    let matched = tx_in(&d);
+    let pos = h.obj(&d, "option position", 30_600);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
+    let dir = h.p("registry");
+    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
+    run_args(sync.clone(), ch.node(30_060)).unwrap();
+    ch.block(30_100, vec![place_a]);
+    ch.block(30_200, vec![place_b]);
+    ch.block(30_600, vec![matched]);
+    run_args(sync.clone(), ch.node(30_650)).unwrap();
+    assert_eq!(files(&dir, "option-position").len(), 1);
+    // B's statement of no price at 31,000: read from its state transaction.
+    let state = s(&h, "KpfBiStateNoPrice");
+    let (d, _) = h.build(&funder, &["position", "no-price", "--position", &pos, "--side", "b", "--t0", "31000", "--force", "--key", &b, "--script", &state]);
+    let stated = tx_in(&d);
+    let np = h.obj(&d, "statement of no price", 31_010);
+    ch.block(31_010, vec![stated]);
+    run_args(sync.clone(), ch.node(31_020)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let made = files(&dir, "statement-of-no-price");
+    assert_eq!(made.len(), 1, "the statement rebuilt: {made:?}");
+    assert_eq!(read(&made[0])["redeem"], read(&np)["redeem"]);
+    let quiet = lines(&format!("{dir}/silence.jsonl"));
+    assert_eq!(quiet.len(), 1, "{quiet:?}");
+    assert_eq!((quiet[0]["kind"].as_str(), quiet[0]["t0"].as_i64(), quiet[0]["side"].as_str(), quiet[0]["appliesFrom"].as_i64(), quiet[0]["day"].clone()), (Some("no price stated"), Some(31_000), Some("B"), Some(31_010 + 864_000), Value::Null));
+    // Answered by the option's day note, later than t0 + 1,800: the silence ended, the position again.
+    let (note, _) = day_note(&pos, 11 * KAS as i64, &h.p("day-note-11.json"), day + 5);
+    let (d, out) = h.build(&funder, &["statement", "answer", "--statement", &np, "--day-note", &note, "--script", &s(&h, "KpfBiAnswerNoPrice")]);
+    assert!(out.contains("the silence ended"), "{out}");
+    let answered = tx_in(&d);
+    let again = h.obj(&d, "option position", day + 20);
+    ch.block(day + 20, vec![answered]);
+    run_args(sync.clone(), ch.node(day + 30)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let made = files(&dir, "option-position");
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!(read(&made[0])["redeem"], read(&again)["redeem"], "the position the answer wrote again");
+    let quiet = lines(&format!("{dir}/silence.jsonl"));
+    assert_eq!(quiet.len(), 2, "{quiet:?}");
+    assert_eq!(quiet[1]["kind"].as_str(), Some("no price answered"));
+    assert!(quiet[1]["what"].as_str().unwrap().starts_with("ended: answered by a later price"), "{quiet:?}");
+    // B's second at the day, "no day note of D", applied from Q: the fallback close.
+    let t0 = (day + 100).to_string();
+    let (d, out) = h.build(&funder, &["position", "no-price", "--position", &again, "--side", "b", "--t0", &t0, "--force", "--key", &b, "--script", &state]);
+    assert!(out.contains(&format!("no day note of D {day}")), "{out}");
+    let stated2 = tx_in(&d);
+    let np2 = h.obj(&d, "statement of no price", day + 110);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &np2, "--script", &s(&h, "KpfStmtApply")]);
+    let applied = tx_in(&d);
+    ch.block(day + 110, vec![stated2]);
+    ch.block(day + 110 + 864_000, vec![applied]);
+    run_args(sync.clone(), ch.node(day + 120 + 864_000)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    assert!(files(&dir, "option-position").is_empty() && files(&dir, "statement-of-no-price").is_empty(), "the position ended at its last strike");
+    let quiet = lines(&format!("{dir}/silence.jsonl"));
+    let kinds: Vec<&str> = quiet.iter().map(|x| x["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["no price stated", "no price answered", "no price stated", "fallback close"]);
+    assert_eq!((quiet[2]["day"].as_u64(), quiet[3]["what"].as_str().map(|w| w.starts_with("fallback close at the last strike"))), (Some(day), Some(true)));
+    // The page's table: the market's four lines, the newest first.
+    let charts = h.p("charts");
+    let said = h.ok(&["market", "candles", "--dir", &dir, "--market", &market, "--now-daa", &(day + 200 + 864_000).to_string(), "--now-ms", "1700000000000", "--out", &charts]);
+    assert!(said.contains("silence.json: 4 line(s)"), "{said}");
+    let shown = read(&format!("{charts}/silence.json"));
+    let kinds: Vec<&str> = shown.as_array().unwrap().iter().map(|x| x["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["fallback close", "no price stated", "no price answered", "no price stated"], "the newest first");
+    assert_eq!((shown[3]["t0"].as_i64(), shown[3]["side"].as_str(), shown[3]["bond"].as_str()), (Some(31_000), Some("B"), Some("3")));
+    // Decision 185: an order placed with the registry's folder reads the committee's one answer from its lines.
+    let place = s(&h, "KpfOrderPlace");
+    let (_, out) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--dir", &dir, "--script", &place]);
+    assert!(out.contains("This committee has answered 1 statement(s) of no price on chain, 1 of this market (read in the Indexer's lines of"), "{out}");
+    drop(h);
+}
+
 /// Step O3c (docs/DESIGN-OPTIONS.md, "As built, O3c", decision 115): the Indexer reads O3a and O3b. A's reserve, A's
 /// order naming it (12 calls at 0.5, the holder behind) and B's in the position (10), matched by
 /// `KpfOrderMatchBehindOption.match`: the position of 249 bytes, what rests of A's order (2 units, a series' order naming

@@ -393,6 +393,9 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     // (Options, decisions 49 to 51: what may be made of them, the series this transaction shows (an order's payload, a
     // match's arguments), and the matches of a series' book.)
     let mut ocands: Vec<OptionObj> = vec![];
+    // (The token objects of a statement of no price of a token position: the position again, the vault note: decision
+    // 187.)
+    let mut tcands: Vec<kpf_protocol::token::TokenObj> = vec![];
     let mut shown: Vec<Series> = Series::from_payload(&tx.payload).into_iter().collect();
     let mut omatches: Vec<(Series, i64, i64)> = vec![];
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
@@ -493,6 +496,9 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             }
         }
     }
+    // (Decision 187: a statement of no price of a token position, of which the folder keeps no file, rebuilt from its state
+    // transaction alone.)
+    cands.extend(crate::nprice_cmds::stated_token(tx));
     // (What the folder's objects it spent and the arguments of their copies show: those among its items, and those
     // already put in `spent/` by a loop that keeps the same folder, each seen by the others as the loop saw them.)
     let others: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
@@ -502,9 +508,10 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     for (p, l) in &read {
         // (The committee's silence, docs/DESIGN-SILENCE.md 7.3: a statement of no price of the position, its answer, its
         // void and its fallback close's note.)
-        if let Ok((nb, no)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
+        if let Ok((nb, no, nt)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
             cands.extend(nb);
             ocands.extend(no);
+            tcands.extend(nt);
         }
         match crate::bwatch::unpanicked(|| candidates(tx, l, &others, walked)) {
             Ok(Ok((_, v))) => cands.extend(v),
@@ -512,6 +519,8 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             Err(x) => why.push(format!("{}: reading what it made panicked ({x})", p.display())),
         }
     }
+    // (Decision 186: the Indexer's line of each statement of no price it spent, its answer, fallback close or void.)
+    let ended: Vec<Value> = read.iter().filter_map(|(_, l)| if let BilateralObj::NoPrice(no) = &l.obj { crate::nprice_cmds::ended_line(t, l, no) } else { None }).collect();
     // (The option objects it spent: what each may have made, read as the loop reads it (`bwatch::option_candidates`); the
     // day note an answer of an ended price read (decision 53); an apply that may end a position (decision 52).)
     let oread: Vec<(PathBuf, &crate::option_cmds::OLoaded)> = ospent.iter().map(|k| (f.opts[*k].0.clone(), &f.opts[*k].1)).chain(oaside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
@@ -521,9 +530,10 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let mut beside: Vec<(usize, OMade)> = vec![];
     // (As the bilateral objects', review IR25-2 joined to O1: each under `unpanicked`.)
     for (p, l) in &oread {
-        if let Ok((nb, no)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
+        if let Ok((nb, no, nt)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
             cands.extend(nb);
             ocands.extend(no);
+            tcands.extend(nt);
         }
         if let Ok(b) = crate::bwatch::unpanicked(|| crate::bwatch::option_beside(tx, l)) {
             beside.extend(b);
@@ -552,6 +562,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     let mut made: Vec<(usize, BilateralObj)> = vec![];
     let mut omade: Vec<(usize, OptionObj)> = vec![];
+    let mut tmade: Vec<crate::token_cmds::Made> = vec![];
     let mut unread: Vec<usize> = vec![];
     for i in &under {
         let spk = &tx.outputs[*i].script_public_key;
@@ -559,6 +570,8 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             made.push((*i, c.clone()));
         } else if let Some(c) = ocands.iter().find(|c| *spk == hash_spk(&f.lib, &c.hash())) {
             omade.push((*i, c.clone()));
+        } else if let Some(c) = tcands.iter().find(|c| *spk == hash_spk(&f.lib, &c.hash())) {
+            tmade.push(crate::token_cmds::Made::Obj(*i, c.clone()));
         } else if !beside.iter().any(|(k, _)| k == i) {
             unread.push(*i);
         }
@@ -603,6 +616,10 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let mut paths = write_bilateral(tx, &m2, &f.lib, f.net, &f.dir)?;
     if !o2.is_empty() {
         paths.extend(crate::option_cmds::write_made(tx, &o2, &f.lib, f.net, &f.dir)?);
+    }
+    // (A token position's file again and the vault note, as the token commands write them: decision 187.)
+    if !tmade.is_empty() {
+        paths.extend(crate::token_cmds::write_made(tx, &tmade, &f.lib, f.net, &f.dir)?);
     }
     // (The landing is the chain's: the DAA score of the block that accepted it.)
     for p in &paths {
@@ -670,8 +687,18 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             writeln!(file, "{line}").map_err(e)?;
         }
     }
+    // (The committee's silence, decision 186: a line of each statement of no price it made, and of each it spent, its
+    // answer, its fallback close or its void, in `DIR/silence.jsonl`, which `market candles` and the page read.)
+    let mut said: Vec<Value> = made.iter().filter_map(|(_, o)| if let BilateralObj::NoPrice(no) = o { Some(crate::nprice_cmds::stated_line(t, no)) } else { None }).collect();
+    said.extend(ended);
+    for v in &said {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(f.dir.join(follow::SILENCE)).map_err(e)?;
+        writeln!(file, "{v}").map_err(e)?;
+    }
     let mut kinds: Vec<&str> = made.iter().map(|(i, o)| if o2.iter().any(|m| matches!(m, OMade::Order(j, ..) | OMade::Either(j, _, Some(_)) if j == i)) { "series order" } else { kind_said(o) }).collect();
     kinds.extend(omade.iter().map(|(_, o)| o.kind()));
+    kinds.extend(tmade.iter().filter_map(|m| if let crate::token_cmds::Made::Obj(_, o) = m { Some(o.kind()) } else { None }));
     kinds.extend(std::iter::repeat_n("day note", noted));
     let mut line = format!("  {} {}: made [{}]", &tx.id().to_string()[..8], names.join(" + "), kinds.join(", "));
     if !unread.is_empty() {

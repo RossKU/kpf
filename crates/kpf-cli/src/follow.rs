@@ -72,8 +72,11 @@ pub const TRADES: &str = "trades.jsonl";
 /// Where a bilateral registry's reader writes the matches of series' orders and the closes of option positions at their
 /// day (docs/DESIGN-OPTIONS.md, decision 51).
 pub const OPTIONS: &str = "options.jsonl";
+/// The committee's silence of a registry's folder: a line a statement of no price, its answer, its void and its fallback
+/// close (docs/DESIGN-SILENCE.md, decision 186).
+pub const SILENCE: &str = crate::nprice_cmds::SILENCE_LINES;
 /// The files of lines a reader adds to, each line kept under the act of the transaction that added it.
-const LINE_FILES: [&str; 2] = [TRADES, OPTIONS];
+const LINE_FILES: [&str; 3] = [TRADES, OPTIONS, SILENCE];
 /// Where the files of what was undone go.
 pub const UNDONE: &str = "undone";
 /// The form of a reader's store.
@@ -381,7 +384,7 @@ pub struct Shot {
     top: HashMap<String, (Option<std::time::SystemTime>, u64)>,
     spent: HashMap<String, (Option<std::time::SystemTime>, u64)>,
     /// How many lines each of `LINE_FILES` held.
-    lines: [usize; 2],
+    lines: [usize; 3],
     mark: u64,
 }
 

@@ -384,14 +384,14 @@ fn day_note_at(w: &Watch, node: &mut N, path: &str, note: OLive<DayNote>) -> R<O
 }
 
 /// The option legs of the watched option objects of the folder whose day is at or before `now` and of whose committee,
-/// market and day the folder holds no day note, each once.
+/// market and day the folder holds no day note, each once; and those whose day note a statement of no price of the
+/// folder asks ("no day note of D": docs/DESIGN-SILENCE.md, decision 182).
 fn notes_wanted(w: &Watch, now: i64) -> Vec<Leg> {
     let mut want: Vec<Leg> = vec![];
-    for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
-        for l in position_of(&en.l.obj).legs.iter().filter(|l| l.is_option() && l.day <= now) {
-            if !want.iter().any(|x| (x.committee, x.market, x.day) == (l.committee, l.market, l.day)) && day_notes(w, l).is_empty() {
-                want.push(*l);
-            }
+    let asked = super::noprice::days_asked(w).into_iter().map(|(l, _)| l);
+    for l in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)).flat_map(|en| position_of(&en.l.obj).legs.clone()).filter(|l| l.is_option() && l.day <= now).chain(asked) {
+        if !want.iter().any(|x| (x.committee, x.market, x.day) == (l.committee, l.market, l.day)) && day_notes(w, &l).is_empty() {
+            want.push(l);
         }
     }
     want
@@ -436,12 +436,17 @@ pub(super) fn notes_found(w: &Watch, node: &mut N, state: &mut State, pool: &mut
         return;
     }
     let days = w.jobs.contains(&"days");
+    // (Decision 182: the day note a statement of no price on a watched key's position asks ("no day note of D") is
+    // written by the loop where the members' day posts reach the quorum, with job days or without: an honest answer then
+    // needs no hand. The loop pays the note's 1 KAS, as job days does.)
+    let silence: Vec<Leg> = super::noprice::days_asked(w).into_iter().filter(|(_, mine)| *mine).map(|(l, _)| l).collect();
+    let asked = |l: &Leg| silence.iter().any(|x| (x.committee, x.market, x.day) == (l.committee, l.market, l.day));
     if days {
         for l in want.iter().filter(|l| now < l.day + NOTE_LATE) {
             retry.push((l.day + NOTE_LATE + 1) as u64);
         }
     }
-    let may: Vec<Leg> = want.iter().filter(|l| days && now >= l.day + NOTE_LATE && !done_lately(state, &note_what(l), now, true)).copied().collect();
+    let may: Vec<Leg> = want.iter().filter(|l| (days || asked(l)) && now >= l.day + NOTE_LATE && !done_lately(state, &note_what(l), now, true)).copied().collect();
     let writes = match node.as_mut() {
         Some(n) => {
             let mut coins = |_: &mut crate::node::Node<crate::node::WsTransport>| -> R<Vec<KeyUtxo>> { coin_for(w, pool, kpf_protocol::committee::DAY_NOTE_VALUE.saturating_add(DISPUTE_FEES)).map(|c| vec![c]) };
@@ -450,6 +455,9 @@ pub(super) fn notes_found(w: &Watch, node: &mut N, state: &mut State, pool: &mut
         None => {
             for (p, _) in notes_unlanded(w, &want) {
                 println!("the day note file {p} says no DAA (written before its transaction landed): the loop reads it with --node, where the node shows it standing under its committee's id");
+            }
+            for l in want.iter().filter(|l| asked(l)) {
+                println!("the day note of the market {} at its day DAA {}, which a statement of no price asks: the loop looks for it on chain with --node, and writes it where the members' day posts reach the quorum (decision 182)", &to_hex(&l.market)[..16], l.day);
             }
             vec![]
         }

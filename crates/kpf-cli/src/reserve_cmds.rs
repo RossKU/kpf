@@ -490,6 +490,24 @@ pub fn candles_cmd(a: &Args) -> R<()> {
     let k = opts.len();
     write_json(&out.join("options.json"), &Value::from(opts.into_iter().take(200).map(|(_, v)| v).collect::<Vec<_>>()))?;
     println!("options.json: {k} line(s) of the market's options (matches of series' orders, closes at the day, day notes)");
+    // (The committee's silence of the market, where the folder is a bilateral registry's (`silence.jsonl`, decision 186
+    // of docs/DESIGN-SILENCE.md): each statement of no price, its answer, its void and its fallback close at the last
+    // strike, the newest two hundred, in `silence.json`: what the page's table of the silence reads.)
+    let mut quiet: Vec<(i128, Value)> = vec![];
+    for line in std::fs::read_to_string(dir.join(crate::follow::SILENCE)).unwrap_or_default().lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let Some(daa) = v["daa"].as_i64() else { continue };
+        if v["market"] != market.as_str() {
+            continue;
+        }
+        let ts = now_ms - (now_daa - daa as i128) * 100;
+        let bond = v["bond"].as_str().and_then(|x| x.parse::<i128>().ok()).map(fmt_kas);
+        quiet.push((ts, serde_json::json!({ "t": ts as i64, "kind": v["kind"], "what": v["what"], "t0": v["t0"], "day": v["day"], "side": v["side"], "bond": bond, "appliesFrom": v["appliesFrom"], "txid": v["txid"], "settled": settled(&v) })));
+    }
+    quiet.sort_by_key(|o| std::cmp::Reverse(o.0));
+    let k = quiet.len();
+    write_json(&out.join("silence.json"), &Value::from(quiet.into_iter().take(200).map(|(_, v)| v).collect::<Vec<_>>()))?;
+    println!("silence.json: {k} line(s) of the committee's silence of the market (statements of no price, their answers, voids and fallback closes)");
     Ok(())
 }
 

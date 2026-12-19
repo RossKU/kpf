@@ -311,15 +311,36 @@ pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[
 /// libraries' ids, each asked by its landing, and back along each copy's spends, as `disputes_of` reads the disputes.
 /// Each: its transaction's id, its `t0` and what it says.
 pub(crate) fn no_prices_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<(String, i64, Vec<u8>)>> {
-    let codes: Vec<&[u8]> = kpf_protocol::no_price::STATE_SCRIPTS.iter().filter_map(|s| tb::code_of(s).ok()).collect();
+    let read = |t: &Transaction| kpf_protocol::no_price::stated_in(t).map(|(_, t0, said)| (t0, said));
+    Ok(copies_walked(n, net, libs, since, &kpf_protocol::no_price::STATE_SCRIPTS, &read)?.into_iter().map(|(id, _, _, (t0, said))| (id, t0, said)).collect())
+}
+
+/// The answers of statements of no price of the libraries `libs` that wait at the node or that the chain accepted at
+/// `since` or later (docs/DESIGN-SILENCE.md 5.3, review S5; decision 185): the copies of `KpfBiAnswerNoPrice` the node
+/// lists under those libraries' ids, and back along each copy's spends, as `no_prices_of` reads the statements. Each: its
+/// transaction's id, its library, its landing (none while it waits), the statement's `t0`, what it says and the day of
+/// the day note that answered it (0: a citation).
+#[allow(clippy::type_complexity)]
+pub(crate) fn no_price_answers_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<(String, [u8; 32], Option<u64>, i64, Vec<u8>, i64)>> {
+    Ok(copies_walked(n, net, libs, since, &["KpfBiAnswerNoPrice"], &kpf_protocol::no_price::answered_in)?.into_iter().map(|(id, lib, daa, (t0, said, day))| (id, lib, daa, t0, said, day)).collect())
+}
+
+/// What `read` finds in the transactions that spent a copy of one of `scripts` under the libraries `libs`: those that wait
+/// at the node, and from each copy the node lists (one of them that landed at `since` or later) back along the copies each
+/// spent, each asked by the landing its input shows; at most `WALK_MAX` twice. Each: the transaction's id, its library
+/// (a waiting one's, the copy's it spent where the node lists it, else nothing), its landing and what `read` found.
+#[allow(clippy::type_complexity)]
+fn copies_walked<T: Transport, X>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, scripts: &[&str], read: &dyn Fn(&Transaction) -> Option<X>) -> R<Vec<(String, [u8; 32], Option<u64>, X)>> {
+    let codes: Vec<&[u8]> = scripts.iter().filter_map(|s| tb::code_of(s).ok()).collect();
     let addrs: Vec<String> = codes.iter().map(|c| p2sh_address(c, net)).collect();
     let listed = n.utxos(&addrs)?;
     let of_lib: HashMap<TransactionOutpoint, [u8; 32]> = listed.iter().filter_map(|u| u.covenant_id.map(|c| (u.op, c.as_bytes()))).filter(|(_, c)| libs.contains(c)).collect();
     let spent_copy = |tx: &Transaction| tx.inputs.iter().position(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| codes.contains(&&l[..])));
-    let mut out: Vec<(String, i64, Vec<u8>)> = vec![];
+    let mut out: Vec<(String, [u8; 32], Option<u64>, X)> = vec![];
     for t in waiting(n, &addrs)? {
-        if let Some((_, t0, said)) = kpf_protocol::no_price::stated_in(&t) {
-            out.push((t.id().to_string(), t0, said));
+        let lib = spent_copy(&t).and_then(|j| of_lib.get(&t.inputs[j].previous_outpoint).copied()).unwrap_or([0; 32]);
+        if let Some(x) = read(&t) {
+            out.push((t.id().to_string(), lib, None, x));
         }
     }
     let mut queue: Vec<(String, u32, [u8; 32], u64)> = listed.iter().filter(|u| u.daa >= since).filter_map(|u| of_lib.get(&u.op).map(|l| (u.op.transaction_id.to_string(), u.op.index, *l, u.daa))).collect();
@@ -335,9 +356,9 @@ pub(crate) fn no_prices_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[
             continue;
         }
         done.insert(id.clone());
-        if let Some((_, t0, said)) = kpf_protocol::no_price::stated_in(&tx) {
-            if !out.iter().any(|(x, _, _)| *x == id) {
-                out.push((id.clone(), t0, said));
+        if let Some(x) = read(&tx) {
+            if !out.iter().any(|(y, ..)| *y == id) {
+                out.push((id.clone(), lib, Some(daa), x));
             }
         }
         if let Some(j) = spent_copy(&tx) {

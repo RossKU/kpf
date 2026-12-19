@@ -378,3 +378,7 @@ path = "tests/no_price_cli.rs"
 [[test]]
 name = "no_price_loop_cli"
 path = "tests/no_price_loop_cli.rs"
+
+[[test]]
+name = "no_price_exits_cli"
+path = "tests/no_price_exits_cli.rs"
