@@ -8,6 +8,9 @@ with b4 (3b), c3 through a2 (3c) and the review's K6 and K7; `docs/DESIGN-WHOLE.
 decision 6 of 3 December 2026; `docs/DESIGN-OPTIONS.md` 2.8 item 8 and question 7. Decisions continue the numbering
 of `docs/DESIGN-OPTIONS.md` from 146 (section 8).
 
+Reviewed on 19 December 2026 by one reviewer, on paper (S1 to S9, the last section): the body carries the amendments
+marked with their finding's id; where the review and the body differ, the review holds.
+
 Words are the glossary's: a **statement of no price** is what a side states; the **fallback close** is its application
 after Q; a statement of no price is **answered** by a price, which ends it. "Claim" stays the word of a called reserve.
 Marks on numbers as in `docs/DESIGN-OPTIONS.md`: **(m)** measured or read, with where; **(e)** estimated; **(c)**
@@ -26,7 +29,9 @@ ten DAA a second. A day is 864,000 DAA.
    citation (`KpfPriceCite`, read as `KpfBiAnswerPrice` reads one, the time at or after t0 in place of equal to it) or
    a day note of a day at or after t0. Where the leg named is an option whose day D is at or before t0, it says "no day
    note of D", and only D's day note answers it. The answer is one new script for both forms, `KpfBiAnswerNoPrice`:
-   the position back with the stater's side cooldown written, half the bond to whoever answers, half to the other side.
+   the position back with the stater's side cooldown written, half the bond to whoever answers, half to the other side,
+   where the price cited is of a time from t0 to t0 + 1,800 DAA (`P_PRICE`); a later price, or D's day note, ends it
+   with the bond back to the stater less 0.1 KAS to whoever answers **[S1]**.
 3. **Q** is the terms' tenth number (`quiet_daa`, `--fallback-daa`, the earlier families' fallback period), held to a
    day at the least by the state scripts. The tool's default for a new market becomes 864,000; a market written with
    the tool's default until now holds 20 (`cmarket.rs` 143), so Q is a day there.
@@ -34,7 +39,9 @@ ten DAA a second. A day is 864,000 DAA.
    state script computes them when it is stated, as the family's close at every leg's entry with no liquidation fee:
    each side its margin as it stands; a side behind a reserve, the note of its side asking nothing, so the leg leaves
    the reserve at its entries and its floor is freed; tokens back to their side by the vault note; **every option leg
-   unwound**, its premium back to its holder; a holding fee paid from its clock to t0 + Q (it needs no price).
+   unwound**, its premium back to its holder less what the holder's marks already took of the option (settled at its
+   last strike where that pays the holder more) **[S3]**; a holding fee paid from its clock to t0 + Q (it needs no
+   price).
    `KpfStmtDisputePoint` refuses kind 6 as built (line 133). The answers and the mark applies open kinds 2 to 4 alone.
 5. **Changed: `KpfStmtVoid` only**, so that a statement of no price landing past its max delay is void as a side's own
    late statement (most of its bond back), not a stranger's.
@@ -42,8 +49,9 @@ ten DAA a second. A day is 864,000 DAA.
    citation, `LIVE-26.md`), the stater loses its bond and waits out its side cooldown (2,601 DAA at the reference terms)
    before it states again. Under a silence of a third of the weight, whoever lost since the last strike gains the move
    since it, at most a day's move after the statement: the limit K6 said, said again in section 6.
-7. **The members post for statements of no price as for disputes** (K7); the loops answer them at once, apply the
-   fallback close after Q, and state one only for an exit their side waits on.
+7. **The members post for statements of no price as for disputes** (K7), always (no flag), t0's signature only within
+   1,800 DAA of it **[S1, S5]**; the loops answer them at once, their own too **[S7]**, apply the fallback close after
+   Q, and state one only for an exit their side waits on.
 8. **The motivating case** (section 1): four option positions of folder `run/w3/o1/c`, whose day note of DAA
    651,636,000 was never written, would be closed by this design a day and an hour after the day, the premium of 0.5 a
    unit back to the holder. **This design cannot close those four**: their library (the library of 86 of live runs 53
@@ -127,6 +135,14 @@ what option a2 was decided against.
   `push(market) + push(committee)` (66). The state script is shown every leg, folded from 32 zero bytes to the root
   (111, 129, 138 or 144 bytes each, by a mask), and holds `said` to leg k. The day asked is the leg's D where leg k is
   an option whose D is at or before t0 ("no day note of D"), and nothing otherwise ("no price since t0").
+- **The mask [S8].** A bit a leg says the family's longer leg: 129 bytes under the flag of a holding fee, 138 under
+  mark 38; the token leg is the last and 144 under mark 35, never in the mask; any other length is refused.
+- **The token leg may be named [S4]**: its bytes 0..66 are its own market's push (`blake2b(push8(18) + ...)`) and the
+  committee's, as any leg's, and its row is priced by a citation of that market (`KpfBiAnswerPriceToken` 251).
+- **Another ended option is refused [S2].** Where an option leg other than leg k has its D at or before t0, its D must
+  be the day asked: an ended leg whose day note stands is dropped first (`KpfBiMergeOption.drop`, anyone's, no other
+  price read), one without it is named ("no day note of D", which answers for every ended leg of that day). Ended legs
+  of two days, neither with its note, take no statement until one note comes.
 - **Q** = the greater of the terms' bytes 82..90 and 864,000. It is written in the change's place of the dispute
   period, so `KpfStmtApply` waits Q; the position's own dispute period still counts the stater's side cooldown.
 - **The bond** is the family's statement bond for the stater, as each family's state script counts it: twice the
@@ -145,7 +161,7 @@ what option a2 was decided against.
 | a futures leg (111 or 129 bytes) | a citation of a time at or after t0; a day note of a day at or after t0 | a citation before t0; another market or committee; a note under another library |
 | an option leg whose D is after t0 | the same | the same |
 | an option leg whose D is at or before t0 ("no day note of D") | **D's day note alone** | a citation of any time; a day note of another day |
-| a token leg | not named: its market is the futures legs' (the token is margin) | |
+| a token leg (144 bytes) **[S4]** | a citation of the token's market (its own, `blake2b(push8(18) + ...)`) at or after t0 | as a futures leg's |
 
 - **The citation** is a copy of `KpfPriceCite` spent by `cite` at place 1 of `who`, held to `CITE_SPK` and the
   library's id, its head's committee and market the leg's, its time at or after t0. The band, the spread and the price
@@ -155,6 +171,11 @@ what option a2 was decided against.
 - **What it pays.** The position again as the statement bound it (the stater's side cooldown written), holding the
   bond less; half the bond (rounded down) to the key the answer names, the rest to the other side's key. Whoever
   answers may be the other side, an Executor, or the stater itself, which then keeps half (section 6.2).
+- **Which answer takes the bond [S1].** The halves above are paid only where the time cited, a citation's t or a day
+  note's day, is from t0 to t0 + 1,800 DAA (`P_PRICE`, the wait a disputed price point is given): the committee spoke
+  at S, and the statement was false. A later time, or D's day note answering "no day note of D", proves only that the
+  silence ended: the position comes back as above, the answer's key is paid 0.1 KAS (`ENDER_PAY`) and the stater the
+  rest of its bond.
 - **When.** At any time until the fallback close lands. Before Q nothing else spends it; from Q the answer and the
   fallback close race and the first to land holds (decision 157).
 
@@ -162,34 +183,43 @@ what option a2 was decided against.
 
 The rule (decisions 153 to 155): **what the family's close would pay at every leg's entry with no liquidation fee**,
 with every option leg unwound (its premium `x n` back to its holder, `n` its units now, no more than the writer has
-where it pays) and every holding fee leg's fee from its clock to t0 + Q, signed as the leg's direction says, no more
-than its payer has where it pays. The end's own rules hold: a due below 0.1 KAS goes to the other side, a note holds its
-leasts, the vault note holds its 1 KAS. Call `G` A's gain so computed (the premiums and the fees; nothing else moves).
+where it pays; less `I`, what the holder's marks took of the option, not below nothing **[S3]**: `I` is the leg's worth
+exercised at its entry e, `max(e - K, 0) n` of a call and `max(K - e, 0) n` of a put, at the leg's scale, rounded
+down, nothing where it was never marked) and every holding fee leg's fee from its clock to t0 + Q, signed as the
+leg's direction says, no more than its payer has where it pays. The end's own rules hold: a due below 0.1 KAS goes to
+the other side, a note holds its leasts, the vault note holds its 1 KAS. Call `G` A's gain so computed (the premiums and the fees; nothing else moves).
 
 | Family (form) | The outputs bound (`outs`) | What a reserve does when its note is applied |
 |---|---|---|
 | Futures, both in the position, 1 to 6 legs, with fee legs or not (183) | A paid its margin and G, B its margin less G | none |
 | Token, both in the position (183, mark 35) | A's due and B's due as above, then the vault note (flag 2) paying every unit to the token side's key | none |
-| Options, both in the position, one leg (O1) or several (O2) (183, mark 38) | as futures, G the premiums: a leg A holds (code 3, 5) adds `x n` to A, a leg A wrote (4, 6) takes it; ended legs too | none |
-| Futures, one side behind, one leg (249) | the note of the side behind (kind 33) asking the side in the position's gain where the side behind owes it, else holding the leasts and what the side in the position owes; the side in the position paid the rest at its key | `KpfResApplyLeftBilateral`: the leg leaves the row at its entry, its floor freed, the ask paid as any note's |
+| Options, both in the position, one leg (O1) or several (O2) (183, mark 38) | as futures, G the premiums: a leg A holds (code 3, 5) adds `max(x n - I, 0)` to A **[S3]**, a leg A wrote (4, 6) takes it; ended legs too, all of the day asked **[S2]** | none |
+| Futures, one side behind, one leg (249) | the note of the side behind (kind 33) asking the side in the position's gain where the side behind owes it, else holding its least (`BEHIND_LEAST`) **[S8]** and what the side in the position owes; the side in the position paid the rest at its key | `KpfResApplyLeftBilateral`: the leg leaves the row at its entry, its floor freed, the ask paid as any note's |
 | Futures, both behind (249) | the note of the side that owes G (B's where G is nothing or more), asking it into the other reserve, holding both leasts | the payers as a close's note: both rows lose the leg at its entry |
 | Futures, several legs behind (249, mark 34), fee legs | the note as `KpfBiAnswerCloseLegsBehind` writes it at those numbers | `KpfResApplyLeftManyBilateral`, `KpfResApplyLeftFeeBilateral` (the fee's thirty days held leave the basis) |
 | Token, one side behind (249, mark 35) | the note of the side behind asking G or nothing, the side in the position's due, the vault note to the token side's key | the reserve's payers, as a close's note of that form |
-| O3a: holder behind, writer in the position | the holder's note of no legs bringing `x n` (no more than the writer's margin) into the holder's reserve; the writer paid the rest at its key | `KpfResApplyLeftBilateral`: coins in, asking nothing |
-| O3b: writer behind, holder in the position | the note of the writer's reserve asking `x n` for the holder's key; the holder paid its margin (its least and every gain it marked) at its key | `KpfResApplyLeftOptionBilateral`: the option leaves its row at e, its floor paid at once, the rest whole where free, else a claim and the reserve called |
+| O3a: holder behind, writer in the position | the holder's note of no legs bringing `x n` (no more than the writer's margin; the leg's entry stays K, so `I` is nothing) into the holder's reserve; the writer paid the rest at its key | `KpfResApplyLeftBilateral`: coins in, asking nothing |
+| O3b: writer behind, holder in the position | the note of the writer's reserve asking `max(x n - I, 0)` **[S3]** for the holder's key; the holder paid its margin (its least and every gain it marked) at its key | `KpfResApplyLeftOptionBilateral`: the option leaves its row at e, its floor paid at once, the rest whole where free, else a claim and the reserve called |
 
 - **At the entries.** A mark or a withdrawal that stood moved each leg's entry to its price and the gain into a margin
   or a reserve; that is the last strike. Nothing between the last strike and the fallback close is priced.
 - **An option unwound.** "A silence pays neither side the payoff" (`DESIGN-OPTIONS.md` 2.8, 8): the holder has its
   premium back and the writer is free; what the holder marked out of the option before the silence (O3b's mark, a
-  withdrawal of no amount on 183 bytes) stays in its margin as the last strike left it. The rule reads `x` and `n` from
-  the leg (`x n` at the leg's scale, rounded down, as the match counted the premium; `n` after any step), so no number
-  comes from outside the position. An option already past its day with no day note is unwound the same way.
+  withdrawal of no amount on 183 bytes) stays in its margin as the last strike left it, and the premium paid back is
+  that much less, not below nothing **[S3]**: the holder's net is then the greater of nothing (unwound) and the
+  option's payoff at its last strike less its premium (settled there), never both the struck payoff and the premium.
+  The rule reads `x`, `n`, K, the code and e from the leg (`x n` at the leg's scale, rounded down, as the match counted
+  the premium; `n` after any step), so no number comes from outside the position. An option already past its day with
+  no day note is unwound the same way.
 - **The reserve.** A reserve of the 249 form takes no statement and is not held by a silence: its owner still deposits
   and withdraws what it does not owe at its market's limit (no price is read). A statement of no price holds the leg's
   row and floor in it until the fallback close's note is applied; the note frees them. Futures ask it nothing; O3b asks
   it the premium, which its option floor (5 % of `(K + x) n`, 2.125 KAS a unit at K 42 and x 0.5) covers wherever `x`
-  is below a nineteenth of K. A called reserve pays it as any note: its floor at once, a claim for the rest.
+  is below a nineteenth of K. A called reserve pays it as any note: its floor at once, a claim for the rest. **[S6]**
+  That floor is a call's: a put's is the rate of `ê n` (ê at K at the most, lower once the holder marked it down), and
+  the rate is the greater of the maintenance and 5 % (`KpfResApplyLeftOptionBilateral` 187-193). With S3 the ask is
+  `max(x n - I, 0)`, which the floor covers wherever x is at most a twentieth of K (a put) or a nineteenth (a call),
+  marked or not; without it a put marked deep would ask the whole premium of a floor of `0.05 ê n`.
 - **The bond** goes back to the stater in the same transaction (`KpfStmtApply` pays it after the entries).
 
 ### 3.4 How it fits the statement machinery
@@ -205,17 +235,22 @@ leasts, the vault note holds its 1 KAS. Call `G` A's gain so computed (the premi
 | `KpfStmtVoid` | voids it where it landed past its max delay | one condition (decision 156) |
 | `KpfBiApplyWithdrawBehind`, `KpfBiApplyWithdrawLegsBehind`, `KpfBiApplyWithdrawOptionBehind`, `KpfResSettleBilateral` | refuse it (kinds 2 and 3, or kind 2 and flag 3) | none |
 
-**b4.** A statement of no price has no point to dispute, so it never lapses. Answered by a price, it is a statement
-found WRONG: the stater loses its bond, half to whoever answered and half to the other side (`DESIGN-WHOLE.md` 2.1,
-row 4). Unanswered for Q, its bond comes back. A void costs it what a side's late statement costs.
+**b4.** A statement of no price has no point to dispute, so it never lapses. Answered by a price of S's time (t0 to
+t0 + 1,800 DAA), it is a statement found WRONG: the stater loses its bond, half to whoever answered and half to the
+other side (`DESIGN-WHOLE.md` 2.1, row 4). Answered by a later price, or by D's day note, it was true when stated and
+the silence ended: its bond comes back less 0.1 KAS to whoever answered **[S1]** (b4's reason, step 2's U2: no bond
+lost by an honest stater for a silent committee). Unanswered for Q, its bond comes back. A void costs it what a side's
+late statement costs.
 
 **No hold of a liquidation under a speaking committee.** Side B, below its line, states one at t0 before A's
 liquidation lands. A's loop asks the members' posts of a time at or after t0, writes the price note and cites it: about
 40 s after the statement (m, `LIVE-26.md`: 4.7 s of signatures, 20 s for the note with its block, 11.5 s for the
 answer). The position comes back with B's side cooldown at t0 + 2,601 (c); A states its liquidation at once, and B can
 state nothing, a statement of no price included, until its cooldown. B has bought about 40 s in every 260 s at the most,
-for its bond each time, half of it paid to A. Today's statements give the same hold for fees
-(`DESIGN-COMMITTEE-LIMITS.md` 1.3: one life in two); this one costs the bond.
+for its bond each time, half of it paid to A; for half its bond where B answers its own first, which ends its own hold
+**[S7]**. Today's statements give the same hold for fees (`DESIGN-COMMITTEE-LIMITS.md` 1.3: one life in two); this one
+costs the bond. A's answer must cite a time from t0 to t0 + 1,800 to take it **[S1]**: the members' post of t0 or of
+the newest grid time, at once, is.
 
 ### 3.5 Where two sources meet
 
@@ -268,6 +303,7 @@ run's record.
 | Duty | Job | What |
 |---|---|---|
 | Answer the other side's statement of no price, and any in the registry it watches | `watch` (always) | at once where a price at or after t0 can be had: ask the members' posts of t0 or the newest grid time, write the price note (roll the committee where no epoch table holds the time), cite it, `KpfBiAnswerNoPrice`; for "no day note of D", show D's note where it stands, else wait and say the time left |
+| Answer its own **[S7]** | `watch` (always) | the same, at once, by the first price that answers it: of S's time it keeps half where the other side has not answered first; of a later time its bond less 0.1 KAS. Where its own was answered by a price of S's time whose note landed more than 1,800 DAA after t0 (signatures withheld: an aimed silence, K2), it states no more by itself on that market for a day, and says so **[S1]** |
 | Apply the fallback close | `apply` (always) | from the statement's landing + Q, either side's loop, the stater's first; write the notes' files |
 | Apply the notes to a reserve | the reserve owner's loop, as decision 112 | as a close's notes |
 | State one of its own side | `no-price` (on by default) | only for an exit its side waits on: a close its participant asked, an option's close at the day, or a statement of its own whose price point lapsed unanswered; and only after `--no-price-after` (36,000 DAA by default) with no price of that market seen (no note, no member's post, no day note of a time in that span). Never to hold off a liquidation of its own side |
@@ -277,8 +313,10 @@ run's record.
 ### 5.2 The members (`member run --answer`)
 
 1. **Post for a statement of no price as for a dispute** (K7): read it by the copies of the two state scripts listed
-   under the library's id (decision 134), take its committee and market from `said`, and post the kept signature of t0,
-   else of the newest grid time it signed (any time at or after t0 answers it).
+   under the library's id (decision 134), take its committee and market from `said`, and post the kept signature of t0
+   where t0 is no more than 1,800 DAA back, else of the newest grid time it signed (any time at or after t0 answers it)
+   **[S1]**: a member back from an outage posts the silence's end, not its beginning, so its post costs no honest
+   stater its bond. This is part of `member run --answer` itself, with no flag to leave it out **[S5]**.
 2. **For "no day note of D"**, post the kept signature of D where it still holds one (decision 138), as each round does.
 3. Nothing more is paid them than now: each answer's copy gains the oracle fee (0.002 KAS) as every operation's.
 
@@ -287,8 +325,11 @@ run's record.
 At `order place`, `buy`, `sell`, a match and `position show`, beside the committee's stake and quorum
 (`DESIGN-WHOLE.md` Part 4): "If a third of this committee's weight stops signing this market, either side may state
 that no price came since a time. Unanswered for Q (a day here), the position is paid as its last strike left it:
-futures at their entries, an option's premium back to its holder. Whoever lost since the last strike gains by it, so
-mark often." `position no-price` prints the fallback close, the bond, Q and what answers it before it is sent.
+futures at their entries, an option settled at its last strike or its premium back to its holder, whichever pays the
+holder more **[S3]**. Whoever lost since the last strike gains by it, so mark often." Where the market's committee has
+posted for no statement of no price on chain yet, it adds: "This committee has not yet answered one; until it does, a
+false one may stand after Q" **[S5]**. `position no-price` prints the fallback close, the bond, Q and what answers it
+before it is sent.
 
 ## 6. Attacks and limits
 
@@ -315,7 +356,12 @@ strike what the price moved since; nobody can charge it for that."
 - **Under a speaking committee**: answered in about 40 s; the stater loses its bond (half to whoever answers, half to
   the other side) and waits its side cooldown (section 3.4). Repeated: about 40 s of hold in every 260 s, a bond each.
 - **The stater answers its own** (with a price it fetched): it keeps half, the other side has half. It still loses
-  half a bond and its cooldown; this is the same race every built answer has (`DESIGN-WHOLE.md` 2.1, row 4).
+  half a bond and its cooldown; this is the race every built answer has (their `ends` pay whoever answers), which
+  `DESIGN-WHOLE.md` 2.1, row 4 resolved the other way (the disputer paid) and which no statement of no price can
+  follow, having no disputer **[S7]**. So a false statement's hold costs half a bond at the least.
+- **A true statement whose silence ends within Q [S1]**: answered by a price of a later time than t0 + 1,800, or by
+  D's day note, its stater has its bond back less 0.1 KAS. Without it an outage of a few hours (17 December's) cost
+  every honest stater its whole bond to the other side.
 - **Another key copies an answer at the node** and names itself: as for every built answer, the first to land is paid.
 - **Nobody watching**: a false statement nobody answers within Q is applied. Q is a day against a dispute period of a
   minute, so one round of any loop or Executor in a day answers it; a watch with a gap of a day is a gap here as
@@ -328,10 +374,10 @@ strike what the price moved since; nobody can charge it for that."
 
 ### 6.3 A late day note, a late citation
 
-Section 3.5. A day note written within Q answers "no day note of D" and costs its stater the bond; the loop waits an
-hour after D before stating it, and members repost a missed day each round (decision 138), so a day note that comes
-after an hour is the rare case, and then the position closes at the day as built. After the fallback close nothing is
-undone.
+Section 3.5. A day note written within Q answers "no day note of D" and costs its stater 0.1 KAS of its bond **[S1]**
+(the paper said the whole bond: with decision 138 a member back within the day table's thirty days reposts D's kept
+signature, so a late day note is what ends most outages, not the rare case); the loop waits an hour after D before
+stating it, and then the position closes at the day as built. After the fallback close nothing is undone.
 
 ### 6.4 Reorganizations
 
@@ -354,8 +400,9 @@ honest stater under a true silence pays fees alone.
 2. **A silence shorter than Q** holds every priced exit as today; the fallback close ends a hold only after Q and the
    loop's wait.
 3. **A lie of two thirds**: not this page's (`DESIGN-COMMITTEE-LIMITS.md` part 2).
-4. **An ended option with its day note beside a leg of a silent market** (an O2 position across markets): the fallback
-   close unwinds the option too, where its day note would have paid its payoff.
+4. ~~An ended option with its day note beside a leg of a silent market (an O2 position across markets): the fallback
+   close unwinds the option too, where its day note would have paid its payoff.~~ Closed by S2: such a statement is
+   refused until the ended leg is dropped at its day note; left, ended legs of two days with no note of either.
 5. **The holder's time value**: an unwound option returns its premium, never what the option was worth at the silence.
 6. **A called reserve's claimants** wait for a side's statement of no price; nobody else may state one.
 7. **Positions in a library written before these scripts**, the four of folder c among them.
@@ -409,7 +456,7 @@ left to the last phase.
 | `reserve apply-note` | as built |
 | `market create --fallback-daa N` | default 864,000 (now 20); a market above thirty days refused unless forced |
 | `position show`, `book`, `order place`, `buy`, `sell` | 5.3's sentence, the market's Q |
-| `member run --answer` | posts for statements of no price (5.2) |
+| `member run --answer` | posts for statements of no price (5.2), always; t0's signature only within 1,800 DAA of it **[S1, S5]** |
 | `executor run` | 5.1's duties; `--jobs no-price`, `--no-price-after DAA` |
 | `registry sync`, the Indexer | read the two state scripts, the answer and `KpfStmtApply` of kind 6: a statement of no price, its end, its fallback close; the Indexer shows "fallback close at the last strike" |
 
@@ -421,7 +468,8 @@ At the engine (`crates/kpf-protocol/tests/auditS1_no_price.rs`):
 |---|---|
 | Each family's statement taken with its outputs to the sompi (183 futures of one and six legs, a fee leg; 183 token; O1, O2; 249 A behind, B behind, both; several legs behind; a fee leg behind; token behind; O3a; O3b), the bond to the sompi, the stater's cooldown written, Q written, Q's floor read where the terms say 20 | `state_*` |
 | Refused: a stranger's key, a ticket, before the stater's cooldown, t0 off the grid, a lock time before t0, a leg not folded to the root, k past the count, `said` not leg k, the day asked not D where D is at or before t0 or not nothing where it is after, an output a sompi off, a bond a sompi less, a period other than Q; the honest forgery taken, so each refusal is of one thing | `state_refused` |
-| The answer: a citation of t0 and of a later time taken; one before t0, of another market, another committee or another library refused; a day note of a later day taken; for "no day note of D" D's day note alone; the halves paid and the position back with the cooldown; a change of another kind refused | `answer_*` |
+| The answer: a citation of t0 and of a later time taken; one before t0, of another market, another committee or another library refused; a day note of a later day taken; for "no day note of D" D's day note alone; the halves paid and the position back with the cooldown; a change of another kind refused. **[S1]** The halves at t0 + 1,800 and the bond back less 0.1 KAS at t0 + 1,900, and by D's note; each payout a sompi short refused | `answer_*` |
+| **[S2, S3, S4]** An O2 position with an ended leg of another day refused, of the day asked taken; a marked call and a marked put (I above and below `x n`) paid `max(x n - I, 0)` on O1, O2 and O3b; the token leg named and answered by its market's citation | `state_*`, `answer_*` |
 | The built scripts on kind 6: `KpfStmtDisputePoint` refuses it; every answer of a point and every mark apply refuses it; `KpfStmtApply` refuses it before Q and takes it from Q; `KpfStmtVoid` voids it late, most of the bond back | `built_scripts` |
 | The fallback close's notes applied by the built payers (each family's), the vault note paid by `KpfBiPayVaultNote`, O3b's premium paid from the floor and, on a called reserve, the rest a claim | `apply_*` |
 | The race at Q: an answer and the fallback close both valid, the first to land holds; an answer before Q always | `race` |
@@ -444,7 +492,7 @@ and the loop's hour.
 | 1 | 183 futures; B's `position no-price --force` by hand under a speaking committee; A's loop | answered by a citation within a minute; the halves; B's cooldown; A's liquidation stated after it; B refused before its cooldown |
 | 2 | 183 futures and 249 futures with B behind, marked; the members stopped; A's `position close` waits | A's loop states it after an hour; a day later applied; each margin as it stood; the note applied, the row out at its entry, the floor freed |
 | 3 | an O1 position, an O3a and an O3b of a day that falls while three of the four members run without `--post-days` | each holder's loop states "no day note of D" an hour after D; a day later the fallback closes: premiums back; O3b's note paid from the floor |
-| 4 | the same, the three members signing D (`--post-days`) but their day posts held back past the statement of no price and sent within Q (how, chosen at the run: a past time is never signed anew, so the signer must run at D) | D's note written; the statements answered by it; the positions closed at the day as built |
+| 4 | the same, the three members signing D (`--post-days`) but their day posts held back past the statement of no price and sent within Q (how, chosen at the run: a past time is never signed anew, so the signer must run at D) | D's note written; the statements answered by it; each stater's bond back less 0.1 KAS **[S1]**; the positions closed at the day as built |
 | 5 | a token position of 249 bytes | its fallback close; the vault note paid |
 
 Folder c: see section 4. The run does not touch it unless the founder chooses its by-hand close first.
@@ -474,22 +522,29 @@ Folder c: see section 4. The run does not touch it unless the founder chooses it
 149. **One leg named, the legs shown.** The first form asked a price of every market (one citation each); here one leg's
      market, folded to the root, so one citation answers it: a position of several markets is unpriceable where any one
      is silent, so naming that one is enough. An ended option (D at or before t0) is named as "no day note of D".
-     **Recommended: as said.**
+     The token leg may be named, its market its own **[S4]**; an ended option leg of another day than the one asked
+     refuses the statement (drop it at its note first) **[S2]**. **Recommended: as said.**
 150. **Q.** The terms' tenth number, the earlier families' fallback period, raised to a day by the state scripts; the
      tool's default for a new market a day; a market of more than thirty days refused by the tool unless forced.
      **Recommended: as said.**
 151. **The bond.** The family's statement bond for the stater; O3b's premium asked counted whole, no reserve shown;
-     back at the fallback close; answered, half to whoever answers and half to the other side's key (the stater may be
-     the one that answers, and keeps half). Weighed: the first form's pot at the bond rate (the family's number is what
-     every statement of the stater posts); all of it to the other side (nobody else would answer). **Recommended: as
-     said.**
+     back at the fallback close; answered by a price of S's time (from t0 to t0 + 1,800 DAA), half to whoever answers
+     and half to the other side's key (the stater may be the one that answers, and keeps half); answered by a later
+     price or by D's day note, back to the stater less 0.1 KAS to whoever answers **[S1]**. Weighed: the first form's
+     pot at the bond rate (the family's number is what every statement of the stater posts); all of it to the other
+     side (nobody else would answer); the whole bond lost to any later price, as C 3a wrote it (an honest stater pays
+     for the committee's outage, which b4 and step 2's U2 refused). **Recommended: as said.**
 152. **What answers it.** A citation of the leg's committee and market at a time at or after t0, its band and spread not
-     read; a day note of a day at or after t0; for "no day note of D", D's day note alone. **Recommended: as said.**
+     read; a day note of a day at or after t0; for "no day note of D", D's day note alone. Any of them ends it; only a
+     time from t0 to t0 + 1,800 takes the bond (151) **[S1]**. **Recommended: as said.**
 153. **The fallback close is `KpfStmtApply`**, the outputs bound when stated: the family's close at every leg's entry,
      no liquidation fee, the end's rules of leasts, small dues and notes. **Recommended: as said.**
-154. **Options unwound**, ended or not: `x n` from the writer to the holder, no more than the writer has where it pays;
-     what a holder marked stays its own. Weighed: the payoff at the last strike with the premium kept by the writer,
-     which ends an unmarked option worthless and was refused (`DESIGN-OPTIONS.md` 2.8, 8). **Recommended: unwound.**
+154. **Options unwound**, ended or not: `max(x n - I, 0)` from the writer to the holder, `I` what the holder's marks
+     took of the option (its worth exercised at its entry), no more than the writer has where it pays; what a holder
+     marked stays its own **[S3]**. So an unmarked option is unwound and a marked one settled at its last strike where
+     that pays the holder more. Weighed: the payoff at the last strike with the premium kept by the writer, which ends
+     an unmarked option worthless and was refused (`DESIGN-OPTIONS.md` 2.8, 8); `x n` whatever was marked, which pays
+     the holder the struck payoff and the premium both. **Recommended: unwound, less I.**
 155. **The holding fee** from its clock to t0 + Q, signed, no more than its payer has. The papers said "as last struck";
      a fee is one number both sides agreed and needs no price, and leaving it out pays its payer the silence and Q (500
      bp a day of the notional at the most). **Recommended: paid to t0 + Q.**
@@ -499,14 +554,18 @@ Folder c: see section 4. The run does not touch it unless the founder chooses it
      stater's. **Recommended: the line changed.**
 157. **Where two sources meet**: before Q only an answer or a void; from Q the first to land; nothing applied is undone;
      a later note changes nothing. **Recommended: as C 3c and D9.**
-158. **The members post for it as for a dispute** (K7): t0's signature, else the newest; D's where kept. **Recommended:
-     yes, built and run before the scripts go into a library.**
-159. **The loops**: answer at once and apply from Q always; state one of its own side only for an exit it waits on,
-     after an hour with no price of the market (`--no-price-after`), never to hold off a liquidation of its own side.
+158. **The members post for it as for a dispute** (K7): t0's signature where t0 is within 1,800 DAA, else the newest
+     **[S1]**; D's where kept; always, no flag; the tool says where a market's committee has answered none yet **[S5]**.
+     **Recommended: yes, built and run before the scripts go into a library.**
+159. **The loops**: answer at once and apply from Q always, their own statements too **[S7]**; state one of its own side
+     only for an exit it waits on, after an hour with no price of the market (`--no-price-after`), never to hold off a
+     liquidation of its own side, and not again by itself on a market for a day after its own there was answered by a
+     withheld note of S's time **[S1]**.
      Weighed: off by default (a participant then waits a day longer, by hand, under every silence); after six hours (the
      exit later by five hours under a true silence, against one bond lost where the committee comes back between one and
      six hours). **Recommended: on, an hour.**
-160. **The tool's words**: 5.3's sentence at every order and position, with the market's Q. **Recommended: yes.**
+160. **The tool's words**: 5.3's sentence at every order and position, with the market's Q (the option's half as S3
+     says it; the committee's line of S5). **Recommended: yes.**
 161. **The library**: a new library of 89 names at 9 KAS a copy; a library written before it gets no statement of no
      price. **Recommended: yes.**
 162. **The four positions of folder c**: not closed by this design. Recommended: **the founder chooses** between A's
@@ -522,7 +581,7 @@ Folder c: see section 4. The run does not touch it unless the founder chooses it
    five cells; it may want splitting by cell (one entry a script is also the size lever `docs/SIZE-V23.md` names).
 2. How soon members post for a statement of no price on a node, and how soon a note of the newest grid time is written.
 3. How often a committee that misses a day comes back within Q, which is what an honest statement of "no day note of D"
-   risks its bond on.
+   risks its bond on. With S1 it risks 0.1 KAS on it, not the bond.
 4. Whether `position close` at the day takes a price given by hand (section 4).
 5. Whether a market's participants mark often enough to keep the last strike near: the move K6 gives away is the move
    since it.
@@ -543,3 +602,72 @@ Folder c: see section 4. The run does not touch it unless the founder chooses it
 6. **The race at Q**: can a side that sees the price turn against it hold the answer back until the fallback close lands
    (the answer is anyone's, so it would have to keep every watcher out for a day)?
 7. **The members' duty**: what does a member that serves many markets read and post, and at what cost a day?
+
+## The review of this paper, and what it changes (19 December 2026; one reviewer, on paper; S1 to S9)
+
+**Where this section and the sections above differ, this section holds.** The ids are this review's (not the sort's
+"S1" of `docs/DESIGN-SORT-LIVE.md`); the body's amendments carry them in brackets. Nothing was compiled or run.
+
+**Verdict.** What the paper says of the built scripts holds where it matters (the table below, read in the sources).
+It is wrong or short of the token leg (S4), of O3b's floor (S6), of the race it cites (S7), of the mask (S8) and of one
+size (S9). Of the rule: one high finding, an honest stater losing its whole bond whenever a silence ends within Q,
+which decision 138 makes the usual end of a missed day (S1); three medium findings that move value beyond the limit K6
+says, or leave a market with no fallback (S2 to S4); and a condition of rollout (S5). No way was found for a false
+statement to settle under a speaking committee whose members post, for a bond, an output or a note to be redirected,
+or for a replay across positions, legs, markets or libraries: the answer and the apply open the change by its hash,
+the citation is held to the library's id and to the leg's committee and market, the day note to the committee's id.
+
+| The paper's claim | Read (m) |
+|---|---|
+| Kind 6 reaches `KpfStmtApply` (any kind, applied once the period the change binds has passed: 101-115) and `KpfStmtVoid` (any kind: 153-159; the position shown only of kinds 2 to 4: 178-180, 203), and `KpfStmtDisputePoint` refuses it (131-133) | yes |
+| No other live script does anything with kind 6 | yes: the answers open a point (tag 11), which only a dispute writes, of kinds 2 to 4, 3 and 4, or 2 and 3; the mark applies take kinds 2 and 3 (`KpfBiApplyWithdrawBehind` 102, `KpfBiApplyWithdrawLegsBehind` 100, `KpfBiApplyWithdrawOptionBehind` hashes `KIND_MARK`); `KpfResSettleBilateral` hashes `i9(2)` (109). `KpfStmtAnswerPrice` admits kind 6 at a point (203) but is of `LEFT_SHARED`, in no live library, and no point of kind 6 can exist |
+| The change and the stater's cooldown, `t0 + 2 (max delay + 2 dispute periods) + 1` (`KpfBiState` 343-352, `KpfBiStateBehind` 303-307): t0 + 2,601 | yes |
+| No live script reads the terms' 82..90 | yes: `QUIET` (20) of the takes is a constant; `f.slice(82, 90)` of the matches is an order's fee; `cmarket.rs` 143 writes 20 |
+| The day note read by the committee's id and its state (`KpfBiAnswerPriceOption` 199-202); the citation's head, its time at 99..108 | yes |
+| A close's note on the 249 form (`KpfBiStateBehind` 426, `KpfBiAnswerCloseBehind` 348-427); with both behind, the payer writes the payee's note with the leg whatever it asks, so both rows lose it (`KpfResApplyLeftBilateral` 382-389) | yes |
+| A form of 122 bytes refuses an option position (`KpfBiCloseBothBehind` 101-102, `KpfBiHandOverBehind` 141, `KpfOfferTakeBehind` 145) | yes |
+| Sizes: `KpfBiState` 2,743, `KpfBiStateBehind` 3,137, `KpfBiAnswerPriceOption` 1,938, `KpfStmtVoid` 1,180, `KpfStmtApply` 1,206 | yes (the manifests) |
+
+| | | What is wrong: the scenario | The smallest fix (amended where) |
+|---|---|---|---|
+| **S1** | **high** | **An honest stater lost its whole bond whenever the silence ended within Q.** Any price at or after t0 answered it as WRONG (3.2, 151, 152). The members' nodes fail for three hours (17 December's frame limit). A's loop waits on a close and states after an hour (159's default; a bond of 1.2 KAS on margins of 6, 3.15 on P249-W). At hour three the members post the newest grid time and B's loop cites it at once (5.1): A's bond goes to B, half as answerer and half as the other side. For "no day note of D" that is the usual end, not the rare one (6.3): decision 138 keeps D's signature until its post is seen, within thirty days, so a member back within Q reposts it and D's note answers; this page's run (7.5, step 4) would show each holder paying its bond for the members' outage. Aimed (K2): a third withholds, lets the loop state, posts later, and takes one bond an hour for the counterparty while the exit is held. Step 2 refused "the stater paying on a lapse" because "it would punish an honest stater for a silent committee" (C 1.4, U2), and b4 keeps a position's bond where no citation comes: a price of a time after the silence ended proves nothing false of S | Only a time from t0 to t0 + 1,800 DAA (`P_PRICE`; a citation's t, a day note's day) takes the bond, half and half; a later time, or D's note, ends it with the bond back less `ENDER_PAY` (0.1 KAS) to whoever answers. Members post t0's signature only where t0 is within 1,800, else the newest's. The loop answers its own too, and states no more by itself on a market for a day after an answer there by a withheld note of S's time. What it costs: a false statement timed inside a silence shorter than 1,800 DAA, or a false "no day note of D" while D's note stands, holds for 0.1 KAS and fees once a side cooldown (a liquidation is held so for fees today: C 1.3); the bond's deterrence asks an answer within three minutes, where a dispute asks one within one. Amended: 0, 3.2, 3.4, 5.1, 5.2, 6.2, 6.3, 7.3 to 7.5, decisions 151, 152, 158, 159, Not known 3 |
+| **S2** | medium | **An ended option whose day note stands was unwound by a statement naming another leg.** An O2 position (183) of a futures leg and a call K 42, x 0.5, 10 units, ended in the money with D's note at 50: the holder is owed 80. The futures market falls silent after D (or the position's other market). The writer states "no price since t0" naming the futures leg; only that market's price answers it; after Q the fallback unwinds the ended call too ("ended legs too", 3.3), and the holder has 5 where the standing note pays 80. 75 move for a silence of another price, beyond "the move since the last strike" (6.6, 4 left it) | The state script refuses a statement where an option leg other than leg k has D at or before t0 and another day than the one asked: one with its note is dropped first (`KpfBiMergeOption.drop`, anyone's, no other price read; the loop drops them), one without is named ("no day note of D", covering every ended leg of that day). Left: ended legs of two days with no note of either. Amended: 3.1, 3.3, 6.6, 149, 7.4 |
+| **S3** | medium | **A marked option paid its holder the struck payoff and the premium.** O1, a call K 42, x 0.5, 10 units: at 50 the holder's withdrawal of no amount enters the leg again at 50 and moves 80 into its margin ("its second chain is the leg at the price as its entry", `docs/spec/forms.md`, O1). The committee falls silent; the fallback pays the premium back, 5: the holder nets +80, where a day note at 50 nets +75 and a fall back to 42 nets -5. The same on O2 and on O3b (the holder's mark). The writer pays back a premium on an option it already paid out on, where 2.8, 8 asked that "a silence pays neither side the payoff" | Pay the holder `max(x n - I, 0)`, I the leg's worth exercised at its entry e (`max(e - K, 0) n` of a call, `max(K - e, 0) n` of a put, at its scale, rounded down; nothing where never marked): unwound where unmarked, settled at the last strike where that pays the holder more, all read from the leg. The four of folder c (never marked) are unchanged. Amended: 0, 3.3, 5.3, 154, 160, 7.4 |
+| **S4** | medium | **The token leg's market is its own, and it could not be named.** 3.2 said "not named: its market is the futures legs'". The token leg's market is `blake2b(push8(18) + push(token id) + ...)` (`docs/spec/forms.md`, T1) and its row is priced by a citation of that market (`KpfBiAnswerPriceToken` 251). The committee signs the futures market and stops signing the token's (its feed gone): every exit asks the token row's price, and the only statement the paper allows names the futures leg, answered at once for the stater's bond. The position has no fallback while the token's market is silent | Leg k may be the token leg (its 0..66 as any leg's, its 144 bytes in the fold), answered by its market's citation. Amended: 3.1, 3.2, 149, 7.4 |
+| **S5** | medium | **A committee whose members do not post for these lets a false one stand after Q.** K7 made the posts a duty and 158 a condition of a library, but a library's positions name any committee and members run their own build. Under a committee that posts for disputes alone (an older `member run`), a statement of no price on its markets is answered by nobody unless a note of that market of a later time happens to stand (a dispute's elsewhere); after Q it pays the stater the move since the last strike while the committee speaks | The posts are part of `member run --answer`, no flag; the tool says at an order, a match and `position show` where the market's committee has posted for no statement of no price on chain. Left: a committee that never takes it, said there. Amended: 0, 5.2, 5.3, 7.3, 158 |
+| S6 | low | O3b's floor, "5 % of (K + x) n ... covers wherever x is below a nineteenth of K", is a call's. A put's is the rate of `ê n` (ê at K at the most, lower once the holder marks it down) and the rate is the greater of the maintenance and 5 % (`KpfResApplyLeftOptionBilateral` 187-193). Without S3, a put marked to ê 5 at K 42 asks 0.5 a unit of a floor of 0.25: the rest whole where free, else a claim and the writer's reserve called by an unwind | With S3 the ask is covered wherever x is at most a twentieth of K (a put) or a nineteenth (a call). Amended: 3.3 |
+| S7 | low | The stater answering its own keeps half. 6.2 called that "the same race every built answer has (`DESIGN-WHOLE.md` 2.1, row 4)", but row 4 resolved it the other way (the disputer paid: "a liar else has half back by answering its own lie"); the built `ends` pay whoever answers, and a statement of no price has no disputer. So 3.4's hold costs half a bond at the least; and the paper's loop answered the other side's alone, so an honest stater lost all where it could keep half | Said; the loop answers its own too. Amended: 3.4, 5.1, 6.2, 159 |
+| S8 | low | "By a mask" picks one of two lengths a leg, and four were said (111, 129, 138, 144); "holding the leasts" with one side behind holds one | The family decides the longer leg (129 under the fee flag, 138 under mark 38); the token leg is the last, 144, under mark 35; any other length refused. Amended: 3.1, 3.3 |
+| S9 | low | `KpfBiStateNoPriceBehind` at 2,700 bytes "mine" is below its parts: `KpfBiStateBehind`'s head (of 3,137) and the fold and note of `KpfBiAnswerCloseLegsBehind` (3,311), with the vault note and O3a's and O3b's premiums beside; 3,500 to 4,500 is nearer | Split it by cell where it passes `KpfBiStateLegsBehind`'s 3,323 (futures and tokens; O3a and O3b), as Not known 1 says. The numbers stay marked (e) |
+
+**The places of section 10, answered.**
+1. No (the first table).
+2. The leasts, the small dues, the vault note (`u` 0: every unit back to its owner), the fee legs' signs, O3a's cap and
+   both behind are as the payers and ends take them; what was missing is S2, S3, S4 and S8's wording.
+3. A dead market's leg exists only where both sides entered it (a merge by nobody joins positions of the same two keys
+   never stated on), and a silent market's leg is what the rule is for. The hole was the ended option beside it (S2).
+4. Only `KpfStmtApply` reads the change's period, as meant, and `KpfStmtVoid`'s late window, which decision 156 points
+   at the position's own; `KpfStmtDisputePoint` refuses kind 6 before reading it, and no answer reads it. The tool's
+   readers (`bwatch`, `bsync`, the Indexer), which print a statement's last time to dispute from its period, print for
+   kind 6 the first time to apply and no dispute.
+5. Yes: S3.
+6. No: the answer is anyone's and a price before Q always ends it. The race's loser was the honest stater (S1).
+7. For each statement of no price in its markets, one post (0.002 to 0.004 KAS) and a read of the two state scripts'
+   copies by their landings (decision 134), as for a dispute; S5 for a committee that does not.
+
+**Who must be online, and how long** (with the amendments).
+
+| Who | For | How long |
+|---|---|---|
+| The other side's loop, or an Executor | taking a false statement's bond | an answer citing a time within 1,800 DAA of t0 |
+| The same | stopping a false fallback close | within Q (a day and the loop's hour) |
+| Members holding the quorum | the posts it is answered from | within 1,800 DAA of t0 (S1, S5) |
+| Anyone, the stater's loop first | the fallback close | from Q, no bound |
+| The payee's loop or the reserve owner's (decision 112: either) | a note into or out of a reserve | after the fallback close, no bound |
+
+**The decisions.** Changed: 149 (S2, S4), 151 and 152 (S1), 154 (S3), 158 (S1, S5), 159 (S1, S7), 160 (S3, S5), as
+amended in section 8. Standing: 146, 147, 148, 150, 153, 155, 156, 157, 161, 162 and 163.
+
+**Ready to build?** Yes, in 7.6's order, once the founder takes 151, 152 and 154 as amended: they change C 3a's bond
+for a late price and the literal unwind of `DESIGN-OPTIONS.md` 2.8, 8, both toward what those papers meant. The tests of
+7.4 carry the amendments; S5's line goes in with the tool; S9 decides the split when the scripts are compiled.
