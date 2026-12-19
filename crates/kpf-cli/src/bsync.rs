@@ -500,6 +500,12 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     // (Review IR25-2: each under `unpanicked`: a number of a peer's object the model does not count leaves what it made
     // unread, said in the line, and the object goes to `spent/` as every spent one: never the Indexer stopped on it.)
     for (p, l) in &read {
+        // (The committee's silence, docs/DESIGN-SILENCE.md 7.3: a statement of no price of the position, its answer, its
+        // void and its fallback close's note.)
+        if let Ok((nb, no)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
+            cands.extend(nb);
+            ocands.extend(no);
+        }
         match crate::bwatch::unpanicked(|| candidates(tx, l, &others, walked)) {
             Ok(Ok((_, v))) => cands.extend(v),
             Ok(Err(x)) => why.push(format!("{}: {x}", p.display())),
@@ -515,6 +521,10 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let mut beside: Vec<(usize, OMade)> = vec![];
     // (As the bilateral objects', review IR25-2 joined to O1: each under `unpanicked`.)
     for (p, l) in &oread {
+        if let Ok((nb, no)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
+            cands.extend(nb);
+            ocands.extend(no);
+        }
         if let Ok(b) = crate::bwatch::unpanicked(|| crate::bwatch::option_beside(tx, l)) {
             beside.extend(b);
         }

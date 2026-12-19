@@ -370,3 +370,11 @@ path = "tests/options_merge_cli.rs"
 [[test]]
 name = "lost_statement_cli"
 path = "tests/lost_statement_cli.rs"
+
+[[test]]
+name = "no_price_cli"
+path = "tests/no_price_cli.rs"
+
+[[test]]
+name = "no_price_loop_cli"
+path = "tests/no_price_loop_cli.rs"

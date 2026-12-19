@@ -90,6 +90,9 @@ mod token;
 // built, O1".)
 #[path = "bwatch_option.rs"]
 mod opt;
+// (The committee's silence: docs/DESIGN-SILENCE.md 5.1, "As built".)
+#[path = "bwatch_noprice.rs"]
+mod noprice;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
 pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
@@ -144,7 +147,7 @@ const WALKED_FIRST: [&str; 9] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 12] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort"];
+const JOBS: [&str; 13] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort", "no-price"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -484,7 +487,9 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // counterparty become one, so that there is one statement and one ticket a market a counterparty, and the sort's
         // fewer positions rest on it: docs/DESIGN-SORT-LIVE.md 11 and "As built, the merge by default". Off by an
         // explicit `--jobs` that names neither.)
-        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net"],
+        // (The participant's own statement of no price where its exit waits on a silent committee: on by default,
+        // docs/DESIGN-SILENCE.md, decision 159.)
+        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net", "no-price"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
@@ -2815,6 +2820,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }) {
         alarms.push(format!("the option duties stopped on {x}: what they had not done this round is done again a round later"));
         unfinished.push("the option duties".into());
+    }
+    // ---- 10b: the committee's silence (`bwatch_noprice.rs`): every statement of no price of the folder answered by a
+    // price the folder holds or applied from Q, always; the participant's own stated where its exit waits (job no-price).
+    if let Err(x) = unpanicked(|| noprice::duties(w, node, &mut pool, &all, now, &mut alarms)) {
+        alarms.push(format!("the duties of the committee's silence stopped on {x}: they are done again a round later"));
     }
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {

@@ -725,3 +725,47 @@ impl NoPriceObj {
         landed as i64 + self.st.dispute_period
     }
 }
+
+/// The three state scripts of a statement of no price.
+pub const STATE_SCRIPTS: [&str; 3] = ["KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind"];
+
+/// The statement of no price a transaction states, read from the signature script of the copy of a state script it
+/// spends (decision 134's reading, as a member reads a dispute): the script, its `t0` and what it says.
+pub fn stated_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(&'static str, i64, Vec<u8>)> {
+    for i in &tx.inputs {
+        let Some(mut p) = crate::thin_read::pushes(&i.signature_script) else { continue };
+        let (Some(redeem), Some(tag)) = (p.pop(), p.pop()) else { continue };
+        let Some(name) = STATE_SCRIPTS.into_iter().find(|n| crate::silence_artifacts::script(n) == Some(&redeem[..])) else { continue };
+        let abi = crate::silence_artifacts::base(name)?;
+        let (_, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
+        if e.params.len() != p.len() {
+            continue;
+        }
+        let arg = |k: &str| e.params.iter().position(|q| q.name == k).and_then(|j| p.get(j).cloned());
+        let (t0, said) = (crate::thin_read::num(&arg("t0")?)?, arg("said")?);
+        if said.len() == SAID_LEN {
+            return Some((name, t0, said));
+        }
+    }
+    None
+}
+
+/// The time whose kept signature a member posts for a statement of no price at `t0` that asks `asked` (a day, or
+/// nothing), read at `now` (review S1, decision 158): D where it asks D; t0 where t0 is within `P_PRICE` of now; else
+/// the newest grid time it keeps (`kept`), at or after t0. None where it keeps none.
+pub fn post_time(t0: i64, asked: i64, now: i64, kept: &dyn Fn(i64) -> bool) -> Option<i64> {
+    if asked > 0 {
+        return kept(asked).then_some(asked);
+    }
+    if now - t0 <= P_PRICE && kept(t0) {
+        return Some(t0);
+    }
+    let mut t = now.div_euclid(GRID) * GRID;
+    while t >= t0 {
+        if kept(t) {
+            return Some(t);
+        }
+        t -= GRID;
+    }
+    None
+}

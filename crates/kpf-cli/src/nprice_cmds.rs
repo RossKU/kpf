@@ -131,7 +131,7 @@ impl FamPos {
         }
     }
 
-    fn of_bytes(field: u8, b: &[u8]) -> R<FamPos> {
+    pub(crate) fn of_bytes(field: u8, b: &[u8]) -> R<FamPos> {
         let v = serde_json::json!({ np::FAMILY_FIELDS[field as usize]: to_hex(b) });
         FamPos::of_file(&v)?.ok_or_else(|| "the statement's file keeps no position of its family".to_string())
     }
@@ -146,11 +146,37 @@ impl FamPos {
     }
 
     /// The file of this position at output `i`, as its family's commands read it.
-    fn made(&self, i: usize, lib: &[u8; 32]) -> Made2 {
+    pub(crate) fn made(&self, i: usize, lib: &[u8; 32]) -> Made2 {
         let (field, bytes) = self.file_bytes();
         let fields = serde_json::json!({ "kind": self.kind(), np::FAMILY_FIELDS[field as usize]: to_hex(&bytes), "library": to_hex(lib), "state": format!("{self:?}") });
         Made2::File(i, self.kind().replace(' ', "-"), fields, pinned::kit().object(lib, &self.silent().hash()))
     }
+}
+
+/// The family's object of `fp` bound by `side`'s statement at `t0`: its field and bytes, as a statement's file keeps it.
+pub(crate) fn bound_family(fp: &FamPos, side: i64, t0: i64) -> (u8, Vec<u8>) {
+    fp.bound(side, t0).file_bytes()
+}
+
+/// The files the fallback close of `o` writes in `b` (built by `KpfStmtApply`): the copy, and each note.
+pub(crate) fn apply_made(o: &NoPriceObj, b: &kpf_protocol::oracle_build::OBuilt, lib: &[u8; 32]) -> R<Vec<Made2>> {
+    let mut made = vec![Made2::Script(1, "KpfStmtApply")];
+    // (The notes' files: the first entry where it is a note (the 249 form), the vault note where there is one. Each is
+    // written where the transaction writes it: the first at the object's place, the others counted from the end.)
+    let fp = FamPos::of_bytes(o.field, &o.family)?;
+    let (_, r, ak) = o.on.fallback(o.st.t0, o.st.held).ok_or("the statement's fallback close is not what this tool counts of its position: applied by nobody here")?;
+    let outs_len = b.tx.outputs.len();
+    for (i, out) in o.st.outs.list().iter().enumerate() {
+        if out.key {
+            continue;
+        }
+        let at = if i == 0 { 0 } else { outs_len - i };
+        match note_made(&fp, &o.on, out.to, at, r, ak, lib) {
+            Some(m) => made.push(m),
+            None => println!("WARNING: a note of the fallback close ({}) is not one this tool rebuilds: no file is written of it", to_hex(&out.to)),
+        }
+    }
+    Ok(made)
 }
 
 /// A position's file of any family, its object read (with a node, as the node holds it), held to the state its script
@@ -183,19 +209,6 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     }
 }
 
-fn who(s: &Silent, side: i64) -> &'static str {
-    if s.behind(side) {
-        if side == 1 {
-            "A's reserve"
-        } else {
-            "B's reserve"
-        }
-    } else if side == 1 {
-        "A"
-    } else {
-        "B"
-    }
-}
 
 /// What the statement's outputs pay, a line each.
 fn outs_told(s: &Silent, st: &Statement) -> Vec<String> {
@@ -327,22 +340,7 @@ fn apply_cmd(a: &Args) -> R<()> {
         println!("  {t}");
     }
     println!("its bond of {} KAS back to the stater", fmt_kas(o.st.bond as i128));
-    let mut made = vec![Made2::Script(1, "KpfStmtApply")];
-    // (The notes' files: the first entry where it is a note (the 249 form), the vault note where there is one. Each is
-    // written where the transaction writes it: the first at the object's place, the others counted from the end.)
-    let fp = FamPos::of_bytes(o.field, &o.family)?;
-    let (_, r, ak) = o.on.fallback(o.st.t0, o.st.held).ok_or("the statement's fallback close is not what this tool counts of its position: applied by nobody here")?;
-    let outs_len = b.tx.outputs.len();
-    for (i, out) in o.st.outs.list().iter().enumerate() {
-        if out.key {
-            continue;
-        }
-        let at = if i == 0 { 0 } else { outs_len - i };
-        match note_made(&fp, &o.on, out.to, at, r, ak, &l.lib) {
-            Some(m) => made.push(m),
-            None => println!("WARNING: a note of the fallback close ({}) is not one this tool rebuilds: no file is written of it", to_hex(&out.to)),
-        }
-    }
+    let made = apply_made(&o, &b, &l.lib)?;
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "statement apply", &sg, net, &mut node, &l.lib, &made)
 }
@@ -407,4 +405,53 @@ fn void_cmd(a: &Args) -> R<()> {
     }
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "statement void", &sg, net, &mut node, &l.lib, &[fp.made(0, &l.lib), Made2::Script(1, "KpfStmtVoid")])
+}
+
+/// What a transaction that spends the object of the file `v` (holding `value`, landed at `landed`) made of the
+/// committee's silence, as the registry's folder and the Indexer rebuild it (docs/DESIGN-SILENCE.md 7.3): of a position of
+/// any family, the statement of no price its state transaction says (its `said` and `t0` read from the copy's
+/// arguments, its statement the model's of the position); of a statement of no price, the position again (an answer), the
+/// position its void writes again and the note of a side behind its fallback close writes. Each its file's object: a
+/// bilateral object or an option object; a token position's and the vault note are not rebuilt here.
+pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Value, value: u64, landed: Option<u64>) -> (Vec<BilateralObj>, Vec<OptionObj>) {
+    let (mut b, mut o): (Vec<BilateralObj>, Vec<OptionObj>) = (vec![], vec![]);
+    if let Ok(Some(fp)) = FamPos::of_file(v) {
+        if let Some((_, t0, said)) = np::stated_in(tx) {
+            let s = fp.silent();
+            let (side, k) = (i64::from_le_bytes(said[..8].try_into().expect("8")), i64::from_le_bytes(said[8..16].try_into().expect("8")) as usize);
+            if let Ok((st, said)) = s.statement(side, k, t0, value as i64) {
+                let (field, family) = fp.bound(side, t0).file_bytes();
+                b.push(BilateralObj::NoPrice(NoPriceObj { on: s.bound(side, t0), st, said, field, family }));
+            }
+        }
+        return (b, o);
+    }
+    let Some(Ok(BilateralObj::NoPrice(no))) = v.get("bilateral").and_then(Value::as_str).map(|h| from_hex(h).map_err(e).and_then(|x| BilateralObj::decode(&x).map_err(e))) else { return (b, o) };
+    let Ok(fp) = FamPos::of_bytes(no.field, &no.family) else { return (b, o) };
+    let mut fams = vec![fp.clone()];
+    if let Some(d) = landed {
+        if !no.st.in_time(d) {
+            fams.push(fp.voided(&no.st, d));
+        }
+    }
+    let z = [0u8; 32];
+    // (The note of a side behind of a position of 249 bytes of futures legs, or of no legs of O3a.)
+    if let (Some((_, r, ak)), FamPos::Ei(x)) = (no.on.fallback(no.st.t0, no.st.held), &fp) {
+        let other = 3 - r;
+        let payee = if x.nb() == 2 { x.sid_of(other) } else { z };
+        let fees = if x.x.has_fee() { x.x.fees.clone() } else { vec![] };
+        b.push(BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: x.sid_of(r), root: no.on.root(), side: r, payee, key: no.on.key_of(other), asked: ak }, legs: x.x.legs.clone(), fees }));
+    }
+    if let FamPos::Opt(op) = &fp {
+        b.push(BilateralObj::Either(EitherObj::Note { n: EitherNote { sid: op.sid_a, root: z, side: 0, payee: z, key: z, asked: 0 }, legs: vec![], fees: vec![] }));
+    }
+    for f in fams {
+        match f {
+            FamPos::Bi(x) => b.push(BilateralObj::Position(x)),
+            FamPos::Ei(x) => b.push(BilateralObj::Either(EitherObj::Position(x))),
+            FamPos::Opt(x) => o.push(OptionObj::Position(x)),
+            FamPos::Tok(_) => {}
+        }
+    }
+    (b, o)
 }

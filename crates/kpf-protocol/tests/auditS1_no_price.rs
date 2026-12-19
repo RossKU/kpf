@@ -248,6 +248,8 @@ fn stated(w: &W, s: &Silent, held: i64, side: i64, k: usize, t0: i64, what: &str
     let f = w.coin(t0 as u64);
     let (b, st, said) = np::no_price_state(&w.lib, &pos, &w.script(s.script()), side, k, t0, w.payer(&f)).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = w.ok(&format!("{what}: stated"), &b);
+    // (A member reads the statement's time and words from its own transaction, as it reads a dispute: decision 158.)
+    assert_eq!(np::stated_in(&sg.tx), Some((s.script(), t0, said.clone())), "{what}: read from its transaction");
     assert_eq!((sg.tx.outputs[0].value as i64), held + st.bond, "{what}: the statement holds the position's coins and the bond");
     (nth(&sg, 0, st, t0 as u64 + 10), st, said)
 }
@@ -737,6 +739,18 @@ fn race_and_replay() {
     let f = w.coin(T0 as u64);
     let b = np::no_price_answer_as(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Cite(&w.script("KpfPriceCite"), &c), xk(&w.c), Ending::False, w.payer(&f)).expect("built");
     w.refused("an answer of one position's statement on another's object", &set_object(&w, &b, 0, &objy.s.hash()));
+}
+
+/// The time a member posts for a statement of no price (review S1, decision 158): t0 within 1,800 DAA of now, else the
+/// newest grid time it keeps; D for "no day note of D"; nothing where it keeps nothing.
+#[test]
+fn members_post_time() {
+    let kept = |ts: &'static [i64]| move |t: i64| ts.contains(&t);
+    assert_eq!(np::post_time(6_500, 0, 7_000, &kept(&[6_500, 6_900])), Some(6_500), "t0 within 1,800: its own");
+    assert_eq!(np::post_time(6_500, 0, 8_400, &kept(&[6_500, 8_300])), Some(8_300), "t0 past 1,800: the newest kept");
+    assert_eq!(np::post_time(6_500, 0, 9_000, &kept(&[6_000])), None, "none kept at or after t0");
+    assert_eq!(np::post_time(900_000, 864_000, 900_100, &kept(&[864_000])), Some(864_000), "D's for no day note of D");
+    assert_eq!(np::post_time(900_000, 864_000, 900_100, &kept(&[900_000])), None, "only D's for no day note of D");
 }
 
 #[test]
