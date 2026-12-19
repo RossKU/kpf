@@ -50,7 +50,11 @@ pub fn call(sig: &[u8]) -> Option<(Committee, String, Vec<(String, Vec<u8>)>)> {
     let tag = p.pop()?;
     let CObj::Committee(c) = CObj::decode(&redeem).ok()? else { return None };
     // (A committee that writes day tables runs its own script, whose roll takes the day table's template too.)
-    let abi = if c.p.days() { pinned::day_committee_base() } else { pinned::committee_base() };
+    let abi = match c.p.charge.family() {
+        Family::Struck => pinned::struck_committee_base(),
+        Family::Day => pinned::day_committee_base(),
+        Family::Plain => pinned::committee_base(),
+    };
     let (entry, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
     (e.params.len() == p.len()).then(|| (c, entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
 }

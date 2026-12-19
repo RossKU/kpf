@@ -162,7 +162,7 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
         require(i >= 1);
         require(said.length >= 116 + 112 * i);
         require(blake2b(byte[](prev) + leg) == byte[32](said.slice(52 + 112 * i, 84 + 112 * i)));
-        require(leg.length >= 120);
+        require(leg.length >= 111);
         require(leg.slice(0, 1) == byte[](0x20));
         require(leg.slice(33, 34) == byte[](0x20));
 

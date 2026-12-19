@@ -1,0 +1,56 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfCharge": {
+      "artifact": "KpfCharge.json",
+      "artifact_sha256": "fbd472fe38a76abe76ed85c4f2d660977c7f83f2b326a8ea41be26b8d06e3447",
+      "prefix_len": 1,
+      "script_len": 1819,
+      "source": "contracts/committee/KpfCharge.sil",
+      "source_sha256": "c9363598a8feaeded72dd83d3b068ec85bb1ebdb823698391ada6edaedf37bec",
+      "state_len": 284,
+      "suffix_len": 1534,
+      "template_hash": "a7226693fac815d81313fcb247c77ef89d5872bed69971e063c2eff5d523e4a6"
+    },
+    "KpfCommitteeStruck": {
+      "artifact": "KpfCommitteeStruck.json",
+      "artifact_sha256": "0204d602c82718b683bd16a8a5d932e98487c670cca1389c633799bf78cb9494",
+      "prefix_len": 1,
+      "script_len": 17646,
+      "source": "contracts/committee/KpfCommitteeStruck.sil",
+      "source_sha256": "61142f15bc11c1842b3b948dfa4640eb8dc05eee696aa62909d0a2d4bf69ec5b",
+      "state_len": 1307,
+      "suffix_len": 16338,
+      "template_hash": "3a7742804487dc49b56646f6eecf760988a1b9cd4c68a46210a2090956ad6ebc"
+    },
+    "KpfExitStruck": {
+      "artifact": "KpfExitStruck.json",
+      "artifact_sha256": "04bd6ec5183c2e41bd854e8c1a7ff92f358343c9eb5ee9c1b945d1eecdf8c040",
+      "prefix_len": 1,
+      "script_len": 4964,
+      "source": "contracts/committee/KpfExitStruck.sil",
+      "source_sha256": "4b84319e55a881e6200abecd54b8876efa751d810dba1991e5992be77cc28d2a",
+      "state_len": 191,
+      "suffix_len": 4772,
+      "template_hash": "2513a2a2e1dd3b129674f85cc642e7da9d8008818decf3beb0e22692a3fb1dab"
+    }
+  },
+  "day_table": "b28eef60ee6dd9e1b9699ebd881eaf3dc82de8ef49594a7bb955911e199fc62d",
+  "epoch_table": "1f2b52d52692e42c40bff41836cdf0df2205bb3847c0365fab5eb7fe0ac9a9ba",
+  "format": "kpf-artifacts/committee-struck-1",
+  "lengths": {
+    "committee": 17646,
+    "exit": 4964
+  },
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+  "struck": {
+    "pre": "6b",
+    "suf": "6c76041d693711876375b976cf76d278d09c69785279beb9cf5279c3b9bf87695279d57887695279c25279a2695779827c75519601209c6956795679a16975757575757575755167760480cecf04876375b976cf76d0519c6976d2529c69785279beb9cf5279c3b9bf87695279d57887695279c25279a269547951930400e1f505b9cf5279c3b9bf87695279d57887695279c25279a26959795979a169757575757575757575757551676a6868"
+  },
+  "tags": {
+    "committee_clear": "51bf7708",
+    "committee_slash": "6142d943",
+    "exit_clear": "51bf7708",
+    "exit_slash": "6142d943"
+  }
+}

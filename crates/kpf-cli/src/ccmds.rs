@@ -84,7 +84,7 @@ fn params_json(p: &CommitteeParams) -> Value {
     let j = &p.charge.judge;
     json!({
         "epochDaa": p.epoch, "exitDaa": p.exit, "minMemberStake": p.min_member_stake, "quorumBps": p.quorum_bps, "spreadBps": p.spread_bps, "minTotal": p.min_total, "epochTables": p.epoch_tables, "epochTableValue": p.epoch_table_value,
-        "chargeBond": p.charge.bond, "chargeDaa": p.charge.daa, "days": p.charge.days,
+        "chargeBond": p.charge.bond, "chargeDaa": p.charge.daa, "days": p.charge.days, "struck": p.charge.struck,
         "judge": { "id": to_hex(&j.id), "muBps": j.p.mu_bps, "ageDaa": j.p.age, "unbondDaa": j.p.unbond, "roundDaa": j.p.round, "burnBps": j.p.burn_bps, "minStake": j.p.min_stake },
     })
 }
@@ -106,7 +106,7 @@ fn params_from(v: &Value) -> R<CommitteeParams> {
         min_total: g("minTotal")?,
         epoch_tables: g("epochTables")?,
         epoch_table_value: g("epochTableValue")?,
-        charge: ChargeParams { judge, bond: g("chargeBond")?, daa: g("chargeDaa")?, days: v.get("days").and_then(Value::as_bool).unwrap_or(false) },
+        charge: ChargeParams { judge, bond: g("chargeBond")?, daa: g("chargeDaa")?, days: v.get("days").and_then(Value::as_bool).unwrap_or(false), struck: v.get("struck").and_then(Value::as_bool).unwrap_or(false) },
     })
 }
 
@@ -171,14 +171,17 @@ fn committee_words_plain(p: &CommitteeParams) -> String {
 /// `committee create`: a new, empty committee. Writes the committee's object file and `committee.json` (its id and the genesis
 /// facts a wallet recomputes the id from).
 pub fn committee_create_cmd(a: &Args) -> R<()> {
-    only(a, &["epoch-daa", "unbonding-daa", "min-member-stake", "quorum-bps", "spread-bps", "min-total", "epoch-tables", "epoch-table-value", "from", "out", "charge-bond", "charge-daa", "judge-id", "judge-mu-bps", "judge-age-daa", "judge-unbond-daa", "judge-round-daa", "judge-burn-bps", "judge-min-stake", "days"])?;
+    only(a, &["epoch-daa", "unbonding-daa", "min-member-stake", "quorum-bps", "spread-bps", "min-total", "epoch-tables", "epoch-table-value", "from", "out", "charge-bond", "charge-daa", "judge-id", "judge-mu-bps", "judge-age-daa", "judge-unbond-daa", "judge-round-daa", "judge-burn-bps", "judge-min-stake", "days", "struck"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let d = CommitteeParams::testnet();
     let amt = |name: &str, dv: i64| -> R<i64> { if a.has(name) { kas(a.need(name)?) } else { Ok(dv) } };
     // (`--days`: the committee that writes day tables, docs/DESIGN-OPTIONS.md 2.8; its exit is thirty days and two
     // epochs by default, the least at which its rolls write them.)
-    let days = a.has("days");
+    // (`--struck`: the committee whose slash that empties a member writes the committee's record of it, which voids a
+    // frozen statement of its markets: docs/DESIGN-STAKE-CAP.md 5.3, decisions 226 to 228. It writes day tables too.)
+    let struck = a.has("struck");
+    let days = a.has("days") || struck;
     let epoch = int_or(a, "epoch-daa", d.epoch)?;
     let p = CommitteeParams {
         epoch,
@@ -204,6 +207,7 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
             bond: amt("charge-bond", d.charge.bond)?,
             daa: int_or(a, "charge-daa", d.charge.daa)?,
             days,
+            struck,
         },
     };
     p.check().map_err(|x| format!("the parameters fail the contract's bounds: {x}"))?;
@@ -1037,14 +1041,19 @@ pub fn charge_settle_cmd(a: &Args) -> R<()> {
     };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     const WITNESS: &str = " (a stake held for several charges is settled with --before and --later: `charge hold-witness`)";
-    let (b, out) = if a.has("exit") {
+    let (b, out, record) = if a.has("exit") {
         let x = exit_of(a, "exit", &mut node, net)?;
-        charge_settle(&Staked::Exit(&x), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
+        charge_settle_record(&Staked::Exit(&x), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
     } else {
         let r = committee_of(a, "committee", &mut node, net)?;
         let i = member_of(a, &r.s, &ch.s.stake_key)?;
-        charge_settle(&Staked::Member(&r, i), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
+        charge_settle_record(&Staked::Member(&r, i), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
     };
+    // (Decisions 204 and 228 of docs/DESIGN-STAKE-CAP.md: the committee whose slash writes the record of an emptied
+    // member writes it here, out of the burn, as an output of the committee's id; its file is written with the others.)
+    if let Some(r) = record {
+        println!("the committee's record of the emptied stake is written (1 KAS of the burn): the market {}, from DAA {} to DAA {}; every frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck --record FILE`, or the loop's job void)", &to_hex(&r.market)[..16], r.first, r.end);
+    }
     match out {
         Settled::Slashed { stake, taken, reward, burned } if taken == stake => println!("slashed: the stake of {} KAS is gone: {} KAS and the bond to the charge's author, {} KAS burned", fmt_kas(stake as i128), fmt_kas(reward as i128), fmt_kas(burned as i128)),
         Settled::Slashed { stake, taken, reward, burned } => println!("slashed: {} KAS of the stake of {} KAS (a verdict takes no more than its NO side had at risk: {} KAS): {} KAS and the bond to the charge's author, {} KAS burned; the stake keeps {} KAS (and its other holds, if it has any)", fmt_kas(taken as i128), fmt_kas(stake as i128), fmt_kas(ch.s.clock as i128), fmt_kas(reward as i128), fmt_kas(burned as i128), fmt_kas((stake - taken) as i128)),
@@ -2451,7 +2460,7 @@ pub(crate) fn party_keys(c: &CObj) -> Vec<[u8; 32]> {
         CObj::Charge(w) => vec![w.stake_key, w.pay_key],
         CObj::Cross(x) => vec![x.a_key, x.b_key],
         CObj::PendingX(w) => vec![w.a_key, w.b_key, w.proposer],
-        CObj::DayTable(_) | CObj::DayNote(_) => vec![],
+        CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) => vec![],
     }
 }
 
@@ -2552,6 +2561,7 @@ pub fn inspect_committee(a: &Args, c: &CObj, rs: &[u8], file: Option<&ObjFile>, 
             }
         }
         CObj::DayNote(n) => println!("the committee {}'s price of the market {} at the day DAA {}: {} KAS (band {} to {}, spread {} bp); kept for good", &to_hex(&n.committee)[..16], &to_hex(&n.market)[..16], n.day, fmt_kas(n.price as i128), fmt_kas(n.lo as i128), fmt_kas(n.hi as i128), n.spread),
+        CObj::Struck(r) => println!("the committee's record of an emptied member: its notes of the market {} are not to be trusted from DAA {} to DAA {}; a frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck`); kept for good", &to_hex(&r.market)[..16], r.first, r.end),
     }
     if let Some(f) = file {
         println!("utxo {}:{}  {} KAS  DAA {}  covenant id {}", f.op.transaction_id, f.op.index, fmt_kas(f.amount as i128), crate::cmds::daa_str(f.daa), crate::cmds::short_hash(&f.covenant_id));
@@ -2598,7 +2608,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             CObj::Charge(w) => mine(&[w.stake_key, w.pay_key]),
             CObj::Cross(x) => mine(&[x.a_key, x.b_key]),
             CObj::PendingX(w) => mine(&[w.a_key, w.b_key, w.proposer]),
-            CObj::DayTable(_) | CObj::DayNote(_) => me.is_none(),
+            CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) => me.is_none(),
         };
         if !relevant {
             continue;
@@ -2713,6 +2723,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             }
             CObj::DayTable(d) => println!("a day table of DAA {}{}", d.day, if t.is_some_and(|t| t >= d.retire_from()) { ": it can be retired (`day retire`)" } else { "" }),
             CObj::DayNote(n) => println!("a day note of DAA {}: {} KAS", n.day, fmt_kas(n.price as i128)),
+            CObj::Struck(r) => println!("a record of an emptied member: the market {} from DAA {} to DAA {}", &to_hex(&r.market)[..16], r.first, r.end),
         }
     }
     if act > 0 {

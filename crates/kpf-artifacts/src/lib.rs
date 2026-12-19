@@ -291,6 +291,10 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_committee(&r));
     let day = generate_committee_day(&r);
     let note = day_note_parts(&day);
+    // (The committee whose slash writes the record of an emptied member pins the day table and the record as this
+    // compile writes them.)
+    let hold = generate_hold(&r);
+    files.extend(generate_committee_struck(&r, &day, &hold));
     files.extend(day);
     // (The families compiled after the default library's scripts hold the address of its `KpfPriceCite`, and the
     // 171-byte family's `KpfResWriteExpiry` the fee pool's script, as this compile writes them, not as they are pinned:
@@ -308,7 +312,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_option2(&r, &note));
     files.extend(generate_option3(&r, &risk));
     files.extend(generate_silence(&r, &cite, &note));
-    files.extend(generate_hold(&r));
+    files.extend(hold);
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -1174,6 +1178,118 @@ fn generate_committee_day(r: &Path) -> Vec<(String, String)> {
     let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
     let mut sums = String::new();
     for (i, n) in names.iter().enumerate().take(3) {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  {dir}/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  {dir}/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("{dir}/{n}.json"), j)).collect();
+    files.push((format!("{dir}/manifest.json"), manifest_text));
+    files.push((format!("{dir}/SHA256SUMS"), sums));
+    files
+}
+
+/// The committee whose slash that empties a member writes the committee's record of it (docs/DESIGN-STAKE-CAP.md 5.3,
+/// "As built", decisions 226 to 228; `committee_artifacts::COMMITTEE_STRUCK`): `KpfCommitteeStruck` (a day committee,
+/// the day table's template and the record's script before and after its state its build constants), `KpfExitStruck`
+/// and `KpfCharge` compiled again with their lengths and tags, to a fixed point as `generate_committee` compiles the
+/// committee's. Its epoch tables are `KpfEpochTable`'s, its day tables and notes the day family's, its record
+/// `KpfStruck` as `generate_hold` compiles it. Pinned under `contracts/artifacts/committee-struck/` with a manifest
+/// and `SHA256SUMS` of their own, so that no built script's pinned bytes move.
+fn generate_committee_struck(r: &Path, day: &[(String, String)], hold: &[(String, String)]) -> Vec<(String, String)> {
+    use kpf_protocol::cmarket::samples;
+    let names = ["KpfCommitteeStruck", "KpfExitStruck", "KpfCharge"];
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
+    let len_of = |a: &SilAbiArtifact| code(a).len() as i64;
+    let unhex = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex")).collect::<Vec<u8>>();
+    let manifest_of = |files: &[(String, String)], path: &str| -> serde_json::Value {
+        let (_, text) = files.iter().find(|(p, _)| p == path).unwrap_or_else(|| panic!("{path}"));
+        serde_json::from_str(text).expect("manifest")
+    };
+    let dm = manifest_of(day, "artifacts/committee-day/manifest.json");
+    let dt: [u8; 32] = unhex(dm["contracts"]["KpfDayTable"]["template_hash"].as_str().expect("the day table's template")).try_into().expect("32 bytes");
+    let hm = manifest_of(hold, "artifacts/hold/manifest.json");
+    let (spre, ssuf) = (unhex(hm["struck"]["pre"].as_str().expect("the record's pre")), unhex(hm["struck"]["suf"].as_str().expect("the record's suf")));
+    assert_eq!((spre.len(), ssuf.len()), (1, 173), "KpfCommitteeStruck and KpfExitStruck are written for the record's script of these lengths (STRUCK_PRE, STRUCK_SUF)");
+    let struck = (&spre[..], &ssuf[..]);
+    let tt = kpf_protocol::committee_artifacts::kit().consts.epoch_table_tpl;
+    let ok = &kpf_protocol::oracle_artifacts::kit().consts;
+    let mut cc = kpf_protocol::committee::ChargeConsts {
+        judge_tpl: ok.judge_tpl,
+        judge_pre: ok.judge_pre,
+        judge_suf: ok.judge_suf,
+        open_tag: ok.open_tag,
+        resolve_tag: ok.resolve_tag,
+        committee_len: 9_000,
+        exit_len: 2_000,
+        committee_slash: [0; 4],
+        committee_clear: [0; 4],
+        exit_slash: [0; 4],
+        exit_clear: [0; 4],
+    };
+    let mut rc = kpf_protocol::committee::RConsts { epoch_table_tpl: tt, exit_tpl: [0; 32], charge_tpl: [0; 32], charge_pre: 1, charge_suf: 1 };
+    let mut built = None;
+    let mut settled = false;
+    for _ in 0..4 {
+        let charge = compile("KpfCharge", &srcs[2], &samples::charge().ctor(&cc));
+        let (ct, cp, cs) = facts(&charge);
+        rc = kpf_protocol::committee::RConsts { charge_tpl: ct, charge_pre: cp, charge_suf: cs, ..rc };
+        let exit = compile("KpfExitStruck", &srcs[1], &samples::exit().ctor_struck(&rc, struck));
+        rc.exit_tpl = facts(&exit).0;
+        let committee = compile("KpfCommitteeStruck", &srcs[0], &samples::committee().ctor_struck(&rc, dt, struck));
+        let next = kpf_protocol::committee::ChargeConsts {
+            committee_len: len_of(&committee),
+            exit_len: len_of(&exit),
+            committee_slash: tag_of(&committee, "slash"),
+            committee_clear: tag_of(&committee, "clear"),
+            exit_slash: tag_of(&exit, "slash"),
+            exit_clear: tag_of(&exit, "clear"),
+            ..cc
+        };
+        let done = next == cc;
+        cc = next;
+        built = Some((charge, exit, committee));
+        if done {
+            settled = true;
+            break;
+        }
+    }
+    let (charge, exit, committee) = built.expect("compiled");
+    assert!(settled, "the struck committee's charge constants did not settle in four rounds");
+    assert_eq!(facts(&compile("KpfCharge", &srcs[2], &samples::charge().ctor(&cc))).0, rc.charge_tpl, "the pinned charge is not the one compiled from the final constants");
+    // (Each of the three is not the day family's: another script, so another template.)
+    let arts = [&committee, &exit, &charge];
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let dir = "artifacts/committee-struck";
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        let c = &arts[i].contracts.values().next().expect("one contract").compiled;
+        let (hash, pre, suf) = facts(arts[i]);
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "template_hash": hex(&hash), "prefix_len": pre, "suffix_len": suf, "state_len": c.state_span.len, "script_len": c.bytecode.len(),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/committee-struck-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", committee.compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+        "epoch_table": hex(&tt),
+        "day_table": hex(&dt),
+        "struck": { "pre": hex(&spre), "suf": hex(&ssuf) },
+        "tags": { "committee_slash": hex(&cc.committee_slash), "committee_clear": hex(&cc.committee_clear), "exit_slash": hex(&cc.exit_slash), "exit_clear": hex(&cc.exit_clear) },
+        "lengths": { "committee": cc.committee_len, "exit": cc.exit_len },
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in names.iter().enumerate().take(2) {
         sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
     }
     for (i, n) in names.iter().enumerate() {

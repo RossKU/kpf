@@ -221,11 +221,16 @@ pub struct ChargeParams {
     /// Of a committee that writes day tables (`KpfCommitteeDay`, docs/DESIGN-OPTIONS.md 2.8): its objects run that
     /// family's templates (`committee_artifacts::day_kit`). No byte of a state says it: the template does.
     pub days: bool,
+    /// Of a committee whose slash that empties a member writes the committee's record of it (`KpfCommitteeStruck`,
+    /// docs/DESIGN-STAKE-CAP.md 5.3 and decisions 226 to 228): a committee that writes day tables too (`days`), its
+    /// objects running that family's templates (`committee_artifacts::struck_kit`).
+    pub struck: bool,
 }
 
 impl ChargeParams {
     /// `checkCharge` (the judge block's own bounds are the judge's: [`ChargeParams::judge_ok`]).
     pub fn check(&self) -> std::result::Result<(), Refusal> {
+        chk(!self.struck || self.days, "a committee that writes the record of an emptied member writes day tables too")?;
         chk(self.bond >= KAS && self.bond <= MEMBER_MAX, "chargeBond out of range")?;
         chk(self.daa > 0 && self.daa < CSV_LIMIT, "chargeDaa out of range")
     }
@@ -233,10 +238,21 @@ impl ChargeParams {
     pub fn judge_ok(&self) -> bool {
         self.judge.p.check().is_ok()
     }
+    /// The family of these parameters' committee: the plain one, the one that writes day tables, or the one whose slash
+    /// writes the record of an emptied member.
+    pub fn family(&self) -> Family {
+        if self.struck {
+            Family::Struck
+        } else if self.days {
+            Family::Day
+        } else {
+            Family::Plain
+        }
+    }
     /// Testnet defaults: the judge's (a stake of 100 KAS aged 7 days, rounds of 12 hours), a bond of 10 KAS, an hour
     /// to contest.
     pub fn testnet() -> ChargeParams {
-        ChargeParams { judge: JudgeMarket { id: blake2b(b"kpf committee judge 1"), p: JudgeParams::testnet() }, bond: 10 * KAS, daa: 36_000, days: false }
+        ChargeParams { judge: JudgeMarket { id: blake2b(b"kpf committee judge 1"), p: JudgeParams::testnet() }, bond: 10 * KAS, daa: 36_000, days: false, struck: false }
     }
     /// The 107 bytes a committee, its exits and its charges share: the judge block as one push, `chargeBond`, `chargeDaa`.
     pub fn state_bytes(&self) -> Vec<u8> {
@@ -259,8 +275,38 @@ impl ChargeParams {
         let judge = JudgeMarket { id: j.b32()?, p: JudgeParams { mu_bps: j.int()?, age: j.int()?, unbond: j.int()?, round: j.int()?, burn_bps: j.int()?, min_stake: j.int()? } };
         j.done()?;
         c.at += 89;
-        Ok(ChargeParams { judge, bond: c.int()?, daa: c.int()?, days: false })
+        Ok(ChargeParams { judge, bond: c.int()?, daa: c.int()?, days: false, struck: false })
     }
+}
+
+/// The three committee families, each of its own templates (no byte of a state says which: the template does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    /// `KpfCommittee` (`contracts/artifacts/committee/`).
+    Plain,
+    /// `KpfCommitteeDay`, which writes day tables (`contracts/artifacts/committee-day/`).
+    Day,
+    /// `KpfCommitteeStruck`, a day committee whose slash that empties a member writes the committee's record of it
+    /// (`contracts/artifacts/committee-struck/`).
+    Struck,
+}
+
+impl Family {
+    /// The parameters of a charge of this family, the others as `c`'s.
+    pub fn of(self, c: ChargeParams) -> ChargeParams {
+        ChargeParams { days: self != Family::Plain, struck: self == Family::Struck, ..c }
+    }
+}
+
+/// The shortest exit time of a committee whose slash writes the record of an emptied member: a day (decision 207 of
+/// docs/DESIGN-STAKE-CAP.md), checked by its roll.
+pub const STRUCK_EXIT_MIN: i64 = 864_000;
+
+/// Whether a slash of a stake `w` that takes `s`, `reward` of it to the charge's author, writes the committee's record
+/// of an emptied member over the window [`first`, `end`] (`KpfCommitteeStruck.slash`, `KpfExitStruck.slash`): the
+/// stake emptied, at least the record's value burned, a window that is not empty.
+pub fn writes_record(w: i64, s: i64, reward: i64, first: i64, end: i64) -> bool {
+    s == w && s - reward >= crate::hold::RECORD_VALUE && first <= end
 }
 
 /// The build constants of `KpfCommittee` and `KpfExit`.
@@ -428,12 +474,18 @@ impl CommitteeParams {
         chk(self.epoch_tables >= 1 && self.epoch_tables <= MAX_EPOCH_TABLES, "epoch tables out of range")?;
         chk(self.epoch_table_value >= EPOCH_TABLE_MIN && self.epoch_table_value <= EPOCH_TABLE_MAX, "epochTableValue out of range")?;
         chk(!self.days() || self.epoch <= crate::options::HOUR_DAA, "a committee that writes day tables has epochs of an hour at the most")?;
+        chk(!self.struck() || self.exit >= STRUCK_EXIT_MIN, "a committee whose slash writes the record of an emptied member has an exit time of a day at the least")?;
         self.charge.check()
     }
 
     /// Whether the committee writes day tables (`KpfCommitteeDay`): its objects run that family's templates.
     pub fn days(&self) -> bool {
         self.charge.days
+    }
+
+    /// Whether the committee's slash that empties a member writes the committee's record of it (`KpfCommitteeStruck`).
+    pub fn struck(&self) -> bool {
+        self.charge.struck
     }
 
     /// Whether its rolls write day tables: its stakes stay chargeable as long as a day table lives, thirty days and two
@@ -506,6 +558,13 @@ impl Exit {
         let mut a = k.charge_args();
         a.extend(to_args(&self.fields()));
         a.extend(self.charge.args());
+        a
+    }
+    /// Constructor arguments of `KpfExitStruck`: the record's script before and after its state after the charge's
+    /// constants.
+    pub fn ctor_struck(&self, k: &RConsts, struck: (&[u8], &[u8])) -> Vec<ArtifactValue> {
+        let mut a = self.ctor(k);
+        a.splice(3..3, [ArtifactValue::Bytes(struck.0.to_vec()), ArtifactValue::Bytes(struck.1.to_vec())]);
         a
     }
     pub fn decode_state(b: &[u8]) -> Result<Exit> {
@@ -585,6 +644,14 @@ impl Committee {
     /// Constructor arguments of `KpfCommitteeDay`: the day table's template after the epoch table's.
     pub fn ctor_day(&self, k: &RConsts, day_table_tpl: [u8; 32]) -> Vec<ArtifactValue> {
         self.ctor_of(k, Some(day_table_tpl))
+    }
+
+    /// Constructor arguments of `KpfCommitteeStruck`: those of `KpfCommitteeDay`, the record's script before and after
+    /// its state after the charge's constants.
+    pub fn ctor_struck(&self, k: &RConsts, day_table_tpl: [u8; 32], struck: (&[u8], &[u8])) -> Vec<ArtifactValue> {
+        let mut a = self.ctor_of(k, Some(day_table_tpl));
+        a.splice(6..6, [ArtifactValue::Bytes(struck.0.to_vec()), ArtifactValue::Bytes(struck.1.to_vec())]);
+        a
     }
 
     fn ctor_of(&self, k: &RConsts, day_table_tpl: Option<[u8; 32]>) -> Vec<ArtifactValue> {

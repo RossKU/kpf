@@ -50,29 +50,34 @@ pub enum CWhich {
     DayNote,
     /// The committee's record of an emptied member (`KpfStruck`, docs/DESIGN-STAKE-CAP.md 5.3).
     Struck,
+    /// The committee whose slash that empties a member writes that record (`KpfCommitteeStruck`) and its own exit and
+    /// charge.
+    CommitteeStruck,
+    ExitStruck,
+    ChargeStruck,
 }
 
 impl CWhich {
     /// The committee's template: `KpfCommitteeDay` where it writes day tables.
     pub fn committee(c: &Committee) -> CWhich {
-        if c.p.days() {
-            CWhich::CommitteeDay
-        } else {
-            CWhich::Committee
+        match c.p.charge.family() {
+            Family::Struck => CWhich::CommitteeStruck,
+            Family::Day => CWhich::CommitteeDay,
+            Family::Plain => CWhich::Committee,
         }
     }
     pub fn exit(e: &Exit) -> CWhich {
-        if e.charge.days {
-            CWhich::ExitDay
-        } else {
-            CWhich::Exit
+        match e.charge.family() {
+            Family::Struck => CWhich::ExitStruck,
+            Family::Day => CWhich::ExitDay,
+            Family::Plain => CWhich::Exit,
         }
     }
     pub fn charge(c: &Charge) -> CWhich {
-        if c.p.days {
-            CWhich::ChargeDay
-        } else {
-            CWhich::Charge
+        match c.p.family() {
+            Family::Struck => CWhich::ChargeStruck,
+            Family::Day => CWhich::ChargeDay,
+            Family::Plain => CWhich::Charge,
         }
     }
     pub fn base(self) -> &'static SilAbiArtifact {
@@ -83,6 +88,9 @@ impl CWhich {
             CWhich::DayTable => pinned::day_table_base(),
             CWhich::DayNote => pinned::day_note_base(),
             CWhich::Struck => crate::hold_artifacts::base(crate::hold_artifacts::STRUCK).expect("the record's artifact"),
+            CWhich::CommitteeStruck => pinned::struck_committee_base(),
+            CWhich::ExitStruck => pinned::struck_exit_base(),
+            CWhich::ChargeStruck => pinned::struck_charge_base(),
             CWhich::Committee => pinned::committee_base(),
             CWhich::EpochTable => pinned::epoch_table_base(),
             CWhich::Exit => pinned::exit_base(),
@@ -114,18 +122,26 @@ pub enum CObj {
     DayTable(DayTable),
     /// A day note (`KpfDayNote`): its script holds the hash of these fields alone.
     DayNote(DayNote),
+    /// The committee's record of an emptied member (`KpfStruck`, docs/DESIGN-STAKE-CAP.md 5.3): its committee is the id
+    /// it is under, which its script does not hold (zero where it is read from a script alone).
+    Struck(crate::hold::Struck),
 }
 
 impl CObj {
     pub fn redeem(&self) -> Vec<u8> {
         let k = pinned::kit();
         let dk = pinned::day_kit();
+        let sk = pinned::struck_kit();
         match self {
+            CObj::Committee(r) if r.p.struck() => sk.committee.redeem(&r.state_bytes()),
+            CObj::Exit(e) if e.charge.struck => sk.exit.redeem(&e.state_bytes()),
+            CObj::Charge(c) if c.p.struck => sk.charge.redeem(&c.state_bytes()),
             CObj::Committee(r) if r.p.days() => dk.committee.redeem(&r.state_bytes()),
             CObj::Exit(e) if e.charge.days => dk.exit.redeem(&e.state_bytes()),
             CObj::Charge(c) if c.p.days => dk.charge.redeem(&c.state_bytes()),
             CObj::DayTable(t) => dk.day_table.redeem(&t.state_bytes()),
             CObj::DayNote(n) => dk.day_note.redeem(&n.state_bytes()),
+            CObj::Struck(r) => r.script(),
             CObj::Committee(r) => k.committee.redeem(&r.state_bytes()),
             CObj::EpochTable(t) => k.epoch_table.redeem(&t.state_bytes()),
             CObj::Exit(e) => k.exit.redeem(&e.state_bytes()),
@@ -153,6 +169,7 @@ impl CObj {
             CObj::PendingX(_) => "cross pending claim",
             CObj::DayTable(_) => "day table",
             CObj::DayNote(_) => "day note",
+            CObj::Struck(_) => "struck record",
         }
     }
     /// Decodes a redeem script of one of the six pinned templates.
@@ -206,6 +223,26 @@ impl CObj {
         if let Ok(st) = dk.day_table.state_of(redeem) {
             return Ok(CObj::DayTable(DayTable::decode_state(st)?));
         }
+        // (The committee whose slash writes the record of an emptied member: a day committee too.)
+        let sk = pinned::struck_kit();
+        if let Ok(st) = sk.committee.state_of(redeem) {
+            let mut c = Committee::decode_state(st)?;
+            c.p.charge = Family::Struck.of(c.p.charge);
+            return Ok(CObj::Committee(c));
+        }
+        if let Ok(st) = sk.exit.state_of(redeem) {
+            let mut e = Exit::decode_state(st)?;
+            e.charge = Family::Struck.of(e.charge);
+            return Ok(CObj::Exit(e));
+        }
+        if let Ok(st) = sk.charge.state_of(redeem) {
+            let mut c = Charge::decode_state(st)?;
+            c.p = Family::Struck.of(c.p);
+            return Ok(CObj::Charge(c));
+        }
+        if let Some(r) = crate::hold::Struck::of_script(redeem) {
+            return Ok(CObj::Struck(r));
+        }
         if dk.day_note.state_of(redeem).is_ok() {
             return invalid("a day note: its script holds the hash of its fields alone, which are read from its file (`dayNote`) or from the attest that wrote it");
         }
@@ -240,14 +277,23 @@ fn tmpl(t: &crate::artifacts::Template) -> [Arg; 2] {
     [bv(&t.prefix), bv(&t.suffix)]
 }
 
-/// The exit's template of a committee's family: its own where it writes day tables.
-fn exit_tmpl(days: bool) -> [Arg; 2] {
-    tmpl(if days { &pinned::day_kit().exit } else { &pinned::kit().exit })
+/// The exit's template of a committee's family: its own where it writes day tables, and where its slash writes the
+/// record of an emptied member.
+fn exit_tmpl(f: Family) -> [Arg; 2] {
+    tmpl(match f {
+        Family::Struck => &pinned::struck_kit().exit,
+        Family::Day => &pinned::day_kit().exit,
+        Family::Plain => &pinned::kit().exit,
+    })
 }
 
 /// The charge's template of a committee's family.
-fn charge_tmpl(days: bool) -> [Arg; 2] {
-    tmpl(if days { &pinned::day_kit().charge } else { &pinned::kit().charge })
+fn charge_tmpl(f: Family) -> [Arg; 2] {
+    tmpl(match f {
+        Family::Struck => &pinned::struck_kit().charge,
+        Family::Day => &pinned::day_kit().charge,
+        Family::Plain => &pinned::kit().charge,
+    })
 }
 
 // ---------------------------------------------------------------- the committee
@@ -289,7 +335,7 @@ pub fn join(committee: &OLive<Committee>, i: usize, key: [u8; 32], amount: i64, 
     let id = id_of(committee, "committee")?;
     let (r, exit, delta) = committee.s.join(i, key, amount).map_err(refuse)?;
     unbacked(&r, committee.value as i64 + delta)?;
-    let [pre, suf] = exit_tmpl(committee.s.p.days());
+    let [pre, suf] = exit_tmpl(committee.s.p.charge.family());
     let mut d = start(rate);
     d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "join", vec![iv(i as i64), bv(&key), iv(amount), pre, suf], "committee", REST_DAA);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 + delta) as u64, Some((0, id)), "committee");
@@ -317,7 +363,7 @@ pub fn leave(committee: &OLive<Committee>, i: usize, funder: &[KeyUtxo], change_
     let id = id_of(committee, "committee")?;
     let (r, e) = committee.s.leave(i).map_err(refuse)?;
     unbacked(&r, committee.value as i64 - e.amount)?;
-    let [pre, suf] = exit_tmpl(committee.s.p.days());
+    let [pre, suf] = exit_tmpl(committee.s.p.charge.family());
     let mut d = start(rate);
     d.contract(committee, OWhich::C(CWhich::committee(&committee.s)), CObj::Committee(committee.s).redeem(), "leave", vec![iv(i as i64), Arg::Sig(committee.s.members[i].key), pre, suf], "committee", REST_DAA);
     d.obj(OObj::C(CObj::Committee(r)), (committee.value as i64 - e.amount) as u64, Some((0, id)), "committee");
@@ -449,6 +495,18 @@ pub fn day_note_written(tx: &kaspa_consensus_core::tx::Transaction) -> Option<Da
     None
 }
 
+/// `KpfStruck.copy` (docs/DESIGN-STAKE-CAP.md 5.3, review R12): in 0 the record, then the funding; out 0 the record, 1
+/// its copy (1 KAS), then change. Two voids of one block then read one each.
+pub fn struck_copy(record: &OLive<crate::hold::Struck>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    let rid = id_of(record, "record")?;
+    let mut d = start(rate);
+    d.contract(record, OWhich::C(CWhich::Struck), record.s.script(), "copy", vec![], "the record", 0);
+    d.obj(OObj::C(CObj::Struck(record.s)), record.value, Some((0, rid)), "the record");
+    d.obj(OObj::C(CObj::Struck(record.s)), crate::hold::RECORD_VALUE as u64, Some((0, rid)), "the record (a copy)");
+    d.fund(funder, change_to);
+    d.finish()
+}
+
 /// `KpfDayNote.read` as an input of a draft: the note, written again at the same output index (the caller adds that
 /// output where the draft's outputs line up with its inputs).
 #[allow(dead_code)]
@@ -570,7 +628,7 @@ pub fn charge(stake: &Staked, market: &[u8; 32], signed_price: &SignedPrice, pay
     let c = Charge::new(id.as_bytes(), key, pay_key, *market, signed_price.t0, signed_price.price, stake.stake(), p);
     let cout = TransactionOutput { value: p.bond as u64, script_public_key: CObj::Charge(c).spk(), covenant: None };
     let cid = covenant_id(first.outpoint, std::iter::once((1u32, &cout)));
-    let [pre, suf] = charge_tmpl(p.days);
+    let [pre, suf] = charge_tmpl(p.family());
     let mut d = start(rate);
     match stake {
         Staked::Member(r, i) => {
@@ -673,7 +731,8 @@ pub fn charge_decide(dispute: &OLive<crate::judge::Js>, ch: &OLive<Charge>, fund
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settled {
     /// Of `stake`, `taken` left it (no more than the judge's NO side had at risk): `reward` and the bond to the
-    /// charge's payKey, `burned` to nobody.
+    /// charge's payKey, `burned` to nobody (less the record's value where the slash writes the committee's record of
+    /// the emptied stake: [`charge_settle_record`]).
     Slashed { stake: i64, taken: i64, reward: i64, burned: i64 },
     /// The hold ended: the bond to the charged key (the signed price was upheld) or burned (the charge lapsed).
     Cleared { bond_to_key: bool },
@@ -687,6 +746,16 @@ pub enum Settled {
 /// and share, the burn last.
 /// Clear: out 0 the committee or the exit, 1 the bond (to the charged key, or burned), then change.
 pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &Later, lock: u64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Settled)> {
+    charge_settle_record(stake, ch, a, later, lock, funder, change_to, rate).map(|(b, s, _)| (b, s))
+}
+
+/// The same, and the committee's record of the emptied stake (`KpfStruck`) the slash writes where the committee's
+/// family writes one (`KpfCommitteeStruck`, `KpfExitStruck`: decisions 204, 226 and 228 of docs/DESIGN-STAKE-CAP.md):
+/// the stake emptied, the record's value of what it burns, the window from the charged price's time to the decided
+/// charge's landing (and an epoch, for a member), cut to `W_MAX`. The record is the second output of the committee's
+/// id after the payKey's (out 2), or for an exit the one output of the id after the payKey's.
+#[allow(clippy::too_many_arguments)]
+pub fn charge_settle_record(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &Later, lock: u64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Settled, Option<crate::hold::Struck>)> {
     let id = stake.id()?;
     let cid = id_of(ch, "charge")?.as_bytes();
     if ch.s.committee_id != id.as_bytes() {
@@ -706,21 +775,38 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
     }
     let settle = |d: &mut ODraft| d.contract(ch, OWhich::C(CWhich::charge(&ch.s)), CObj::Charge(ch.s).redeem(), "settle", vec![crate::oracle_build::b8(0)], "charge", 0);
     let w = stake.stake();
+    let mut written = None;
     let out = if slash {
         const AUTHOR: &str = "the charge's author: its bond and its share of the slash";
-        let (s, reward) = match stake {
+        // (The committee whose slash writes the record of an emptied member: decisions 204, 226 and 228 of
+        // docs/DESIGN-STAKE-CAP.md. Its window ends at the decided charge's landing, and an epoch for a member.)
+        let struck = stake.params().struck;
+        let landed = ch.daa as i64;
+        let record_of = |end: i64, s: i64, reward: i64| {
+            let rec = crate::hold::Struck::of_slash(id.as_bytes(), ch.s.market, ch.s.t0, end, 0);
+            (struck && writes_record(w, s, reward, rec.first, rec.end)).then_some(rec)
+        };
+        let record_out = |d: &mut ODraft, rec: &crate::hold::Struck| {
+            d.obj(OObj::C(CObj::Struck(*rec)), crate::hold::RECORD_VALUE as u64, Some((0, id)), "the committee's record of the emptied stake");
+        };
+        let (s, reward, record) = match stake {
             Staked::Member(r, i) => {
                 let (r2, s, reward) = r.s.slash(*i, &ch.s, &cid, a, later).map_err(refuse)?;
                 unbacked(&r2, r.value as i64 - s)?;
+                let record = record_of(landed + r.s.p.epoch, s, reward);
                 d.contract(*r, OWhich::C(CWhich::committee(&r.s)), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
                 settle(&mut d);
                 d.obj(OObj::C(CObj::Committee(r2)), (r.value as i64 - s) as u64, Some((0, id)), "committee");
                 d.plain(ch.value as i64 + reward, &ch.s.pay_key, AUTHOR);
+                if let Some(rec) = &record {
+                    record_out(&mut d, rec);
+                }
                 d.fund(funder, change_to);
-                (s, reward)
+                (s, reward, record)
             }
             Staked::Exit(x) => {
                 let (left, s, reward) = x.s.slash(&ch.s, &cid, a, later).map_err(refuse)?;
+                let record = record_of(landed, s, reward);
                 d.contract(*x, OWhich::C(CWhich::exit(&x.s)), CObj::Exit(x.s).redeem(), entry, wit, "exit", 0);
                 settle(&mut d);
                 match left {
@@ -732,15 +818,20 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
                     None => {
                         d.fund(funder, change_to);
                         d.plain(ch.value as i64 + reward, &ch.s.pay_key, AUTHOR);
+                        if let Some(rec) = &record {
+                            record_out(&mut d, rec);
+                        }
                     }
                 }
-                (s, reward)
+                (s, reward, record)
             }
         };
-        if s - reward >= BURN_DUST {
-            d.last_script((s - reward) as u64, burn_spk(), "burned", change_to);
+        let burned = s - reward - if record.is_some() { crate::hold::RECORD_VALUE } else { 0 };
+        if burned >= BURN_DUST {
+            d.last_script(burned as u64, burn_spk(), "burned", change_to);
         }
-        Settled::Slashed { stake: w, taken: s, reward, burned: s - reward }
+        written = record;
+        Settled::Slashed { stake: w, taken: s, reward, burned }
     } else {
         match stake {
             Staked::Member(r, i) => {
@@ -764,7 +855,7 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
         d.fund(funder, change_to);
         Settled::Cleared { bond_to_key: ch.s.bond_to_key() }
     };
-    Ok((d.finish()?, out))
+    Ok((d.finish()?, out, written))
 }
 
 /// `KpfEpochTable.retire`: out 0 the epoch table's value to the key its roll named (review IR13, IR13-6), the funder's

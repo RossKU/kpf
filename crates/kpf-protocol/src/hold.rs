@@ -117,6 +117,20 @@ impl Struck {
         Struck { committee, market, first: charged.max(end - W_MAX), end }
     }
 
+    /// The record a redeem script is, of its pinned template: its market and window (its committee zero: the id it is
+    /// under, which its script does not hold). `None`: another script.
+    pub fn of_script(redeem: &[u8]) -> Option<Struck> {
+        let (pre, suf) = crate::hold_artifacts::struck_parts();
+        if redeem.len() != pre.len() + 51 + suf.len() || !redeem.starts_with(pre) || !redeem.ends_with(suf) {
+            return None;
+        }
+        let st = &redeem[pre.len()..pre.len() + 51];
+        if st[0] != 0x20 || st[33] != 0x08 || st[42] != 0x08 {
+            return None;
+        }
+        Some(Struck { committee: [0; 32], market: st[1..33].try_into().ok()?, first: rd(&st[34..42]), end: rd(&st[43..51]) })
+    }
+
     /// Its redeem script.
     pub fn script(&self) -> Vec<u8> {
         crate::hold_artifacts::struck_script(&self.market, self.first, self.end)
@@ -131,7 +145,7 @@ impl Struck {
     /// committee the record's, and the statement's time in the window (an option leg of 138 bytes at or after its day:
     /// its day).
     pub fn voids(&self, st: &Statement, leg: &[u8]) -> bool {
-        if leg.len() < 120 || leg[0] != 0x20 || leg[33] != 0x20 || leg[1..33] != self.market || leg[34..66] != self.committee {
+        if leg.len() < 111 || leg[0] != 0x20 || leg[33] != 0x20 || leg[1..33] != self.market || leg[34..66] != self.committee {
             return false;
         }
         let mut tm = st.t0;
