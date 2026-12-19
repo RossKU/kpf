@@ -496,7 +496,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("86 scripts"), "{out}");
+        assert!(out.contains("90 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (The genesis, the registry and the seven copies `library create` writes after them: the exit's three, the three
         // applies of a mark and of the 183 form, the sort's out. None of the five of token collateral is copied.)

@@ -270,7 +270,7 @@ pub(crate) enum OMade {
 }
 
 /// A written option's note's 144 bytes in its file: its reserve, its root, its side, its payee, its key, what it asks.
-fn written_note_bytes(n: &kpf_protocol::either::EitherNote) -> Vec<u8> {
+pub(crate) fn written_note_bytes(n: &kpf_protocol::either::EitherNote) -> Vec<u8> {
     [&n.sid[..], &n.root, &kpf_protocol::state::sm8(n.side), &n.payee, &n.key, &kpf_protocol::state::sm8(n.asked)].concat()
 }
 

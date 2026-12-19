@@ -307,6 +307,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(option);
     files.extend(generate_option2(&r, &note));
     files.extend(generate_option3(&r, &risk));
+    files.extend(generate_silence(&r, &cite, &note));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -554,6 +555,59 @@ fn generate_option3(r: &Path, risk: &[u8]) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/option3/{n}.json"), j)).collect();
     files.push(("artifacts/option3/manifest.json".into(), manifest_text));
     files.push(("artifacts/option3/SHA256SUMS".into(), sums));
+    files
+}
+
+/// The four scripts of the committee's silence (docs/DESIGN-SILENCE.md, 7.1 and "As built":
+/// `silence_artifacts::SILENCE`): the three statements of no price, one of the form of both margins and two of the 249
+/// form (futures and tokens; an option), and their answer by a price, pinned under `contracts/artifacts/silence/` with a
+/// manifest and `SHA256SUMS` of their own. Each is compiled as a library holds it (version 1): the answer with the
+/// address of the default library's `KpfPriceCite` (`cite`) and the day note's script around its state (`note`), as
+/// `KpfBiAnswerPriceOption` is.
+fn generate_silence(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)> {
+    let names = kpf_protocol::silence_artifacts::SILENCE;
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let spk = kpf_protocol::tx::p2sh_spk(cite);
+    let cite_spk = ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat());
+    let arts: Vec<SilAbiArtifact> = names
+        .iter()
+        .zip(&srcs)
+        .map(|(n, s)| match *n {
+            "KpfBiAnswerNoPrice" => compile_lib(n, s, &[cite_spk.clone(), ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)]),
+            _ => compile_lib(n, s, &[ArtifactValue::Int(1)]),
+        })
+        .collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/silence-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/silence/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/silence/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/silence/{n}.json"), j)).collect();
+    files.push(("artifacts/silence/manifest.json".into(), manifest_text));
+    files.push(("artifacts/silence/SHA256SUMS".into(), sums));
     files
 }
 

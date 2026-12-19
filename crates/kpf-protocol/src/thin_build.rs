@@ -1895,7 +1895,7 @@ pub fn stated_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, e
 /// Where the funding leaves less than `VOID_FOLD_ROOM` above the pay, or another key funds it, the pay is an output of
 /// its own as the script reads it.
 pub fn stated_void_shown(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
-    let late = obj.s.void_rule(obj.daa, obj.s.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral;
+    let late = obj.s.void_rule_shown(obj.daa, shown) == crate::thin::VoidRule::LateBilateral;
     if late && ender == p.change_to {
         let to_ender = obj.s.void_split_shown(obj.daa, shown).map(|x| x.1).unwrap_or(0);
         if let Ok(b) = stated_void_built(lib, obj, shown, script, ender, Payer { funds: p.funds, change_to: p.change_to, rate: p.rate }, true) {
@@ -1917,14 +1917,14 @@ fn stated_void_built(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], scrip
     if c.in_time(obj.daa) {
         return invalid("the statement landed in time: it is applied, disputed or answered, not voided");
     }
-    let shown_counts = (2..=4).contains(&c.kind);
+    let shown_counts = (2..=4).contains(&c.kind) || c.kind == crate::no_price::KIND_NO_PRICE;
     if shown_counts && crate::committee::blake2b(shown) != c.position {
-        return invalid("a statement of kind 2 to 4 is ended with the position it binds shown, which hashes to it (on a bilateral position: `bilateral_void` with the position as the statement binds it)");
+        return invalid("a statement of kind 2 to 4 or of no price (6) is ended with the position it binds shown, which hashes to it (on a bilateral position: `bilateral_void` with the position as the statement binds it)");
     }
     let (Some((_, _, rest)), Some(after)) = (c.void_split_shown(obj.daa, shown), c.void_position(obj.daa, shown)) else {
         return invalid("the stater is neither side of the bilateral position of 183 bytes shown (or its numbers are beyond the script's arithmetic): the script refuses the void");
     };
-    let late = c.void_rule(obj.daa, c.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral && !c.void_burns(obj.daa, shown);
+    let late = c.void_rule_shown(obj.daa, shown) == crate::thin::VoidRule::LateBilateral && !c.void_burns(obj.daa, shown);
     let credit = if late { rest } else { 0 };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
@@ -1962,7 +1962,7 @@ fn stated_void_built(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], scrip
 /// stater's 0.075 KAS of a bond of 0.2. No copy keeps any of it: no pool pays the committee's members for a statement
 /// out of its time and no sender takes it as its fee (review T31-5).
 fn void_outputs(d: &mut ODraft, c: &Statement, landed: u64, shown: &[u8], ender: [u8; 32], filler_to: &[u8; 32], fold: bool) {
-    let rule = c.void_rule(landed, c.shown_bilateral(shown));
+    let rule = c.void_rule_shown(landed, shown);
     let Some((back, to_ender, rest)) = c.void_split_shown(landed, shown) else { return };
     let to = |v: i64| (v.max(0) as u64).max(crate::oracle::VIABLE_OUTPUT_MIN);
     if c.void_burns(landed, shown) {

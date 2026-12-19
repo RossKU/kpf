@@ -40,7 +40,7 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "5", "--no-copies"]);
-    assert!(out.contains("86 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
+    assert!(out.contains("90 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -122,7 +122,7 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6", "--no-copies"]);
-    assert!(out.contains("86 scripts") && out.contains("KpfResTakeOption") && out.contains("KpfResApplyLeftOptionBilateral"), "{out}");
+    assert!(out.contains("90 scripts") && out.contains("KpfResTakeOption") && out.contains("KpfResApplyLeftOptionBilateral"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -206,7 +206,7 @@ fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(out.contains("86 scripts"), "{out}");
+    assert!(out.contains("90 scripts"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -281,7 +281,7 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(out.contains("86 scripts") && out.contains("KpfBackedDeposit"), "{out}");
+    assert!(out.contains("90 scripts") && out.contains("KpfBackedDeposit"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

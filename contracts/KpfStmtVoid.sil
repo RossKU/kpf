@@ -24,10 +24,10 @@ pragma silverscript ^0.1.0;
 //   void(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
 //        disputePeriod, maxDelay, held, ender, shown)
 //       Anyone, and nobody signs. The object is the position again. The stater
-//       is paid the bond less what is lost. Of kinds 2 to 4, `shown` is the
-//       position the statement binds, which hashes to it. Late on a bilateral
-//       position, the other side's margin is raised in it, or the cut is
-//       burned.
+//       is paid the bond less what is lost. Of kinds 2 to 4 and 6, `shown` is
+//       the position the statement binds, which hashes to it. Late on a
+//       bilateral position, the other side's margin is raised in it, or the
+//       cut is burned.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -72,6 +72,10 @@ contract KpfStmtVoid(int init_version) {
     int constant B_ASK_AT = 163;
     int constant A_SID_AT = 217;
     int constant B_SID_AT = 250;
+    // Where `shown` has the position's dispute period, and the kind of a
+    // statement of no price.
+    int constant DISPUTE_SHOWN_AT = 136;
+    int constant KIND_NO_PRICE = 6;
     int constant BPS = 10000;
     // The least bond.
     int constant NOTE_MIN = 20000000;
@@ -171,11 +175,20 @@ contract KpfStmtVoid(int init_version) {
         if ((kind == 8 || kind == 13) && bond > NOTE_BACK) { back = NOTE_BACK; }
         int lost = bond - back;
 
-        // The bilateral form. A statement of kinds 2 to 4 is ended with the
-        // position it binds shown, so that whoever ends it cannot hide its
-        // form. Shown in BI_SHOWN bytes it is a bilateral position of 183
-        // bytes, and in EI_SHOWN one of 249.
-        if (kind >= 2 && kind <= 4) {
+        // The bilateral form. A statement of kinds 2 to 4, or of no price
+        // (kind 6), is ended with the position it binds shown, so that
+        // whoever ends it cannot hide its form. Shown in BI_SHOWN bytes it is
+        // a bilateral position of 183 bytes, and in EI_SHOWN one of 249. A
+        // statement of no price binds Q in the place of its dispute period,
+        // and its late window counts the position's own, shown.
+        int bi = 0;
+        if (kind >= 2 && kind <= 4) { bi = 1; }
+        int dw = disputePeriod;
+        if (kind == KIND_NO_PRICE) {
+            bi = 1;
+            dw = int(byte[8](shown.slice(DISPUTE_SHOWN_AT, DISPUTE_SHOWN_AT + 8)));
+        }
+        if (bi == 1) {
             require(blake2b(shown) == position);
         }
 
@@ -200,8 +213,8 @@ contract KpfStmtVoid(int init_version) {
         int toStater = bond - lost;
         int toEnder = lost / 2;
         int sl = shown.length;
-        if (kind >= 2 && kind <= 4 && (sl == BI_SHOWN || sl == EI_SHOWN) && landed >= t0) {
-            if (landed - t0 <= 2 * (maxDelay + 2 * disputePeriod)) {
+        if (bi == 1 && (sl == BI_SHOWN || sl == EI_SHOWN) && landed >= t0) {
+            if (landed - t0 <= 2 * (maxDelay + 2 * dw)) {
                 // The other side's margin at `at`, the counter margin it
                 // asked of the stater at `ka`, and its reserve at `sa`.
                 int at = 0;

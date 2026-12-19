@@ -1049,7 +1049,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 86, "56, the sort's out (docs/DESIGN-SORT-LIVE.md, \"As built, S1\", of the review line joined), the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\"), the four of O3a (\"As built, O3a\"), the three of O3b (\"As built, O3b\")");
+    assert_eq!(names.len(), 90, "the four of the silence last (docs/DESIGN-SILENCE.md, \"As built\"); before them: 56, the sort's out (docs/DESIGN-SORT-LIVE.md, \"As built, S1\", of the review line joined), the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\"), the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\"), the four of O2 (\"As built, O2\"), the four of O3a (\"As built, O3a\"), the three of O3b (\"As built, O3b\")");
     assert_eq!(names[28], "KpfBiOut", "the sort's out, the 29th (docs/DESIGN-SORT-LIVE.md, \"As built, S1\")");
     assert_eq!(&names[57..62], kpf_protocol::token_artifacts::TOKEN, "the five after the 57");
     assert_eq!(&names[62..65], kpf_protocol::token_artifacts::TOKEN_BEHIND, "the three after them");
@@ -1058,7 +1058,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(&names[68..75], kpf_protocol::option_artifacts::OPTION, "the seven of options after them");
     assert_eq!(&names[75..79], kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 after the seven");
     assert_eq!(&names[79..83], kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a after the four of O2");
-    assert_eq!(&names[83..], kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b last");
+    assert_eq!(&names[83..86], kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b before the four of the silence");
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1069,7 +1069,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 96, "the change, 86 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 100, "the change, 90 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
@@ -1078,7 +1078,22 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let o3b = |n: &&str| kpf_protocol::option_artifacts::OPTION_WRITER.contains(n);
     let o3 = |n: &&str| kpf_protocol::option_artifacts::OPTION_BEHIND.contains(n) || o3b(n);
     let token = |n: &&str| kpf_protocol::token_artifacts::TOKEN.contains(n) || kpf_protocol::token_artifacts::TOKEN_BEHIND.contains(n) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(n) || kpf_protocol::token_artifacts::TOKEN_HAND.contains(n) || option(n);
-    assert!(tb::lib_has_option(&made) && tb::lib_has_option_legs(&made) && tb::lib_has_option_behind(&made) && tb::lib_has_option_writer(&made));
+    assert!(tb::lib_has_option(&made) && tb::lib_has_option_legs(&made) && tb::lib_has_option_behind(&made) && tb::lib_has_option_writer(&made) && tb::lib_has_silence(&made));
+    // A library of the 86 written before the committee's silence is read; it takes no statement of no price. Some of the
+    // four and not all, or the four without the three of O3b: refused (docs/DESIGN-SILENCE.md, "As built").
+    let silence = |n: &&str| kpf_protocol::silence_artifacts::SILENCE.contains(n);
+    let b86: Vec<&str> = names.iter().copied().filter(|n| !silence(n)).collect();
+    assert_eq!(b86.len(), 86);
+    let (_, g86) = lib_pins(&b86, 28, 11);
+    assert!(tb::bilateral_lib_check(&g86).is_ok(), "a library of 86 is read");
+    assert!(!tb::lib_has_silence(&tb::bilateral_lib_scripts(&g86, 0)));
+    let b89: Vec<&str> = names.iter().copied().filter(|n| *n != "KpfBiAnswerNoPrice").collect();
+    let (_, g89) = lib_pins(&b89, 28, 11);
+    assert!(tb::bilateral_lib_check(&g89).is_err(), "a library with three of the four of the silence is refused");
+    let b87: Vec<&str> = names.iter().copied().filter(|n| !o3b(n)).collect();
+    let (_, g87) = lib_pins(&b87, 28, 11);
+    assert!(tb::bilateral_lib_check(&g87).is_err(), "a library with the four of the silence and not the three of O3b is refused");
+    let names = b86;
     // A library of the 83 written before O3b is read; it holds no option position with the writer behind its reserve.
     // Some of the three and not all, or the three without the four of O3a: refused.
     let b83: Vec<&str> = names.iter().copied().filter(|n| !o3b(n)).collect();
@@ -1387,13 +1402,16 @@ const EITHER_MANIFEST: &str = "551bb8c072d48ce69f20d0715cef7820d4d068c64ef4c48fe
 // KpfBiAnswerCloseLegsBehind) move the first 93 (ba594caf), all 119 (d6257957), the genesis (e928da3f) and the registry
 // (efecc8f3); size and storage mass do not.
 // The library compiled for size (docs/SIZE-V23.md, decisions 140 and 145) moves every digest here and in the manifests'
-// pins; a library written before it is no longer this one, byte for byte.)
-const LIB_94: &str = "b753f211bcba50ad00a0bd7d293ea04e054cc8af7bbb85a01508891b90b6d0a1";
-const LIB_124: &str = "d7e34725094f76e37ec0fb25d327627a7912c51df95600617acb92c92321acdc";
-const LIB_GENESIS_BEFORE: &str = "ff30df4ce58963c5c19fde492ee30fa29d719252a5a8e7b8c97ec04f17b61038";
+// pins; a library written before it is no longer this one, byte for byte.
+// The committee's silence (docs/DESIGN-SILENCE.md, decision 156: KpfStmtVoid takes kind 6 as kinds 2 to 4) moves the
+// first 93 (b753f211), all 119 (d7e34725), the genesis (ff30df4c) and the registry (fc8d6084); size and storage mass do
+// not.)
+const LIB_94: &str = "c9bf3b620237c793d6a831d3c6c089d079aaeb3cd7287602ac8ef7e9865c23bf";
+const LIB_124: &str = "baeebb0c2f6f854f5b441115befa79b4a8ac3df7bee09fb5db4effe08d4f793b";
+const LIB_GENESIS_BEFORE: &str = "4bff2c1ac9183c3b3288ea1da66eaae8784232681d6e60e01b173223dbe18c80";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "fc8d6084cbf0111bd5a2e09bdc80eeba86ba63347938e280f97c53b19cbba710";
+const REGISTRY_GENESIS_BEFORE: &str = "ccb53b8bd6c5991abe7b9ae5ba658394377f726eedc2bbfa45e18c759bd08ccb";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1456,13 +1474,16 @@ const REGISTRY_GENESIS_BEFORE: &str = "fc8d6084cbf0111bd5a2e09bdc80eeba86ba63347
 // copy is 9 KAS (8.27); the first 28 do not. The three of O3b (the writer behind its reserve; the four of O3a changed:
 // the match's `write` and the take's address, the statement and its two ends taking the cell b) move all 86 (97c9dc5b;
 // 395c5d9f of the 83), the genesis (a8dfe082) to 96 outputs, 8,531 bytes and 345,425 grams at 11 KAS, and the registry
-// (96d3fe19); the least copy stays 9 KAS (8.53; 422,183 grams there); the first 28 do not.)
-const LIB_29: &str = "05a32823091a6833559fe2b823d46b4c8756ba7732bc4c16252019b7e9638ae2";
-const LIB_60: &str = "dce78867e2e9d30b9e91a913dcbe2ebc2948ac20cf523b9d2c7ce6dc0a748cf5";
-const LIB_GENESIS: &str = "01a0171678289375da550ddb1af4b888a41983d7f6ca2aaf324f4f74c4daa084";
-const LIB_GENESIS_SIZE: u64 = 8_531;
-const LIB_GENESIS_STORAGE: u64 = 345_425;
-const REGISTRY_GENESIS: &str = "5c2eef6ceb79a5cf0beb791b39cc7b7122f520d66bc921ea8f1222fb8d9b41d7";
+// (96d3fe19); the least copy stays 9 KAS (8.53; 422,183 grams there); the first 28 do not. The four of the committee's
+// silence (docs/DESIGN-SILENCE.md, "As built"; KpfStmtVoid among the first 28 changed) move the first 28 (05a32823), all
+// 90 (dce78867 of the 86), the genesis (01a01716) to 100 outputs, 8,879 bytes and 359,969 grams at 11 KAS, and the
+// registry (5c2eef6c); the least copy stays 9 KAS.)
+const LIB_29: &str = "44ca7b86fdb77118677288e697db55515737207bf59305b27f0f8434436c6744";
+const LIB_60: &str = "99f80398e84e1dac2c97504819cde549ace713a1b351c936eb52ecc23200518a";
+const LIB_GENESIS: &str = "ded17a8a54ef9ea743b909a7a650d80beb543dac19816c9871684889389e9361";
+const LIB_GENESIS_SIZE: u64 = 8_879;
+const LIB_GENESIS_STORAGE: u64 = 359_969;
+const REGISTRY_GENESIS: &str = "e295174044acfd65237e3460d18220a3e9a7349c0c0f91cb7b8fcae72657cfaf";
 /// The genesis at the tool's least copy, 9 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 
@@ -1477,8 +1498,9 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 // header, and KpfStmtAnswerPrice and KpfStmtAnswerWithdrawTwoLegs recompiled with the citation's new address: it was
 // 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d. The comment-only commit over
 // KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
-// digests: it was f1a155c3.)
-const DEFAULT_MANIFEST: &str = "06bd5cdd318412127d5a5d3434265a970175ea8cf13145c5d1685f6fd2131635";
+// digests: it was f1a155c3. With the committee's silence (docs/DESIGN-SILENCE.md, decision 156), KpfStmtVoid taking
+// kind 6 as kinds 2 to 4: it was 06bd5cdd.)
+const DEFAULT_MANIFEST: &str = "f31c1ce099425012447cd7e449e774115a4f6006a82d2dd9fc188835f02df5dc";
 const BACKED_MANIFEST: &str = "2f9fdd1bd9c76b357b58916a34f3e46d23d099e4154dd7a4b1fa69882b56efab";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,

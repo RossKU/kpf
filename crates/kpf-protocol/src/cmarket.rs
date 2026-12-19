@@ -28,6 +28,9 @@ pub const TERM_MIN: i64 = 1_200;
 /// A market's tolerance g is at least this many times its committee's spread (`KpfPairC.SPREAD_MARGIN`).
 pub const SPREAD_MARGIN: i64 = 4;
 pub const WAIT_MAX: i64 = 864_000;
+/// The most a market's fallback period, Q of a statement of no price (docs/DESIGN-SILENCE.md, decision 150), may be: a
+/// year (the tool refuses above thirty days unless forced; the scripts raise it to a day).
+pub const QUIET_MAX: i64 = 365 * 864_000;
 pub const FEE_MIN_MAX: i64 = 1_000_000_000_000;
 /// `KpfEpochTable.attest`'s signature script before the redeem script: the six arguments, the dispatch tag, the push header.
 pub const ATTEST_HEAD: usize = 1153;
@@ -115,7 +118,7 @@ impl CMarket {
         chk(p.idle_daa >= 0 && p.idle_daa <= TERM_MAX, "idleDaa out of range")?;
         chk(p.grace_daa >= 0 && p.grace_daa <= WAIT_MAX, "graceDaa out of range")?;
         chk(p.late_daa > 0 && p.late_daa <= WAIT_MAX, "lateDaa out of range")?;
-        chk(p.quiet_daa >= 0 && p.quiet_daa <= WAIT_MAX, "quietDaa out of range")
+        chk(p.quiet_daa >= 0 && p.quiet_daa <= QUIET_MAX, "quietDaa out of range")
     }
     /// `KpfPairC.priced` (review C2): an epoch table prices this market only if the market's g leaves its spread a margin.
     pub fn spread_ok(&self, spread_bps: i64) -> bool {

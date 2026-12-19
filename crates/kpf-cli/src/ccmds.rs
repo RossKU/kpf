@@ -1757,7 +1757,7 @@ fn market_warnings(m: &CMarket, r: &CommitteeParams) -> Vec<String> {
 
 /// `market create`: a market block from a committee file and a feed definition (testnet defaults, each overridable).
 pub fn market_cmd(a: &Args) -> R<()> {
-    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa", "from"])?;
+    a.only(&["committee", "feed", "out", "term-daa", "scale", "price-max", "index", "mmr-bps", "tolerance-bps", "liquidation-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "grace-daa", "max-delay", "fallback-daa", "from", "force"])?;
     if a.has("from") {
         return market_moved_cmd(a);
     }
@@ -1781,9 +1781,14 @@ pub fn market_cmd(a: &Args) -> R<()> {
             idle_daa: int_or(a, "idle-daa", d.p.idle_daa)?,
             grace_daa: int_or(a, "grace-daa", d.p.grace_daa)?,
             late_daa: int_or(a, "max-delay", d.p.late_daa)?,
-            quiet_daa: int_or(a, "fallback-daa", d.p.quiet_daa)?,
+            quiet_daa: int_or(a, "fallback-daa", kpf_protocol::no_price::QUIET_LEAST)?,
         },
     };
+    // (Q, docs/DESIGN-SILENCE.md decision 150: a day by default, a day at the least in the scripts; above thirty days
+    // refused unless --force.)
+    if m.p.quiet_daa > 30 * kpf_protocol::no_price::QUIET_LEAST && !a.has("force") {
+        return Err(format!("REFUSED: --fallback-daa {}: Q above thirty days holds every exit of a position under a silent committee that long (docs/DESIGN-SILENCE.md, decision 150). --force writes it", m.p.quiet_daa));
+    }
     m.check().map_err(|x| format!("the parameters fail the contracts' bounds: {x}"))?;
     spread_or_refuse(&m, &gen.p)?;
     let out = PathBuf::from(a.get("out").unwrap_or("kpf-out/committee-market.json"));

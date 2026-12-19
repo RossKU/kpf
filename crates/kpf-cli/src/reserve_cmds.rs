@@ -4476,7 +4476,7 @@ pub fn void_cmd(a: &Args) -> R<()> {
 /// shows none): which rule applied, and in KAS what goes back to the stater, to the funder (which ends it) and to the
 /// burn, or, late on a bilateral position, to the other side's margin in the position (no output of its own).
 pub(crate) fn void_told(st: &Statement, landed: u64, shown: &[u8]) -> String {
-    let rule = st.void_rule(landed, st.shown_bilateral(shown));
+    let rule = st.void_rule_shown(landed, shown);
     let Some((back, to_ender, rest)) = st.void_split_shown(landed, shown) else {
         return format!("{}: the stater is neither side of the position shown, and the script refuses the void", rule.said());
     };

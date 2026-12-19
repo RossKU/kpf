@@ -104,5 +104,7 @@ pub mod option_build;
 pub mod token_build;
 pub mod options;
 pub mod option_stmt;
+pub mod silence_artifacts;
+pub mod no_price;
 
 pub use error::{Error, Result};

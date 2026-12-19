@@ -1,0 +1,174 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiAnswerNoPrice ends a statement of no price (kind 6) by a price of the
+// leg it names: a citation of a note of the leg's committee and market at a
+// time at or after t0, or a day note of that committee and market of a day at
+// or after t0. A statement that asks for the day note of the option's day D is
+// ended by that day note alone. The position stands again as the statement
+// binds it. Where the price is of a time from t0 to t0 and P_PRICE, the
+// statement was false: half of its bond goes to whoever answers and the rest
+// to the other side. A later price, or D's day note, shows only that the
+// silence ended: whoever answers has ENDER_PAY and the stater the rest.
+//
+// Entries:
+//   answer(who, ageb, slotLen, position, t0, said, outs, bond, stater,
+//          period, maxDelay, held, rkey, dday, dp, dspread, dlo, dhi)
+//       Anyone, and nobody signs. Places 1 and 2 of `who` name the citation,
+//       or the day note of the day `dday` whose price, spread and band are
+//       `dp`, `dspread`, `dlo` and `dhi`. `rkey` is paid for the answer.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// State: a statement of no price (KpfBiStateNoPrice and its twins).
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-SILENCE.md, 3.2.
+// Rationale: docs/spec/scripts/KpfBiStateNoPrice.md.
+contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_SUF, int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    // The kind of a statement of no price, and the day note's tag.
+    int constant KIND_NO_PRICE = 6;
+    int constant DAY_NOTE_TAG = 39;
+    // The wait a price is given: a time within it of t0 is of the statement's
+    // time.
+    int constant P_PRICE = 1800;
+    // What whoever answers a true statement is paid. A block takes an output
+    // of it.
+    int constant ENDER_PAY = 10000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int period, int maxDelay, int held, byte[32] rkey, int dday, int dp, int dspread, int dlo, int dhi) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // The statement. The object at the first place of `who` holds the
+        // statement of no price that the arguments name.
+        int j = int(byte[8](who.slice(0, 8)));
+        byte[] rs = slotOf(j, slotLen);
+        require(blake2b(i9(CHANGE_TAG) + p33(position) + i9(KIND_NO_PRICE) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(period) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // What it says. The day asked at 16 and leg k's market and committee
+        // at 24, then the other side's key at 90.
+        require(said.length == 122);
+        int asked = int(byte[8](said.slice(16, 24)));
+
+        // The price. Places 1 and 2 of `who` name input u.
+        int u = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(u >= 0);
+        require(u < tx.inputs.length);
+        require(u != this.activeInputIndex);
+        require(u != j);
+
+        // The source. A citation of the library's KpfPriceCite is of the leg's
+        // committee and market and of its time `tc`. It answers no day asked.
+        // Any other input is the day note of `dday`: an output under the
+        // committee's id whose script holds the hash of the committee, the
+        // market, the day and the price, spread and band shown.
+        int tc = dday;
+        if (tx.inputs[u].scriptPubKey == byte[](CITE_SPK)) {
+            require(asked == 0);
+            require(OpInputCovenantId(u) == OpInputCovenantId(this.activeInputIndex));
+            require(OpTxInputScriptSigSubstr(u, 0, 1) == byte[](0x20));
+            require(OpTxInputScriptSigSubstr(u, 33, 99) == said.slice(57, 90) + said.slice(24, 57));
+            require(OpTxInputScriptSigSubstr(u, 99, 100) == byte[](0x08));
+            tc = int(byte[8](OpTxInputScriptSigSubstr(u, 100, 108)));
+        } else {
+            require(OpInputCovenantId(u) == byte[32](said.slice(58, 90)));
+            byte[32] note = blake2b(i9(DAY_NOTE_TAG) + said.slice(57, 90) + said.slice(24, 57) + i9(dday) + i9(dp) + i9(dspread) + i9(dlo) + i9(dhi));
+            require(tx.inputs[u].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](note) + byte[](NOTE_SUF))));
+        }
+
+        // The time. A statement that asks a day is answered by that day's note
+        // alone. Any other is answered by a time at or after t0. Only a time
+        // from t0 to t0 and P_PRICE shows the statement false.
+        int late = 1;
+        if (asked > 0) {
+            require(tc == asked);
+        } else {
+            require(tc >= t0);
+            if (tc - t0 <= P_PRICE) { late = 0; }
+        }
+
+        // The position again. The object goes on as the position the
+        // statement binds, the stater's time written, holding the bond less.
+        // Its id has one input and one output.
+        require(bond > 0);
+        int v = tx.inputs[j].value;
+        require(v >= bond);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= v - bond);
+
+        // The bond. A false statement pays half its bond, rounded down, to
+        // `rkey` at the last output and the rest to the other side's key at
+        // the one before. A true one pays ENDER_PAY to `rkey` there and the
+        // rest to its stater.
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m - 1 >= tx.inputs.length);
+        int pay = bond / 2;
+        byte[] to = said.slice(90, 122);
+        if (late == 1) {
+            pay = ENDER_PAY;
+            to = byte[](stater);
+        }
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+        require(tx.outputs[m].value >= pay);
+        require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](to)))));
+        require(tx.outputs[m - 1].value >= bond - pay);
+
+        // The copy goes on. It keeps its script and the library's id, it gains
+        // the fee, and the library has as many outputs as inputs.
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -710,6 +710,7 @@ pub(crate) fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
         BilateralObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
         BilateralObj::Offer(o) => o.least(),
         BilateralObj::Either(o) => o.least(),
+        BilateralObj::NoPrice(o) => o.st.held + o.st.bond,
     };
     if (f.amount as i64) < least {
         return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(least as i128)));
@@ -855,6 +856,9 @@ pub(crate) enum Made2 {
     Obj(usize, BilateralObj, Option<Book>),
     /// The copy of a script, gone on.
     Script(usize, &'static str),
+    /// Any object's file at an output: its name, the fields its family's reader takes (`kind`, its family's field,
+    /// `library`...) and its redeem script (the statement of no price's commands: docs/DESIGN-SILENCE.md, "As built").
+    File(usize, String, Value, Vec<u8>),
 }
 
 /// The files of what `tx` made, in `dir`: their paths, in the order of `made`.
@@ -897,6 +901,16 @@ pub(crate) fn bilateral_files(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
                 v["script"] = Value::from(*n);
                 v["library"] = Value::from(to_hex(lib));
                 (*i, format!("script-{n}"), v)
+            }
+            Made2::File(i, name, fields, redeem) => {
+                let mut v = file_of(tx.id(), None, tx, *i, redeem.clone(), net);
+                if let Some(m) = fields.as_object() {
+                    for (k, x) in m {
+                        v[k] = x.clone();
+                    }
+                }
+                v["by"] = Value::from(copies_spent(tx));
+                (*i, name.clone(), v)
             }
         };
         files.push((format!("{tag}-out{i}-{name}.json"), v));
@@ -1182,6 +1196,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     for w in warnings_43(tpl.t.late_daa, tpl.dispute_period, &[1, 2, 3, 4, 5, 6], None) {
         println!("{w}");
     }
+    println!("{}", crate::nprice_cmds::order_words(tpl.t.quiet_daa));
     let side_way = match a.need("direction")? {
         "long" => LONG,
         "short" => SHORT,
@@ -1396,6 +1411,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
         println!("a holding fee of {} sompi a unit a day ({} KAS a day): the {} pays the {}; counted from DAA {} (the later order's landing{})", f.fee.abs(), fmt_kas(f.day(&m.position.legs[0]) as i128), if f.fee > 0 { "long (A)" } else { "short (B)" }, if f.fee > 0 { "short (B)" } else { "long (A)" }, f.from, now.map(|t| format!(", {} DAA before this match", t - f.from)).unwrap_or_default());
     }
     println!("{}", if m.position.marked() { "the position is MARKED (both orders were): it may be merged across markets" } else { "the position is of this market alone (an order was not marked)" });
+    println!("{}", crate::nprice_cmds::order_words(m.position.t.quiet_daa));
     println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); its births {} (each of its side's order: docs/DESIGN-LAYOUT-W3.md, \"As built, build BIRTH\")", fmt_kas(n as i128 * 100_000_000 / tpl.terms.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), kpf_protocol::bilateral::births_hex(&m.position.birth));
     sent(a, "order match", &sg, net, &mut node, &ll.lib, &made)
 }
@@ -1675,6 +1691,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     println!("{}", crate::entrance::one_book_told(bound));
     told(cell).iter().for_each(|s| println!("{s}"));
     crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    println!("{}", crate::nprice_cmds::order_words(tpl.t.quiet_daa));
     if let Some(w) = crate::entrance::epoch_told(tpl.t.late_daa, tpl.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
         println!("{w}");
     }
@@ -4525,6 +4542,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         for line in fee_lines(x, at_now) {
             println!("{line}");
         }
+        println!("  {}", crate::nprice_cmds::order_words(x.t.quiet_daa));
         if x.flagged() {
             println!("  the count carries the flag of a holding fee: {}", crate::entrance::FEE_NO_NET);
         }
@@ -4544,6 +4562,10 @@ pub fn show_cmd(a: &Args) -> R<()> {
     };
     match &l.obj {
         BilateralObj::Position(x) => position(x),
+        BilateralObj::NoPrice(o) => {
+            let asked = i64::from_le_bytes(o.said[16..24].try_into().expect("8 bytes"));
+            println!("  side {}'s statement of no price at t0 {}, naming leg {}{}; Q {} DAA: applied from its landing and Q; the bond {} KAS (docs/DESIGN-SILENCE.md)", side_word(i64::from_le_bytes(o.said[..8].try_into().expect("8 bytes"))), o.st.t0, i64::from_le_bytes(o.said[8..16].try_into().expect("8 bytes")), if asked > 0 { format!(", no day note of D {asked}") } else { String::new() }, o.st.dispute_period, fmt_kas(o.st.bond as i128));
+        }
         BilateralObj::Order(o) => {
             let t = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok());
             let scale = t.map_or(1, |t| t.terms.scale);

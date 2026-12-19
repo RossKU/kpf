@@ -1211,8 +1211,9 @@ fn two2_void_deliberate_rounds() {
     // 0.996436. The corrections of review IR23: 3 bytes longer, 0.000006 KAS more: 2.021444 and 0.996442. The corrections
     // of review IR24, the scale said and the cut held: 16 bytes longer, 0.000032 KAS more: 2.021476 and 0.996474. The
     // corrections of review IR26, what is said held to six rows: 13 bytes longer, 0.000026 KAS more: 2.021502 and 0.9965.)
-    const AHEAD_ROUND: i64 = 201_817_400;
-    const LATE_ROUND: i64 = 99_326_300;
+    // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void's script 24 bytes longer, 0.000024 KAS more.)
+    const AHEAD_ROUND: i64 = 201_819_800;
+    const LATE_ROUND: i64 = 99_328_700;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1236,7 +1237,8 @@ fn two2_void_the_other_side() {
     // (Pinned at the relay floor: B's net of outputs where it ends A's late statement; A's own late round at the least
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
-    const B_ENDS: i64 = 9_261_300;
+    // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi less.)
+    const B_ENDS: i64 = 9_258_900;
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
@@ -1245,7 +1247,8 @@ fn two2_void_the_other_side() {
     // bytes longer, 32,000 sompi more; build OUT, docs/DESIGN-LEG-OUT.md: 191 bytes longer, 38,200 sompi more; the
     // corrections of review IR23: 3 bytes longer, 600 sompi more; the corrections of review IR24: 16 bytes longer, 3,200
     // sompi more; the corrections of review IR26: 13 bytes longer, 2,600 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_326_200;
+    // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more.)
+    const SMALL_LATE_ROUND: i64 = 4_328_600;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1396,7 +1399,8 @@ fn two2_void_the_quarter_in_the_margin() {
     // longer, 38,200 sompi more each; the corrections of review IR23: 3 bytes longer, 600 sompi more each; the corrections
     // of review IR24: 16 bytes longer, 3,200 sompi more each; the corrections of review IR26: 13 bytes longer, 2,600 sompi
     // more each; the library compiled for size, docs/SIZE-V23.md: 323,600 sompi less each.)
-    const OWN_ROUNDS: [i64; 3] = [4_326_200, 53_576_300, 99_326_300];
+    // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_328_600, 53_578_700, 99_328_700];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2044,7 +2048,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 86, "the seven of options (O1), the four of O2, the four of O3a and the three of O3b after 67, and the sort's out of the review line joined: the ten shared, the nineteen (the out the last) and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them, the five of token collateral, the three of the 249 form, the two of a withdrawal of a token position and its hand-over on the 249 form (78 before the review line was joined, 66 before the hand-over, 64 before T3, 61 before T2, 56 before T1, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 90, "the four of the silence last (docs/DESIGN-SILENCE.md, \"As built\"); before them: the seven of options (O1), the four of O2, the four of O3a and the three of O3b after 67, and the sort's out of the review line joined: the ten shared, the nineteen (the out the last) and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them, the five of token collateral, the three of the 249 form, the two of a withdrawal of a token position and its hand-over on the 249 form (78 before the review line was joined, 66 before the hand-over, 64 before T3, 61 before T2, 56 before T1, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);

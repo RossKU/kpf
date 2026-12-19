@@ -38,7 +38,7 @@ fn bv(b: Vec<u8>) -> Arg {
 
 /// The bytes of a script of a library with the fourteen: the default library's, or one of the fourteen.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
-    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).or_else(|| crate::option_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
+    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).or_else(|| crate::option_artifacts::script(name)).or_else(|| crate::silence_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
 }
 
 /// The address of a script of such a library (the same in every library).
@@ -64,12 +64,19 @@ pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfS
 /// margins (`option_artifacts::OPTION`, docs/DESIGN-OPTIONS.md, "As built, O1") and the four of merges of options and
 /// their legs (`option_artifacts::OPTION_LEGS`, "As built, O2"), then the four of the holder behind its reserve
 /// (`option_artifacts::OPTION_BEHIND`, "As built, O3a") and the three of the writer behind (`option_artifacts::
-/// OPTION_WRITER`, "As built, O3b"): 86 since O3b (83 since O3a; 79 since the review line, the out among them, was joined
+/// OPTION_WRITER`, "As built, O3b"), then the four of the committee's silence (`silence_artifacts::SILENCE`,
+/// docs/DESIGN-SILENCE.md, "As built"): 90 since the silence (86 since O3b, 83 since O3a; 79 since the review line, the out among them, was joined
 /// to O2; 78 before, 74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2; the review line's
 /// own was 62). Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without
 /// the 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).copied().collect()
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).chain(crate::silence_artifacts::SILENCE.iter()).copied().collect()
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the four of the committee's silence (docs/DESIGN-SILENCE.md,
+/// "As built"): one written before them (of 86 or fewer) takes no statement of no price.
+pub fn lib_has_silence(scripts: &[LibScript]) -> bool {
+    crate::silence_artifacts::SILENCE.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the three of O3b (docs/DESIGN-OPTIONS.md, "As built, O3b"):
@@ -432,19 +439,26 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     if !none_of_option_writer && (none_of_option || none_of_option_legs || none_of_option_behind) {
         return invalid("the library has the scripts of options with the writer behind its reserve and not the fifteen of O1, O2 and O3a: such a library holds the fifteen and the three");
     }
+    // (A library written before the four of the committee's silence (of 86 or fewer) has none of them:
+    // docs/DESIGN-SILENCE.md, "As built". Of the four, all or none, and only beside the eighteen of O1 to O3b.)
+    let silence = |n: &&str| crate::silence_artifacts::SILENCE.contains(n);
+    let none_of_silence = !seen.iter().any(silence);
+    if !none_of_silence && (none_of_option || none_of_option_legs || none_of_option_behind || none_of_option_writer) {
+        return invalid("the library has the scripts of the committee's silence and not the eighteen of O1 to O3b: such a library holds the eighteen and the four");
+    }
     // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
     // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
     // the live library without the 171 family".)
     let left = lib_left_names();
     if left.iter().any(|n| seen.contains(n)) {
-        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw || !none_of_token_hand || !none_of_option || !none_of_option_legs || !none_of_option_behind || !none_of_option_writer {
+        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw || !none_of_token_hand || !none_of_option || !none_of_option_legs || !none_of_option_behind || !none_of_option_writer || !none_of_silence {
             return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral or of options: such a library holds none of them");
         }
         if let Some(m) = left.iter().find(|n| !seen.contains(*n)) {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_out && out(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n)) && !(none_of_option_legs && option_legs(n)) && !(none_of_option_behind && option_behind(n)) && !(none_of_option_writer && option_writer(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_out && out(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n)) && !(none_of_option_legs && option_legs(n)) && !(none_of_option_behind && option_behind(n)) && !(none_of_option_writer && option_writer(n)) && !(none_of_silence && silence(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

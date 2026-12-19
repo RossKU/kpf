@@ -36,6 +36,7 @@ mod posts;
 pub mod sending;
 pub mod series_cmds;
 pub mod option_cmds;
+pub mod nprice_cmds;
 mod cfollow;
 pub mod xcmds;
 
@@ -115,7 +116,9 @@ under \"A reserve on either side\")
 Markets
   market create    --committee COMMITTEE.json --feed FEED.txt [--out M.json] [--term-daa N] [--idle-daa N]
                    [--grace-daa N] [--max-delay N] [--fallback-daa N] [--mmr-bps N] [--tolerance-bps N]
-                   [--liquidation-fee-bps N] [--keeper-fee-min KAS] [--carrier KAS]   a market of a committee's prices
+                   [--liquidation-fee-bps N] [--keeper-fee-min KAS] [--carrier KAS] [--force]   a market of a
+                   committee's prices; --fallback-daa is Q of a statement of no price, 864,000 (a day) by default,
+                   above thirty days refused unless --force (docs/DESIGN-SILENCE.md, decision 150)
   market create    --from OLD.json --committee NEW.json [--feed FEED.txt] [--out M.json]   the old market's book moved
                    to a committee that writes day tables (docs/DESIGN-OPTIONS.md 10): its terms, feed and index on NEW,
                    a new book; OLD is marked, and `order place`, `buy` and `sell` on it are refused from then (`book`
@@ -302,7 +305,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
     "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge", "position drop",
-    "position exit", "position out", "position deposit-token", "vault pay", "token create", "token send",
+    "position exit", "position out", "position deposit-token", "vault pay", "token create", "token send", "position no-price",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
     "statement kill",
@@ -502,6 +505,7 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         print!("{}", either_cmds::HELP);
         print!("{}", token_cmds::HELP);
         print!("{}", option_cmds::HELP);
+        print!("{}", nprice_cmds::HELP);
         return Ok(());
     }
     let cmd = a.command.as_str();
@@ -528,6 +532,11 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
     // docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
     // (Token collateral on the form of both margins in the position: docs/DESIGN-TOKEN-LIVE.md, "As built, T1". Its two
     // commands, the two that make the tokens a run takes, and every command given a token object's file.)
+    // (The committee's silence: docs/DESIGN-SILENCE.md, "As built". `position no-price` of a position of any live
+    // family, and the statement commands of a statement of no price.)
+    if let Some(r) = nprice_cmds::route(cmd, a) {
+        return r;
+    }
     if let Some(r) = token_cmds::route(cmd, a) {
         return r;
     }

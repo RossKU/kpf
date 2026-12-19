@@ -552,7 +552,8 @@ fn v4_a_reserve_backed_position_pays_as_it_did() {
     // (The live t0 fix: `KpfStmtState` 14 bytes longer, 0.116983 KAS a round.)
     // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, 0.116975 KAS a round.)
     // (The library compiled for size, docs/SIZE-V23.md: 0.115366 KAS a round.)
-    assert!(costs.iter().all(|c| c.1 == 11_536_600), "{costs:?}");
+    // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void's script 24 bytes longer, 0.11539 KAS.)
+    assert!(costs.iter().all(|c| c.1 == 11_539_000), "{costs:?}");
 }
 
 /// Stated by `KpfStmtState` on a reserve: a call (kind 11) by a stranger's key of a time ahead, and a withdrawal by its

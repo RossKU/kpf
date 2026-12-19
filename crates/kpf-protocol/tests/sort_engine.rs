@@ -1205,7 +1205,7 @@ fn out_sizes_stacks_and_genesis() {
     // five (6.40). Since the review line was joined to main's T2, T3, O1 and O2: 79, 8 KAS a copy (7.91); since O3a 83, 9
     // KAS a copy (8.27); since O3b 86, 9 KAS a copy (8.53).
     let names = bilateral_lib_names();
-    assert_eq!(names.len(), 86);
+    assert_eq!(names.len(), 90);
     assert_eq!(names.iter().filter(|n| **n == "KpfBiOut").count(), 1);
     let least = tb::bilateral_lib_copy_least(1);
     assert_eq!(least, 9 * KAS as u64, "the least copy");
@@ -1225,7 +1225,7 @@ fn out_sizes_stacks_and_genesis() {
     assert_eq!(before.len(), 56);
     let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");
     assert!(tb::bilateral_lib_check(&g.sign(&w.keys).expect("signed").tx).is_ok(), "a library of 56 written before the out");
-    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 86");
+    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 90");
     assert!(tb::lib_has_out(&w.scripts));
     assert!(!tb::lib_has_out(&bilateral_lib_scripts(&g.tx, 0)));
     // (The list of a library written before 8 December 2026 holds no out.)
@@ -1238,7 +1238,7 @@ const OUT_STACK: usize = 53;
 /// The outputs a genesis of the live library writes under its id with one copy of each script: the 86, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
 /// `KpfBiState`.
-const GENESIS_OUTPUTS: usize = 86 + 1 + 2 + 6;
+const GENESIS_OUTPUTS: usize = 90 + 1 + 2 + 6;
 
 
 // ============================================================================ a token position (step T1)

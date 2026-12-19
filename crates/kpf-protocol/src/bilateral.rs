@@ -1011,6 +1011,8 @@ pub enum BilateralObj {
     /// An object of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): its reserves, orders of
     /// tag 32, positions of 249 bytes, statements on them and notes of kind 33.
     Either(crate::either::EitherObj),
+    /// A statement of no price on a position of any family of the live forms (docs/DESIGN-SILENCE.md, "As built").
+    NoPrice(crate::no_price::NoPriceObj),
 }
 
 /// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg (129 with a holding fee:
@@ -1065,6 +1067,7 @@ impl BilateralObj {
             BilateralObj::Pointed { q, .. } => q.hash(),
             BilateralObj::Offer(o) => o.hash(),
             BilateralObj::Either(o) => o.hash(),
+            BilateralObj::NoPrice(o) => o.hash(),
         }
     }
 
@@ -1077,6 +1080,7 @@ impl BilateralObj {
             BilateralObj::Pointed { .. } => "disputed bilateral statement",
             BilateralObj::Offer(_) => "offered side",
             BilateralObj::Either(o) => o.kind(),
+            BilateralObj::NoPrice(_) => "statement of no price",
         }
     }
 
@@ -1097,6 +1101,7 @@ impl BilateralObj {
             BilateralObj::Pointed { on, q, said } => [vec![30], position_bytes(on), stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
             BilateralObj::Offer(o) => [vec![OFFER_TAG as u8], o.h.to_vec(), o.key.to_vec(), o.to.to_vec(), [o.side, o.base, o.price, o.gift, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
             BilateralObj::Either(o) => o.encode(),
+            BilateralObj::NoPrice(o) => o.encode(),
         }
     }
 
@@ -1163,6 +1168,7 @@ impl BilateralObj {
                 })
             }
             t if *t == crate::either::EITHER_OBJ_TAG => Ok(BilateralObj::Either(crate::either::EitherObj::decode(rest)?)),
+            t if *t == crate::no_price::NO_PRICE_OBJ_TAG => Ok(BilateralObj::NoPrice(crate::no_price::NoPriceObj::decode(rest)?)),
             _ => Err(bad("unknown kind")),
         }
     }
