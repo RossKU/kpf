@@ -1013,7 +1013,13 @@ pub enum BilateralObj {
     Either(crate::either::EitherObj),
     /// A statement of no price on a position of any family of the live forms (docs/DESIGN-SILENCE.md, "As built").
     NoPrice(crate::no_price::NoPriceObj),
+    /// A statement that stands again, frozen by `KpfStmtHold` (docs/DESIGN-STAKE-CAP.md 5.2): the statement object it
+    /// holds (a `Statement` of either form), the key F goes back to at a void, and F.
+    Frozen { of: Box<BilateralObj>, back: [u8; 32], f: i64 },
 }
+
+/// The tag of a frozen statement's file (`BilateralObj::Frozen`): the hold's own tag, `hold::HOLD_TAG`.
+pub const FROZEN_OBJ_TAG: u8 = 41;
 
 /// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg (129 with a holding fee:
 /// its two pushes of 8 bytes follow, where the next leg or the 183 bytes begin with a push of 32), the 183 bytes.
@@ -1068,6 +1074,24 @@ impl BilateralObj {
             BilateralObj::Offer(o) => o.hash(),
             BilateralObj::Either(o) => o.hash(),
             BilateralObj::NoPrice(o) => o.hash(),
+            BilateralObj::Frozen { .. } => self.frozen().map(|f| f.hash()).unwrap_or([0; 32]),
+        }
+    }
+
+    /// The statement a statement object holds, of either form (a 183 or a 249 position's).
+    pub fn stated(&self) -> Option<&Statement> {
+        match self {
+            BilateralObj::Statement { st, .. } => Some(st),
+            BilateralObj::Either(crate::either::EitherObj::Statement { st, .. }) => Some(st),
+            _ => None,
+        }
+    }
+
+    /// A frozen statement's hold (`hold::Frozen`), of the statement its object holds.
+    pub fn frozen(&self) -> Option<crate::hold::Frozen> {
+        match self {
+            BilateralObj::Frozen { of, back, f } => of.stated().map(|st| crate::hold::Frozen { st: *st, back: *back, f: *f }),
+            _ => None,
         }
     }
 
@@ -1081,6 +1105,7 @@ impl BilateralObj {
             BilateralObj::Offer(_) => "offered side",
             BilateralObj::Either(o) => o.kind(),
             BilateralObj::NoPrice(_) => "statement of no price",
+            BilateralObj::Frozen { .. } => "frozen statement",
         }
     }
 
@@ -1102,6 +1127,7 @@ impl BilateralObj {
             BilateralObj::Offer(o) => [vec![OFFER_TAG as u8], o.h.to_vec(), o.key.to_vec(), o.to.to_vec(), [o.side, o.base, o.price, o.gift, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
             BilateralObj::Either(o) => o.encode(),
             BilateralObj::NoPrice(o) => o.encode(),
+            BilateralObj::Frozen { of, back, f } => [vec![FROZEN_OBJ_TAG], back.to_vec(), sm8(*f).to_vec(), of.encode()].concat(),
         }
     }
 
@@ -1169,6 +1195,16 @@ impl BilateralObj {
             }
             t if *t == crate::either::EITHER_OBJ_TAG => Ok(BilateralObj::Either(crate::either::EitherObj::decode(rest)?)),
             t if *t == crate::no_price::NO_PRICE_OBJ_TAG => Ok(BilateralObj::NoPrice(crate::no_price::NoPriceObj::decode(rest)?)),
+            t if *t == FROZEN_OBJ_TAG => {
+                if rest.len() < 40 {
+                    return Err(bad("a frozen statement's key and F"));
+                }
+                let of = BilateralObj::decode(&rest[40..])?;
+                if of.stated().is_none_or(|st| !st.stands_again()) {
+                    return Err(bad("a frozen statement holds a statement that stands again"));
+                }
+                Ok(BilateralObj::Frozen { of: Box::new(of), back: rest[..32].try_into().expect("32"), f: int8(&rest[32..40]) })
+            }
             _ => Err(bad("unknown kind")),
         }
     }

@@ -93,6 +93,9 @@ mod opt;
 // (The committee's silence: docs/DESIGN-SILENCE.md 5.1, "As built".)
 #[path = "bwatch_noprice.rs"]
 mod noprice;
+
+#[path = "bwatch_hold.rs"]
+mod hold;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
 pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
@@ -147,7 +150,7 @@ const WALKED_FIRST: [&str; 9] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 13] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort", "no-price"];
+const JOBS: [&str; 18] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort", "no-price", "freeze", "void", "thaw", "charge", "decide"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -490,7 +493,9 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // key places a ticket again (docs/DESIGN-EXIT-ONE.md 2.9, review IR12-6); and by nobody's signature alone a
         // delegate cannot take the positions a side stated on, which the participant's key does. `--jobs
         // keep,watch,exits,merge` asks it, for a participant who runs it as a second loop.)
-        None if delegate => vec!["keep", "watch", "exits"],
+        // (The hold of a lie, docs/DESIGN-STAKE-CAP.md 8, decision 208: freeze, void and thaw, anyone's, on by default;
+        // charge and decide act only with --judge-stake and a committee followed.)
+        None if delegate => vec!["keep", "watch", "exits", "freeze", "void", "thaw", "charge", "decide"],
         // (The exit's tickets, on by default where the loop holds the participant's keys: docs/DESIGN-EXIT-ONE.md 2.9.)
         // (The settle of a fee a reserve pays, on by default where the loop holds the participant's keys: step 2 of the
         // marks, docs/DESIGN-MARK-LIVE.md 3.8.)
@@ -500,7 +505,7 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // explicit `--jobs` that names neither.)
         // (The participant's own statement of no price where its exit waits on a silent committee: on by default,
         // docs/DESIGN-SILENCE.md, decision 159.)
-        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net", "no-price"],
+        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net", "no-price", "freeze", "void", "thaw", "charge", "decide"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
@@ -1738,6 +1743,11 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
     points.extend(token::disputed_prices(w, now).into_iter().map(|(t0, leg, a, up, g)| (t0, leg, Some((leg, a, up, g)))));
     // (And of an option statement, a price before its option's day: step O1, `bwatch_option.rs`.)
     points.extend(opt::disputed_prices(w, now).into_iter().map(|(t0, leg, a, up, g)| (t0, leg, Some((leg, a, up, g)))));
+    // (The hold, job charge: each lie seen, its members' posts and the notes' attests of its time read, the liars
+    // among them charged by `hold::charge_pass`.)
+    if w.jobs.contains(&"charge") {
+        points.extend(hold::lie_points(w, now).into_iter().map(|(t0, leg)| (t0, leg, None)));
+    }
     // (Each with whether a note of the folder already proves its price: the posts are then not read, but the notes on
     // chain are, for two prices of one key.)
     let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64, bool)> = vec![];
@@ -1876,6 +1886,7 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
     }
     for (committee, records, c) in read {
         forfeit_pass(w, node, pool, &committee, &records, now, alarms, c.as_ref());
+        hold::charge_pass(w, node, pool, &committee, &records, now, alarms, c.as_ref());
     }
 }
 
@@ -2869,6 +2880,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             }
         }
     }
+    // ---- The hold (docs/DESIGN-STAKE-CAP.md 8, `bwatch_hold.rs`): a lie that stood again frozen before its stater may
+    // apply it, the liars charged and contested, the verdicts decided and settled, a frozen statement voided beside a
+    // record or thawed.
+    if let Err(x) = unpanicked(|| hold::duties(w, node, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry)) {
+        alarms.push(format!("the duties of the hold stopped on {x}: they are done again a round later"));
+    }
     // ---- 5: statements that stood applied (the counterparty's too: Q6), late ones voided.
     if keep {
         for en in &watched {
@@ -3536,9 +3553,31 @@ fn answer_built(w: &Watch, node: &mut N, l: &Loaded, obj: &OLive<Pointed>, on: &
 #[allow(clippy::too_many_arguments)]
 fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Bilateral, q: &Pointed, tk: &PosWithdraw, pt: i64, now: i64) -> R<()> {
     if pt > 0 && pt % 2 == 0 {
-        // (A price is answered WRONG only by the committee's price note of its time, which the loop writes on a dispute
-        // of its own; a second dispute is refused, decision 215: said, for a hand with the note.)
-        return Err(format!("the shield's wrong point {pt} is a price: answer it WRONG within the shield's dispute by the committee's price note (`statement answer --point {pt} --price-note NOTE`) before the dispute lapses; a statement that stands again is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md)"));
+        // (Decision 233 of docs/DESIGN-STAKE-CAP.md: a price is answered WRONG only by the committee's price note of
+        // its time, cited, or written first from the members' prices that prove it WRONG and cited a round later;
+        // within the shield's own dispute, as an answer may answer another point WRONG. A second dispute is refused,
+        // decision 215.)
+        let i = (pt / 2) as usize;
+        let (Some(leg), Some(row)) = (on.legs.get(i - 1), tk.rows.get(i - 1)) else { return Err(format!("the shield's wrong point {pt} is no leg's price")) };
+        let up = kpf_protocol::thin::stater_favours_up(&q.st.stater_key, &on.a_key, &on.b_key, leg);
+        let want = Want { a: row.a, up, g_bps: on.t.g_bps, right: false };
+        let lib = l.lib;
+        let (copy, cited) = match cited_for(w, node, pool, &lib, leg, q.st.t0, "the shield's wrong price", want)? {
+            Ok(c) => c,
+            Err(said) => return Err(format!("{said} (the shield's wrong price, point {pt}, answered WRONG within the shield's dispute once it is cited, before DAA {})", l.f.daa.unwrap_or(0) as i64 + q.lapse_age())),
+        };
+        let name = if on.fee_of(i - 1).is_some() { "KpfBiAnswerPriceHoldingFee" } else { "KpfBiAnswerPrice" };
+        let s = script(w, &lib, name, node)?;
+        let coin = coin_of(w, pool)?;
+        let obj = live(l, *q);
+        let (b, right) = tb::bilateral_answer_price_at(&lib, &obj, on, tk, &s, (&copy, &cited), pt, w.funder, payer(w, &coin), None).map_err(e)?;
+        if right {
+            return Err(format!("the committee's price note answers the shield's point {pt} RIGHT: not the loop's to send"));
+        }
+        println!("answer: the shield's wrong price (point {pt}) WRONG by the committee's price note of DAA {}, within the shield's dispute of point {}: the position again; half the stater's bond to the funder (decision 233)", q.st.t0, q.point);
+        send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &[Made2::Obj(0, BilateralObj::Position(on.clone()), None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
+        let _ = (state, now);
+        return Ok(());
     }
     let coin = coin_of(w, pool)?;
     let obj = live(l, *q);
@@ -3636,6 +3675,11 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded
 /// (`position liquidate --prices`, the side's key, each row moved against it by its own leg's direction: review IR22-5).
 fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R<()> {
     let Some(mine) = [SIDE_A, SIDE_B].into_iter().find(|s| x.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k))) else { return Ok(()) };
+    // (The hold's "lie seen", decision 208: no priced statement of the loop's own on a market whose committee lied.)
+    if let Some(why) = hold::lie_seen(w, &x.legs, now) {
+        println!("liquidate: {} is not stated: {why}", en.path);
+        return Ok(());
+    }
     // (A position of several markets waits for a reading of each at one grid time: said, not alarmed.)
     if let Err(why) = readings_at(w, &x.legs, 0) {
         println!("liquidate: {} is not judged yet: {why}", en.path);
@@ -4923,6 +4967,21 @@ pub(crate) fn under_id(tx: &Transaction, id: &kaspa_consensus_core::Hash) -> Vec
 /// taking of a position; a dispute of a statement, or the position again; an answer, a lapse, a dismiss or an
 /// application of a disputed statement; a match of an order (from its arguments and its two orders'
 /// landings, which rests and the clock: `match_made`, `order_landings`, with the transactions the reading walked, `walked`).
+/// What `KpfStmtHold` may have made of the object `obj` it spent (its copy's arguments `args`): of a statement that
+/// stands again, the frozen statement its freeze writes; of a frozen one, the statement its thaw writes and the
+/// position its void writes.
+pub(crate) fn hold_candidates(obj: &BilateralObj, args: Option<&[Vec<u8>]>) -> Vec<BilateralObj> {
+    match obj {
+        BilateralObj::Frozen { of, .. } => [Some((**of).clone()), crate::hold_cmds::bound_position(of)].into_iter().flatten().collect(),
+        o if o.stated().is_some_and(|st| st.stands_again()) => {
+            let Some(p) = args.filter(|p| p.len() == 15) else { return vec![] };
+            let (Ok(back), Some(f)) = (<[u8; 32]>::try_from(&p[13][..]), num(&p[14])) else { return vec![] };
+            vec![BilateralObj::Frozen { of: Box::new(o.clone()), back, f }]
+        }
+        _ => vec![],
+    }
+}
+
 pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: &[(TransactionId, u64)]) -> Result<(&'static str, Vec<BilateralObj>), String> {
     let id = l.f.covenant_id;
     let under = under_id(tx, &id);
@@ -4934,6 +4993,12 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
     let args_of = |want: &str| args.clone().filter(|_| name == want);
     let landed = l.f.daa.unwrap_or(0) as i64;
     let mut cands: Vec<BilateralObj> = vec![];
+    // (The hold, docs/DESIGN-STAKE-CAP.md 5.2 to 5.5: a statement that stands again frozen, F and the key it goes back
+    // to read from the freeze's arguments; a frozen one voided (the position it binds) or thawed (the statement again).
+    // Of either form.)
+    if name == "KpfStmtHold" {
+        return Ok((name, hold_candidates(&l.obj, args.as_deref())));
+    }
     // (A reserve on either side: `bwatch_either.rs`.)
     if let BilateralObj::Either(o) = &l.obj {
         let mut v = either::candidates(tx, l, o, name, args.as_ref(), others);

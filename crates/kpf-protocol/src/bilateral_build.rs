@@ -1137,10 +1137,17 @@ pub fn bilateral_liq_or_step(lib: &[u8; 32], position: &OLive<Bilateral>, script
 /// where the note proves neither (`thin::NEITHER`), unless `force` asks one.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    bilateral_answer_price_at(lib, obj, on, tk, script, cite, obj.s.point, rkey, p, force)
+}
+
+/// `bilateral_answer_price` of the price point `at`, which may be another point than the one disputed: then answered
+/// WRONG alone (an answer may answer another point WRONG, `KpfBiAnswerPrice`), as the loop answers a shield's wrong
+/// price within the shield's own dispute (decision 224 of docs/DESIGN-STAKE-CAP.md, and 233).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_answer_price_at(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), at: i64, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_bilateral(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let at = q.point;
     if at < 2 || at % 2 != 0 {
         return invalid("a price is the point 2i");
     }
@@ -1161,6 +1168,9 @@ pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilater
         None if prev != before_g => false,
         None => n.verdict(l, tk.rows[i - 1].a, on.t.g_bps, crate::thin::stater_favours_up(&c.stater_key, &on.a_key, &on.b_key, l)).ok_or_else(|| Error::Invalid(crate::thin::NEITHER.into()))?,
     };
+    if at != q.point && right && force.is_none() {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();

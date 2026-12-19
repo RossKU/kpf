@@ -31,7 +31,8 @@ slash that empties a member is to write one (decision 204; the committee that wr
 ## The leg and the time
 
 The void is shown row `i` of the trace said (`said[116 + 112 (i - 1) ..]`), whose chain (`48..80` of the row) opens to
-`prev` and the leg. A leg of the stater's own making (not the position's) voids only its stater's statement, to the
+`prev` and the leg, of 111 bytes or more (a futures leg, 129 with a holding fee, an option leg 138: decision 230 of
+`docs/DESIGN-STAKE-CAP.md`; 120 as first built refused every futures leg without a fee). A leg of the stater's own making (not the position's) voids only its stater's statement, to the
 other side's profit: no third party gains by it. The statement's time is `t0`; of an option leg of 138 bytes at or after
 its day D (`t0 >= D`), D, since such a row is priced by D's day note. The time lies in `[first, end]`.
 

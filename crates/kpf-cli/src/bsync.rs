@@ -1084,9 +1084,19 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
             locked += 1;
         }
     }
+    // (The hold, docs/DESIGN-STAKE-CAP.md 5.2: each frozen statement of the folder, its time, F, and when it thaws; and
+    // the records of an emptied member the folder keeps.)
+    let mut frozen = vec![];
+    for (p, l) in &f.items {
+        let Some(fr) = l.obj.frozen() else { continue };
+        let thaws = l.f.daa.map(|d| fr.thaws_from(d as i64));
+        println!("{}: a FROZEN statement of DAA {} (F {} KAS){}", p.display(), fr.st.t0, crate::args::fmt_kas(fr.f as i128), thaws.map(|t| format!(", thaws from DAA {t} unless a record voids it")).unwrap_or_default());
+        frozen.push(json!({"file": p.file_name().map(|x| x.to_string_lossy().into_owned()), "t0": fr.st.t0, "kind": fr.st.kind, "stater": to_hex(&fr.st.stater_key), "f": fr.f, "thaws": thaws}));
+    }
+    let records: Vec<Value> = crate::hold_cmds::records_in(&f.dir).iter().map(|(p, r)| json!({"file": Path::new(p).file_name().map(|x| x.to_string_lossy().into_owned()), "committee": to_hex(&r.s.committee), "market": to_hex(&r.s.market), "first": r.s.first, "end": r.s.end})).collect();
     // (The listing the web page's panel reads, written each reading: the tickets told apart, and the locks.)
     // (And the series learnt and the day notes by market and day: decision 55.)
-    write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks, "series": opt::series_listed(&f.dir), "dayNotes": opt::notes_listed(&f.dir)}))?;
+    write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks, "series": opt::series_listed(&f.dir), "dayNotes": opt::notes_listed(&f.dir), "frozen": frozen, "records": records}))?;
     let count = |k: &str| f.items.iter().filter(|(_, l)| l.obj.kind() == k).count();
     let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).chain(f.opts.iter().map(|(_, l)| l.f.daa)).collect();
     let (op_n, os_n, oq_n, so_n, se_n, dn_n) = opt::counts(&f);

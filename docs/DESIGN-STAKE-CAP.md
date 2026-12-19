@@ -1,8 +1,9 @@
 # Design: a committee's stake against what its prices decide, and a lie held until its judge speaks (20 December 2026)
 
 Status: a design on paper, by one protocol designer, from `main` at `38fe9547` (the library of 90, decisions up to 180
-of `docs/DESIGN-SILENCE.md`); decision 216 and the statement's side of the hold are built (the library of 91: "As built",
-at the end, decisions 217 to 226), the committee's record and the tool are not, and nothing is run. `docs/PRINCIPLES.md` holds over
+of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (the library of 91: "As built", at the end,
+decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
+decisions 227 to 235), and nothing is run. `docs/PRINCIPLES.md` holds over
 this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads CJ2, CJ3, CJ13, CJ15 and X-10
 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -686,14 +687,132 @@ The paper's 10.2 estimated a freeze at 3.0 kB, a void at 4.2 kB and a thaw at 2.
      tables (`docs/DESIGN-OPTIONS.md`, O2), so the new committee of decision 207 is a `KpfCommitteeDay` whose slash and
      whose exit's slash write the record; the exit's window ends at the decided charge's landing (its key signs no more).
 
+### As built, the committee's side and the tool (20 December 2026)
+
+Built from `main` at `77ac89db` (the library of 91): the new committee of decisions 207 and 226 with its record, a bug
+of the void that the record's own engine test found, the tool's commands, the loop's jobs, `market risk` of the live
+forms, the registry's reading of a hold, and the shield's wrong price answered by the loop. Decisions 227 to 235 close
+what the brief left open. No script of a present committee moved; nothing is run on testnet-10 (the node is stopped).
+
+**The scripts** (pinned in `contracts/artifacts/committee-struck/`, compiled to a fixed point of each other's
+constants as the day family's; the day table, the day note and the epoch table are the day family's and the committee
+family's, the record `contracts/artifacts/hold/`'s):
+
+| Script | Bytes (m) | What |
+|---|---|---|
+| `KpfCommitteeStruck` | 17,646 (`KpfCommitteeDay` 17,305; the paper's estimate +250) | `KpfCommitteeDay` whose `slash` that empties a member writes `KpfStruck` as the second output of its id, 1 KAS of the burn, its window the charged price's time to the decided charge's landing and an epoch, cut to `W_MAX` (204, 228); its roll refuses an exit below a day (207, 229) |
+| `KpfExitStruck` | 4,964 (`KpfExit` 4,639) | `KpfExit` whose `slash` that takes the whole amount writes the record as the one output of the id, its window ending at the landing (226) |
+| `KpfCharge` | 1,819 | the same source compiled again with the two scripts' lengths and the tags of their `slash` and `clear` (227) |
+| `KpfStmtHold` | 1,989 (unchanged length) | a void takes a leg of 111 bytes or more (230) |
+
+The deepest stack any of them asked at the engine: the committee's slash 100 (as the day committee's), the exit's 70,
+the record's read 10 and its copy 13, `KpfStmtHold` 29, of 244.
+
+**The transactions** (m, at the engine, `crates/kpf-protocol/tests/auditSC_struck.rs`):
+
+| Transaction | Bytes | Compute mass | Storage mass |
+|---|---|---|---|
+| The new committee's roll (four epoch tables of 1 KAS) | 24,968 | 30,978 | 160,742 |
+| A charge of a member | 19,838 | 25,938 | 8,742 |
+| The slash that empties a member and writes the record | 20,453 | 25,883 | 43,488 |
+| A slash that takes a part (no record) | 20,366 | 25,426 | 2,614 |
+| The day committee's slash that empties a member, as built (no record) | 20,025 | 24,985 | 3,393 |
+| The exit's slash that writes the record | 7,684 | 10,544 | 42,397 |
+| The record's copy | 726 | 2,826 | 79,923 |
+| A freeze (P249-1) | 2,962 | 5,062 | 4,742 |
+| The void of a lie on P183 beside a real record | 4,093 | 7,743 | 51,754 |
+| The void of a lie on P249-1 beside a real record | 4,159 | 7,809 | 55,194 |
+
+The record of 1 KAS weighs about 40,000 grams of storage mass in the slash that writes it, within a standard
+transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 bytes).
+
+**What is built**:
+
+- **The model** (`kpf_protocol::committee`): `ChargeParams::struck` and `Family` (plain, day, struck: no byte of a state
+  says which, the template does), `STRUCK_EXIT_MIN`, `writes_record`; `Committee::ctor_struck`, `Exit::ctor_struck`;
+  `CWhich::{CommitteeStruck, ExitStruck, ChargeStruck}`, `CObj::Struck` (the record, its committee the id it is under:
+  `Struck::of_script`); `charge_settle_record` (the record a slash writes: out 2 after the payKey's of a member, or for
+  an exit the one output of the id), `struck_copy`; `create_committee` of the family. `kpf-artifacts` writes
+  `committee-struck/` from the day table and the record as the same compile writes them.
+- **Tests at the engine** (`auditSC_struck.rs`, 5): 10.4 (1), a false price signed by three of four members of the new
+  committee, a close at it on P183 and one on P249-1, each disputed at its price and answered RIGHT with the false note,
+  frozen, the member charged and refuted with NO at its stake, the slash that empties it writes the record, both voids
+  beside that record (each position back, the stater its bond, the kept bond to the side the statement was against, F
+  back, no reserve an input); 10.4 (2), the shield frozen and voided by the same record; 10.4 (6), a partial slash
+  writes none and one added is refused, a slash that empties with its record left out, of another window or market,
+  below 1 KAS or under no id refused, an exit emptied writes one, the day committee's slash none; 10.4 (7), `KpfCharge.settle`
+  beside the record in place of its committee refused by the charge, the committee's slash and roll and an exit's
+  withdrawal beside a record refused, a price note written from the record in place of an epoch table refused by the
+  writer (the record's own read taken); the family pinned and every object decoding to its family.
+- **The command line**: `committee create --struck`; `charge settle` writes the record's file where the slash writes
+  one; `statement freeze --statement S [--back KEY] [--f KAS]`, `statement void-struck --statement F --record R`,
+  `statement thaw --statement F`, of either live form; `show` of a frozen statement and of a record; `market risk
+  --market M --committee R [--dir DIR] [--judge-stake FILE...] [--feed-log FILE]` (no longer refused: the quorum, the
+  judge and the members to empty for each count of liars, the gross of the folder, the band of the last day's notes
+  against the feed log, the hold and the records that stand, the exit time).
+- **The loop** (`bwatch_hold.rs`, jobs freeze, void, thaw, charge and decide, on by default; decision 234): a lie that
+  stood again frozen at once and its committee and market marked "lie seen" (no liquidation of the loop's own there
+  for a day or until a charge of it is settled); every member whose post or note's attest of it lies beyond the feed
+  charged once (the committee followed on chain), each charge contested with a `--judge-stake` file, decided after its
+  round and settled (the record's file written); a frozen statement voided beside a record of the folder or of
+  `--sync-dir`, or thawed at `W_MAX`. The shield's wrong price answered WRONG by the committee's price note within the
+  shield's dispute (decision 233, `bilateral_answer_price_at`).
+- **The registry and the Indexer**: `registry sync` reads a freeze (the frozen statement from its copy's arguments), a
+  void (the position) and a thaw (the statement) of either form (`bwatch::hold_candidates`); `DIR/listing.json` lists
+  the frozen statements (time, F, when each thaws) and the records the folder keeps.
+- **Tests of the tool**: `bilateral5_cli`, `the_hold_at_the_command_line_and_in_the_loop` (the freeze of a fresh
+  statement refused, of one that stands again built and shown, its thaw refused before `W_MAX` and built at it, its void
+  beside a record of the committee's id and the market built and beside one of another market refused; the loop
+  freezing a lie that stood again and marking it, and voiding a frozen statement beside the folder's record; `market
+  risk`); `help_cli` (the commands and flags).
+
+### Decisions 227 to 235
+
+227. **The record's script before and after its state are build constants** of the committee and its exit
+     (`STRUCK_PRE`, `STRUCK_SUF`, as `KpfStmtHold`'s), not arguments of the slash: its signature script keeps the shape
+     `(cb, ib, a, later)`, so the committee's own `KpfCharge` is `KpfCharge.sil` compiled again with the new lengths
+     and tags, S8 held by the same lengths and tags as built (decision 207), and the slash checks no template's hash.
+228. **A slash writes the record only where it empties the stake, burns its value (1 KAS) or more, and its window is
+     not empty** (a charged time after the landing and an epoch writes none, so that every record is readable); a
+     slash that takes a part writes none and burns what it burns as built.
+229. **The new committee is a day committee whose exit is a day at the least**, checked by its roll (decision 207);
+     `committee create --struck` implies `--days` (its exit thirty days and two epochs by default, decision 226).
+230. **`KpfStmtHold.void` takes a leg of 111 bytes or more** (a futures leg without a holding fee), where it took 120:
+     the void as built refused every futures leg without a fee, which the engine test of a lie on P183 found. The same
+     length, another template: the library of 91 changes its 91st script before any library of 91 stood on chain.
+231. **A frozen statement's file is the statement object it holds, the key F goes back to and F** (`BilateralObj::Frozen`,
+     tag 41), of either live form; what it voids or thaws to is read from it. Options and tokens are not frozen by the
+     tool yet (their scripts are the same; their files and loops are not).
+232. **The records the tool reads are files**: `charge settle` and the loop's job decide write the record's file, each
+     void writes it again (another outpoint), and the loop reads those of its folder and of `--sync-dir` that stand at
+     the node. A record another key wrote is not found on chain by the tool: its window's end is the decided charge's
+     landing, which the slash's transaction does not show; its file is given (`statement void-struck --record`).
+233. **The loop answers the shield's wrong price WRONG with the committee's price note** on the 183 form: cited where
+     the folder holds one, else written from the members' prices that prove it WRONG and cited a round later, within
+     the shield's own dispute (an answer may answer another point WRONG). The 249 form's loop counters no shield as
+     built; options and tokens still say it for a hand.
+234. **The loop's jobs of the hold are on by default**, a delegate's too (its funder pays F). Freeze: a statement that
+     stands again on a position of the loop's keys, the other side's, judged WRONG by the loop's own judging (beyond the
+     tolerance and `--margin-bps` at the feed), bound to land before its stater may apply it. "Lie seen": a file of the
+     folder (committee, market, time, a day), which holds the loop's own liquidations on that market. Charge: a member
+     whose post or note's attest of a lie seen lies beyond the feed by the tolerance and `--margin-bps`, once, its author
+     the funder; contested with a `--judge-stake` file that is free, of the charge's block, aged before the charge and
+     at least the member's stake, each file once. Decide at the round's end; settle against the committee followed on
+     chain where the member is held for that charge alone (else by hand with `charge hold-witness`; an exit by hand).
+235. **`market risk` reads what it is given and binds nobody**: the members to empty for each count of liars take the
+     heaviest liars, emptied heaviest first; the band is the folder's notes of the last day against the feed log's
+     reading of each time. Nothing more is printed before an order is signed than the committee line as built.
+
 ### Not built, still
 
-- **The committee's side** (decisions 204 and 207): `KpfCommitteeStruck` and `KpfExitStruck` (the slash that empties a
-  member writing `KpfStruck` out of its burn, decision 226), a new committee family pinned with its own `KpfCharge`, its
-  genesis and the tool's committee commands for it, and the engine tests 10.4 (1), (2), (6) and (7) of a real record.
-  Until then no record is written on chain and a frozen statement can only thaw; `KpfStmtHold.void` is tested against a
-  record written under the committee's id by the test.
-- **The tool**: `statement freeze`, `statement void-struck`, `statement thaw`; the loop's jobs freeze, charge, decide,
-  void and thaw, `--judge-stake` and the "lie seen" mark (decision 208); `market risk` rebuilt for the live forms
-  (decision 209); the registry's and the Indexer's reading of a hold.
-- The live run of 10.5.
+- **Options and tokens in the tool**: their statements are frozen, voided and thawed by hand only through the scripts
+  (no file of a frozen option or token statement, no job); the 249 form's loop counters no shield; the shield's wrong
+  price of an option or a token is said for a hand (`statement answer --point P --price-note NOTE`).
+- **The loop's settle of an exit, or of a member held for several charges** (said for a hand), and the record of a
+  slash another key sent, found on chain (decision 232).
+- **The live run of 10.5**: a committee of `committee create --struck` with four members of the operator's keys rolled
+  (its exit thirty days and two epochs), judge stake under its judge block staked a week before (`charge stake`, aged
+  6,048,000 DAA at the testnet's judge, at least each member's stake and 100 KAS), a market of it, a position of 183
+  bytes and one of 249, three members signing a false price at one grid time, the victims' loops with
+  `--judge-stake FILE` and `--committee FILE` (freeze, charge, contest), the verdict 13 hours later (decide, settle
+  writing the record), the voids. The thaw at the engine only (30 days).

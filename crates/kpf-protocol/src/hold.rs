@@ -280,7 +280,7 @@ pub fn void_as(lib: &[u8; 32], obj: &OLive<Frozen>, script: &LibScript, record: 
     let at = d.contract(record, OWhich::C(CWhich::Struck), record.s.script(), "read", vec![], "the record", 0);
     d.out(c.held as u64, hash_spk(lib, &c.position), Some((0, id)), "the position, again", None);
     keep_out_with(&mut d, script, 1, lid, rest)?;
-    let o = d.out(record.value, record.s.spk(), Some((at as u16, rid)), "the record, again", None);
+    let o = d.obj(crate::oracle_build::OObj::C(crate::committee_build::CObj::Struck(record.s)), record.value, Some((at as u16, rid)), "the record, again");
     if o != at {
         return invalid("the record is not written again at its input's index");
     }
@@ -293,6 +293,25 @@ pub fn void_as(lib: &[u8; 32], obj: &OLive<Frozen>, script: &LibScript, record: 
     }
     d.payout(bond, &c.stater_key, "the stater's bond");
     d.finish()
+}
+
+/// What a void of a frozen statement shows, read from the statement object it holds (`BilateralObj::Frozen`), beside
+/// the record `rec`: the position as the statement binds it, its words, and the first leg of its trace of the record's
+/// committee and market (row i from 1, the chain before it). `None`: the statement object is of no form a void takes,
+/// or no leg of it is of the record's committee and market.
+pub fn void_shown_of(obj: &crate::bilateral::BilateralObj, rec: &Struck) -> Option<(Vec<u8>, Vec<u8>, usize, [u8; 32], Vec<u8>)> {
+    use crate::bilateral::BilateralObj;
+    let (x, shown, said) = match obj {
+        BilateralObj::Frozen { of, .. } => match of.as_ref() {
+            BilateralObj::Statement { on, said, .. } => (on, crate::bilateral_build::bilateral_shown(on), said),
+            BilateralObj::Either(crate::either::EitherObj::Statement { on, said, .. }) => (&on.x, on.shown(), said),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let k = x.legs.iter().position(|l| l.market == rec.market && l.committee == rec.committee)?;
+    let (prev, leg) = (x.chain_before(k), x.leg_bytes_at(k));
+    opens(said, k + 1, &prev, &leg).then(|| (shown, said.clone(), k + 1, prev, leg))
 }
 
 /// A record written by a test where a slash would write it: an output under the committee's id (the engine reads its

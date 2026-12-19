@@ -295,15 +295,22 @@ of both forms read the form from the file; these are the bilateral form's flags
                    flags and never withdrawing a surplus): two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,days,sort,no-price]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,days,sort,no-price,freeze,void,thaw,charge,decide]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
-                   [--pay-bps 5] [--withdraw-surplus] [--withdraw-first] [--no-price-after 36000]
+                   [--pay-bps 5] [--withdraw-surplus] [--withdraw-first] [--no-price-after 36000] [--judge-stake FILE...]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now]]
                    the watch's loop over the keys' positions in DIR
-                   (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. A round: the other side's wrong statements
+                   (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. The hold (docs/DESIGN-STAKE-CAP.md 8; jobs
+                   freeze, void, thaw, charge and decide, on by default): a statement that stands again on your
+                   position, the other side's and judged WRONG at the feed, frozen at once with F of its bond, its
+                   committee and market marked \"lie seen\" (no liquidation of the loop's there for a day); each member
+                   whose signed price of it lies beyond the feed charged, contested at once with a --judge-stake FILE
+                   aged and at least its stake, decided after its round and settled (the committee of
+                   `committee create --struck` writes the record of an emptied member); a frozen statement voided
+                   beside a record of the folder, or thawed thirty days after its freeze. A round: the other side's wrong statements
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
@@ -711,6 +718,7 @@ pub(crate) fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
         BilateralObj::Offer(o) => o.least(),
         BilateralObj::Either(o) => o.least(),
         BilateralObj::NoPrice(o) => o.st.held + o.st.bond,
+        BilateralObj::Frozen { of, f, .. } => of.stated().map(|st| st.held + st.bond + *f).unwrap_or(0),
     };
     if (f.amount as i64) < least {
         return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(least as i128)));
@@ -3031,7 +3039,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after", "judge-stake"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -3911,7 +3919,7 @@ fn positions_in(dir: &str, node: &mut N, net: Network) -> R<Vec<Bilateral>> {
 
 /// The gross of the reserves of the 249 form in the folder `dir`, each once, of its rows in `markets` at each market's
 /// price (review IR10-9: the line read the 171-byte family's reserves, which no live command makes, and none of these).
-fn reserves_gross_in(dir: &str, markets: &[([u8; 32], i64)], node: &mut N, net: Network) -> R<i128> {
+pub(crate) fn reserves_gross_in(dir: &str, markets: &[([u8; 32], i64)], node: &mut N, net: Network) -> R<i128> {
     let (mut seen, mut all) = (vec![], 0i128);
     for (_, l) in loaded_in(dir, node, net)? {
         let BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { r, .. }) = &l.obj else { continue };
@@ -4589,6 +4597,13 @@ pub fn show_cmd(a: &Args) -> R<()> {
         BilateralObj::Offer(o) => println!("  side {} ({}) offered for {} KAS, the gift {} KAS, its margin read {} KAS, to {}; {}", side_word(o.side), p2pk_address(&o.key, net), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(o.base as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry".into() }),
         BilateralObj::Anchor => println!("  an anchor of a bilateral registry: orders and offered sides enter through it"),
         BilateralObj::Either(o) => println!("  an object of a reserve on either side ({}): `show --object` of its file says it", o.word()),
+        BilateralObj::Frozen { of, back, f } => {
+            let st = of.stated().ok_or("a frozen statement holds no statement")?;
+            println!("  a statement that stands again, FROZEN (docs/DESIGN-STAKE-CAP.md 5.2): F {} KAS, back to {} at a void; {} of DAA {} by {}; a record of an emptied member of its leg's committee and market whose window holds its time voids it (`statement void-struck`), else anyone thaws it {} DAA after the freeze (`statement thaw`)", fmt_kas(*f as i128), p2pk_address(back, net), kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), kpf_protocol::hold::W_MAX);
+            if let Some(d) = l.f.daa {
+                println!("  frozen at DAA {d}: it thaws from DAA {}", d as i64 + kpf_protocol::hold::W_MAX);
+            }
+        }
         BilateralObj::Statement { .. } | BilateralObj::Pointed { .. } => {
             let (_, on, st, said, q) = stated_at(path, &mut node, net)?;
             let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a withdrawal's or an end's")?;

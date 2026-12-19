@@ -182,7 +182,7 @@ fn the_171_family_is_refused_in_one_line() {
     };
     let run = |w: &[&str]| kpf_cli::run(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     // (Review IR10-7: `library copy`, `library check` and `library status` serve the library of the live forms.)
-    assert_eq!(kpf_cli::REFUSED_171.len(), 29);
+    assert_eq!(kpf_cli::REFUSED_171.len(), 28);
     for c in kpf_cli::REFUSED_171 {
         assert!(!kpf_cli::COMMANDS.contains(c), "`{c}` is in the live list");
         let words: Vec<&str> = c.split(' ').collect();

@@ -299,7 +299,11 @@ Unless `--jobs` says otherwise your own loop runs `keep` (applies statements tha
 too; voids late ones; lapses unanswered points; dismisses late disputes; applies the notes that pay your keys or your
 reserves), `watch` (disputes the other side's wrong statements, answers disputes of your own), `take` (an order behind a
 reserve that your key faces and that is worth more than the tolerance and `--margin-bps`, matched within `--take-budget`),
-`exits` (executes tickets), `settle`, `merge` and `net`; a delegate's loop runs `keep`, `watch` and `exits`.
+`exits` (executes tickets), `settle`, `merge` and `net`, and the hold's `freeze`, `void`, `thaw`, `charge` and `decide`
+(`docs/DESIGN-STAKE-CAP.md` 8: a statement that stands again on your position, the other side's and WRONG at the feed,
+frozen at once with F of its bond; the members that signed it charged and contested with `--judge-stake FILE`, aged a
+week and at least each member's stake; the verdict decided and settled; a frozen statement voided beside a record of
+the folder, or thawed thirty days after); a delegate's loop runs `keep`, `watch`, `exits` and the hold's five.
 `liquidate`, `offers` (`--reoffer`), `close-both` and `sort` are yours to name. A `--jobs` list is the whole list, so
 one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one (of both
 margins in the position), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
@@ -385,7 +389,10 @@ or kill them past their time; so its disputes past the last time to dispute.
    key (`DESIGN-COMMITTEE.md` 5a). A charge does not stop you signing. Answer a contest within its round (12 h)
    with judge stake aged before the charge and at least 1.25 times the contest: `kpf charge answer --dispute
    D.json --charge C.json --side yes --stake ST.json --key OWNER --committee R.json --member I`; then
-   `charge decide` and `charge settle`. An unanswered contest is a verdict against you (C5-F1).
+   `charge decide` and `charge settle`. An unanswered contest is a verdict against you (C5-F1). On a committee of
+   `committee create --struck` a slash that empties you writes the committee's record of it (1 KAS of the burn), which
+   gives back every frozen statement of that market from the charged time to the verdict and an epoch
+   (`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool").
 6. **Leaving**: `kpf member leave --committee R.json --member I --key MEMBER` (released after the epoch and the
    unbonding time, 2 h: `DESIGN-COMMITTEE.md` 6), then `kpf member withdraw --exit E.json`. A held unbonding stake is not withdrawn.
 7. **The fees**: none are paid. The library of the live forms has no fee pool (the oracle fee of an operation stays in the

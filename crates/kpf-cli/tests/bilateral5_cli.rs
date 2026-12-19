@@ -165,7 +165,9 @@ fn part_b_at_the_command_line() {
     std::fs::copy(&shielded, format!("{w6}/shield.json")).unwrap();
     let (ok, out, err) = looped(&h, &w6, &["--watch-for", &a, "--daa", "31030"]);
     assert!(ok, "{err}\n{out}");
-    assert!(out.contains("a SHIELD: the point 0 of a wrong statement is disputed (by its own stater)") && out.contains("the shield's wrong point 2 is a price") && !out.contains("== statement dispute"), "{out}");
+    // (Decision 233: the loop answers it by the committee's price note itself, cited or written from the members'
+    // prices; with none of them in reach here, said, and tried again each round.)
+    assert!(out.contains("a SHIELD: the point 0 of a wrong statement is disputed (by its own stater)") && out.contains("was not countered: no committee's price note") && !out.contains("== statement dispute"), "{out}");
     // (k) The counterparty's withdrawal that stood is applied by the loop; (h) a measured latency past the period
     // alarms, and the loop goes on to its second round; (l) a file not read alarms.
     let (dd, _) = h.build_at(&b, 31_000, &["position", "withdraw", "--position", &x, "--side", "b", "--amount", "1", "--t0", "31000", "--price", "9", "--force", "--script", &state]);
@@ -260,6 +262,95 @@ fn the_showings_before_a_signature() {
     let note = h.obj(&dd, "offered-side", 30_710);
     let (_, out) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &x, "--committee", &staked, "--script", &offer_take, "--price", "10"]);
     assert!(out.contains("WARNING (4.3, 9): a side near its maintenance") && out.contains("WARNING (4.3, 7)") && out.contains("its judge block"), "{out}");
+}
+
+/// The hold of a statement that stands again (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5, 8; "As built", decisions 227 to
+/// 235), at the command line and in the loop: a fresh statement frozen refused; one that stands again frozen; its thaw
+/// refused before `W_MAX`, built at it; its void beside a record of the committee's id and the market's window, and
+/// refused beside one of another market; the loop freezing a lie that stood again at once (its committee and market
+/// marked "lie seen") and voiding a frozen statement beside a record of its folder; `market risk` of the live forms.
+#[test]
+fn the_hold_at_the_command_line_and_in_the_loop() {
+    let mut h = H::new("hold");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let genesis = h.p("committee.json");
+    let (cdir, _) = h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &genesis]);
+    let committee = h.obj(&cdir, "committee", 30_000);
+    let m1 = h.market("1", FEED, &genesis, &[]);
+    let lib = h.lib(&funder, 4);
+    let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (place, mat, state, hold) = (script(&h, "KpfOrderPlace"), script(&h, "KpfOrderMatch"), script(&h, "KpfBiState"), script(&h, "KpfStmtHold"));
+    let order = |h: &mut H, who: &str, way: &str, n: usize| -> String {
+        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[n], "--registry", &lib.registry, "--script", &place]);
+        h.obj(&dd, "bilateral-order", 30_100 + 10 * n as u64)
+    };
+    let (lo, so) = (order(&mut h, &a, "long", 0), order(&mut h, &b, "short", 1));
+    let (dd, _) = h.build(&funder, &["order", "match", "--long", &lo, "--short", &so, "--script", &mat, "--daa", "30500"]);
+    let x = h.obj(&dd, "bilateral-position", 30_600);
+    // B closes at 11 where the feed says 10 (a lie), its dispute answered right: the statement stands again.
+    let (dd, _) = h.build_at(&b, 31_000, &["position", "close", "--position", &x, "--side", "b", "--t0", "31000", "--price", "11", "--force", "--script", &state]);
+    let lie = h.obj(&dd, "bilateral-statement", 31_010);
+    let v = read(&lie);
+    let BilateralObj::Statement { on, st, said } = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement") };
+    let again = h.p("again.json");
+    let mut va = v.clone();
+    va["daa"] = json!(31_100);
+    write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() }, &again);
+    // By hand: a fresh statement is not frozen; one that stands again is, with F of its bond.
+    let err = h.try_build_at(&c, 31_120, &["statement", "freeze", "--statement", &lie, "--script", &hold]).unwrap_err();
+    assert!(err.contains("does not stand again"), "{err}");
+    let (dd, out) = h.build_at(&c, 31_120, &["statement", "freeze", "--statement", &again, "--script", &hold]);
+    assert!(out.contains("frozen: a close alone (kind 4) of DAA 31000") && out.contains("== statement freeze"), "{out}");
+    let frozen = h.obj(&dd, "frozen-statement", 31_130);
+    let shown = h.ok(&["show", "--object", &frozen]);
+    assert!(shown.contains("FROZEN") && shown.contains("it thaws from DAA 25951130"), "{shown}");
+    // Its thaw: refused before W_MAX, built at it.
+    let err = h.try_build_at(&c, 31_200, &["statement", "thaw", "--statement", &frozen, "--daa", "31200", "--script", &hold]).unwrap_err();
+    assert!(err.contains("thaws from DAA 25951130"), "{err}");
+    let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951130", "--script", &hold]);
+    assert!(out.contains("thawed: the statement stands again as it stood") && out.contains("== statement thaw"), "{out}");
+    // A record of an emptied member under the committee's id, of the market and a window holding DAA 31,000: the
+    // void; one of another market refused.
+    let cid: [u8; 32] = from_hex(read(&genesis)["committeeId"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let market: [u8; 32] = from_hex(read(&m1)["id"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let record = |h: &H, name: &str, m: [u8; 32]| -> String {
+        let r = kpf_protocol::hold::Struck { committee: cid, market: m, first: 30_000, end: 40_000 };
+        let f = kpf_cli::files::ObjFile { op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([0x5e; 32]), index: 2 }, amount: KAS, daa: Some(35_000), covenant_id: kaspa_consensus_core::Hash::from_bytes(cid), redeem: r.script() };
+        let p = h.p(name);
+        std::fs::write(&p, serde_json::to_string_pretty(&f.to_json(kpf_protocol::network::Network::Testnet10)).unwrap()).unwrap();
+        p
+    };
+    let rec = record(&h, "rec-struck-record.json", market);
+    let other = record(&h, "other-struck-record.json", [0xc1; 32]);
+    let err = h.try_build_at(&c, 36_000, &["statement", "void-struck", "--statement", &frozen, "--record", &other, "--script", &hold]).unwrap_err();
+    assert!(err.contains("is not of a leg's committee and market"), "{err}");
+    let (_, out) = h.build_at(&c, 36_000, &["statement", "void-struck", "--statement", &frozen, "--record", &rec, "--script", &hold]);
+    assert!(out.contains("voided by the record: the position back") && out.contains("== statement void-struck"), "{out}");
+    // The loop: the lie that stood again frozen at once, before its stater may apply it; its committee and market
+    // marked.
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let feed = h.p("feed.log");
+    std::fs::write(&feed, format!("{}\n{}\n", json!({"tick": 31000, "t": now_ms, "p": 10}), json!({"tick": 31100, "t": now_ms, "p": 10}))).unwrap();
+    let feed_m1 = format!("{m1}={feed}");
+    let coins = h.funding_at(1_000, 31_000);
+    let w = h.p("watch");
+    std::fs::create_dir_all(&w).unwrap();
+    std::fs::copy(&again, format!("{w}/again.json")).unwrap();
+    let (ok, out, err) = h.run(&["executor", "run", "--dir", &w, "--feed-log", &feed_m1, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31150", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--watch-for", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("== statement freeze"), "{out}");
+    assert!(std::fs::read_dir(&w).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("lie-seen-")), "the lie marked");
+    // The loop's void: a frozen statement beside the folder's record.
+    let w2 = h.p("watch2");
+    std::fs::create_dir_all(&w2).unwrap();
+    std::fs::copy(&frozen, format!("{w2}/frozen.json")).unwrap();
+    std::fs::copy(&rec, format!("{w2}/rec-struck-record.json")).unwrap();
+    let (ok, out, err) = h.run(&["executor", "run", "--dir", &w2, "--jobs", "void", "--feed-log", &feed_m1, "--scripts", &lib.dir, "--daa", "36000", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w2, "--keys", &a]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("void: ") && out.contains("== statement void-struck"), "{out}");
+    // `market risk` of the live forms.
+    let out = h.ok(&["market", "risk", "--market", &m1, "--committee", &committee, "--dir", &w2]);
+    assert!(out.contains("the quorum:") && out.contains("the judge:") && out.contains("the gross under the committee") && out.contains("the hold:") && out.contains("a record: the market") && out.contains("writes no record") && out.contains("the exit time"), "{out}");
 }
 
 fn read(f: &str) -> Value {

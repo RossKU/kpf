@@ -38,6 +38,8 @@ pub mod series_cmds;
 pub mod option_cmds;
 pub mod nprice_cmds;
 mod cfollow;
+mod hold_cmds;
+mod risk_cmds;
 pub mod xcmds;
 
 use args::Args;
@@ -73,7 +75,7 @@ moved to contracts/legacy/ on 7 December 2026, ahead of porting its features to 
 is built on the live forms until then. Every command and flag of it answers one line, REFUSED: ... is of the 171-byte
 family: position open, position mark, position split, position pay-owed, leg open, leg cancel, leg close, leg expire,
 leg token-in, leg token-out, leg token-sold, leg vault-pay, statement end-by-note, offer sweep, bid place, bid hit,
-bid match, bid cancel, reserve call, reserve call-close, reserve call-end, reserve row, reserve expiry, market risk,
+bid match, bid cancel, reserve call, reserve call-close, reserve call-end, reserve row, reserve expiry,
 registry create, registry read, fees sweep, fees pay, price write-expiry; library create with no --form; library
 copy, check or status of the default library; buy, sell or book with a --reserve that is not of the 249 form; book
 --form reserve-backed; executor run --reserve; registry sync of the default library; and every command given a file
@@ -103,6 +105,16 @@ The book
   statement kill   --statement FILE [--tx FILE] [--daa DAA] [--force]   a statement sent that has not landed by its
                    time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
                    (void against its stater); refused before that time unless --force
+  statement freeze --statement FILE [--back KEY|HEX|ADDR] [--f KAS]   anyone holds a statement that stands again
+                   (answered right, or a late dispute of it dismissed) until the committee's judge can speak, with F
+                   (its bond by default, at least that) back to --back (the funder) at a void: no apply until a record
+                   of an emptied member voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2)
+  statement void-struck --statement FILE --record FILE   anyone voids a frozen statement beside a record of an emptied
+                   member of a leg's committee and market whose window holds its time (`charge settle` writes it): the
+                   position back, the stater's bond to the stater, the bond the answer kept to the side the statement
+                   was against, F back
+  statement thaw   --statement FILE   anyone, thirty days after the freeze: the statement stands again, F to its
+                   stater; applied a dispute period after, or frozen again
 
 Reserves (a reserve is one output that holds its owner's margin for each side it keeps behind it; the flags below,
 under \"A reserve on either side\")
@@ -125,6 +137,13 @@ Markets
                    lists the new book). No position is moved; members serve both committees until OLD's have ended
   market check    --market M.json [--feed FEED.txt]   the wallet's check: the id, the feed text, the bounds, that the
                    market's committee began empty and that its spread leaves the tolerance a margin
+  market risk      --market M.json --committee R.json [--dir DIR] [--judge-stake FILE...] [--feed-log FILE]
+                   [--daa N | --node URL]   what a lie of the market's committee reaches and what holds it
+                   (docs/DESIGN-STAKE-CAP.md 7): the quorum (the members, the fewest that make it and their least
+                   stake), the judge (its block, the aged stake of the files given, and for each count of liars the
+                   members to empty and the stake that takes), the gross under the committee in --dir (pots and the
+                   reserves' legs), the band (the folder's notes of the last day against the feed log), the hold and
+                   the records that stand, the exit time
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa); the market's options
                    of a registry's folder (options.jsonl and the day notes of listing.json) in options.json
@@ -182,12 +201,15 @@ The registry (the library of the live forms and its registry: `library create --
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
-                   [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json] [--days]   a new,
+                   [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json] [--days | --struck]   a new,
                    empty committee; COMMITTEE.json holds its id and the facts the id is recomputed from; an epoch of
                    2,500 DAA at the least (a time's last answer within one epoch: RESEARCH-COMMITTEE-ONCHAIN.md 10.5).
                    --days: the committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8; options stand only on its
                    markets): its rolls write a day table for each hour of their window, its epochs an hour at the
-                   most, its stakes released thirty days and two epochs after their last epoch (the default with it)
+                   most, its stakes released thirty days and two epochs after their last epoch (the default with it).
+                   --struck: such a committee whose slash that empties a member writes the committee's record of it
+                   (docs/DESIGN-STAKE-CAP.md 5.3), which voids every frozen statement of that market and span; its
+                   exit a day at the least
   committee check  --committee COMMITTEE.json [--object R.json]   the id is that of one empty committee
   committee show   --committee R.json [--daa N | --node URL] [--seen DIR...]   the members, their shares, what it takes
                    to outbid each; with --seen (a member's or a loop's folder), the disputed prices of the last day each
@@ -308,11 +330,11 @@ pub const COMMANDS: &[&str] = &[
     "position exit", "position out", "position deposit-token", "vault pay", "token create", "token send", "position no-price",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
-    "statement kill",
+    "statement kill", "statement freeze", "statement void-struck", "statement thaw",
     "offer place", "offer take", "offer cancel",
     "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve back",
     "executor run",
-    "market create", "market check", "market candles",
+    "market create", "market check", "market risk", "market candles",
     "series create", "series show", "series check", "series days",
     "library create", "library copy", "library check", "library status", "registry sync", "registry read-tx",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
@@ -337,7 +359,7 @@ pub const REFUSED_171: &[&str] = &[
     "leg open", "leg cancel", "leg close", "leg expire", "leg token-in", "leg token-out", "leg token-sold", "leg vault-pay",
     "statement end-by-note", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
     "reserve call", "reserve call-close", "reserve call-end", "reserve row", "reserve expiry",
-    "market risk", "registry create", "registry read", "fees sweep",
+    "registry create", "registry read", "fees sweep",
     "fees pay", "price write-expiry",
 ];
 
@@ -594,6 +616,10 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
                 _ => bilateral_cmds::lapse_cmd(a, true),
             },
         },
+        // (The hold of a statement that stands again, docs/DESIGN-STAKE-CAP.md 5.2 to 5.5: of either live form.)
+        "statement freeze" => hold_cmds::freeze_cmd(a),
+        "statement void-struck" => hold_cmds::void_struck_cmd(a),
+        "statement thaw" => hold_cmds::thaw_cmd(a),
         "statement kill" => {
             // (The flags first: the help's test stops here, before a file is read.)
             ocmds::only(a, &["statement", "tx", "force", "daa"])?;
@@ -638,6 +664,7 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
 
         "market create" => ccmds::market_cmd(a),
         "market check" => ccmds::check_cmd(a),
+        "market risk" => risk_cmds::risk_cmd(a),
         "market candles" => reserve_cmds::candles_cmd(a),
 
         // (Options, step O0: docs/DESIGN-OPTIONS.md, "As built, O0".)

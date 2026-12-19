@@ -739,7 +739,7 @@ pub(super) fn named_reserve(o: &BilateralObj, sids: &HashSet<[u8; 32]>) -> bool 
 
 /// The first point of `st` on `on` that the loop judges wrong (3.3): an end or a row judged exactly; a price only where
 /// it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
-fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, super::Unjudged> {
+pub(super) fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, super::Unjudged> {
     super::unjudged(super::unpanicked(|| judged_at(w, on, st, tk)))
 }
 
@@ -1701,6 +1701,11 @@ fn liquidation_due(w: &Watch, p: &Either, held: i64, now: i64) -> R<Option<Due>>
 /// maintenance less the tolerance at the newest grid reading of its market (its whole gain counted), and the watched
 /// side's own time passed (`position liquidate`, the watched side's key).
 fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
+    // (The hold's "lie seen", decision 234 of docs/DESIGN-STAKE-CAP.md: no priced statement of the loop's own there.)
+    if let Some(why) = super::hold::lie_seen(w, &p.x.legs, now) {
+        println!("liquidate: {} is not stated: {why}", en.path);
+        return Ok(());
+    }
     let Some((mine, other, t0, price, prices)) = liquidation_due(w, p, en.l.f.amount as i64, now)? else { return Ok(()) };
     if p.x.bond_of(mine) > w.bond_max.get() {
         return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(p.x.bond_of(mine) as i128)));

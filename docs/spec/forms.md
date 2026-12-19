@@ -1039,7 +1039,14 @@ trace and its leg with the chain before it, and the record's window; its `thaw` 
 
 **A record** (`KpfStruck`), under a committee's covenant id: its script `STRUCK_PRE (1 byte) + push(market) +
 push8(first) + push8(end) + STRUCK_SUF (173 bytes)`, holding 1 KAS; `read` writes it again at its own index, `copy`
-twice. The slash that writes it is not built (`docs/DESIGN-STAKE-CAP.md`, "Not built, still").
+twice. It is written by the slash that empties a member of a committee of `KpfCommitteeStruck` (as the second
+output of the committee's id) or by the slash that takes its exit whole (`KpfExitStruck`, the one output of the id), 1
+KAS of what the slash burns; `first` is the charged price's time or `end` less thirty days where that is later, `end`
+the decided charge's landing (and the committee's epoch, for a member); none where the window is empty
+(`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool", decisions 227 to 230).
+
+**A frozen statement's file** (the tool's, `BilateralObj::Frozen`, tag 41): the key F goes back to (32 bytes), F (8),
+and the statement object it holds (a statement of either live form, standing again).
 
 ## What a script of positions does not open
 

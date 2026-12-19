@@ -191,6 +191,27 @@ by decision 216 before them, `KpfBiAnswerRowOption` (1,978 to 2,023, then 1,988)
 | the same, the pay an output of another key's (not standard: decision 217) | 22,313 | 25,843 | 108,706 |
 | the apply of a statement that stands again, its kept bond shared | 2,369 | 5,189 | 18,293 |
 
+### The committee's record and the void's leg (20 December 2026)
+
+`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool": a new committee family
+(`artifacts/committee-struck/`); no script of a library or of a present committee moved but `KpfStmtHold`, whose void
+takes a leg of 111 bytes (decision 230: the same 1,989 bytes, another template).
+
+| Script | Bytes | Deepest stack (of 244) |
+|---|---|---|
+| `KpfCommitteeStruck` (new; `KpfCommitteeDay` 17,305) | 17,646 | 100 (its slash) |
+| `KpfExitStruck` (new; `KpfExit` 4,639) | 4,964 | 70 (its slash) |
+| `KpfCharge` (compiled again) | 1,819 | 28 |
+
+| Transaction (at the engine, `auditSC_struck.rs`) | Bytes | Compute mass | Storage mass |
+|---|---|---|---|
+| the slash that empties a member and writes the record | 20,453 | 25,883 | 43,488 |
+| a slash that takes a part | 20,366 | 25,426 | 2,614 |
+| the exit's slash that writes the record | 7,684 | 10,544 | 42,397 |
+| the record's copy | 726 | 2,826 | 79,923 |
+| the void of a lie on P183, the record read | 4,093 | 7,743 | 51,754 |
+| the void of a lie on P249-1, the record read | 4,159 | 7,809 | 55,194 |
+
 ## What is next, by size
 
 - A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds
