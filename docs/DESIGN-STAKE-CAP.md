@@ -651,8 +651,10 @@ The paper's 10.2 estimated a freeze at 3.0 kB, a void at 4.2 kB and a thaw at 2.
   it stood again in `auditM1_mark`).
 - **The loop** (no new job): applies a statement that stands again a dispute period after it stood again (`bwatch`,
   `bwatch_either`, `bwatch_option`, `bwatch_token`, `statement apply`'s words); answers a shield's wrong point WRONG
-  within the shield's own dispute, as an answer may answer another point WRONG, in place of answering it right and
-  disputing again (Z7 under 215), in all three of its loops.
+  within the shield's own dispute where it is an end or a row, as an answer may answer another point WRONG, and says
+  a price for a hand with the committee's note, in place of answering it right and disputing again (Z7 under 215,
+  decision 224), in all three of its loops. Tests: `bilateral5_cli`, `token_loop_cli`, `bilateral2_cli`, `size_v23_cli`
+  and the library of 91 in every suite that creates one.
 
 ### Decisions 217 to 226
 
@@ -674,7 +676,10 @@ The paper's 10.2 estimated a freeze at 3.0 kB, a void at 4.2 kB and a thaw at 2.
 223. **The record's state is its fields, not a hash** (`push(market) + push8(first) + push8(end)`), so its template is
      its own and no `KpfDayNote` reader can take it, nor it a day note (refused at the engine).
 224. **The shield under 215**: the loop answers the shield's wrong point WRONG within the shield's dispute (the paper's
-     R3 remedy); it no longer answers the right point first and disputes again, which 215 refuses.
+     R3 remedy) where it is an end or a row; where it is a price, which only the committee's note of its time answers,
+     the loop says so (`statement answer --point P --price-note NOTE` by hand before the dispute lapses). It no longer
+     answers the right point first and disputes again, which 215 refuses; a statement that stands again given to the
+     loop by `--resume` is said not to be disputed again.
 225. **Older libraries** (90 and fewer) are read by the tool of their own bytes, as at every change of a shared script
      (decision 180): this tool builds the 216 line, the kept bond and the period of 201 for the scripts it pins.
 226. **The day committee alone gets the record** (to build): every live market moved to the committee that writes day
