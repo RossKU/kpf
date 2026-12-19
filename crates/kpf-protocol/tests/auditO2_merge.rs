@@ -215,7 +215,8 @@ fn end_answered(w: &W, q: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdra
     let (end, risk) = ob::end_names(q.s.st.kind, tk, on);
     assert!(end.ends_with("Legs") && risk == "KpfBiRiskOptionLegs", "{what}: a position of several legs is answered by the ends of several legs");
     let f = w.coin(q.s.st.t0 as u64);
-    let (b, v) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(end), &w.script(risk), xk(&w.c), w.payer(&f), None, None).expect("the answer");
+    // (The funder answers: its pay of a right point is its change, decision 217 of docs/DESIGN-STAKE-CAP.md.)
+    let (b, v) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(end), &w.script(risk), xk(&w.f), w.payer(&f), None, None).expect("the answer");
     assert_eq!(v, right, "{what}: the model's verdict");
     w.ok(&format!("{what}: point 0 {}", if right { "RIGHT" } else { "WRONG" }), &b);
     let f = w.coin(q.s.st.t0 as u64);
@@ -684,7 +685,7 @@ fn merge_companion_is_the_model() {
 #[test]
 fn merge_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 90, "the four of the silence last (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined)");
+    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined)");
     assert_eq!(&names[75..79], &kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 before the four of O3a");
     for n in kpf_protocol::option_artifacts::OPTION_LEGS {
         println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));

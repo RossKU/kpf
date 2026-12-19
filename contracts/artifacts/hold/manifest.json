@@ -1,0 +1,31 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), KpfStruck CompileOptions::default(), KpfStmtHold CompileOptions { optimize_size: true }; 0.1.0",
+  "contracts": {
+    "KpfStmtHold": {
+      "artifact": "KpfStmtHold.json",
+      "artifact_sha256": "819709f4ff3ce2b18489e44892ce977063953c8808640ff1576cd30c50279513",
+      "prefix_len": 1,
+      "script_len": 1989,
+      "source": "contracts/KpfStmtHold.sil",
+      "source_sha256": "86ce10698fdbcd2f1e342c63aa56494ad07e15449957c678d1ac290fba4bf182",
+      "suffix_len": 1979,
+      "template_hash": "66fd3e77567304639d9b68ffee3521416a51790bc1e7487deca80327adf3a2ad"
+    },
+    "KpfStruck": {
+      "artifact": "KpfStruck.json",
+      "artifact_sha256": "5de71e29c581bf4880ee4d1bde4a31715b20bf7f13a57795c1620515188f95a0",
+      "prefix_len": 1,
+      "script_len": 225,
+      "source": "contracts/committee/KpfStruck.sil",
+      "source_sha256": "758a05eb91784286c62b19aa7771a9424f2f6277cf0ebfffa23ea479d12ba9e1",
+      "suffix_len": 173,
+      "template_hash": "c3db50f62cae3b9687b2dd5e575ebaaef165d7648d37287e89adfe007bc377dc"
+    }
+  },
+  "format": "kpf-artifacts/hold-1",
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+  "struck": {
+    "pre": "6b",
+    "suf": "6c76041d693711876375b976cf76d278d09c69785279beb9cf5279c3b9bf87695279d57887695279c25279a2695779827c75519601209c6956795679a16975757575757575755167760480cecf04876375b976cf76d0519c6976d2529c69785279beb9cf5279c3b9bf87695279d57887695279c25279a269547951930400e1f505b9cf5279c3b9bf87695279d57887695279c25279a26959795979a169757575757575757575757551676a6868"
+  }
+}

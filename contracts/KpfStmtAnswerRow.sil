@@ -37,6 +37,8 @@ contract KpfStmtAnswerRow(int init_version) {
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
+    // What whoever answers a point right is paid of the disputer's bond.
+    int constant ANSWER_PAY = 10000000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
     int constant POINT_TAG = 11;
@@ -86,7 +88,6 @@ contract KpfStmtAnswerRow(int init_version) {
     // How the bonds are shared is in docs/spec/scripts/KpfStmtDisputePoint.md.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] stater, byte[32] dkey, byte[32] rkey) {
         // The bonds. The object holds the stater's bond and the disputer's.
-        // Half of one is paid out, and the rest stays in the copy.
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
         int v = tx.inputs[j].value;
@@ -101,24 +102,17 @@ contract KpfStmtAnswerRow(int init_version) {
         int c = OpCovOutputIdx(id, 0);
         int m = tx.outputs.length - 1 - 4 * j;
         if (verdict == 1) {
-            // Right. The object is the statement again as c0, and it holds the
-            // stater's bond. The disputer's bond is lost. A quarter goes to the
-            // stater at the last output, and a quarter to whoever answered at
-            // the one before. Half stays in the copy.
+            // Right. The statement stands again as c0, holding the stater's
+            // bond and the disputer's less ANSWER_PAY, which goes to whoever
+            // answered where the bond holds twice that. What the object keeps
+            // the apply shares, or a void gives to the side the statement was
+            // against (KpfStmtHold).
+            half = 0;
+            if (bond >= ANSWER_PAY + ANSWER_PAY) { half = ANSWER_PAY; }
+            kept = 0;
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
-            require(tx.outputs[c].value >= v - bond);
+            require(tx.outputs[c].value >= v - half);
             require(m >= tx.inputs.length);
-
-            // A quarter below 0.1 KAS is no payable amount. Then the stater has
-            // half, in one output, and nobody is paid for the answer.
-            if (bond / 4 >= 10000000) {
-                require(m - 1 >= tx.inputs.length);
-                half = bond / 4;
-                kept = bond - half - half;
-                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
-                require(tx.outputs[m - 1].value >= half);
-            }
-            rkey = stater;
         } else {
             // Wrong. The object is the position again, holding both bonds less.
             // The disputer's bond goes back at the one before the last output,
@@ -131,8 +125,7 @@ contract KpfStmtAnswerRow(int init_version) {
             require(tx.outputs[m - 1].value >= bond);
         }
 
-        // The last output. It pays `half` to whoever answered, or to the stater
-        // where the point is right.
+        // The last output. It pays `half` to whoever answered.
         if (half > 0) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
             require(tx.outputs[m].value >= half);

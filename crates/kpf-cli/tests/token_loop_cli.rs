@@ -372,22 +372,12 @@ fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
     let dir = folder(&w.h, "wa", &[&shield]);
     let (ok, out, err) = looped(&mut w, &dir, "31100", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
-    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("the wrong point 4 disputed after it (Z7)"), "{out}");
-    assert!(out.contains("answer: the point 0 of the token statement is RIGHT") && out.contains("== statement answer"), "{out}");
-    assert!(out.contains("dispute: the point 4 of the token statement standing again") && out.contains("== statement dispute") && out.contains("no alarm"), "{out}");
-    // The statement stands again (the answer's output 0), and the dispute of its point 4 spends it.
-    let again = written(&dir, "token-statement");
-    assert_eq!(again.len(), 1, "{again:?}");
-    let TokenObj::Statement { st: s2, .. } = token_of(&again[0]) else { panic!("a statement") };
-    assert_eq!(s2, stated.again());
-    let q = written(&dir, "disputed-token-statement");
-    assert_eq!(q.len(), 1, "{q:?}");
-    let TokenObj::Pointed { q: p, .. } = token_of(&q[0]) else { panic!("a disputed token statement") };
-    assert_eq!((p.point, p.st), (4, stated.again()));
-    let spent = read(&again[0])["outpoint"].clone();
-    let tx = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-tx.json")).map(|p| read(&p.display().to_string())).find(|v| v["title"] == "statement dispute").expect("the dispute's transaction");
-    let ins = tx["transaction"]["inputs"].as_array().unwrap();
-    assert!(ins.iter().any(|i| i["previousOutpoint"]["transactionId"] == spent["txid"] && i["previousOutpoint"]["index"] == spent["index"]), "the dispute spends the statement standing again: {spent} {ins:?}");
+    // (Decision 215 of docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again, so the shield is not
+    // answered right first; its wrong point 4 is a price, answered WRONG within the shield's dispute by the committee's
+    // note, which the loop says.)
+    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("the shield's wrong point 4 is a price"), "{out}");
+    assert!(!out.contains("== statement dispute") && !out.contains("== statement answer"), "{out}");
+    let _ = (stated, written(&dir, "token-statement"));
 }
 
 #[test]
@@ -618,7 +608,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("90 scripts"), "{out}");
+        assert!(out.contains("91 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

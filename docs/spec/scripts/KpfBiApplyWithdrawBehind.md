@@ -67,3 +67,12 @@ was between 1 and 39 where 1 to 77 base units were left, and shifted that row's 
 rounding, a sompi, and the row was not the empty row `KpfResTakeLeg` takes a market in.) The position after is the one
 `outs` names, of one leg less: no apply counts legs. 14,088 bytes compiled (13,694 before the leg out, 14,048 before
 review IR23); the deepest stack by the compiler's count 195 (193 before the leg out) of 244.
+
+## A mark that stands again (decisions 201 and 206 of `docs/DESIGN-STAKE-CAP.md`)
+
+`stood` takes a mark that stands again (its max delay carries the mark) a dispute period after it stood again, wherever
+its answer landed: the time a freeze (`KpfStmtHold`) has before it is applied. Of what the statement's object holds above
+`held` and the bond (what an answer RIGHT kept of the disputer's bond), `keptOf` gives the stater a quarter of the bond,
+in its own output (`amount + bond + kq` applied, `bond + kq` given back, `bond - ENDER_PAY + kq` by `back`), and the
+rest to the copy (`goesOn(kr)`). `KpfBiApplyWithdrawLegsBehind` and `KpfBiApplyWithdrawOptionBehind` hold the same. 4,485
+bytes (4,324 before), 9,108 of several legs (8,949), 3,597 of an option (3,445); the deepest stack 64 (61) of 244.

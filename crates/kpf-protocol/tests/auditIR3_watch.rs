@@ -222,7 +222,7 @@ fn ir3_3_a_dismissal_writes_what_a_right_answer_writes_and_nothing_disputes_it_a
     let stood = OLive { s: again, value: dm.tx.outputs[0].value, id: dm.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: dm.tx.id(), index: 0 }, daa: dismissed_at };
     assert!(tb::bilateral_point(&w.lib, &stood, &w.script("KpfStmtDisputePoint"), xk(&w.w), 2, w.payer(&w.w, &coin(&w.w, 35))).is_err(), "the builder refuses it");
     let fw = coin(&w.w, 36);
-    let (b, _) = tb::bilateral_point(&w.lib, &OLive { daa: LANDED, ..stood.clone() }, &w.script("KpfStmtDisputePoint"), xk(&w.w), 2, w.payer(&w.w, &fw)).expect("built as if in time");
+    let (b, _) = kpf_protocol::thin_build::point_dispute_as(&w.lib, &OLive { daa: LANDED, ..stood.clone() }, &w.script("KpfStmtDisputePoint"), xk(&w.w), 2, &[], w.payer(&w.w, &fw)).expect("built as if in time");
     let failed = refused("a dispute of the statement that stands again", &swap_in(&w, &b, 0, &again.hash(), dismissed_at), &w.keys);
     // What W's bond of 4 KAS became.
     // (A, who sent the dismiss, paid its fee and the copy's 0.002 KAS from its coin.)

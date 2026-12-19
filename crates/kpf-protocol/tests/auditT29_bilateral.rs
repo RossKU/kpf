@@ -526,19 +526,17 @@ fn t29_time_a_side() {
     let again = OLive { s: st.again(), value: s.value, id: s.id, op: op(435), daa: (st.last_dispute() + 1) as u64 };
     let sg = ok("applied at once", &tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 436))).expect("applied"), &w.keys);
     a_after(&sg, &after, "dismissed, then applied");
-    // Answered right at its end, disputed again at its row, answered right, applied.
+    // Answered right at its end, not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md), applied a dispute
+    // period after it stood again (201).
     let q0 = w.pointed(&s, 0, DISPUTED);
     let (b, right) = tb::bilateral_answer_withdraw(&w.lib, &q0, &bound, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 437)), None).expect("an answer");
     assert!(right);
     let sg = ok("the end answered right", &b, &w.keys);
     let s1 = nth(&sg, 0, st.again(), DISPUTED + 1);
-    let q1 = w.pointed(&s1, 1, DISPUTED + 2);
-    let (b, right) = tb::bilateral_answer_row(&w.lib, &q1, &tk, 1, &[0; 32], &x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 438)), None).expect("a row");
-    assert!(right);
-    let sg = ok("the row answered right", &b, &w.keys);
-    let s2 = nth(&sg, 0, st.again(), DISPUTED + 3);
-    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s2, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 439))).expect("applied"), &w.keys);
-    a_after(&sg, &after, "answered right twice, then applied");
+    assert!(tb::bilateral_point(&w.lib, &s1, &w.script("KpfStmtDisputePoint"), xk(&w.w), 1, w.payer(&w.w, &coin(&w.w, 438))).is_err(), "not disputed again");
+    let _ = &x;
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s1, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 439))).expect("applied"), &w.keys);
+    a_after(&sg, &after, "answered right, then applied");
 }
 
 /// Item 2, the longest hold (measured, sound to section 10's bound with an answering committee): B holds A's close

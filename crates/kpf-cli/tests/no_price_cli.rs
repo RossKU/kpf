@@ -60,7 +60,7 @@ fn a_statement_of_no_price_from_the_command_line() {
     assert!(far.contains("REFUSED: --fallback-daa 30000000: Q above thirty days"), "{far}");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--fallback-daa", "30000000", "--force", "--out", &h.p("far.json")]);
     let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(said.contains("90 scripts") && said.contains("9 KAS a copy"), "{said}");
+    assert!(said.contains("91 scripts") && said.contains("9 KAS a copy"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
     anchors.sort();

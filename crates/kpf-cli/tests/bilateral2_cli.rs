@@ -166,10 +166,12 @@ fn the_story_of_two_bilateral_positions() {
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
     let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerWithdraw")]);
     assert!(out.contains("the point 0 is RIGHT"), "{out}");
-    assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
+    // (Decision 206 of docs/DESIGN-STAKE-CAP.md: 0.1 KAS to who answered, here the funder's change; the rest of the
+    // disputer's bond kept in the statement until its apply.)
+    assert!(!outs_to(&d, &c).contains(&KAS), "no quarter of A's bond to who answered");
     let again = h.obj(&d, "bilateral-statement", 31_030);
     let (d, _) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
-    assert_eq!((paid(&d, &a), paid(&d, &b)), (0, to_b + 4 * KAS), "the position goes on; B is paid the fee and its margin on the cut, and its bond");
+    assert_eq!((paid(&d, &a), paid(&d, &b)), (0, to_b + 4 * KAS + KAS), "the position goes on; B is paid the fee and its margin on the cut, its bond, and a quarter of A's kept bond (decision 206 of docs/DESIGN-STAKE-CAP.md)");
 }
 
 struct H {
@@ -231,7 +233,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("90 scripts") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("91 scripts") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (Then the three `library copy` transactions of the exit's scripts, which `library create` runs itself:
         // docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers"; and the fourth, of the sort's out:

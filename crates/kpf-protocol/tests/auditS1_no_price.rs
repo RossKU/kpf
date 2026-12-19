@@ -765,8 +765,8 @@ fn members_post_time() {
 fn sizes_and_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 90, "the library of 90");
-    assert_eq!(&names[86..], &kpf_protocol::silence_artifacts::SILENCE, "the four of the silence last");
+    assert_eq!(names.len(), 91, "the library of 91");
+    assert_eq!(&names[86..90], &kpf_protocol::silence_artifacts::SILENCE, "the four of the silence before the hold");
     let len = |n: &str| tb::code_of(n).expect("a script").len();
     let sizes: Vec<(&str, usize)> = kpf_protocol::silence_artifacts::SILENCE.iter().map(|n| (*n, len(n))).collect();
     println!("the four's bytes: {sizes:?}; KpfStmtVoid {}", len("KpfStmtVoid"));

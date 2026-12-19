@@ -1,7 +1,8 @@
 # Design: a committee's stake against what its prices decide, and a lie held until its judge speaks (20 December 2026)
 
 Status: a design on paper, by one protocol designer, from `main` at `38fe9547` (the library of 90, decisions up to 180
-of `docs/DESIGN-SILENCE.md`). Nothing of scripts is built by it and nothing is run. `docs/PRINCIPLES.md` holds over
+of `docs/DESIGN-SILENCE.md`); decision 216 and the statement's side of the hold are built (the library of 91: "As built",
+at the end, decisions 217 to 226), the committee's record and the tool are not, and nothing is run. `docs/PRINCIPLES.md` holds over
 this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads CJ2, CJ3, CJ13, CJ15 and X-10
 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -572,3 +573,122 @@ number of 1.3, 3.1, 3.2 and 6 and the threshold of 0.8 (1 / 1.25).
 for now". Three trade-offs to know: an honest winner a griefer disputes and freezes waits 30 days for two of its
 bonds; one emptying asks the honest side a whole member's stake of week-old judge stake, a cap on mainnet; and a judge
 the liars outweigh still takes everything, 30 days later.
+
+## As built (20 December 2026)
+
+Built from this page as its review amended it (R1 to R13), in the order the brief set: decision 216 first, in a commit
+of its own; then the statement's side of the hold, the library of 91. The committee's side (the record written by a
+slash, a new committee), the tool's commands and jobs, and `market risk` are not built yet ("Not built, still", below).
+No script of a present committee moved, and the live run of 10.5 waits (the node is stopped). Decisions 217 to 226 close
+what the amended text left open, each by the smallest safe choice.
+
+### Decision 216: the drop (its own commit)
+
+| Script | Bytes (m) | What changed |
+|---|---|---|
+| `KpfBiAnswerRowOption` | 1,978 to 2,023 | on a position of both margins a row of an option at or after its day writes the leg's line 2, "entered again at its day", in its second chain and nothing else; before its day a leg whose line is above 1 makes the row WRONG |
+| `KpfBiMergeOption` | 3,990 to 4,001 | `drop` takes only a leg whose line is 2 |
+
+Every reader of the line was listed first (`KpfBiAnswerRowOption`, the companions `KpfBiRiskOption` and
+`KpfBiRiskOptionLegs`, which read it only of an unended option, `t0 + T < D`; `KpfBiApplyWithdrawOptionBehind` and the
+249 statements, whose one leg is never dropped and whose rows keep the line as built): none reads the line of an ended
+option, so the mark is taken and `drop` stays in the library (the other branch of 216 not needed). At the engine
+(`auditO2_merge.rs`, `drop_only_after_a_statement_at_the_day`): the protective put in the money at its day (its holder
+owed 5 KAS at 9 against K = 9.5) is not dropped beside a day note at K, nor beside the true note before a statement; the
+settlement at the day writes it entered again at 9, its option row RIGHT, the same row with the line left worthless
+WRONG; then the drop beside the note at 9 is taken and beside the note at K refused. The loop drops only an option
+entered again at its day and settles any other first (`options_loop_cli.rs`).
+
+### The scripts (the library of 91)
+
+| Script | Bytes (m) | What changed |
+|---|---|---|
+| `KpfStmtHold` | 1,989 (new; the paper's estimate 2,500) | `freeze`, `void`, `thaw` (decisions 202 to 205), pinned in `contracts/artifacts/hold/` with the record's script; the library's 91st name |
+| `KpfStruck` | 225 (new, committee family; the estimate 300) | the record: `read` and `copy` as `KpfDayNote`'s, its state `push(market) + push8(first) + push8(end)`; pinned beside `KpfStmtHold`, its script before and after the state (1 and 173 bytes) `KpfStmtHold`'s build constants |
+| `KpfStmtApply` | 1,206 to 1,279 | a change with the mark waits a dispute period from its standing again (201); of what it holds above `held` and the bond, a quarter of the bond to the stater in its bond's output and the rest to the copy (206) |
+| `KpfBiApplyWithdrawBehind`, `...LegsBehind`, `...OptionBehind` | 4,324 to 4,485; 8,949 to 9,108; 3,445 to 3,597 | the same in `stood`, `apply` and `back` |
+| `KpfStmtDisputePoint` | 1,974 to 1,984 | `dispute` refuses a change with the mark (215) |
+| the 24 answers (23 sources and the compiled `KpfBiAnswerWithdrawOptionLegs`) | each 35 bytes fewer (`KpfStmtAnswerRow` 1,791 to 1,756; `KpfBiAnswerWithdraw` 2,701 to 2,666; `KpfBiAnswerClose` 3,014 to 2,979; `KpfBiAnswerPrice` 1,453 to 1,418) | the RIGHT branch: `ANSWER_PAY` (0.1 KAS) to whoever answered where the bond holds 0.2 KAS, the rest kept in the object (206) |
+
+`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw` and `KpfStmtAnswerClose`, which only the 171 family's and the thin
+family's objects reach, are unchanged. The library of the live forms writes `KpfStmtHold` after the four of the silence:
+91 names, 101 outputs at its genesis (8,966 bytes, 363,606 grams at 11 KAS a copy), still 9 KAS a copy (8
+no longer fits a block). A library of 90 or fewer is read and freezes nothing (`lib_has_hold`); one with the hold and
+not the silence is refused. The deepest stack any changed script asked at the engine: `KpfBiRiskOption` 67,
+`KpfStmtApply` 25 (23 before), `KpfStmtHold` 29, of 244.
+
+### The transactions (m, at the engine, `crates/kpf-protocol/tests/auditSC_hold.rs`, P183-O)
+
+| Transaction | Bytes | Compute mass | Storage mass |
+|---|---|---|---|
+| A freeze | 2,962 | 5,062 | 5,064 |
+| A void (the record read and written again) | 4,119 | 7,769 | 55,921 |
+| A thaw | 3,014 | 5,474 | 8,633 |
+| An answer RIGHT of P183-O's end beside its companion, its pay the answerer's change | 22,313 | 25,843 | 8,734 |
+| The same, its pay an output of another key's | 22,313 | 25,843 | 108,706 |
+| The apply of a statement that stands again, its kept bond shared | 2,369 | 5,189 | 18,293 |
+
+The paper's 10.2 estimated a freeze at 3.0 kB, a void at 4.2 kB and a thaw at 2.5 kB.
+
+### What is built
+
+- **The model and builders** (`kpf_protocol::hold`): `Frozen` (the hold's state, its void's split, its thaw's time),
+  `Struck` (the record, its window from a slash: `of_slash`, its script and whether it voids a statement shown a leg),
+  `against`, `opens`; `freeze_tx`, `void_tx` and `thaw_tx` and their forgeries. `Statement::stands_again`,
+  `applies_from` (201) and `kept_split` (206); every builder of an apply (`stated_apply`, the three marks' applies and
+  their give-backs) pays the split; every builder of an answer of the live library pays `ANSWER_PAY` and keeps the
+  rest (`thin_build::answer_keeps`, `right_pay`); `point_dispute` refuses a statement that stands again. The library of
+  91 (`hold_artifacts`, `bilateral_lib_names`, `lib_has_hold`, `bilateral_lib_check`: the hold only beside the silence).
+- **Tests at the engine** (`auditSC_hold.rs`, 3): an answer RIGHT pays 0.1 KAS and keeps the rest; a second dispute
+  refused (model and engine); the apply a DAA short of its period refused, then taken with the stater's quarter and the
+  copy's rest, each a sompi short refused; a fresh statement frozen refused, F a sompi below the bond refused; the
+  void beside the record (the position as bound, the stater's bond, F to `back`, the kept bond to the side it was
+  against), and refused beside a record of another committee, another market, a window that begins after t0 or ends
+  before it, under another id, or a day note in its place; the kept bond a sompi short refused; the stater's own freeze
+  paid F alone; the thaw a DAA short of `W_MAX` refused, at it taken, the apply a period later, and frozen again.
+  The older suites hold the new sizes, the library's 91 names and digests, and the new rules (a second dispute refused
+  in `auditT29_bilateral`, `auditPP_price_lapse`, `auditIR3_watch` and `thin_position`; the mark applied a period after
+  it stood again in `auditM1_mark`).
+- **The loop** (no new job): applies a statement that stands again a dispute period after it stood again (`bwatch`,
+  `bwatch_either`, `bwatch_option`, `bwatch_token`, `statement apply`'s words); answers a shield's wrong point WRONG
+  within the shield's own dispute, as an answer may answer another point WRONG, in place of answering it right and
+  disputing again (Z7 under 215), in all three of its loops.
+
+### Decisions 217 to 226
+
+217. **The answerer's pay is its change where it funds its answer.** An output of 0.1 KAS weighs 100,000 grams of
+     storage mass, the whole of a standard transaction's (the answer above, 108,706); where the key that answers funds
+     it, the pay is the funder's change, the last output (8,734), as a late void's ender's pay is
+     (`thin_build::VOID_FOLD_ROOM`). The tool's answers are funded by the key that answers.
+218. **The kept bond is what the object holds above `held` and the bond, read only of a change with the mark.** Coins
+     anyone adds to such an object are shared as the kept bond is; a change without the mark is applied as built.
+219. **A stood-again statement dismissed late keeps nothing**: `dismiss` shares the late disputer's bond at once as
+     built, so its apply shares nothing more.
+220. **The stater's quarter is paid in its bond's output**, not an output of its own (a quarter of 0.2 KAS, 0.05 KAS,
+     would weigh 200,000 grams).
+221. **The side a statement was against** is the position's key that is not the stater's; where the stater holds
+     neither key (anyone's close of a side behind a called reserve), the side `said` names. A kept bond below 0.1 KAS
+     stays in the copy at a void.
+222. **The leg a void shows is one of the trace said** (row i's chain opens to the leg), not refolded to the position's
+     root: a leg of the stater's own making voids only the stater's own statement, to the other side's profit.
+223. **The record's state is its fields, not a hash** (`push(market) + push8(first) + push8(end)`), so its template is
+     its own and no `KpfDayNote` reader can take it, nor it a day note (refused at the engine).
+224. **The shield under 215**: the loop answers the shield's wrong point WRONG within the shield's dispute (the paper's
+     R3 remedy); it no longer answers the right point first and disputes again, which 215 refuses.
+225. **Older libraries** (90 and fewer) are read by the tool of their own bytes, as at every change of a shared script
+     (decision 180): this tool builds the 216 line, the kept bond and the period of 201 for the scripts it pins.
+226. **The day committee alone gets the record** (to build): every live market moved to the committee that writes day
+     tables (`docs/DESIGN-OPTIONS.md`, O2), so the new committee of decision 207 is a `KpfCommitteeDay` whose slash and
+     whose exit's slash write the record; the exit's window ends at the decided charge's landing (its key signs no more).
+
+### Not built, still
+
+- **The committee's side** (decisions 204 and 207): `KpfCommitteeStruck` and `KpfExitStruck` (the slash that empties a
+  member writing `KpfStruck` out of its burn, decision 226), a new committee family pinned with its own `KpfCharge`, its
+  genesis and the tool's committee commands for it, and the engine tests 10.4 (1), (2), (6) and (7) of a real record.
+  Until then no record is written on chain and a frozen statement can only thaw; `KpfStmtHold.void` is tested against a
+  record written under the committee's id by the test.
+- **The tool**: `statement freeze`, `statement void-struck`, `statement thaw`; the loop's jobs freeze, charge, decide,
+  void and thaw, `--judge-stake` and the "lie seen" mark (decision 208); `market risk` rebuilt for the live forms
+  (decision 209); the registry's and the Indexer's reading of a hold.
+- The live run of 10.5.

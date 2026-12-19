@@ -2,6 +2,9 @@ pragma silverscript ^0.1.0;
 
 // KpfStmtApply applies a statement that nobody disputed within the position's
 // dispute period (see KpfStmtState). It writes the outputs the statement gave.
+// A statement that stands again after an answer waits a dispute period from
+// it, in which anyone may freeze it (KpfStmtHold), and the disputer's bond
+// the answer kept is shared at the apply.
 //
 // Entries:
 //   apply(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
@@ -9,7 +12,8 @@ pragma silverscript ^0.1.0;
 //       Anyone applies it, and nobody signs. `outs` is shown, one to four
 //       entries of 41 bytes (a flag, 32 bytes, a value). Entry 0 is written at
 //       the object's own place. The other entries are payments, counted from
-//       the end of the outputs, and the stater's bond follows them.
+//       the end of the outputs, and the stater's bond follows them, with a
+//       quarter of the kept bond. The rest of the kept bond is the copy's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -73,13 +77,13 @@ contract KpfStmtApply(int init_version) {
     }
 
     // The copy goes on. It keeps its script and the library's id, it gains the
-    // fee, and the library has as many outputs as inputs.
-    function goesOn() {
+    // fee and `more`, and the library has as many outputs as inputs.
+    function goesOn(int more) {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
-        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + more);
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
@@ -102,16 +106,29 @@ contract KpfStmtApply(int init_version) {
         require(landed >= t0);
         require(landed - t0 <= maxDelay);
 
-        // Not disputed. The statement stood a dispute period. Or it stands
-        // again and landed at or after the last time to dispute it, which is
-        // its time, its max delay and a dispute period. Nothing disputes it
-        // then, and it is applied at once (docs 14.1). A max delay of
+        // Not disputed. The statement stood a dispute period. A statement
+        // that stands again stood a dispute period since it stood again, so
+        // that anyone may freeze it before its judge speaks. A max delay of
         // 499999999999 and up is the mark that it stands again, and what is
         // above the mark is its max delay.
         int lateness = maxDelay;
         if (maxDelay >= 499999999999) { lateness = maxDelay - 499999999999; }
-        if (landed < t0 + lateness + disputePeriod) {
+        if (landed < t0 + lateness + disputePeriod || maxDelay >= 499999999999) {
             require(int(ageb) >= disputePeriod);
+        }
+
+        // The kept bond. A statement that stands again holds what an answer
+        // kept of the disputer's bond, above what it held and the bond. A
+        // quarter of the bond of it goes to the stater, and the rest to the
+        // copy.
+        int q = 0;
+        int rest = 0;
+        if (maxDelay >= 499999999999) {
+            rest = tx.inputs[j].value - held - bond;
+            if (rest < 0) { rest = 0; }
+            q = bond / 4;
+            if (q > rest) { q = rest; }
+            rest = rest - q;
         }
 
         // The outputs. `outs` is one to four entries of 41 bytes.
@@ -185,11 +202,11 @@ contract KpfStmtApply(int init_version) {
         }
 
         // The bond. The stater is paid its bond, after the entries, less what
-        // the note holds of it.
+        // the note holds of it, and its quarter of the kept bond.
         require(bond > 0);
         require(tx.outputs[m - (n - 1)].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
-        require(tx.outputs[m - (n - 1)].value >= bond - back);
-        goesOn();
+        require(tx.outputs[m - (n - 1)].value >= bond - back + q);
+        goesOn(rest);
     }
 
     // The copy lets go of what gathered in it. A script of the library names

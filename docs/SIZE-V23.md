@@ -163,6 +163,34 @@ The statement of 183 bytes carries its 4,446 bytes of script: its loop over six 
 with a holding fee's and an option's arithmetic. A script a family (futures and tokens; options) would take about half
 of it from each statement, one name more.
 
+## After: the hold of a statement that stands again (20 December 2026)
+
+`docs/DESIGN-STAKE-CAP.md`, "As built": `KpfStmtHold` more (the library of 91 names, 101 outputs at its genesis, 8,966
+bytes and 363,606 grams at 11 KAS, still 9 KAS a copy), the 24 answers 35 bytes shorter each (their right point pays 0.1
+KAS and keeps the rest), the four applies longer by the kept bond's share, `KpfStmtDisputePoint` 10 bytes longer; and,
+by decision 216 before them, `KpfBiAnswerRowOption` (1,978 to 2,023, then 1,988) and `KpfBiMergeOption` (3,990 to
+4,001).
+
+| Script | Bytes | Deepest stack (of 244) |
+|---|---|---|
+| `KpfStmtHold` (new) | 1,989 | 29 |
+| `KpfStruck` (the record, committee family; new) | 225 | |
+| `KpfStmtApply` | 1,206 to 1,279 | 23 to 25 |
+| `KpfBiApplyWithdrawBehind` | 4,324 to 4,485 | 61 to 64 |
+| `KpfBiApplyWithdrawLegsBehind` | 8,949 to 9,108 | |
+| `KpfBiApplyWithdrawOptionBehind` | 3,445 to 3,597 | |
+| `KpfStmtDisputePoint` | 1,974 to 1,984 | 22 |
+| `KpfStmtAnswerRow`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerPrice` | 1,756, 2,666, 2,979, 1,418 (35 fewer each) | |
+
+| Transaction (at the engine, `auditSC_hold.rs`, P183-O) | Bytes | Compute mass | Storage mass |
+|---|---|---|---|
+| a freeze | 2,962 | 5,062 | 5,064 |
+| a void, the record read and written again | 4,119 | 7,769 | 55,921 |
+| a thaw | 3,014 | 5,474 | 8,633 |
+| an answer RIGHT of an end beside its companion, the pay its answerer's change | 22,313 | 25,843 | 8,734 |
+| the same, the pay an output of another key's (not standard: decision 217) | 22,313 | 25,843 | 108,706 |
+| the apply of a statement that stands again, its kept bond shared | 2,369 | 5,189 | 18,293 |
+
 ## What is next, by size
 
 - A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds

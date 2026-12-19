@@ -230,7 +230,7 @@ fn an_option_from_its_order_to_its_day() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(said.contains("90 scripts") && said.contains("9 KAS a copy") && said.contains("KpfBiRiskOption"), "{said}");
+    assert!(said.contains("91 scripts") && said.contains("9 KAS a copy") && said.contains("KpfBiRiskOption"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
     anchors.sort();

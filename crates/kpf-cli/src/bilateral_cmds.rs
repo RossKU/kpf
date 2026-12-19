@@ -3115,7 +3115,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
                 }
             }
             Some(pt) => println!("your own statement is wrong at this price at its point {pt}: a dispute of it would be answered against you"),
-            None if now >= landed as i64 + st.dispute_period || (landed as i64) >= st.last_dispute() => {
+            None if now >= st.applies_from(landed as i64) => {
                 println!("the rule's at this price, and it stood its dispute period: anyone applies it");
                 if wants.contains(&"apply") {
                     return apply_cmd(&next);

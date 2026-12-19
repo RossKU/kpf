@@ -10,8 +10,8 @@ pragma silverscript ^0.1.0;
 //   dispute(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
 //           disputePeriod, maxDelay, held, dkey, point)
 //       Anyone, with a bond as large as the stater's, no later than the last
-//       time to dispute. The object keeps dkey and the point beside the hash of
-//       the change.
+//       time to dispute, of a statement that does not stand again. The object
+//       keeps dkey and the point beside the hash of the change.
 //   lapse(the same)
 //       Anyone, after the dispute period, and a price point no sooner than
 //       P_PRICE. The position is again, and both bonds go back. Of a kind 5
@@ -132,6 +132,10 @@ contract KpfStmtDisputePoint(int init_version) {
         require(kind <= 15);
         require(kind != 6);
         require(point >= 0);
+
+        // Once. A statement that stands again holds what an answer kept of the
+        // first disputer's bond, so it is not disputed again.
+        require(maxDelay < LATE_AGAIN);
 
         // In time. The statement landed at its time t0 or later, and within the
         // position's max delay of it.

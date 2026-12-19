@@ -833,7 +833,7 @@ fn the_floor_is_never_touched_at_random() {
 fn sizes_and_stacks() {
     // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held. Those of review
     // IR25: KpfBiAnswerWithdrawBehind 4,512 to 4,535, a trace not the position's read no further.)
-    for (name, len) in [("KpfBiStateBehind", 3_137), ("KpfBiAnswerWithdrawBehind", 2_810), ("KpfBiApplyWithdrawBehind", 4_324)] {
+    for (name, len) in [("KpfBiStateBehind", 3_137), ("KpfBiAnswerWithdrawBehind", 2_775), ("KpfBiApplyWithdrawBehind", 4_485)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
@@ -957,16 +957,16 @@ fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
         let late = q.daa as i64 + 1_700;
         assert!(late > q.daa as i64 + 600 && late < q.daa as i64 + P_PRICE && late > s.st.s.last_dispute(), "after the period, before P_PRICE, past the last time to dispute");
         let again = nth(&sa, 0, st, late as u64);
-        assert_eq!(mark_first(&st, late), late, "standing again late, it may be applied from its landing");
+        assert_eq!(mark_first(&st, late), late + 600, "standing again, it is applied a dispute period after it stood again (decision 201 of docs/DESIGN-STAKE-CAP.md)");
         // The apply, from its landing.
         let f = coin(&w.f, w.k());
         let (ab, ma) = eb::apply_mark_behind(&w.lib, &again, &s.on, &s.tk, &r, &script, w.payer(&w.f, &f)).expect("an apply");
-        assert_eq!(ab.tx.lock_time, late as u64);
-        refused("the mark standing again applied a DAA before its landing", &locked_at(&ab, late as u64 - 1), &w.keys);
+        assert_eq!(ab.tx.lock_time, (late + 600) as u64);
+        refused("the mark standing again applied a DAA before a dispute period after its landing", &locked_at(&ab, (late + 600) as u64 - 1), &w.keys);
         let sg = ok(if ma.whole { "the mark standing again applied at its landing" } else { "the mark standing again given back by the apply at its landing" }, &ab, &w.keys);
         w.stack_of("KpfBiApplyWithdrawBehind", &sg);
         assert_eq!(sg.tx.outputs[2].script_public_key, hash_spk(&w.lib, &ma.reserve.hash()), "R as the model writes it");
-        assert_eq!(paid_to(&sg, &xk(&w.a)), ma.to_stater, "A is paid its bond");
+        assert_eq!(paid_to(&sg, &xk(&w.a)), ma.to_stater + again.s.kept_split(again.value as i64).0, "A is paid its bond and a quarter of the kept bond (decision 206 of docs/DESIGN-STAKE-CAP.md)");
         if held == 100 * KAS {
             assert!(ma.whole, "{:?}", ma.why);
             assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &ma.position.hash()), "the position marked");
@@ -990,10 +990,10 @@ fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
         }
         // Not applied: given back by anyone one grid step after its landing.
         let f = coin(&w.d, w.k());
-        refused("the mark standing again given back by a stranger a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), late + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+        refused("the mark standing again given back by a stranger a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), late + 600 + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
         let f = coin(&w.d, w.k());
         let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
-        assert_eq!(gb.tx.lock_time, (late + MARK_STANDS_DAA) as u64);
+        assert_eq!(gb.tx.lock_time, (late + 600 + MARK_STANDS_DAA) as u64);
         let sg = ok("the mark standing again given back by a stranger after its grid step", &gb, &w.keys);
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back, A's time t0 + 701");
         assert!(paid_to(&sg, &xk(&w.d)) >= MARK_ENDER_PAY, "the stranger is paid 0.1 KAS of the bond");
@@ -1246,7 +1246,7 @@ fn ir10_the_firm_end_while_a_marks_price_waits_p_price() {
             let f = coin(&w.f, w.k());
             let (ab, ma) = eb::apply_mark_behind(&w.lib, &again, &s.on, &s.tk, &rs, &script, w.payer(&w.f, &f)).expect("an apply");
             assert!(ma.whole, "{:?}", ma.why);
-            assert_eq!(ab.tx.lock_time, late as u64);
+            assert_eq!(ab.tx.lock_time, (late + 600) as u64);
             let sg = ledger.land("the apply at the mark's landing again", &ab, &w.keys).expect("the apply lands");
             let ra = nth(&sg, 2, ma.reserve, late as u64);
             let lost = ledger.land("B's cancel on R before the apply", &locked_at(&c, late as u64 + 40), &w.keys).expect_err("the apply spent R");
@@ -1268,7 +1268,7 @@ fn ir10_the_firm_end_while_a_marks_price_waits_p_price() {
         } else {
             let f = coin(&w.d, w.k());
             let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
-            assert_eq!(gb.tx.lock_time, (late + MARK_STANDS_DAA) as u64);
+            assert_eq!(gb.tx.lock_time, (late + 600 + MARK_STANDS_DAA) as u64);
             let sg = ledger.land("the mark given back by a stranger", &gb, &w.keys).expect("the give-back lands");
             assert!(!sg.tx.inputs.iter().any(|i| i.previous_outpoint == rs.op), "the give-back shows no reserve");
             ledger.land("B's cancel on R as the statement wrote it, after the give-back", &locked_at(&c, (late + MARK_STANDS_DAA) as u64), &w.keys).expect("the cancel lands");

@@ -1,0 +1,69 @@
+pragma silverscript ^0.1.0;
+
+// KpfStruck is the committee's record that a member's price of a market was
+// false from a time, and that the member signed until a later time. It is an
+// output under the committee's covenant id, kept for good. Only a slash that
+// empties a member writes one, out of what that slash burns. So a record
+// under the committee's id is the committee's word that its notes of that
+// market in the window [first, end] are not to be trusted. A frozen statement
+// of a position with a leg of that market is voided by it.
+//
+// Entries:
+//   read()
+//       Anyone. The record is written again at its own index, with its
+//       script, the committee's id and at least its value. Other inputs of
+//       the id continue as many as they are.
+//   copy()
+//       Anyone. The record alone of the id, written again at its own index
+//       and once more at the next one, holding at least 1 KAS. Two voids in
+//       one block can then each read one.
+//
+// State: push(market), push8(first), push8(end).
+// Design: docs/DESIGN-STAKE-CAP.md, 5.3 and 5.4.
+contract KpfStruck(byte[32] init_market, int init_first, int init_end) {
+    byte[32] market = init_market;
+    int first = init_first;
+    int end = init_end;
+
+    // What a copy holds at the least: 1 KAS, as a slash writes the record.
+    int constant RECORD_VALUE = 100000000;
+
+    // Holds that the output at index `o` is this record again: its script, the
+    // committee's id and at least `v`.
+    function again(int o, int v) {
+        byte[32] rid = OpInputCovenantId(this.activeInputIndex);
+        require(tx.outputs[o].scriptPubKey == tx.inputs[this.activeInputIndex].scriptPubKey);
+        require(OpOutputCovenantId(o) == rid);
+        require(tx.outputs[o].value >= v);
+    }
+
+    entry read() {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Nothing made. The id has as many outputs as inputs, so each input of
+        // it holds its own output and none is added.
+        require(OpCovOutputCount(rid) == OpCovInputCount(rid));
+
+        // The record again, at its own index.
+        again(self, tx.inputs[self].value);
+
+        // The window. It is a span of time, not empty.
+        require(byte[](market).length == 32);
+        require(first <= end);
+    }
+
+    entry copy() {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+
+        // Alone. The record is the only input of the id and it writes two.
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 2);
+
+        // The record and its copy. The copy holds at least 1 KAS.
+        again(self, tx.inputs[self].value);
+        again(self + 1, RECORD_VALUE);
+        require(first <= end);
+    }
+}

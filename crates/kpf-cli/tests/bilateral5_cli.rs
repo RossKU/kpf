@@ -124,9 +124,10 @@ fn part_b_at_the_command_line() {
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a]);
     assert!(ok && out.contains("ALARM: the position") && out.contains("is disputed no more: its dispute of point 2 was answered right: a bond lost") && out.contains("ALARM: not disputed: the position is stopped"), "{out}");
     assert!(!out.contains("== statement dispute"), "{out}");
-    // --resume of the position: disputed again.
+    // --resume of the position: a statement that stands again is not disputed again (decision 215 of
+    // docs/DESIGN-STAKE-CAP.md); said.
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a, "--resume", &x, "--margin-bps", "20"]);
-    assert!(ok && out.contains("--resume: the position") && out.contains("== statement dispute"), "{out}");
+    assert!(ok && out.contains("--resume: the position") && out.contains("not disputed again") && !out.contains("== statement dispute"), "{out}");
     // A bond above --bond-max alarms.
     let w2 = h.p("watch2");
     std::fs::create_dir_all(&w2).unwrap();
@@ -152,8 +153,10 @@ fn part_b_at_the_command_line() {
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("its end is not the rule's at its own prices (point 0)") && out.contains("dispute: the point 0") && out.contains("answer, chained on the dispute: the point 0 is WRONG"), "{out}");
     assert!(out.contains("== statement dispute") && out.contains("== statement answer") && out.matches("not submitted").count() == 2, "{out}");
-    // (g) A shield: B disputes its own false close at its end (point 0, right at its own price); the loop answers that
-    // point right at once and disputes the price (point 2) chained on the statement that stands again (Z7).
+    // (g) A shield: B disputes its own false close at its end (point 0, right at its own price). A statement that stands
+    // again is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md), so the loop does not answer the end right
+    // and dispute the price after it: the false price (point 2) is answered WRONG within the shield's dispute by the
+    // committee's note, which it says (Z7).
     let dispute = script(&h, "KpfStmtDisputePoint");
     let (dd, _) = h.build_at(&b, 31_015, &["statement", "dispute", "--statement", &lie, "--point", "0", "--script", &dispute]);
     let shielded = h.obj(&dd, "disputed-bilateral-statement", 31_020);
@@ -162,7 +165,7 @@ fn part_b_at_the_command_line() {
     std::fs::copy(&shielded, format!("{w6}/shield.json")).unwrap();
     let (ok, out, err) = looped(&h, &w6, &["--watch-for", &a, "--daa", "31030"]);
     assert!(ok, "{err}\n{out}");
-    assert!(out.contains("a SHIELD: the point 0 of a wrong statement is disputed (by its own stater)") && out.contains("== statement answer") && out.contains("== statement dispute") && out.matches("not submitted").count() == 2, "{out}");
+    assert!(out.contains("a SHIELD: the point 0 of a wrong statement is disputed (by its own stater)") && out.contains("the shield's wrong point 2 is a price") && !out.contains("== statement dispute"), "{out}");
     // (k) The counterparty's withdrawal that stood is applied by the loop; (h) a measured latency past the period
     // alarms, and the loop goes on to its second round; (l) a file not read alarms.
     let (dd, _) = h.build_at(&b, 31_000, &["position", "withdraw", "--position", &x, "--side", "b", "--amount", "1", "--t0", "31000", "--price", "9", "--force", "--script", &state]);

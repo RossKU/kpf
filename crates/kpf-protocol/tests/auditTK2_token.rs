@@ -914,7 +914,7 @@ fn random_books_249() {
 #[test]
 fn sizes_and_masses_249() {
     let w = world();
-    let sizes = [("KpfBiDepositTokenBehind", 1_350), ("KpfBiStateTokenBehind", 1_867), ("KpfBiAnswerCloseTokenBehind", 2_378)];
+    let sizes = [("KpfBiDepositTokenBehind", 1_350), ("KpfBiStateTokenBehind", 1_867), ("KpfBiAnswerCloseTokenBehind", 2_343)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN_BEHIND.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(tb::code_of(n).unwrap().len(), *len, "{n}'s size as pinned");

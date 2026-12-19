@@ -438,15 +438,13 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let restated = on.b_cooldown;
     assert_eq!((applied, restated), (T0 + 20 + 80 + 600, T0 + 2_601));
     assert!(applied < restated, "answered, the liquidation applies sooner than a lapse and a new statement");
-    // A second dispute: an even point beyond the trace. It waits P_PRICE, and anyone answers it RIGHT at once.
+    // A second dispute (an even point beyond the trace): refused, by the builder and by the engine (decision 215 of
+    // docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again).
     let beyond = 2 * tk.rows.len() as i64 + 2;
-    let (bp, q2) = tb::bilateral_point(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, w.payer(&w.w, &coin(&w.w, 113))).expect("a second dispute");
-    let q2 = nth(&ok("the griefer's second dispute", &bp, &w.keys), 0, q2, answered + 10);
-    assert_eq!(q2.s.lapse_age(), P_PRICE);
-    let (rb, right) = tb::bilateral_answer_row(&w.lib, &q2, &tk, beyond, &[0; 32], &x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 114)), None).expect("the answer of a point beyond the trace");
-    assert!(right);
-    let sg = ok("a point beyond the trace answered RIGHT by anyone", &rb, &w.keys);
-    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.again().hash()), "standing again");
+    assert!(tb::bilateral_point(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, w.payer(&w.w, &coin(&w.w, 113))).is_err());
+    let (bp, _) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, &[], w.payer(&w.w, &coin(&w.w, 113))).expect("a second dispute, forged");
+    assert!(!kpf_protocol::verify::verify(&bp.sign(&w.keys).expect("signed").tx, &bp.sign(&w.keys).expect("signed").entries).is_ok(), "the griefer's second dispute refused");
+    let _ = (P_PRICE, &x);
 }
 
 // ---------------------------------------------------------------- A, on the 249 form

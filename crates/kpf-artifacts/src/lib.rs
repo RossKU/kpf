@@ -308,6 +308,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_option2(&r, &note));
     files.extend(generate_option3(&r, &risk));
     files.extend(generate_silence(&r, &cite, &note));
+    files.extend(generate_hold(&r));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -608,6 +609,66 @@ fn generate_silence(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(St
     let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/silence/{n}.json"), j)).collect();
     files.push(("artifacts/silence/manifest.json".into(), manifest_text));
     files.push(("artifacts/silence/SHA256SUMS".into(), sums));
+    files
+}
+
+/// The hold of a statement that stands again (docs/DESIGN-STAKE-CAP.md, 5 and "As built": `hold_artifacts`): the
+/// committee's record of an emptied member (`KpfStruck`, compiled as the committee family is, its state the market and
+/// the window), then the library's `KpfStmtHold` with the record's script before and after its state, pinned under
+/// `contracts/artifacts/hold/` with a manifest and `SHA256SUMS` of their own.
+fn generate_hold(r: &Path) -> Vec<(String, String)> {
+    let names = ["KpfStruck", "KpfStmtHold"];
+    let paths = ["committee/KpfStruck.sil".to_string(), source_path("KpfStmtHold")];
+    let srcs: Vec<String> = paths.iter().map(|p| read_norm(&r.join("contracts").join(p))).collect();
+    let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
+    // The record: its state is push(market), push8(first), push8(end), 51 bytes, between its parts.
+    let struck = compile("KpfStruck", &srcs[0], &[ArtifactValue::Bytes(vec![0x5a; 32]), ArtifactValue::Int(1), ArtifactValue::Int(2)]);
+    let sc = code(&struck);
+    let (_, spre, ssuf) = facts(&struck);
+    let (spre, ssuf) = (spre as usize, ssuf as usize);
+    assert_eq!(spre + 51 + ssuf, sc.len(), "the record's state is its market and its window, 51 bytes");
+    let (pre, suf) = (sc[..spre].to_vec(), sc[sc.len() - ssuf..].to_vec());
+    assert_eq!(sc[spre..spre + 33], [&[0x20][..], &[0x5a; 32][..]].concat()[..], "the record's state starts with the push of its market");
+    assert_eq!((pre.len(), suf.len()), (1, 173), "KpfStmtHold is written for the record's script of these lengths (STRUCK_PRE, STRUCK_SUF)");
+    let hold = compile_lib("KpfStmtHold", &srcs[1], &[ArtifactValue::Bytes(pre.clone()), ArtifactValue::Bytes(suf.clone()), ArtifactValue::Int(1)]);
+    let arts = [&struck, &hold];
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}
+", serde_json::to_string(a).expect("artifact json"))).collect();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        let (hash, p, s) = facts(arts[i]);
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", paths[i]), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "template_hash": hex(&hash), "prefix_len": p, "suffix_len": s, "script_len": code(arts[i]).len(),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/hold-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), KpfStruck CompileOptions::default(), KpfStmtHold {LIBRARY_OPTIONS_TEXT}; {}", hold.compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+        "struck": { "pre": hex(&pre), "suf": hex(&suf) },
+    });
+    let manifest_text = format!("{}
+", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, p) in paths.iter().enumerate() {
+        sums.push_str(&format!("{}  {p}
+", sha256_hex(srcs[i].as_bytes())));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/hold/{n}.json
+", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/hold/manifest.json
+", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("artifacts/hold/{n}.json"), j)).collect();
+    files.push(("artifacts/hold/manifest.json".into(), manifest_text));
+    files.push(("artifacts/hold/SHA256SUMS".into(), sums));
     files
 }
 

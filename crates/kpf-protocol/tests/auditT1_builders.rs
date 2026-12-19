@@ -6056,9 +6056,9 @@ fn t1b_fixed_f53_a_point_answered_right_restores_the_statement_not_held_to_its_t
     let k = rs.tx.outputs.len();
     // The statement stands again with LATE_AGAIN in its hash (the fix: not held to its time again), not as first stated.
     assert_eq!((st.again().max_delay, st.again().lateness(), st.again().again()), (kpf_protocol::thin::LATE_AGAIN + 100, 100, st.again()), "(round 50) the mark that it stands again, and its max delay beside it");
-    assert_eq!((rs.tx.outputs[0].value, &rs.tx.outputs[0].script_public_key), (live.value, &hash_spk(&w.lib, &st.again().hash())), "the statement stands again with LATE_AGAIN");
+    assert_eq!((rs.tx.outputs[0].value, &rs.tx.outputs[0].script_public_key), (live.value + st.bond as u64 - kpf_protocol::thin_build::ANSWER_PAY as u64, &hash_spk(&w.lib, &st.again().hash())), "the statement stands again with LATE_AGAIN, holding the disputer's bond less 0.1 KAS (decision 206 of docs/DESIGN-STAKE-CAP.md)");
     assert_ne!(rs.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.hash()), "not as first stated");
-    assert_eq!((rs.tx.outputs[k - 1].value, &rs.tx.outputs[k - 1].script_public_key, rs.tx.outputs[k - 2].value), ((st.bond / 4) as u64, &p2pk_spk(&xk(&w.a)), (st.bond / 4) as u64), "(round 50) a quarter of the disputer's bond to the stater, and a quarter to whoever answered");
+    assert_eq!(rs.tx.outputs[k - 1].script_public_key, p2pk_spk(&xk(&w.a)), "(decision 217 of docs/DESIGN-STAKE-CAP.md) the answerer's 0.1 KAS is its change, the last output; the stater is paid at the apply");
     // The answer landed at 6,601 (past the max delay 100 of 6,500); the restored statement is still in its time.
     let again = nth(&rs, 0, st.again(), 6_601);
     assert!(!st.in_time(again.daa) && st.again().in_time(again.daa), "F53 is open again: the restored statement is not in its time");
@@ -6070,8 +6070,8 @@ fn t1b_fixed_f53_a_point_answered_right_restores_the_statement_not_held_to_its_t
     // And it cannot be ended as late: KpfStmtVoid asks the statement's own max delay (LATE_AGAIN), which no landing exceeds.
     let lb = stated_late(&w, &again, &w.w);
     assert!(!taken30(&lb, &w.keys), "F53 is open again: the restored statement is ended as late");
-    // It can also be disputed again and answered (the dispute period restarted).
-    assert!(point_dispute(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), 3, w.payer(&w.w, &fw)).is_ok(), "another point of the restored statement may be disputed");
+    // It is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md).
+    assert!(point_dispute(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), 3, w.payer(&w.w, &fw)).is_err(), "the restored statement is not disputed again");
     println!("T1b F53 fixed: a true withdrawal on a position, row 1 disputed at 6,555 and answered right at 6,601 (time 6,500, max delay 100): the statement stands again with LATE_AGAIN, is applied by the settlement, and cannot be ended as late");
 }
 

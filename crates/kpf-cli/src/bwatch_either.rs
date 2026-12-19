@@ -1170,7 +1170,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 }
                 // ---- 5: a statement that stood applied, never one judged wrong. The loop's own at once; another's at a
                 // time of the loop's own drawing within a dispute period after (review IR3-7).
-                if keep && (now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute()) {
+                if keep && now >= st.applies_from(landed as i64) {
                     let kept = state.wrong.iter().find(|(s, _)| *s == key).map(|(_, j)| (j.clone(), "judged so in an earlier round, and kept".to_string()));
                     if let Some((judged, done)) = wrong.get(&key).cloned().or(kept) {
                         alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}", en.path));
@@ -2968,9 +2968,10 @@ mod tests {
         let late = T0 + 20 + 1_700;
         assert!(late >= mark.last_dispute() && late < T0 + 20 + kpf_protocol::thin::P_PRICE, "answered after the period, before P_PRICE");
         let again = mark.again();
-        assert_eq!(ei::mark_first(&again, late), late);
-        assert_eq!(apply_from(&salt, &again, late, true), late, "its stater's loop applies it at its landing");
-        assert!(apply_from(&salt, &again, late, true) < late + ei::MARK_STANDS_DAA, "before anyone may give it back");
+        // (Decision 201 of docs/DESIGN-STAKE-CAP.md: a dispute period after it stood again, whenever it was answered.)
+        assert_eq!(ei::mark_first(&again, late), late + 600);
+        assert_eq!(apply_from(&salt, &again, late, true), late + 600, "its stater's loop applies it a dispute period after it stood again");
+        assert!(apply_from(&salt, &again, late, true) < ei::mark_first(&again, late) + ei::MARK_STANDS_DAA, "before anyone may give it back");
         let close = st(KIND_POSITION_CLOSE).again();
         assert_eq!(apply_from(&salt, &close, late, true), late + 600, "a close as before");
     }

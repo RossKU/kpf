@@ -714,3 +714,7 @@ path = "tests/auditO3_options_249.rs"
 [[test]]
 name = "auditS1_no_price"
 path = "tests/auditS1_no_price.rs"
+
+[[test]]
+name = "auditSC_hold"
+path = "tests/auditSC_hold.rs"

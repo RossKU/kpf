@@ -48,6 +48,8 @@ pub enum CWhich {
     ChargeDay,
     DayTable,
     DayNote,
+    /// The committee's record of an emptied member (`KpfStruck`, docs/DESIGN-STAKE-CAP.md 5.3).
+    Struck,
 }
 
 impl CWhich {
@@ -80,6 +82,7 @@ impl CWhich {
             CWhich::ChargeDay => pinned::day_charge_base(),
             CWhich::DayTable => pinned::day_table_base(),
             CWhich::DayNote => pinned::day_note_base(),
+            CWhich::Struck => crate::hold_artifacts::base(crate::hold_artifacts::STRUCK).expect("the record's artifact"),
             CWhich::Committee => pinned::committee_base(),
             CWhich::EpochTable => pinned::epoch_table_base(),
             CWhich::Exit => pinned::exit_base(),

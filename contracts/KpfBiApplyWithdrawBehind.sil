@@ -93,8 +93,8 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
     // The statement. The object at input j holds the mark the arguments name,
     // of the position `position`, and it stood: it landed at its time t0 or
     // later, within the max delay, and a dispute period has passed since,
-    // read from the lock time, unless it stands again late (KpfStmtApply's
-    // tests). What it returns is the first time it could be applied. It is of
+    // read from the lock time, unless it landed late. A statement that stands
+    // again waits a dispute period from it (KpfStmtApply's tests). What it returns is the first time it could be applied. It is of
     // kind 2, or of kind 3 (a step, docs/DESIGN-LAYOUT-W3.md, 2.3), and its
     // first entry is flag 3: a whole liquidation, of kind 3 too, writes a
     // note of flag 0 that KpfStmtApply applies, and is never given back here.
@@ -108,7 +108,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         int lateness = maxDelay;
         if (maxDelay >= LATE_AGAIN) { lateness = maxDelay - LATE_AGAIN; }
         int first = landed;
-        if (landed < t0 + lateness + disputePeriod) { first = landed + disputePeriod; }
+        if (landed < t0 + lateness + disputePeriod || maxDelay >= LATE_AGAIN) { first = landed + disputePeriod; }
         require(tx.daa >= first);
         return first;
     }
@@ -135,14 +135,28 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         require(tx.outputs[c].value >= held);
     }
 
+    // The kept bond. A statement that stands again holds what an answer kept
+    // of the disputer's bond, above what it held and the bond. A quarter of
+    // the bond of it is the stater's and the rest the copy's: (q, rest).
+    function keptOf(int j, int held, int bond, int maxDelay) : (int, int) {
+        int rest = 0;
+        if (maxDelay >= LATE_AGAIN) {
+            rest = tx.inputs[j].value - held - bond;
+            if (rest < 0) { rest = 0; }
+        }
+        int q = bond / 4;
+        if (q > rest) { q = rest; }
+        return (q, rest - q);
+    }
+
     // The copy goes on. It keeps its script and the library's id, it gains the
-    // fee, and the library has as many outputs as inputs.
-    function goesOn() {
+    // fee and `more`, and the library has as many outputs as inputs.
+    function goesOn(int more) {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
-        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + more);
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
@@ -402,13 +416,15 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
 
         // The outputs. The position is the first output of the id and the
         // reserve the second. The stater is paid at the last output, four for
-        // each place of the statement, and a payment the statement states
-        // after the position at the one before.
+        // each place of the statement, with its quarter of a kept bond, and
+        // a payment the statement states after the position at the one
+        // before.
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         int pm = tx.outputs.length - 1 - 4 * j;
         require(pm >= tx.inputs.length);
         require(tx.outputs[pm].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
+        (int kq, int kr) = keptOf(j, held, bond, maxDelay);
         if (whole == 1) {
             // Applied. The position as the mark names it (flag 3). The reserve
             // with its held moved by its whole gain and its basis by its gain
@@ -431,16 +447,16 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
             rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq - fa) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
             require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c1].value >= tx.inputs[k].value + gq - fa);
-            require(tx.outputs[pm].value >= amount + bond);
+            require(tx.outputs[pm].value >= amount + bond + kq);
         } else {
             // Given back. The reserve written again as it was, and the bond to
             // the stater: no fault of its own.
             givenBack(c0, rs, slotLen, tb, root, mv, stater, t0, held);
             require(tx.outputs[c1].scriptPubKey == tx.inputs[k].scriptPubKey);
             require(tx.outputs[c1].value >= tx.inputs[k].value);
-            require(tx.outputs[pm].value >= bond);
+            require(tx.outputs[pm].value >= bond + kq);
         }
-        goesOn();
+        goesOn(kr);
     }
 
     entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
@@ -462,8 +478,8 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         require(tx.daa >= first + GRID);
 
         // The position given back, the only object of the id. The stater has
-        // its bond less ENDER_PAY at the last output, and the ender ENDER_PAY
-        // at the one before.
+        // its bond less ENDER_PAY and its quarter of a kept bond at the last
+        // output, and the ender ENDER_PAY at the one before.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
@@ -472,10 +488,11 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         int m = tx.outputs.length - 1 - 4 * j;
         require(m - 1 >= tx.inputs.length);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
-        require(tx.outputs[m].value >= bond - ENDER_PAY);
+        (int kq, int kr) = keptOf(j, held, bond, maxDelay);
+        require(tx.outputs[m].value >= bond - ENDER_PAY + kq);
         require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
         require(tx.outputs[m - 1].value >= ENDER_PAY);
-        goesOn();
+        goesOn(kr);
     }
 
     // The copy lets go of what gathered in it. A script of the library names

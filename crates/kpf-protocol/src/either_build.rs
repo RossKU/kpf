@@ -630,7 +630,10 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
     let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
     d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
-    keep_out(&mut d, script, 1, lid)?;
+    // (Decision 206: of what an answer kept of the disputer's bond, a quarter of the bond to the stater, the rest to
+    // the copy.)
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
     d.fund(p.funds, &p.change_to);
@@ -639,10 +642,10 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     match c.outs.list().get(1).filter(|_| ma.whole) {
         Some(o) => {
             d.last(o.value, &o.to, "the side in the position's margin on the cut units", &p.change_to);
-            d.payout(ma.to_stater, &c.stater_key, "the stater's amount and bond");
+            d.payout(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond");
         }
         None => {
-            d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+            d.last(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond", &p.change_to);
         }
     }
     d.finish()
@@ -690,14 +693,15 @@ pub fn apply_mark_both_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, t
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
     let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
     d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
-    keep_out(&mut d, script, 1, lid)?;
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     let rv = (r.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the paying reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "the paying reserve", None);
     keep_out(&mut d, settle, 3, sid)?;
     let wv = (w.value as i64).checked_add(mb.settled_moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the receiving reserve would hold is beyond what is counted".into()))?;
     d.out(wv as u64, hash_spk(lib, &mb.settled.hash()), Some((0, id)), "the receiving reserve", None);
     d.fund(p.funds, &p.change_to);
-    d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+    d.last(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond", &p.change_to);
     d.finish()
 }
 
@@ -723,10 +727,11 @@ pub fn give_back_mark_at(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk
     let (_, lid) = copy_in(&mut d, lib, script, apply_of(on), "back", args)?;
     d.lock(lock.max(0) as u64);
     d.out(c.held as u64, hash_spk(lib, &crate::either::mark_given_back_by(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
-    keep_out(&mut d, script, 1, lid)?;
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     d.fund(p.funds, &p.change_to);
     d.last(MARK_ENDER_PAY, &ender, "who gave it back", &p.change_to);
-    d.payout(c.bond - MARK_ENDER_PAY, &c.stater_key, "the stater's bond less what the ender is paid");
+    d.payout(c.bond - MARK_ENDER_PAY + kq, &c.stater_key, "the stater's bond less what the ender is paid");
     d.finish()
 }
 
@@ -812,7 +817,10 @@ pub fn apply_mark_legs_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Ei
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
     let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
     d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
-    keep_out(&mut d, script, 1, lid)?;
+    // (Decision 206: of what an answer kept of the disputer's bond, a quarter of the bond to the stater, the rest to
+    // the copy.)
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
     d.fund(p.funds, &p.change_to);
@@ -821,10 +829,10 @@ pub fn apply_mark_legs_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Ei
     match c.outs.list().get(1).filter(|_| ma.whole) {
         Some(o) => {
             d.last(o.value, &o.to, "the side in the position's margin on the cut units", &p.change_to);
-            d.payout(ma.to_stater, &c.stater_key, "the stater's amount and bond");
+            d.payout(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond");
         }
         None => {
-            d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+            d.last(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond", &p.change_to);
         }
     }
     d.finish()

@@ -203,7 +203,7 @@ PORTS-LIVE's O1 (three scripts, the built ends serving) does not hold as the cod
 | 102..111 | the entry: K at the match; after a withdrawal, the price it entered again at |
 | 111..120 | D, the day |
 | 120..129 | x, the premium a unit the match moved (read by a writer's floor behind a reserve, 4.3; nothing on the 183 form reads it) |
-| 129..138 | the holder's line: 0 worthless (the match writes it), 1 exercised (2.6). Changed only by the holder's own withdrawal |
+| 129..138 | the holder's line: 0 worthless (the match writes it), 1 exercised (2.6). Changed only by the holder's own withdrawal; 2, entered again at its day, written by every row at or after D on a position of both margins, the only line `drop` takes (decision 216 of `docs/DESIGN-STAKE-CAP.md`) |
 
 With the entry at K, what the leg gained at a price is what it is worth exercised there (at K it is worth nothing), so
 the match reads no price and no entry is a free number (N43). The chain of legs is `blake2b(prev + leg)` as for every

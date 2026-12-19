@@ -3218,14 +3218,10 @@ impl Either {
 }
 
 /// The first DAA a mark of `st`, whose object landed at `landed`, may be applied at (`KpfBiApplyWithdrawBehind`'s
-/// `stood`, read from the lock time): its landing and a dispute period, or its landing where it stands again late.
+/// `stood`, read from the lock time): its landing and a dispute period, or its landing where it landed late and does
+/// not stand again (`Statement::applies_from`, decision 201 of docs/DESIGN-STAKE-CAP.md).
 pub fn mark_first(st: &Statement, landed: i64) -> i64 {
-    let lateness = if st.max_delay >= crate::thin::LATE_AGAIN { st.max_delay - crate::thin::LATE_AGAIN } else { st.max_delay };
-    if landed < st.t0 + lateness + st.dispute_period {
-        landed + st.dispute_period
-    } else {
-        landed
-    }
+    st.applies_from(landed)
 }
 
 /// The position a mark gives back: as the statement binds it (`bound`), its stater's time written again as `t0`, the

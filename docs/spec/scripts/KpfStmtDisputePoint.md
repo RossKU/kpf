@@ -63,8 +63,7 @@ option moves by no more than its underlying); and its holder is asked no mainten
 The text above `ends`, in each of KpfStmtAnswerRow, KpfStmtAnswerPrice, KpfStmtAnswerWithdraw and KpfStmtAnswerClose.
 
 The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its
-dispute period begins again; another point of it may be disputed until the last time to dispute; it
-is not held to its time again), and the disputer's bond is lost: a quarter to the stater (the last
+dispute period begins again; it is not held to its time again; since decision 215 it is not disputed again), and the disputer's bond is lost: a quarter to the stater (the last
 output), a quarter to whoever answered (the one before), half to this script's copy (a stater that
 answers its own other key's dispute loses half a bond a round: docs 14.1). The point is wrong (0):
 the position again, the disputer's bond back (the output before the last) and half of the stater's
@@ -73,6 +72,22 @@ to whoever answered (the last). The other half of the bond lost stays in this sc
 Above the quarter's test (`bond / 4 >= 10000000`): "(Two outputs of less than this fit in no
 transaction: where a quarter is no payable amount the stater has half, in one output, and nobody is
 paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)"
+
+### The answers of the library of the live forms, since the hold (decisions 206 and 215)
+
+`docs/DESIGN-STAKE-CAP.md` (5.6, decision 206, review R9) changed the right point of the 24 answers the library of
+the live forms holds (`KpfStmtAnswerRow` and every `KpfBiAnswer*` but `KpfBiAnswerNoPrice`, with the compiled
+`KpfBiAnswerWithdrawOptionLegs`); the three of `KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw` and `KpfStmtAnswerClose`,
+which only the 171 family's and the thin family's objects reach, share it as above. A right point pays whoever answered
+`ANSWER_PAY`, 0.1 KAS, at the last output where the bond holds 0.2 KAS or more (else nothing), and the statement stands
+again holding the rest of the disputer's bond (`v - ANSWER_PAY`): the stater is paid nothing of it then. Of what the
+object holds above `held` and the bond, the apply (`KpfStmtApply`, the three `KpfBiApplyWithdraw*Behind` and their
+`back`) pays a quarter of the bond to the stater, in its bond's output, and the rest to its own copy; a void
+(`KpfStmtHold`) pays all of it to the side the statement was against. A wrong point is as above.
+
+A statement that stands again is not disputed again (`dispute` refuses `maxDelay >= LATE_AGAIN`, decision 215): a
+second dispute's lapse, a wrong answer or a dismiss would leave the first disputer's kept bond in the position's pot.
+A shield's wrong point is answered WRONG within the shield's own dispute (an answer may answer another point WRONG).
 
 ## Standing again
 

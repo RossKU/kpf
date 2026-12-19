@@ -990,8 +990,15 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
 /// verdict: the transaction, the verdict and the copies it writes after its object.
 #[allow(clippy::too_many_arguments)]
 fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, coin: &KeyUtxo) -> R<(OBuilt, bool, Vec<OMade>)> {
+    answer_built_at(w, node, lib, obj, on, tk, obj.s.point, coin)
+}
+
+/// `answer_built` of the point `at`, which may be another than the one disputed where it is WRONG (a shield's wrong
+/// point: decision 215 of docs/DESIGN-STAKE-CAP.md).
+#[allow(clippy::too_many_arguments)]
+fn answer_built_at(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, at: i64, coin: &KeyUtxo) -> R<(OBuilt, bool, Vec<OMade>)> {
     let q = obj.s;
-    let at = q.point;
+    let _ = q;
     if at == 0 {
         // (Of a position of two legs or more, the ends of several legs beside their companion: step O2, decision 72.)
         let (name, risk_name) = ob::end_names(q.st.kind, tk, on);
@@ -1004,7 +1011,7 @@ fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, o
         // (A row opened by the position's chain that hashes to it, whatever its place: reviews IR26-3 and IR26-4.)
         let name = ob::row_answer_name(on, tk, at).ok_or("the row carries a chain none of the position's: answer the row after it, or the end")?;
         let s = script(w, lib, name, node)?;
-        let (b, r) = ob::option_answer_row(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
+        let (b, r) = ob::option_answer_row_at(lib, obj, on, tk, at, &s, w.funder, payer(w, coin), None).map_err(e)?;
         return Ok((b, r, vec![OMade::Script(1, name)]));
     }
     Err("a price is answered by the committee's price note or by a day note, not exactly".into())
@@ -1074,34 +1081,28 @@ fn answer_first(w: &Watch, node: &mut N, en: &OEntry, on: &OptionBilateral, st: 
     Err(format!("its point {pt} is judged wrong and not disputed ({why}): the loop sends no dispute it cannot answer WRONG; a human reads the statement and disputes by hand by DAA {}", st.last_dispute()))
 }
 
-/// Duty 2 (Z7, as `bwatch::shield`): a right point of a wrong option statement disputed (a shield) answered RIGHT at
-/// once, and the wrong point `pt` disputed after it, chained on the statement that stands again (read as a statement of
-/// the disputed point's landing).
+/// Duty 2 (Z7, as `bwatch::shield`): a right point of a wrong option statement disputed (a shield): its wrong point `pt`
+/// (an end or a row) answered WRONG within that dispute. A statement that stands again is not disputed again (decision
+/// 215 of docs/DESIGN-STAKE-CAP.md).
 #[allow(clippy::too_many_arguments)]
 fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &OptionBilateral, q: &Pointed, said: &[u8], tk: &PosWithdraw, pt: i64) -> R<()> {
+    if pt > 0 && pt % 2 == 0 {
+        // (A price is answered WRONG only by the committee's price note of its time, which the loop writes on a dispute
+        // of its own; a second dispute is refused, decision 215: said, for a hand with the note.)
+        return Err(format!("the shield's wrong point {pt} is a price: answer it WRONG within the shield's dispute by the committee's price note (`statement answer --point {pt} --price-note NOTE`) before the dispute lapses; a statement that stands again is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md)"));
+    }
     let coin = coin_of(w, pool)?;
     let lib = en.l.lib;
     let obj = olive(&en.l, *q);
-    let (b, right, scripts) = answer_built(w, node, &lib, &obj, on, tk, &coin)?;
-    if !right {
-        return Err(format!("the point {} disputed is not right after all: it is answered wrong as it is", q.point));
+    let (b, right, scripts) = answer_built_at(w, node, &lib, &obj, on, tk, pt, &coin)?;
+    if right {
+        return Err(format!("the point {pt} is not wrong after all: the shield's point {} is answered as it is", q.point));
     }
-    let again = q.st.again();
-    println!("answer: the point {} of the option statement is RIGHT: the statement stands again", q.point);
-    let mut m = vec![OMade::Obj(0, OptionObj::Statement { on: on.clone(), st: again, said: said.to_vec() })];
+    println!("answer: the shield's wrong point {pt} of the option statement is WRONG: the option position again; half the stater's bond to the funder");
+    let mut m = vec![OMade::Obj(0, OptionObj::Position(on.clone()))];
     m.extend(scripts);
-    let sg = send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &m)?;
-    let o = &sg.tx.outputs[0];
-    let stmt = OLive { s: again, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: obj.daa };
-    let mut change = change_of(w, &sg);
-    let c2 = coin_of(w, &mut change)?;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
-    let (b2, q2) = tb::bilateral_point_asking(&lib, &stmt, &s, w.funder, pt, &hint(on, &again, pt), payer(w, &c2)).map_err(e)?;
-    println!("dispute: the point {pt} of the option statement standing again, a bond of {} KAS, by DAA {}", fmt_kas(again.bond as i128), again.last_dispute());
-    let sg2 = send(w, node, "statement dispute", b2, Some(Bound::Land(again.last_dispute())), &lib, &[OMade::Obj(0, OptionObj::Pointed { on: on.clone(), q: q2, said: said.to_vec() }), OMade::Script(1, "KpfStmtDisputePoint")])?;
-    let st_redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &again.hash());
-    kept_dispute(w, node, state, &sg2, &lib, &q2, (&st_redeem[..], stmt.op), &c2, again.last_dispute());
-    state.disputed.push((to_hex(&again.again().hash()), pid(on), pt));
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &m)?;
+    let _ = (state, said);
     Ok(())
 }
 
@@ -1451,7 +1452,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 // (Z7: a right point of the other side's statement, wrong at another point, disputed (a shield).)
                 Some(true) if !ours_stated => match wrong_at {
                     Some(pt) if now < st.last_dispute() => {
-                        println!("a SHIELD: the point {} of a wrong option statement is disputed ({}): it is answered right at once, and the wrong point {pt} disputed after it (Z7)", q.point, if q.disputer == st.stater_key { "by its own stater" } else { "by another key" });
+                        println!("a SHIELD: the point {} of a wrong option statement is disputed ({}): its wrong point {pt} is answered WRONG within that dispute (Z7; decision 215)", q.point, if q.disputer == st.stater_key { "by its own stater" } else { "by another key" });
                         if let Err(x) = shield(w, node, state, pool, en, on, q, said, &tk, pt) {
                             alarms.push(format!("the shield of {} was not countered: {x}", en.path));
                             unfinished.push(format!("the shield of {}", en.path));
@@ -1515,7 +1516,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             }
             continue;
         }
-        if now < landed as i64 + st.dispute_period && (landed as i64) < st.last_dispute() {
+        if now < st.applies_from(landed as i64) {
             continue;
         }
         let kept = || state.wrong.iter().find(|(s, _)| *s == to_hex(&st.hash())).map(|(_, j)| (j.clone(), "judged so in an earlier round, and kept (review T36-6)".to_string()));

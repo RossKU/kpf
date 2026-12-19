@@ -40,6 +40,8 @@ contract KpfBiAnswerRowOption(int init_version) {
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
+    // What whoever answers a point right is paid of the disputer's bond.
+    int constant ANSWER_PAY = 10000000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
     int constant POINT_TAG = 11;
@@ -98,19 +100,16 @@ contract KpfBiAnswerRowOption(int init_version) {
         int m = tx.outputs.length - 1 - 4 * j;
         if (verdict == 1) {
             // Right. The statement stands again as c0, holding the stater's
-            // bond. A quarter of the disputer's goes to the stater and a
-            // quarter to whoever answered, where a quarter is a payment.
+            // bond and the disputer's less ANSWER_PAY, which goes to whoever
+            // answered where the bond holds twice that. What the object keeps
+            // the apply shares, or a void gives to the side the statement was
+            // against (KpfStmtHold).
+            half = 0;
+            if (bond >= ANSWER_PAY + ANSWER_PAY) { half = ANSWER_PAY; }
+            kept = 0;
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
-            require(tx.outputs[c].value >= v - bond);
+            require(tx.outputs[c].value >= v - half);
             require(m >= tx.inputs.length);
-            if (bond / 4 >= 10000000) {
-                require(m - 1 >= tx.inputs.length);
-                half = bond / 4;
-                kept = bond - half - half;
-                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
-                require(tx.outputs[m - 1].value >= half);
-            }
-            rkey = stater;
         } else {
             // Wrong. The position stands again, holding both bonds less. The
             // disputer's bond goes back, and half of the stater's to whoever
@@ -122,7 +121,7 @@ contract KpfBiAnswerRowOption(int init_version) {
             require(tx.outputs[m - 1].value >= bond);
         }
 
-        // The last output pays `half`.
+        // The last output pays `half` to whoever answered.
         if (half > 0) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
             require(tx.outputs[m].value >= half);

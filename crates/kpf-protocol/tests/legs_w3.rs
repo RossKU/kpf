@@ -61,7 +61,7 @@ const BUDGET: usize = 230;
 /// statement 4,767 bytes and 129 deep, the apply 14,048 and 195; the corrections of review IR23: the statement 4,773, the
 /// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
 const STATE_LEN: usize = 3_323;
-const APPLY_LEN: usize = 8_949;
+const APPLY_LEN: usize = 9_108;
 const STATE_STACK: usize = 57;
 const APPLY_STACK: usize = 69;
 /// The fee of every ticket here: 0.2 KAS.

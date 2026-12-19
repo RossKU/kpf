@@ -807,7 +807,8 @@ opens it.
 
 **The option leg**, 138 bytes: a futures leg's 111 with the direction `code + 8 K` (3 a call A holds, 5 a put A holds;
 4 and 6 written by A) and the entry K, then `push8(D)`, `push8(x)` (the premium a unit) and `push8(line)` (0 worthless,
-1 exercised).
+1 exercised; 2 entered again at its day: on a position of both margins every row of an option at or after D writes 2 in
+its second chain, and only a leg of line 2 is dropped, decision 216 of `docs/DESIGN-STAKE-CAP.md`).
 
 **A statement on it** (`KpfBiStateOption`) is `KpfBiState`'s, shown `moving`, `base` and the `form` of 122 bytes (the
 fixed part rebuilt with the mark and the base): `said` as a bilateral statement's (16..24 at most 1), rows of 112 bytes.
@@ -838,8 +839,8 @@ most) and the mark; the margins summed, the counter margins summed or each the g
 its legs one after the other and its `shape` (bit i set where leg i is of 138 bytes), and its 183 bytes.
 
 **Its drop** (`drop`) is shown the position the same way, the leg k leaving, and the day note of that option's day (its
-price, spread and band), spent beside it by its own `read`: the option entered again at the note's price leaves, the
-count one less, all else as it was.
+price, spread and band), spent beside it by its own `read`: the option a statement at or after its day entered again (its
+line 2) at the note's price leaves, the count one less, all else as it was.
 
 **The companion of several legs** (`KpfBiRiskOptionLegs`): the head of `KpfBiRiskOption`, of a position of two to five
 legs (its count less the mark), shown the legs and their `shape`. Legs next to each other of one market and committee
@@ -1019,6 +1020,26 @@ each multiple of 36,000 DAA in the days' window; its attest is the epoch table's
 push8(D) + push8(p) + push8(spread) + push8(lo) + push8(hi))`, lo and hi the least and the most price the attest
 included. Written by the day table's attest at the next output, holding 1 KAS; spent only by `read` (written again as
 it was) or `copy` (beside a second at the next index).
+
+## The hold of a statement that stands again, and the committee's record
+
+Design: `docs/DESIGN-STAKE-CAP.md` (5 and "As built"). `KpfStmtHold`, the library's 91st script, pinned in
+`contracts/artifacts/hold/` beside the record's script.
+
+**A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries the mark (`LATE_AGAIN`
+and more): an answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
+0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
+it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
+to its copy. `KpfStmtDisputePoint.dispute` refuses it.
+
+**A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change
+held and F more, F at least the statement's bond. Its `void` is shown the position as the change binds it (the push of
+its fixed part's hash and its moving part, 216 or 282 bytes, as `KpfStmtVoid` is), the words said, a row `i` of the
+trace and its leg with the chain before it, and the record's window; its `thaw` nothing more.
+
+**A record** (`KpfStruck`), under a committee's covenant id: its script `STRUCK_PRE (1 byte) + push(market) +
+push8(first) + push8(end) + STRUCK_SUF (173 bytes)`, holding 1 KAS; `read` writes it again at its own index, `copy`
+twice. The slash that writes it is not built (`docs/DESIGN-STAKE-CAP.md`, "Not built, still").
 
 ## What a script of positions does not open
 

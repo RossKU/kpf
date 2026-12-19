@@ -1205,7 +1205,7 @@ fn out_sizes_stacks_and_genesis() {
     // five (6.40). Since the review line was joined to main's T2, T3, O1 and O2: 79, 8 KAS a copy (7.91); since O3a 83, 9
     // KAS a copy (8.27); since O3b 86, 9 KAS a copy (8.53).
     let names = bilateral_lib_names();
-    assert_eq!(names.len(), 90);
+    assert_eq!(names.len(), 91);
     assert_eq!(names.iter().filter(|n| **n == "KpfBiOut").count(), 1);
     let least = tb::bilateral_lib_copy_least(1);
     assert_eq!(least, 9 * KAS as u64, "the least copy");
@@ -1220,7 +1220,7 @@ fn out_sizes_stacks_and_genesis() {
     }
     // A library written before the out (the 56 of 9 December 2026, before token collateral too) is still read; one with
     // the out is read too; one with the out and without another of the 62 is refused.
-    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS, &kpf_protocol::option_artifacts::OPTION_BEHIND, &kpf_protocol::option_artifacts::OPTION_WRITER, &kpf_protocol::silence_artifacts::SILENCE].iter().any(|l| l.contains(n));
+    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS, &kpf_protocol::option_artifacts::OPTION_BEHIND, &kpf_protocol::option_artifacts::OPTION_WRITER, &kpf_protocol::silence_artifacts::SILENCE, &kpf_protocol::hold_artifacts::HOLD].iter().any(|l| l.contains(n));
     let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !later(n)).collect();
     assert_eq!(before.len(), 56);
     let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");
@@ -1238,7 +1238,7 @@ const OUT_STACK: usize = 53;
 /// The outputs a genesis of the live library writes under its id with one copy of each script: the 86, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
 /// `KpfBiState`.
-const GENESIS_OUTPUTS: usize = 90 + 1 + 2 + 6;
+const GENESIS_OUTPUTS: usize = 91 + 1 + 2 + 6;
 
 
 // ============================================================================ a token position (step T1)

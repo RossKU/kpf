@@ -186,10 +186,16 @@ pub fn row_answer_name(on: &OptionBilateral, tk: &PosWithdraw, at: i64) -> Optio
 /// numbers whatever verdict it is given.
 #[allow(clippy::too_many_arguments)]
 pub fn option_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    option_answer_row_at(lib, obj, on, tk, obj.s.point, script, rkey, p, force)
+}
+
+/// `option_answer_row` of the row at the point `at`, which may be another than the one disputed where it is WRONG (a
+/// shield's wrong point answered within its dispute: decision 215 of docs/DESIGN-STAKE-CAP.md).
+#[allow(clippy::too_many_arguments)]
+pub fn option_answer_row_at(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, at: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_option(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let at = q.point;
     if at < 1 || at % 2 != 1 {
         return invalid("a row is an odd point, 2i - 1");
     }
@@ -305,6 +311,15 @@ fn point_ends_with(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script:
     let c = &q.st;
     let (half, quarter) = (c.bond / 2, c.bond / 4);
     let split = right && quarter >= crate::thin_build::ANSWER_PAY_MIN;
+    if right {
+        // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object.)
+        let pay = crate::thin_build::answer_pay(c.bond);
+        d.out(obj.value - pay as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "option statement", None);
+        keep_with(d, script, lid, 0)?;
+        extra(d)?;
+        crate::thin_build::right_pay(d, pay, &rkey, &p);
+        return Ok(());
+    }
     if right {
         d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "option statement", None);
     } else {
@@ -775,11 +790,12 @@ pub fn option_mark_apply_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionB
     slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "the writer's reserve", 0)?;
     d.lock(crate::either::mark_first(c, obj.daa as i64).max(0) as u64);
     d.out(ma.value as u64, hash_spk(lib, &ma.to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
-    keep_out(&mut d, script, 1, lid)?;
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "the writer's reserve", None);
     d.fund(p.funds, &p.change_to);
-    d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+    d.last(ma.to_stater + kq, &c.stater_key, "the stater's amount and bond", &p.change_to);
     d.finish()
 }
 
@@ -798,10 +814,11 @@ pub fn option_mark_back_tx(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBi
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawOptionBehind", "back", args)?;
     d.lock(lock.max(0) as u64);
     d.out(c.held as u64, hash_spk(lib, &crate::option_behind::given_back(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
-    keep_out(&mut d, script, 1, lid)?;
+    let (kq, kr) = c.kept_split(obj.value as i64);
+    crate::bilateral_build::keep_out_with(&mut d, script, 1, lid, kr)?;
     d.fund(p.funds, &p.change_to);
     d.last(crate::either::MARK_ENDER_PAY, &ender, "who gave it back", &p.change_to);
-    d.payout(c.bond - crate::either::MARK_ENDER_PAY, &c.stater_key, "the stater's bond less what the ender is paid");
+    d.payout(c.bond - crate::either::MARK_ENDER_PAY + kq, &c.stater_key, "the stater's bond less what the ender is paid");
     d.finish()
 }
 

@@ -1292,6 +1292,35 @@ impl Statement {
         Statement { max_delay: if self.max_delay < LATE_AGAIN { LATE_AGAIN + self.max_delay } else { self.max_delay }, ..*self }
     }
 
+    /// Whether it stands again (its max delay carries the mark): after a point of it was answered right, or a late
+    /// dispute of it was dismissed. Such a statement is not disputed again, waits a dispute period from its standing
+    /// again before it is applied, and may be frozen (decisions 201, 202 and 215 of docs/DESIGN-STAKE-CAP.md).
+    pub fn stands_again(&self) -> bool {
+        self.max_delay >= LATE_AGAIN
+    }
+
+    /// The first DAA at which the statement, its object landed at `landed`, is applied: a dispute period after that
+    /// where it landed before its last time to dispute or stands again (decision 201), else at once.
+    pub fn applies_from(&self, landed: i64) -> i64 {
+        if landed < self.last_dispute() || self.stands_again() {
+            landed + self.dispute_period
+        } else {
+            landed
+        }
+    }
+
+    /// What an answer right kept of the disputer's bond in the object of a statement that stands again, its object
+    /// holding `value`: (the stater's quarter of the bond, the copy's rest), shared at the apply (decision 206 of
+    /// docs/DESIGN-STAKE-CAP.md). Nothing of a statement that does not stand again.
+    pub fn kept_split(&self, value: i64) -> (i64, i64) {
+        if !self.stands_again() {
+            return (0, 0);
+        }
+        let x = value.saturating_sub(self.held).saturating_sub(self.bond).max(0);
+        let q = (self.bond / 4).min(x);
+        (q, x - q)
+    }
+
     /// The statement's max delay, standing again or not.
     /// How old a sale (kind 15) that stands is before anyone lapses it: a max delay and a dispute
     /// period (`KpfBackedAnswerTokenOut.lapse`; reviews 62 and 63: F110, F111).

@@ -504,7 +504,7 @@ fn behind_bond() {
 #[test]
 fn behind_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 90, "the four of the silence last (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a)");
+    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a)");
     assert_eq!(&names[79..83], &kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a");
     assert_eq!(&names[83..86], &kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b before the four of the silence");
     for n in kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(kpf_protocol::option_artifacts::OPTION_WRITER.iter()).chain(["KpfBiRiskOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption"].iter()) {

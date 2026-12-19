@@ -760,7 +760,7 @@ fn ir15_2_the_loop_rule_run_over_600_days() {
 /// since the statement layout, build L (the kind, the give-back's time, the cut in the row and a side behind's fee:
 /// docs/DESIGN-LAYOUT-W3.md), on these paths of one side behind as on the paths of both (`auditM3_both_behind.rs`); 61
 /// since the library compiled for size (docs/SIZE-V23.md: no copy of an argument kept for the end).
-const APPLY_STACK: usize = 61;
+const APPLY_STACK: usize = 64;
 
 /// IR15-5: the apply's deepest stack, on its deepest paths: a fee mark beyond the leg's floor applied (the other row's
 /// loop and the move of IR15-1), the same given back by the test, a fee mark within the floor applied, a mark of a leg

@@ -853,7 +853,7 @@ fn ir1311_11_sizes_and_stacks() {
     let w = world();
     let code = |n: &str| tb::code_of(n).unwrap_or_else(|e| panic!("{n}: {e}")).len();
     // (The library compiled for size, docs/SIZE-V23.md: 1,402, 3,422, 1,764, 1,765, 1,764, 1,801 and 1,777 before.)
-    let sizes = [("KpfPriceWrite", 1_144), ("KpfPriceCite", 2_618), ("KpfBiAnswerPrice", 1_453), ("KpfBiAnswerPriceHoldingFee", 1_454), ("KpfBiAnswerPriceBehind", 1_453), ("KpfBiAnswerPriceHoldingFeeBehind", 1_479), ("KpfBiAnswerPriceLegsBehind", 1_461)];
+    let sizes = [("KpfPriceWrite", 1_144), ("KpfPriceCite", 2_618), ("KpfBiAnswerPrice", 1_418), ("KpfBiAnswerPriceHoldingFee", 1_419), ("KpfBiAnswerPriceBehind", 1_418), ("KpfBiAnswerPriceHoldingFeeBehind", 1_444), ("KpfBiAnswerPriceLegsBehind", 1_426)];
     for (n, want) in sizes {
         assert_eq!(code(n), want, "{n}: its size");
     }
@@ -870,7 +870,7 @@ fn ir1311_11_sizes_and_stacks() {
         let (b, r) = d.answer(&w, &c, None, 2_120 + 50 * k as u32).expect("RIGHT");
         let sa = ok("an answer", &b, &w.keys);
         println!("an answer of the {} form: {} bytes, a fee of {} sompi", if k == 0 { 183 } else { 249 }, sa.mass.size, sa.fee);
-        assert!(r && sa.mass.size == [7_063, 7_128][k], "the answer's transaction: {}", sa.mass.size);
+        assert!(r && sa.mass.size == [6_976, 7_041][k], "the answer's transaction: {}", sa.mass.size);
         assert!(d.taken(&w, &c, true, 2_130 + 50 * k as u32));
         let d = close(&w, T * 10_020 / 10_000, 2_140 + 50 * k as u32);
         assert!(d.taken(&w, &c, false, 2_150 + 50 * k as u32));

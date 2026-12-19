@@ -706,8 +706,8 @@ fn review_30_what_the_object_holds_since_changes_no_answer_and_a_statement_stand
     assert_eq!(s.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.again().hash()));
     assert!(again.s.in_time(again.daa));
     signed("the statement that stands again is applied", &stated_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).unwrap(), &w.keys);
-    let (b, _) = point_dispute(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &f)).unwrap();
-    signed("and disputed again", &b, &w.keys);
+    // (Decision 215 of docs/DESIGN-STAKE-CAP.md: not disputed again.)
+    assert!(point_dispute(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &f)).is_err(), "not disputed again");
     // (As it was first stated, landed at that time, it is out of its time: the control.)
     let first = nth(&s, 0, st, 6_601);
     assert!(stated_apply(&w.lib, &first, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).is_err());
