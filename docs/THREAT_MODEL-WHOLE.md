@@ -20,7 +20,8 @@ closed.
 Conventions. Each row names its source: a document and section or line ("ARCH" is `ARCHITECTURE.md`,
 "HARD" `DESIGN-STATEMENT-HARDENING.md`, "LIMITS" `DESIGN-COMMITTEE-LIMITS.md`, "REST" `DESIGN-BILATERAL-REST.md`,
 "SERV" `DESIGN-SHARD-SERVICES.md`, "RESERVE" `DESIGN-RESERVE-BEHIND-PAIRS.md`, "STEP1"/"STEP2"
-`DESIGN-BILATERAL-STEP1.md`/`-STEP2.md`, "COMM" `DESIGN-COMMITTEE.md`, "BIL" `DESIGN-BILATERAL.md`), a finding
+`DESIGN-BILATERAL-STEP1.md`/`-STEP2.md`, "COMM" `DESIGN-COMMITTEE.md`, "BIL" `DESIGN-BILATERAL.md`, "SILENCE"
+`DESIGN-SILENCE.md`, read for the rows TW15 and CJ4 on 20 December 2026), a finding
 number, a script and line, a test's function name, or a live run (`LIVE-n.md`). "Unverified" marks what this
 writer did not check against a script or a run. Where documents disagree, section 7 says so and nothing is chosen.
 
@@ -162,7 +163,7 @@ not built).
 | TW12 | A price typed wrong states or disputes at a loss | the tool's user | the bond; two lives | PREVENTED (tool: held to the feed reading unless `--force`, T29-4) | | `bilateral2_cli.rs` |
 | TW13 | A partly signed hand-over pays the leaver less than agreed | the newcomer | the price | PREVENTED (tool only: `key sign --price`, T29-5); no script holds a price | | `bilateral2_cli.rs`; node LIVE-34 |
 | TW14 | A lying quorum's price note: the accomplice side withdraws, closes or liquidates at a false price | a side with a quorum | the pot | OPEN-DESIGN (LIMITS 2.2; BIL 13 decision 4) | none on paper (BIL 11.3) | never |
-| TW15 | Under a silence anyone disputes each statement for fees | anyone | the stater: two lives and fees a round; the attacker about 0.02 KAS a round (6.6 a day) | OPEN-DESIGN (both bonds back: `KpfStmtDisputePoint` 201-212) | depends on a2, "no price since S" (LIMITS 3a, not built) | never |
+| TW15 | Under a silence anyone disputes each statement for fees | anyone | the stater: two lives and fees a round while the silence lasts, then its exit at the last strike; the attacker about 0.02 KAS a round (6.6 a day) | OPEN-DESIGN, bounded by a2 as built (both bonds back: `KpfStmtDisputePoint` 201-212) | a2 built (SILENCE, decisions 146 to 187): the stater's loop keeps a close or liquidation whose disputed price lapsed as an exit that waits and, `--no-price-after` (an hour) with no price of its market seen, states "no price since S" (`KpfBiStateNoPrice`, `KpfBiStateNoPriceBehind`, `KpfBiStateNoPriceOptionBehind`; never while its side is below its line, decision 183); unanswered for Q (a day at the least) anyone applies the fallback close at the last strike (`KpfStmtApply`); a price shown before Q ends it (`KpfBiAnswerNoPrice`), the note written by the loop from the members' posts (181) | engine `auditS1_no_price.rs`; `no_price_exits_cli.rs`; node never (SILENCE 7.5 waits) |
 | TW16 | A period below a citation (50 DAA): no price point can be answered; the counterparty blocks every withdrawal | a counterparty | takes, for fees (P6) | OPEN-BUILT (the tool takes any `--dispute-period`) | depends on who owns a template's least period (SERV review: nobody yet) | node LIVE-34 ran at 50 DAA |
 | TW17 | Half the liar's bond goes to whoever answers: a race; a counterparty farms an escrowed bounty | anyone | 0.081 KAS a right dispute at the least bond | OPEN-BUILT N4 medium (`KpfBiAnswerWithdraw` 107, 126) | the half to the disputer | read |
 | TW18 | A winner away is not liquidated for: only the other side liquidates | nobody's act | a winner's gain left to a standing loser | OPEN-DESIGN (U2 iii) | a delegate, `on` (REST 4) | |
@@ -199,7 +200,7 @@ not built).
 | CJ1 | A quorum signs a false price; accomplices state or answer with it | 67 % of weight | reserve-backed: what reserves let out while it lasts; bilateral: the pot | OPEN-DESIGN (COMM 7; LIMITS 2, 5) | depends on a payout limit a reserve (HARD 2.5) and its size (K4) | never |
 | CJ2 | A lie within the tolerance (up to about twice it from the feed) | a quorum | the band | OPEN-DESIGN D11 (never charged) | | |
 | CJ3 | A verdict held off: each change of lead (1.25 times) restarts a 12-h round; more than eight later charges hold a slash | a liar with stake | time: 13 h at least, about 10.5 days for 100 to 10,000 KAS | OPEN-DESIGN D8 (`judge.rs` 91, 107-109) | none | never |
-| CJ4 | A third of the weight stops signing | a third | every priced exit; losers unstepped | OPEN-DESIGN (COMM 7; LIMITS 1) | depends on a2 (LIMITS 3a; K6, K7) | never deliberately |
+| CJ4 | A third of the weight stops signing | a third | every priced exit for Q (a day) and the loop's hour; then, by the fallback close, the move since the last strike to whoever lost since it (K6, nobody can charge it) | OPEN-DESIGN, bounded (SILENCE 6.1: said at every order, match and position) | a2 built (SILENCE, decisions 146 to 187): either side states "no price since S" (`KpfBiStateNoPrice`, `KpfBiStateNoPriceBehind`, `KpfBiStateNoPriceOptionBehind`), answered by any price of its leg's committee and market from S (`KpfBiAnswerNoPrice`), else applied after Q (`KpfStmtApply`); the members post for it (K7, decision 158), the loops write the note (181) and D's day note (182) and state for an exit that waits (183); the committee's answers on chain counted at an order, a match and `show` (185) | engine `auditS1_no_price.rs`; never deliberately on a node (SILENCE 7.5 waits) |
 | CJ5 | Aimed silence at chosen `t0`s | five members of fifteen | staters' bonds on reserve-backed positions | OPEN-BUILT K2 high | as K1 | never |
 | CJ6 | Fees pay members for points nobody answers | members | half of each lapsed bond on a reserve-backed position, via the pool | OPEN-BUILT K1 high | the copy's half never to the pool | never |
 | CJ7 | A member signs two prices for one grid time | a member | nine tenths burned, a tenth to whoever lands the proof | PREVENTED as a profit; DETERRED (`member forfeit`; COMM 5a, C4-N1) | | engine (`roster_tests`, unverified); LIVE-3 |
@@ -391,13 +392,15 @@ member's tool that watches disputes is still not built); and the HELP of `crates
 2. T29-10 and TK13: `executor run` at the statement's own feed reading, and as a loop (REST 5.1, its step 0).
 3. A period no shorter than a citation and a round (about 60 s): the tool takes 50 DAA today (TW16, P6).
 4. A watch that runs for every period (T29-9: an undisputed false statement takes the whole margin).
-5. The committee chosen with this known: a lie takes the pot; a silence holds every priced exit (a2 not built).
+5. The committee chosen with this known: a lie takes the pot; a silence holds every priced exit for Q (a day) and the
+   loop's hour, then pays whoever lost since the last strike the move since it (a2 built: SILENCE 6.1, CJ4).
 6. Done already: T29-7's correction read (STEP2 16). Left low: T29-11, T29-12, N4.
 
 **(c) Before a mainnet is thought of**
 1. All of (a) and (b), and every PAPER finding of a design chosen to be built (R1, R2, N1, N2, N5, P1 to P5).
 2. The committee: a lie bounded neither in time (D8) nor in bilateral positions, "no answer on paper" (BIL 11.3); silence
-   (a2, K6, K7); aimed silence (K2); the judge as a vote of another stake.
+   (a2 built with K6's limit said and K7's posts, SILENCE; not run on a node); aimed silence (K2; SILENCE decision 184
+   rests the loop a day on a market after one); the judge as a vote of another stake.
 3. The watch as something somebody is paid to do (HARD 5, N4) and congestion against the period (H12, NC3).
 4. One reading of the whole by a reviewer that has read none of it (`DESIGN-OPEN.md`, the order, 6).
 5. Matter H: transaction sizes, the S1 rate, a genesis at a block's limit.

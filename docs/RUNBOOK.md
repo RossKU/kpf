@@ -451,8 +451,11 @@ Each: how it is noticed, the clock, the act, what is lost if late.
   `price write` cannot be made; statements' price points lapse.
 - **Clock**: each disputed price point lapses one period after its dispute (1,800 DAA at the least).
 - **Act**: use the exits that ask no price: `offer place`, `position hand-over`, `position close --both` and
-  `position exit --ask-counterparty` (a close by both asks no reserve anything). No statement of "no price
-  since S" exists (LIMITS 3a, not built): a silence that lasts holds every priced exit for as long as it lasts.
+  `position exit --ask-counterparty` (a close by both asks no reserve anything). Where the silence lasts, a side
+  states that no price came since a time (`position no-price`; the loop's job `no-price` states it an hour after a
+  close or liquidation whose disputed price lapsed, or after an option's day with no day note, never while its side
+  is below its line): unanswered for Q (a day at the least), anyone applies the fallback close at the last strike
+  (`docs/DESIGN-SILENCE.md`).
 - **Lost**: time; a loser is not liquidated meanwhile, so a winner's gain beyond the loser's margin
   can be lost (`DESIGN-COMMITTEE.md` 7).
 

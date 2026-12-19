@@ -1,6 +1,7 @@
 # Design: the committee's silence, "no price since S", on the live forms (19 December 2026)
 
-Status: BUILT, the last section "As built" (19 December 2026; the live run of 7.5 waits). Written as a design on paper
+Status: BUILT, the sections "As built" (19 December 2026) and "As built, the leftovers" (20 December 2026; the live run
+of 7.5 waits). Written as a design on paper
 by one protocol designer, from `main` at `b3ccd279` (the library of 86 compiled for size, decisions up to 145 of
 `docs/DESIGN-OPTIONS.md`); the sections before "As built" are that paper with its review's amendments.
 `docs/PRINCIPLES.md` holds over this page. It is to be read once, whole, before any of it is built. It builds what was
@@ -784,18 +785,15 @@ The paper's estimates (7.2) were low by the scripts' own bytes: the statement of
      does not exist, and the state scripts refuse one.
 174. **The mask (S8)**: a set bit reads the family's longer leg (129 on futures, 138 on options), the token leg the last
      at 144; bits past the count's legs are refused. The count's flag is not read: the root binds every leg.
-175. **The loop writes no price note for a statement of no price**: it answers by what the folder holds and says the
-     time it applies from (a note from the members' posts is written on a dispute's path and by `price write`); a note
-     written from the posts of t0 for a statement of no price alone is not built.
-176. **The loop states its own only for "no day note of D" of an option its key holds**, the motivating case; a close
-     its participant asked and its own statement whose price lapsed are not watched for it yet (not built). It never
-     states for a writer, whose liquidation it could hold.
+175. **The loop writes the note that answers a statement of no price**: decisions 181 and 182 ("As built, the
+     leftovers").
+176. **The loop states its own for "no day note of D" of an option its key holds** (never for a writer, whose
+     liquidation it could hold), **and for a futures exit that waits**: decisions 183 and 184.
 177. **The members read back Q and an hour** (900,000 DAA) of the state scripts' copies, so a member back within a
      statement's Q posts for it.
-178. **The tool's line of S5 is said at every order**: at an order the tool reads no chain, so it says the committee has
-     answered none as far as it reads; no reader counts a committee's answers yet.
-179. **The registry rebuilds the objects of a statement of no price on files of the bilateral and option fields**; a
-     token position's file again and the vault note are not rebuilt by the registry (the loop writes its own).
+178. **The tool's line of S5 is said at every order, with the count it reads**: decision 185.
+179. **The registry rebuilds the objects of a statement of no price** of every family: of the bilateral and option
+     fields as built on 19 December; of a token position, decision 187.
 180. **`KpfStmtVoid`'s change is three lines, not one**: the shown check and the window read the kind and the shown
      period; nothing else of the script moves. Its 24 bytes more move every older library's pins: a library written
      before it is read only by the tool of its own bytes, as at every change of a shared script.
@@ -803,9 +801,90 @@ The paper's estimates (7.2) were low by the scripts' own bytes: the statement of
 ### Not built, deferred
 
 - The live run of 7.5 (the node stopped); the sizes here are the engine's.
-- The loop's note written from the members' posts for a statement of no price (decision 175), its statements for a
-  close asked or a lapsed price (176), and a refusal of the loop's own statement where a price of the market was seen
-  within `--no-price-after` for a futures exit.
-- The Indexer's pages: the registry's folder holds the objects; no page line says "fallback close at the last strike".
-- A count of a committee's answers to statements of no price on chain (S5's line is said always, 178).
 - The four positions of folder `run/w3/o1/c` (decision 162: the founder's choice).
+- What "As built, the leftovers" lists as not built.
+
+## As built, the leftovers (20 December 2026)
+
+Built from the list above as it stood on 19 December, with **no script changed**: the library of 90, its bytes and
+every pin stand as they were. Decisions 181 to 187 close what the paper and decisions 175 to 179 left open, each by
+the smallest safe choice.
+
+| What | Where | Tests |
+|---|---|---|
+| The loop writes the note that answers a statement of no price asking no day, from the members' prices of the earliest time from t0 at which they reach the quorum, and cites it a round later (181) | `bwatch.rs` (`posts_pass`, `posted_from`, `quorum_from`, `note_sent` shared with `cited_for`, `notes_from`), `bwatch_noprice.rs` (`posts_wanted`, `one`) | `no_price_exits_cli.rs` (`the_loop_writes_the_note_that_answers_a_statement_of_no_price`) |
+| D's day note of a statement of "no day note of D": looked for on chain, written from the members' day posts (182) | `bwatch_option.rs` (`notes_wanted`, `notes_found`), `bwatch_noprice.rs` (`days_asked`) | `no_price_loop_cli.rs` (`the_loop_answers_applies_and_states`) |
+| The participant's own statement for a futures exit that waits, never while its side is below its line (183) | `bwatch_noprice.rs` (`exits_seen`, `state_exits`, `below_line`), `bwatch.rs` (`price_seen`, the state's `noPriceWaits`) | `no_price_exits_cli.rs` (`the_loop_states_for_an_exit_that_waits`) |
+| A day's rest on a market after an aimed silence (184, review S1) | `bwatch_noprice.rs` (`answered`, `resting`), `ncmds.rs` (`note_landed`), the state's `noPriceRest` | the same test (the rest kept in the state) |
+| The committee's answers counted at an order, a match and `show` (185, review S5) | `no_price::answered_in`, `posts::no_price_answers_of`, `nprice_cmds::answers_read`, `order_words` | `auditS1_no_price.rs` (`answer_by_citation`, `answer_by_day_note`), `options_indexer_cli.rs`, `no_price_exits_cli.rs` |
+| The Indexer's lines and the page's table (186) | `bsync.rs`, `nprice_cmds::stated_line`, `ended_line`, `follow::SILENCE`, `market candles` (`silence.json`), `web/chart/index.html` | `options_indexer_cli.rs` (`the_indexer_keeps_the_committees_silence`) |
+| A token position's statement of no price, its position again, its vault note and its note of a side behind, rebuilt by the registry (187) | `no_price::shown_in`, `token_of`, `nprice_cmds::stated_token`, `sync_candidates`, `bsync.rs` | `nprice_cmds::tests` (2), `auditS1_no_price.rs` (`stated`: every family's position read back from its transaction) |
+
+Tests: the engine's 12 of `auditS1_no_price.rs` read every statement's position back from its transaction and every
+answer from its own; `kpf-cli`'s unit tests 121, `no_price_exits_cli.rs` 2 (new), `no_price_loop_cli.rs`,
+`no_price_cli.rs`, `options_indexer_cli.rs` 3 and `help_cli.rs` pass, and `cargo test --workspace` passes whole.
+
+### Decisions 181 to 187
+
+181. **The note of a statement of no price.** The loop answers one that asks no day by any price note of its folder of
+     the leg's committee and market, under the statement's library, of a time at or after t0, the earliest first (no
+     longer of t0's first hour alone: members back from an outage post the newest grid time, 5.2). Where none stands, it
+     writes one (`KpfPriceWrite`, the funder paying the note's fee and output, as on a dispute's path) from the
+     members' prices of the earliest grid time from t0 at which those of the epoch table of that time reach the quorum:
+     their posts read at the node from t0 (the keys of every table of the committee the loop holds or follows, read once
+     a round while such a statement stands and no note answers it), or the signed prices of `--signed-prices` on
+     `--epoch-table`. No band is read (152): the widest window. In the round it writes one it does nothing else of that
+     statement, its fallback close neither; a round later the note is cited once it is in a block. Where the folder
+     holds a note and the loop has no node, it says so and applies the fallback close from Q as before. Weighed: the
+     note of t0 alone (an outage longer than `P_PRICE` then left an honest answer to a hand).
+182. **D's day note.** The day a statement of no price asks of an option leg ("no day note of D") is one more day the
+     loop looks for on chain (`notes_found`), whoever's position it is. Where one side of the position is a watched key,
+     the loop writes that note from the members' day posts where they reach the quorum, `NOTE_LATE` after D, once, with
+     job `days` or without, paying the 1 KAS a day note keeps under the committee's id for good, as job `days` does.
+     Offline, the loop says it would look for it. Weighed: only with job `days` (an honest answer then waits for a hand
+     or for the members' own `--day-notes`).
+183. **A futures exit that waits.** With the job `no-price`, the loop keeps an exit as waiting (its state's
+     `noPriceWaits`: the position's id, the leg, the side and the statement's t0) where the participant's own key stated
+     a close (kind 4) or a liquidation (kind 3) on a futures position of 183 or 249 bytes and its price point is
+     disputed: nobody can answer it under a silence, and it lapses (5.1's "a statement of its own whose price point
+     lapsed unanswered"; a close disputed is one its participant asked). Once the position stands again, from the
+     close's t0 and `--no-price-after`, with no price of that market seen at or after the close's t0 (a price note or a
+     day note of the folder, a member's post read this round, a signed price of `--signed-prices`), it states that no
+     price came since the grid time just passed, naming that leg. Never where the side stands below its line at the
+     newest grid reading of its markets' feeds, each moved against it as the other side would state its liquidation (a
+     side behind its reserve is liquidated by no loop of the other's), nor where that reading is missing or older than
+     the max delay: unjudged is refused. The wait ends at the statement, at a price seen (the committee speaks: the exit
+     is the participant's to state again), or when the position is gone from the folder. A withdrawal or a mark is no
+     exit, and none is kept of it.
+184. **A day's rest (review S1).** Where the loop answers the participant's own statement of no price as false by a
+     citation whose note's accepting chain block (read at the node, `note_landed`) is more than `P_PRICE` after t0, it
+     states nothing more by itself on that market for 864,000 DAA (`noPriceRest`), the option holder's statement and an
+     exit's alike, and says so each round. Another key's answer of its statement is not read for it: the loop then sees
+     only the position again.
+185. **The count of S5.** An answer is counted from its own transaction's arguments (`answered_in`: t0, what it says,
+     the day note's day). With `--node` (an order of either book, `buy`, `sell`, a match of either book, `show` of a
+     position), every copy of `KpfBiAnswerNoPrice` under the library's id is walked back, at most 96 transactions
+     (`WALK_MAX` twice), the answers counted of the leg's committee and of its market: a library older than the node
+     keeps may be counted short. With no node, an order or a match given `--dir` of a registry's folder counts its
+     Indexer's lines; else the line says the tool read no chain. A count above nothing says the members post for these;
+     none, that a false statement may stand after Q.
+186. **The Indexer's lines.** `DIR/silence.jsonl` of a registry's folder: a line a statement of no price stated (its
+     market, committee, t0, the day asked, its side, bond, Q and the DAA its fallback close applies from), answered
+     ("false" where the other side is paid the rest of the half, else "ended"), applied ("fallback close at the last
+     strike") or voided, each kept under the act of its transaction (a reorganization takes it out, as a trade's).
+     `market candles` writes the market's newest two hundred to `silence.json`, and the page shows them in a table.
+187. **A token position's silence in the registry.** The registry's folder keeps no token position's file, so a statement
+     of no price of a token position is rebuilt from its state transaction alone: the position the copy is shown, read
+     back from its arguments (`shown_in`, `token_of`), its holding the statement's output less its bond. Its answer and
+     its void write the token position again as `token_cmds` writes its file; its fallback close writes the vault note
+     and, on the 249 form, the note of the side behind. Each is held to its output's script.
+
+### Not built, still
+
+- The live run of 7.5; every size here is the engine's.
+- A close the participant wishes for and has not stated: nothing tells the loop of it (183 waits on a statement).
+- The loop's reading of another key's answer of its own statement for the day's rest (184).
+- A loop that listens is woken for a statement's Q or an exit's wait only by its slow round (`--resync-daa`).
+- The registry beyond the silence for token positions: a token position's other statements, its hand-over and its
+  merges stay unread there, as before.
+- The four positions of folder `run/w3/o1/c` (decision 162).
