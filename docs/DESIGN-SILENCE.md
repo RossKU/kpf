@@ -1,7 +1,8 @@
 # Design: the committee's silence, "no price since S", on the live forms (19 December 2026)
 
-Status: a design on paper by one protocol designer, from `main` at `b3ccd279` (the library of 86 compiled for size,
-decisions up to 145 of `docs/DESIGN-OPTIONS.md`). Nothing compiled, run or sent to a node; no script or source changed.
+Status: BUILT, the last section "As built" (19 December 2026; the live run of 7.5 waits). Written as a design on paper
+by one protocol designer, from `main` at `b3ccd279` (the library of 86 compiled for size, decisions up to 145 of
+`docs/DESIGN-OPTIONS.md`); the sections before "As built" are that paper with its review's amendments.
 `docs/PRINCIPLES.md` holds over this page. It is to be read once, whole, before any of it is built. It builds what was
 decided and never built for the live forms: option a2 of `docs/DESIGN-COMMITTEE-LIMITS.md` 3a (the fallback close),
 with b4 (3b), c3 through a2 (3c) and the review's K6 and K7; `docs/DESIGN-WHOLE.md` 2.5, Part 6 question 5 and
@@ -672,3 +673,139 @@ amended in section 8. Standing: 146, 147, 148, 150, 153, 155, 156, 157, 161, 162
 **Ready to build?** Yes, in 7.6's order, once the founder takes 151, 152 and 154 as amended: they change C 3a's bond
 for a late price and the literal unwind of `DESIGN-OPTIONS.md` 2.8, 8, both toward what those papers meant. The tests of
 7.4 carry the amendments; S5's line goes in with the tool; S9 decides the split when the scripts are compiled.
+
+## As built (19 December 2026)
+
+Built from this page as its review amended it (S1 to S9, every amendment taken), in the order of 7.6's steps 2 and 3;
+step 4, the live run, waits (the founder's node is stopped). Decisions 164 to 180 below close what the amended text
+left open, each by the smallest safe choice.
+
+### The scripts (the library of 90)
+
+| Script | Bytes (m) | What it does |
+|---|---|---|
+| `KpfBiStateNoPrice` | 4,446 | the statement of no price on 183 bytes: futures of one to six legs (fee legs of 129), a token leg (mark 35), options of one leg or several (mark 38) |
+| `KpfBiStateNoPriceBehind` | 3,509 | the same on 249 bytes: futures of one leg or several (mark 34), fee legs, A behind, B behind, both behind, a token leg behind |
+| `KpfBiStateNoPriceOptionBehind` | 1,430 | the same of one option leg on 249 bytes: O3a (the holder behind, a note of no legs) and O3b (the writer behind, its note asking `max(x n - I, 0)`) |
+| `KpfBiAnswerNoPrice` | 994 | the answer by a price: a citation of the leg's committee and market at a time at or after t0, or a day note (D's alone where it asks D); halves within `P_PRICE` of t0, else 0.1 KAS and the bond back (S1) |
+| `KpfStmtVoid` | 1,204 (+24) | kind 6 read as kinds 2 to 4, its late window the position's own dispute period read in `shown` (decision 156) |
+
+Pinned in `contracts/artifacts/silence/` (`kpf_protocol::silence_artifacts::SILENCE`); a library of the live forms
+writes the four after the three of O3b: 90 names, 100 outputs at its genesis (8,879 bytes, 359,969 grams at 11 KAS),
+still 9 KAS a copy. A library of 86 or fewer is read and takes no statement of no price (`lib_has_silence`); one with
+some of the four, or the four without the eighteen of O1 to O3b, is refused. The deepest stack any of them asked at the
+engine: 42 of 244.
+
+### The transactions (m, at the engine, `crates/kpf-protocol/tests/auditS1_no_price.rs`)
+
+| Transaction | Bytes | Compute mass |
+|---|---|---|
+| A statement of no price, 183, one futures leg | 5,845 | 9,145 |
+| The same, six legs, a fee leg among them | 6,419 | 9,819 |
+| The same, an option position (O1) | 5,876 | 9,176 |
+| The same, a token position | 5,989 | 9,289 |
+| A statement of no price, 249, futures, one leg (each cell) | 4,973 | 8,273 |
+| The same, two legs, a fee leg | 5,102 | 8,402 |
+| The same, O3a or O3b | 2,924 | 6,224 |
+| Its answer by a citation | 6,043 | 9,333 |
+| Its answer by a day note | 2,523 | 5,813 |
+| The fallback close applied (`KpfStmtApply`) | 2,199 to 2,421 | 4,659 to 5,711 |
+| A late statement voided | 2,491 | 5,411 |
+| O3b's note applied to the writer's reserve (as built) | 4,478 | 7,598 |
+
+The paper's estimates (7.2) were low by the scripts' own bytes: the statement of 183 carries its 4,446.
+
+### What is built
+
+- **The model and builders** (`kpf_protocol::no_price`): a position as the scripts are shown it (`Silent`: the family,
+  the base, the terms, every leg's bytes, the moving part), built from each family's model; the day asked and S2's
+  refusal; A's gain at the entries (fees to t0 + Q, options unwound less `I`); the fallback close's outputs and the
+  bond as the scripts count them; `no_price_state`, `no_price_answer` and their forgers; the file object
+  (`NoPriceObj`, `BilateralObj::NoPrice`, tag 40). `KpfStmtApply` and `thin_build::stated_apply` apply kind 6 as
+  built; `Statement::void_rule_shown` reads the late window of kind 6 from the position shown.
+- **Tests at the engine** (`auditS1_no_price.rs`, 12): every family's statement taken with its outputs equal to the
+  family's own close at the entries (a fee's close at t0 + Q; an option's close at K + x), the bond, Q and the stater's
+  time; S3 on a call and a put, marked above and below `x n`; S2 refused and taken; the token leg named and answered by
+  its own market alone (S4); refusals each of one thing (a stranger, a side's key for the other side, before the
+  cooldown, off the grid, a lock time before t0, leg k past the count, `said` not leg k's market or not the other side's
+  key, a day asked of a futures leg, a leg not folded to the root, another family or a base on futures, an output, a
+  bond or a period a sompi or a DAA off, the position bound without the stater's time); the answer by a citation at t0,
+  t0 + 1,800 (halves) and t0 + 1,900 (the bond back less 0.1 KAS), a citation before t0 or of another market refused,
+  the other split and a pay a sompi short refused; by D's day note alone for "no day note of D"; a day note of a day
+  before t0 refused; `KpfStmtDisputePoint` refusing kind 6; the apply refused a DAA before Q and taken at Q; the void
+  late; the race at Q (both stand, one object); a replay on another position's object refused; O3b's note paid by
+  `KpfResApplyLeftOptionBilateral` out of the call's floor; the members' reading and post time.
+- **The command line** (`nprice_cmds`): `position no-price` of a position of any live family (its file's `bilateral`,
+  `option` or `token` field) prints the fallback close, the bond, Q, the first DAA to apply and what answers it, and
+  sends with `--force` (decision 166); `statement answer --day-note FILE | --price-note FILE [--rkey KEY]`,
+  `statement apply`, `statement void` and `show` of a statement of no price; `statement dispute`, `lapse` and
+  `dismiss` refused; the position's file written again by an answer or a void in its family's form; the notes' files
+  of the fallback close (a note of this form, O3a's of no legs, O3b's written note, the vault note). `market create
+  --fallback-daa` 864,000 by default, above thirty days refused unless `--force`. The words of 5.3 at `order place`
+  (both books), `order match` (both), `buy` and `sell`, and `show` of a position. Tests: `no_price_cli.rs`.
+- **The loop** (`bwatch_noprice.rs`): each round, every statement of no price of the folder, the other side's or its
+  own (S7), is answered at once by a price the folder holds (D's day note where it asks D, a day note of a day from t0,
+  a price note of the leg's market from t0, cited at a node), else said with the DAA it applies from, and applied
+  from Q; with the job `no-price` (on by default), the holder's own "no day note of D" stated `--no-price-after` DAA
+  (36,000) after an option's day with no day note of it in the folder. Tests: `no_price_loop_cli.rs`.
+- **The members** (`member run --answer`, no flag): every statement of no price of its committee and market, read from
+  the copies of the three state scripts and back along their spends (as a dispute is read, decision 134), asks the
+  member's kept signature of t0 where t0 is within 1,800 DAA, else of the newest grid time it keeps, or of D where it
+  asks D (`no_price::post_time`).
+- **The registry's folder** (`registry sync`): a statement of no price rebuilt from the position it spent and its
+  state transaction's arguments (`no_price::stated_in`), its answer's position, its void's, and the note of a side
+  behind its fallback close writes.
+
+### Decisions 164 to 180
+
+164. **`said` is 122 bytes**: the paper's 90 and the other side's key, which the state script holds to the position, so
+     that the answer pays the other side's half without being shown the position.
+165. **On the 249 form the bond counts what the note asks of a reserve not the stater's own, whole**, no reserve shown:
+     O3b's rule of 3.1 for every cell (both behind, a fee leg behind). The stater posts more where a fee is large; no
+     statement is held by a reserve it does not show.
+166. **By hand, `position no-price` sends with `--force` alone.** The tool sees no exit waiting at the command line;
+     the loop states one only for its own exits. Without `--force` it prints the fallback close and refuses.
+167. **S9's split**: the 249 statement is two scripts, futures and tokens (3,509 bytes, 186 above
+     `KpfBiStateLegsBehind`'s 3,323) and an option of one leg (1,430): the library of 90, not 89.
+168. **Q's bounds**: the scripts take the terms' 82..90 raised to a day and below the lock-time threshold; the protocol
+     holds a market's fallback period to a year (`cmarket::QUIET_MAX`), the tool to thirty days unless forced.
+     `CMarket::testnet` (the tests' fixture) keeps 20, whose Q is a day by the scripts' floor; the tool writes 864,000.
+169. **`I` and the premium are counted as the rows count an option**: `I` the worth exercised at e, the difference of
+     `quoteAt(n, sc, e)` and `quoteAt(n, sc, K)`, a put's the other way, nothing below nothing; the premium
+     `quoteAt(n, sc, x)`. Each rounded down as `quoteAt` is.
+170. **The answer reads no band or spread**: a citation's time is its head's (99..108), held to the leg's committee and
+     market and the library's id; a day note is any input whose script is not the citing copy's, held to the
+     committee's id and the note's hash. A citation answers no statement that asks a day.
+171. **Where the answer's key funds it, its pay is its change** (no output of 0.1 KAS, 100,000 grams of storage mass),
+     as a late void's ender's pay is (`VOID_FOLD_ROOM`).
+172. **A dust position takes no statement of no price**: on 183 bytes the pot is a payment at the least, so the fallback
+     close writes one; on 249 the position holds its margins, a least a side behind and a vault note's coins.
+173. **Both behind is a futures position's alone** in the scripts: a token or an option position of both sides behind
+     does not exist, and the state scripts refuse one.
+174. **The mask (S8)**: a set bit reads the family's longer leg (129 on futures, 138 on options), the token leg the last
+     at 144; bits past the count's legs are refused. The count's flag is not read: the root binds every leg.
+175. **The loop writes no price note for a statement of no price**: it answers by what the folder holds and says the
+     time it applies from (a note from the members' posts is written on a dispute's path and by `price write`); a note
+     written from the posts of t0 for a statement of no price alone is not built.
+176. **The loop states its own only for "no day note of D" of an option its key holds**, the motivating case; a close
+     its participant asked and its own statement whose price lapsed are not watched for it yet (not built). It never
+     states for a writer, whose liquidation it could hold.
+177. **The members read back Q and an hour** (900,000 DAA) of the state scripts' copies, so a member back within a
+     statement's Q posts for it.
+178. **The tool's line of S5 is said at every order**: at an order the tool reads no chain, so it says the committee has
+     answered none as far as it reads; no reader counts a committee's answers yet.
+179. **The registry rebuilds the objects of a statement of no price on files of the bilateral and option fields**; a
+     token position's file again and the vault note are not rebuilt by the registry (the loop writes its own).
+180. **`KpfStmtVoid`'s change is three lines, not one**: the shown check and the window read the kind and the shown
+     period; nothing else of the script moves. Its 24 bytes more move every older library's pins: a library written
+     before it is read only by the tool of its own bytes, as at every change of a shared script.
+
+### Not built, deferred
+
+- The live run of 7.5 (the node stopped); the sizes here are the engine's.
+- The loop's note written from the members' posts for a statement of no price (decision 175), its statements for a
+  close asked or a lapsed price (176), and a refusal of the loop's own statement where a price of the market was seen
+  within `--no-price-after` for a futures exit.
+- The Indexer's pages: the registry's folder holds the objects; no page line says "fallback close at the last strike".
+- A count of a committee's answers to statements of no price on chain (S5's line is said always, 178).
+- The four positions of folder `run/w3/o1/c` (decision 162: the founder's choice).

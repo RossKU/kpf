@@ -65,10 +65,11 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     a token position of the 249 form, "As built, T3"; 74 since step O1 with the seven of options, docs/DESIGN-OPTIONS.md,
     "As built, O1"; 78 since O2 with its four; 79 since the review line was joined, with S1 of the sort's out,
     `KpfBiOut`, the last of the 19 of both margins in the position, `docs/DESIGN-SORT-LIVE.md`, "As built, S1"; 83 since
-    O3a with the four of the holder behind its reserve; 86 since O3b with the three of the writer behind its reserve; the
-    review line's own library was of 62), with a second copy each
+    O3a with the four of the holder behind its reserve; 86 since O3b with the three of the writer behind its reserve; 90
+    since the committee's silence with its four, `docs/DESIGN-SILENCE.md`, "As built"; the review line's own library was
+    of 62), with a second copy each
     of `KpfPriceCite` and of the scripts a match of a side behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and
-    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (96 outputs, 9 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
+    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (100 outputs, 9 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
     more of each of the exit's three, of the three applies of review IR22-6 and of `KpfBiOut` after the genesis (`docs/DESIGN-SORT-LIVE.md` 12.7). The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
@@ -306,6 +307,20 @@ after the four of O2 and the three after them (86, 9 KAS a copy).
 | `KpfResTakeOption.sil` | 2,425 | KpfResTakeOption puts an option that side B writes into the ledger of the reserve behind B: the series' row, the gate and the floor, the premium in. |
 | `KpfBiApplyWithdrawOptionBehind.sil` | 3,445 | KpfBiApplyWithdrawOptionBehind applies the holder's mark that stood, with the writer's reserve, or gives the position back. |
 | `KpfResApplyLeftOptionBilateral.sil` | 2,416 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
+
+### The committee's silence (4)
+
+`docs/DESIGN-SILENCE.md` ("As built"): a side's statement of no price (kind 6) on a position of any family of the live
+forms, its fallback close computed when stated and applied by `KpfStmtApply` once it is Q old (a day at the least), and
+its answer by a price. Pinned in `artifacts/silence/`; the library of the live forms holds the four after the three of
+O3b (90, 9 KAS a copy). `KpfStmtVoid` voids a late one as a side's own late statement.
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfBiStateNoPrice.sil` | 4,446 | KpfBiStateNoPrice states that no price of one leg's market came since its time, on a position of both margins of futures, a token leg or options; its outputs the fallback close. |
+| `KpfBiStateNoPriceBehind.sil` | 3,509 | KpfBiStateNoPriceBehind is the same on 249 bytes of futures or a token leg, a side or both behind: the note of a side behind first. |
+| `KpfBiStateNoPriceOptionBehind.sil` | 1,430 | KpfBiStateNoPriceOptionBehind is the same of one option leg, the holder or the writer behind: the option unwound. |
+| `KpfBiAnswerNoPrice.sil` | 994 | KpfBiAnswerNoPrice ends a statement of no price by a citation or a day note of a time at or after its t0: half the bond to whoever answers within 1,800 DAA of t0, else 0.1 KAS and the rest back. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

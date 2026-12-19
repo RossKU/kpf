@@ -962,6 +962,50 @@ paid at the last. The option out of its row at ê (a call's basis rounded up), i
 called or not, as far as the note asks; the whole ask where the reserve, not called, holds it free of its floors and
 claims and passes the note's own move over the rows of the option's side, else the rest a claim (as
 `KpfResApplyLeftBilateral` writes one) and the reserve called.
+
+## A statement of no price (kind 6)
+
+Design: `docs/DESIGN-SILENCE.md` (3.1 to 3.4 and "As built"). `KpfBiStateNoPrice` (183 bytes), `KpfBiStateNoPriceBehind`
+(249 bytes, futures and a token leg) and `KpfBiStateNoPriceOptionBehind` (249 bytes, one option leg) write it;
+`KpfBiAnswerNoPrice` ends it by a price, `KpfStmtApply` applies it (its fallback close) once it is Q old,
+`KpfStmtVoid` voids it where it landed past its max delay. `KpfStmtDisputePoint` refuses kind 6, and every answer of a
+point and every mark's apply open other kinds: none of them takes it.
+
+Its state is a statement's, `blake2b(push8(10) + push(position) + push8(6) + push8(t0) + push(blake2b(said)) +
+push(blake2b(outs)) + push8(bond) + push(stater) + push8(Q) + push8(max delay) + push8(held))`: `position` the position
+with the stater's side cooldown written (`t0 + 2 (max delay + 2 dispute periods) + 1`, of the position's own dispute
+period), Q in the place of the dispute period, the greater of the terms' 82..90 and 864,000.
+
+**What the state scripts are shown**: the moving part, the family (`fam`: 0 futures, 1 a token leg, 2 options, 3 several
+futures legs of the 249 form), an option position's base, the terms (90 bytes), every leg one after the other (111
+bytes; 129 with a holding fee or 138 an option where bit i of `mask` is set; the token leg the last, 144), folded from
+32 zero bytes to the root; the fixed part rebuilt as the family's (`push8(35)` first of a token leg, `push8(38) +
+push8(base)` of options, `push8(34)` last of several legs on the 249 form).
+
+**`said`**, 122 bytes: the side (8), the leg k (8), the day asked (8), leg k's `push(market) + push(committee)` (66), the
+other side's key (32). The day asked is leg k's D where leg k is an option whose D is at or before t0, and nothing
+otherwise; every other option leg whose D is at or before t0 is of that day, or the statement is refused.
+
+**`outs`**, computed by the state script (the fallback close at every leg's entry, no fee of a liquidation; G is A's
+gain: each fee leg's fee from its clock to t0 + Q signed as its direction says, each option `max(x n - I, 0)` to its
+holder, `I` its worth exercised at its entry):
+
+| Form | `outs` |
+|---|---|
+| 183 | A's due `clamp(A's margin + G, 0, pot)` and B's the rest, each where 0.1 KAS or more (a smaller one to the other side); of a token leg then the vault note (flag 2, `u` 0, holding 1 KAS) |
+| 249, one side behind | the note of the side behind (flag 0, kind 33: its reserve, the root, its side, payee nothing, the key of the side in the position, asking that side's gain where it won), holding a least and what that side lost as far as its margin goes; that side's due at its key where a payment; of a token leg the note's root the other legs' and the vault note last; of O3a (the holder behind) the note of no legs, asking nothing |
+| 249, both behind | the loser's note (B's where G is nothing or more) asking G into the other reserve, holding both leasts |
+
+**The answer** (`KpfBiAnswerNoPrice`, place 1 of `who` the citation or the day note): a citation of a note of the leg's
+committee and market (its head's 33..99) at a time (99..108) at or after t0; or a day note under the committee's id of
+a day at or after t0, of D alone where it asks D. The position again as bound, holding the bond less; a time within
+1,800 DAA of t0: half the bond (rounded down) to `rkey` at the last output, the rest to the other side's key before it;
+later, or D's note: 0.1 KAS to `rkey`, the rest to the stater.
+
+**Its file** (`BilateralObj::NoPrice`, kind 40 in a file's `bilateral` field): the position as the scripts are shown it,
+the statement, `said`, and the position its family's file keeps (a field number, 0 `bilateral`, 1 `option`, 2 `token`,
+and that family's object's bytes).
+
 ## The day table and the day note (step O1, the committee)
 
 Design: `docs/DESIGN-OPTIONS.md` (2.8 and "As built, O1"). Objects of the committee that writes day tables

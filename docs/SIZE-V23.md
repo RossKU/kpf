@@ -136,6 +136,33 @@ script is a gram; moving a binding (`ROLL`, `TOALTSTACK`) pushes nothing, so the
 - **The committee's scripts compiled for size**: their addresses are the committee's on testnet-10, and the day
   table's script is written for the day note's lengths. Kept as they are.
 
+## After: the committee's silence (19 December 2026)
+
+`docs/DESIGN-SILENCE.md`, "As built": four scripts more, compiled for size, and `KpfStmtVoid` 24 bytes longer (1,180 to
+1,204): the library of 90 names, 100 outputs at its genesis (8,879 bytes, 359,969 grams at 11 KAS), still 9 KAS a copy.
+
+| Script | Bytes | Deepest stack (of 244) |
+|---|---|---|
+| `KpfBiStateNoPrice` | 4,446 | 42 |
+| `KpfBiStateNoPriceBehind` | 3,509 | 41 |
+| `KpfBiStateNoPriceOptionBehind` | 1,430 | 30 |
+| `KpfBiAnswerNoPrice` | 994 | 25 |
+
+| Transaction (at the engine, `auditS1_no_price.rs`) | Bytes | Compute mass |
+|---|---|---|
+| a statement of no price, 183, one futures leg | 5,845 | 9,145 |
+| the same, six legs | 6,419 | 9,819 |
+| the same, 249, futures | 4,973 to 5,117 | 8,273 to 8,517 |
+| the same, 249, one option leg (O3a, O3b) | 2,924 | 6,224 |
+| its answer by a citation | 6,043 | 9,333 |
+| its answer by a day note | 2,523 | 5,813 |
+| its fallback close (`KpfStmtApply`) | 2,199 to 2,421 | 4,659 to 5,711 |
+| a late one voided | 2,491 | 5,411 |
+
+The statement of 183 bytes carries its 4,446 bytes of script: its loop over six legs is written out six times, each
+with a holding fee's and an option's arithmetic. A script a family (futures and tokens; options) would take about half
+of it from each statement, one name more.
+
 ## What is next, by size
 
 - A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds
