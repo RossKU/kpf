@@ -931,9 +931,21 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     let (end, risk) = kpf_protocol::option_build::end_names(st.kind, &tk, &on);
     assert_eq!((end, risk), ("KpfBiAnswerWithdrawOptionLegs", "KpfBiRiskOptionLegs"));
     assert!(os::end_right(&on, st.kind, st.t0, &tk, &st.stater_key, &st.outs, st.held, None), "its end is RIGHT");
+    // Its end writes the call entered again at its day (decision 216 of docs/DESIGN-STAKE-CAP.md).
+    let hd = kpf_protocol::option_legs::risk_head_legs(&on, st.kind, st.t0, &tk.said()).expect("its head");
+    let (_, after) = kpf_protocol::option_stmt::withdraw_end(&on, st.kind, st.t0, &tk, &st.stater_key, st.held, &hd, None).expect("its end");
+    assert_eq!((after.legs[0].entry, after.legs[0].line), (11 * KAS, kpf_protocol::options::ENTERED), "the settlement writes the call entered again at its day");
+    // The call at the note's price but entered again by no statement (as a false note at its strike would find it): not
+    // dropped.
+    let mut unsettled = merged.clone();
+    unsettled.legs[0].entry = 11 * KAS;
+    let pos1 = write_option(&w.pos, &OptionObj::Position(unsettled), merged.pot(), 30_700, &w.h.p("at-the-note.json"));
+    let dir = folder(&w.h, "wb1", &[&pos1, &note]);
+    let (ok, out, _) = looped(&mut w, &b, &dir, d + 10, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);
+    assert!(ok && !out.contains("dropped: the ended option") && !out.contains("== position drop"), "{out}");
     // Settled (the call entered again at the note's price): dropped beside its note, the futures leg alone left.
     let mut done = merged.clone();
-    done.legs[0].entry = 11 * KAS;
+    (done.legs[0].entry, done.legs[0].line) = (11 * KAS, kpf_protocol::options::ENTERED);
     let pos2 = write_option(&w.pos, &OptionObj::Position(done), merged.pot(), 30_700, &w.h.p("settled.json"));
     let dir = folder(&w.h, "wb2", &[&pos2, &note]);
     let (ok, out, _) = looped(&mut w, &b, &dir, d + 10, &["--jobs", "keep", "--key", &b, "--feed-log", &fm]);

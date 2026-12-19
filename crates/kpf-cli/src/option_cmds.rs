@@ -1208,7 +1208,7 @@ fn show_cmd(a: &Args) -> R<()> {
     };
     for g in &p.legs {
         if g.is_option() {
-            println!("leg: a {} of {} units at K {} KAS, day DAA {}, premium {} KAS a unit; held by side {} ({}), written by side {}; the holder's line {}", if g.is_call() { "call" } else { "put" }, g.size as f64 / g.scale as f64, fmt_kas(g.strike() as i128), g.day, fmt_kas(g.premium as i128), word(g.holder()), if g.line == 1 { "exercised" } else { "worthless" }, word(3 - g.holder()), g.entry);
+            println!("leg: a {} of {} units at K {} KAS, day DAA {}, premium {} KAS a unit; held by side {} ({}), written by side {}; the holder's line {}", if g.is_call() { "call" } else { "put" }, g.size as f64 / g.scale as f64, fmt_kas(g.strike() as i128), g.day, fmt_kas(g.premium as i128), word(g.holder()), match g.line { 1 => "exercised", 2 => "entered again at its day (decision 216)", _ => "worthless" }, word(3 - g.holder()), g.entry);
         } else {
             println!("leg: futures of {} units, side A {}, entered at {} KAS", g.size as f64 / g.scale as f64, if g.dir == LONG { "long" } else { "short" }, fmt_kas(g.entry as i128));
         }

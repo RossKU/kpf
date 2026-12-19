@@ -508,6 +508,12 @@ pub fn option_merge_as(lib: &[u8; 32], x1: &Merged, x2: &Merged, script: &LibScr
 /// payer's coins after it. Output 0 the position without the leg, holding what it held.
 pub fn option_drop_tx(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, k: usize, note: &OLive<crate::committee::DayNote>, p: Payer) -> Result<(OBuilt, OptionBilateral)> {
     let out = crate::option_legs::option_drop(&position.s, k, &note.s)?;
+    let b = option_drop_as(lib, position, script, k, note, &out, p)?;
+    Ok((b, out))
+}
+
+/// The same with the position written as given (a test's forgeries, decision 216's attack): the model is not asked.
+pub fn option_drop_as(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, k: usize, note: &OLive<crate::committee::DayNote>, out: &OptionBilateral, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
     let rid = note.id.ok_or_else(|| Error::Invalid("the day note carries no covenant id".into()))?;
     if rid.as_bytes() != note.s.committee {
@@ -527,7 +533,7 @@ pub fn option_drop_tx(lib: &[u8; 32], position: &OLive<OptionBilateral>, script:
     }
     keep_out(&mut d, script, cat, lid)?;
     d.fund(p.funds, &p.change_to);
-    Ok((d.finish()?, out))
+    d.finish()
 }
 
 // ---------------------------------------------------------------- the holder behind its reserve (O3a)

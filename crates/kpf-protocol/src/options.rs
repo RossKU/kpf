@@ -50,6 +50,10 @@ pub const HOLDER_CAP_BPS: i64 = 1_500;
 /// A held option's line (2.3, 2.6): worthless (the match writes it) or exercised.
 pub const WORTHLESS: i64 = 0;
 pub const EXERCISED: i64 = 1;
+/// The line of an option a statement entered again at or after its day, on a position of both margins (decision 216
+/// of docs/DESIGN-STAKE-CAP.md): every row of such an option at or after D writes it in its second chain, and only such
+/// a leg is dropped (`KpfBiMergeOption.drop`). No reader of a line reads it before D.
+pub const ENTERED: i64 = 2;
 
 fn i9(v: i64) -> Vec<u8> {
     [&[0x08][..], &sm8(v)].concat()

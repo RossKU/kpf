@@ -371,6 +371,76 @@ fn merge_drop_an_ended_option() {
     w.ok("P's 1 KAS after the drop: point 0 RIGHT", &b);
 }
 
+/// Decision 216 of docs/DESIGN-STAKE-CAP.md (review R2): a false day note at the strike drops no option. The protective
+/// put at its day, the put in the money at 9 (P, its holder, owed 5 KAS): a day note at K = 9.5, which equals the
+/// unsettled leg's entry, is refused by `drop` at the engine (the leg's line is not `ENTERED`), and so is the honest note
+/// at 9 before a statement. A statement at the day writes the put entered again at 9, its line `ENTERED` (its option row
+/// RIGHT; the same row with the line left worthless WRONG); then the drop beside the note at 9 is taken, and beside the
+/// note at K refused.
+#[test]
+fn drop_only_after_a_statement_at_the_day() {
+    let w = world();
+    let (f, _) = futures(&w, &w.market, &w.p, 20 * KAS, &w.q, 10 * KAS, 10 * SC, 10 * KAS, (0, 0));
+    let o = optioned(&w, PUT, 950_000_000, 30_000_000, 10 * SC, &w.p, 320_000_000, &w.q, 10 * KAS, 0);
+    let pos = merged(&w, &f, false, &o, true, By::Nobody, "the protective put merged");
+    let x = &pos.s;
+    let d = w.day();
+    let (k, p12) = (950_000_000, 9 * KAS);
+    let note_at = |price: i64| OLive { s: DayNote { committee: CID, market: w.market.id(), day: d, price, spread: 10, lo: price, hi: price }, value: KAS as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: d as u64 };
+    let (false_note, note) = (note_at(k), note_at(p12));
+    assert_eq!((x.legs[1].entry, x.legs[1].line), (k, kpf_protocol::options::WORTHLESS), "the put unsettled: its entry K, its line worthless");
+    let mut gone = x.clone();
+    gone.legs.remove(1);
+    gone.x.count -= 1;
+    let live = OLive { s: x.clone(), value: pos.value, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: d as u64 + 1_000 };
+    assert!(kpf_protocol::option_legs::option_drop(x, 2, &false_note.s).is_err(), "the model refuses the false note at K");
+    for (n, what) in [(&false_note, "a false day note at K"), (&note, "the day note at 9 before a statement")] {
+        let coin = w.coin(d as u64 + 1_000);
+        let b = ob::option_drop_as(&w.lib, &live, &w.script("KpfBiMergeOption"), 2, n, &gone, w.payer(&coin)).expect("the forged drop");
+        w.refused(&format!("the put in the money dropped by {what}"), &b);
+    }
+    // The statement at the day: P's withdrawal of no amount at 9 settles the put (Q pays P 5, P loses 10 on the futures).
+    let s = x.take(1, 0, &[p12, p12], d, pos.value as i64, (0, 0), None).expect("the settlement");
+    let after = s.after.clone().expect("the position after");
+    assert_eq!((after.legs[1].entry, after.legs[1].line, after.x.a_margin), (p12, kpf_protocol::options::ENTERED, 20 * KAS + 20_000_000 - 5 * KAS), "the put entered again at its day, P's margin less the futures' 10 and with the put's 5");
+    let bound = x.bound_by(KIND_WITHDRAW, 1, d, &xk(&w.p));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.q, 3, "the settlement at the day, its option row");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(v);
+    w.ok("the settlement at the day: the option row RIGHT", &b);
+    // The same row with the put's line left worthless: WRONG at the engine.
+    let mut rows = s.tk.rows.clone();
+    let r1 = rows[0];
+    rows[1] = kpf_protocol::option_stmt::row_after(&r1, &x.legs[1], p12, d, false, 0, kpf_protocol::options::WORTHLESS);
+    let tk = PosWithdraw { side: 1, amount: 0, rows, skip: 0, leave: None };
+    let mut worthless = after.clone();
+    worthless.legs[1].line = kpf_protocol::options::WORTHLESS;
+    let mut outs: Vec<kpf_protocol::thin::Out> = s.st.outs.list().to_vec();
+    outs[0].to = worthless.hash();
+    let st = Statement { arg: tk.arg(), outs: kpf_protocol::thin::Outs::of(&outs).expect("the outputs"), ..s.st };
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.q, 3, "the line left worthless at the day");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(!v, "an ended option is written entered again at its day");
+    w.ok("the line left worthless at the day: the option row WRONG", &b);
+    let f = w.coin(d as u64);
+    let (b, _) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), Some(true)).expect("the row");
+    w.refused("the line left worthless at the day: RIGHT", &b);
+    // Applied, the put is dropped beside the note at 9, and not beside the false note at K.
+    let settled = OLive { s: after.clone(), value: pos.value, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: d as u64 + 1_000 };
+    let mut gone = after.clone();
+    gone.legs.remove(1);
+    gone.x.count -= 1;
+    let coin = w.coin(d as u64 + 1_000);
+    let b = ob::option_drop_as(&w.lib, &settled, &w.script("KpfBiMergeOption"), 2, &false_note, &gone, w.payer(&coin)).expect("the forged drop");
+    w.refused("the settled put dropped by the note at K", &b);
+    let coin = w.coin(d as u64 + 1_000);
+    let (b, one) = ob::option_drop_tx(&w.lib, &settled, &w.script("KpfBiMergeOption"), 2, &note, w.payer(&coin)).expect("the drop");
+    w.ok("the settled put dropped by the note at 9", &b);
+    assert_eq!((one.legs.len(), one.x.a_margin), (1, after.x.a_margin));
+}
+
 /// The protective put (2.6's table): P long 10 futures at 10 holding Q's 10 puts at 9.5 (x 0.3). At 9 P's line is 9.50 on
 /// the worthless line and nothing on the exercised one; P writes its line exercised by a withdrawal of no amount, RIGHT
 /// at its end and its row; Q may not write it.

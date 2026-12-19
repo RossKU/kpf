@@ -1739,7 +1739,8 @@ pub(super) fn closes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
 
 
 /// Decision 59 (8.1, 5; step O2): a position of options that holds a futures leg, at or after the day `d` of its last
-/// option, by the side's own key. Where an ended option's entry is its day note's price, it is dropped (`dropped`). Else
+/// option, by the side's own key. Where an ended option was entered again at its day (its line `ENTERED`, decision 216 of
+/// docs/DESIGN-STAKE-CAP.md) at its day note's price, it is dropped (`dropped`). Else
 /// a withdrawal of no amount at the newest grid reading of the market (moved against the side, as the loop's own
 /// withdrawals): every ended option at its day note's price, so that its payoff moves between the margins and it adds
 /// nothing after; the futures legs entered again at the reading. Where the side's own withdrawal would be answered wrong
@@ -1763,7 +1764,7 @@ fn settle(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, e
         }
     }
     let price_of = |l: &Leg| notes.iter().find(|(day, _)| *day == l.day).map(|(_, x)| *x).unwrap_or(0);
-    if let Some(k) = p.legs.iter().position(|l| l.is_option() && l.entry == price_of(l)) {
+    if let Some(k) = p.legs.iter().position(|l| l.is_option() && l.line == kpf_protocol::options::ENTERED && l.entry == price_of(l)) {
         // (Settled: the option leaves the position, `KpfBiMergeOption.drop` beside its day note.)
         if let Err(x) = dropped(w, node, state, pool, en, p, k, now, retry) {
             alarms.push(format!("the ended option {} of {} was not dropped: {x}", k + 1, en.path));

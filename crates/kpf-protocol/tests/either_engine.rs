@@ -1479,11 +1479,11 @@ const REGISTRY_GENESIS_BEFORE: &str = "ccb53b8bd6c5991abe7b9ae5ba658394377f726ee
 // 90 (dce78867 of the 86), the genesis (01a01716) to 100 outputs, 8,879 bytes and 359,969 grams at 11 KAS, and the
 // registry (5c2eef6c); the least copy stays 9 KAS.)
 const LIB_29: &str = "44ca7b86fdb77118677288e697db55515737207bf59305b27f0f8434436c6744";
-const LIB_60: &str = "99f80398e84e1dac2c97504819cde549ace713a1b351c936eb52ecc23200518a";
-const LIB_GENESIS: &str = "ded17a8a54ef9ea743b909a7a650d80beb543dac19816c9871684889389e9361";
+const LIB_60: &str = "9c9dd1ef4bec60b80d43e3e02c812a4d56554c3970357c271dfd2540ba474eae";
+const LIB_GENESIS: &str = "873a7525dfa31c1f2fa1a353596599d3b7d6bba5791fc02fdceeb5cb25a491ea";
 const LIB_GENESIS_SIZE: u64 = 8_879;
 const LIB_GENESIS_STORAGE: u64 = 359_969;
-const REGISTRY_GENESIS: &str = "e295174044acfd65237e3460d18220a3e9a7349c0c0f91cb7b8fcae72657cfaf";
+const REGISTRY_GENESIS: &str = "e849f5293894ecf1993a885a792f26f48e6e73b813375a4e6182e0644192499f";
 /// The genesis at the tool's least copy, 9 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 

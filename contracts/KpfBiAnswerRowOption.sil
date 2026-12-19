@@ -9,7 +9,9 @@ pragma silverscript ^0.1.0;
 // that cuts it. At or after D the option has ended: it adds its payoff to
 // A's gain and nothing to a notional or to what a side keeps whole, and no
 // step cuts it. The second chain carries the leg's tail as it is, but that
-// the holder's own withdrawal may write its line, worthless or exercised.
+// the holder's own withdrawal may write its line, worthless or exercised,
+// and that an ended option of a position of both margins is written
+// entered again at its day, its line 2.
 //
 // Entries:
 //   answer(who, ageb, slotLen, base, terms, root, moving, kind, t0, said,
@@ -44,6 +46,8 @@ contract KpfBiAnswerRowOption(int init_version) {
     // A max delay of this or more marks a statement that stands again after a
     // point of it was answered right.
     int constant LATE_AGAIN = 499999999999;
+    // The line of an option entered again at or after its day.
+    int constant ENTERED = 2;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -228,6 +232,17 @@ contract KpfBiAnswerRowOption(int init_version) {
             int own = 0;
             if (kind == 2 && side == holder && mv.slice(33 * holder - 32, 33 * holder) == byte[](stater)) { own = 1; }
 
+            // The line written. On a position of both margins an option at or
+            // after D is entered again at its day, its line ENTERED, and only
+            // so is it dropped from a position. Before D a line is worthless
+            // or exercised.
+            int wl = line;
+            if (ended == 1 && mv.length == 183) {
+                wl = ENTERED;
+                own = 0;
+            }
+            if (ended == 0 && line > 1) { ok = 0; }
+
             // The cut. A statement that names no leg and cuts row i, a part or
             // a step, leaves it u units fewer.
             int u = 0;
@@ -296,9 +311,9 @@ contract KpfBiAnswerRowOption(int init_version) {
                 if (int(byte[8](row.slice(40, 48))) != int(byte[8](before.slice(40, 48))) + xb) { ok = 0; }
 
                 // The second chain. The leg at the price stated as its entry,
-                // its size less a cut, its tail as it is. The line is the
-                // leg's, or either line in the holder's own withdrawal. The leg
-                // the statement leaves out is passed by.
+                // its size less a cut, its tail as it is. The line is the one
+                // written, or either line in the holder's own withdrawal. The
+                // leg the statement leaves out is passed by.
                 byte[32] h = byte[32](before.slice(80, 112));
                 if (i != skip) {
                     int left = size;
@@ -307,7 +322,7 @@ contract KpfBiAnswerRowOption(int init_version) {
                         left = size - u;
                     }
                     byte[] body = before.slice(80, 112) + lg.slice(0, 85) + byte[](left as byte[8]) + lg.slice(93, 103) + row.slice(0, 8) + lg.slice(111, 129);
-                    h = blake2b(body + i9(line));
+                    h = blake2b(body + i9(wl));
                     if (own == 1 && h != byte[32](row.slice(80, 112))) {
                         h = blake2b(body + i9(1 - line));
                     }

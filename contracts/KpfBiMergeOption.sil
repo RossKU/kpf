@@ -8,8 +8,9 @@ pragma silverscript ^0.1.0;
 // and each is the greater of the two where both sign. No price is read and no
 // coin moves between margins. Who may, the cooldowns, the births and the
 // times are KpfBiMerge's. Legs of several markets stand together only where
-// both positions carry the mark. An option ended and entered again at its
-// day note's price is dropped from a position of options by anyone.
+// both positions carry the mark. An option a statement entered again at
+// or after its day, at its day note's price, is dropped from a position of
+// options by anyone.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, marks, base1, legs1, shape1, moving1,
@@ -50,6 +51,8 @@ contract KpfBiMergeOption(byte[2] NOTE_PRE, byte[168] NOTE_SUF, int init_version
     // The most legs a position of options holds: what KpfBiRiskOptionLegs
     // takes.
     int constant LEGS_MAX = 5;
+    // The line of an option a statement entered again at or after its day.
+    int constant ENTERED = 2;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -383,9 +386,12 @@ contract KpfBiMergeOption(byte[2] NOTE_PRE, byte[168] NOTE_SUF, int init_version
         require(blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(g))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // The leg. It is an option, its day note stands under its committee's
-        // id with the price shown, and it entered again at that price: it
-        // adds nothing more to either side.
+        // id with the price shown, and a statement at or after its day entered
+        // it again at that price: it adds nothing more to either side. An
+        // option at its strike that no statement entered again is not dropped
+        // by a note at the strike.
         require(lk.length == 138);
+        require(iAt(lk, 130) == ENTERED);
         int day = iAt(lk, 112);
         require(OpInputCovenantId(u) == byte[32](lk.slice(34, 66)));
         byte[32] note = blake2b(i9(DAY_NOTE_TAG) + lk.slice(33, 66) + lk.slice(0, 33) + i9(day) + i9(dp) + i9(dspread) + i9(dlo) + i9(dhi));

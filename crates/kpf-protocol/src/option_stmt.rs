@@ -107,13 +107,15 @@ impl OptionBilateral {
 
     /// The trace of a statement at the prices `a` (one a leg) of `t0`: a row a leg, each its answer's arithmetic. `skip`
     /// the leg left out (1-based, 0 none), `cut` the leg k cut by u (0 none), `line` the line the holder's own
-    /// withdrawal writes of each option it holds (`None`: each leg's own).
+    /// withdrawal writes of each option it holds (`None`: each leg's own). An ended option of a position of both
+    /// margins is written `ENTERED` (decision 216).
     pub fn trace(&self, a: &[i64], t0: i64, skip: i64, cut: (i64, i64), line: Option<(i64, i64)>) -> Vec<Row> {
         let mut rows: Vec<Row> = vec![];
         for (i, (l, p)) in self.legs.iter().zip(a).enumerate() {
             let before = rows.last().copied().unwrap_or(Row::ZERO);
             let u = if cut.0 == i as i64 + 1 { cut.1 } else { 0 };
             let ln = match line {
+                _ if l.ended(t0) && !self.behind() => crate::options::ENTERED,
                 Some((holder, ln)) if l.is_option() && l.holder() == holder => ln,
                 _ => l.line,
             };
@@ -670,7 +672,7 @@ pub fn withdraw_end(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, 
     after.x.a_counter_margin = m.ca;
     after.x.b_counter_margin = m.cb;
     after.base = m.bs;
-    after.legs = legs_after(on, tk, line)?;
+    after.legs = legs_after(on, tk, t0, line)?;
     let _ = m.u;
     if after.legs_root() != m.root {
         return None;
@@ -900,19 +902,22 @@ pub fn line_written(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_ke
     }
     let _ = t0;
     let last = tk.rows.last()?;
-    (0..=1).find(|ln| legs_after(on, tk, Some((side, *ln))).is_some_and(|l| root_of(&l) == last.h)).map(|ln| (side, ln))
+    (0..=1).find(|ln| legs_after(on, tk, t0, Some((side, *ln))).is_some_and(|l| root_of(&l) == last.h)).map(|ln| (side, ln))
 }
 
-/// The legs a withdrawal or a step leaves (its last row's second chain): entered again at their rows' prices, a cut leg
-/// u fewer, the holder's options' line `line` where given. `None` where a row is missing or the cut passes 64 bits.
-fn legs_after(on: &OptionBilateral, tk: &PosWithdraw, line: Option<(i64, i64)>) -> Option<Vec<Leg>> {
+/// The legs a withdrawal or a step at `t0` leaves (its last row's second chain): entered again at their rows' prices, a
+/// cut leg u fewer, the holder's options' line `line` where given, an ended option of a position of both margins
+/// `ENTERED` (decision 216). `None` where a row is missing or the cut passes 64 bits.
+fn legs_after(on: &OptionBilateral, tk: &PosWithdraw, t0: i64, line: Option<(i64, i64)>) -> Option<Vec<Leg>> {
     let mut legs = on.legs.clone();
     for (i, l) in legs.iter_mut().enumerate() {
         l.entry = tk.rows.get(i)?.a;
         if tk.cut_k() == i as i64 + 1 {
             l.size = engine::sub(l.size, tk.cut())?;
         }
-        if let Some((holder, ln)) = line {
+        if l.ended(t0) && !on.behind() {
+            l.line = crate::options::ENTERED;
+        } else if let Some((holder, ln)) = line {
             if l.is_option() && l.holder() == holder {
                 l.line = ln;
             }
@@ -979,7 +984,17 @@ pub fn row_judged(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, st
     }
     let ended = t0 >= l.day;
     let holder = if rem(oc, 2)? == 1 { SIDE_A } else { SIDE_B };
-    let own = kind == KIND_WITHDRAW && tk.side == holder && on.key_of(holder) == Some(*stater_key);
+    let mut own = kind == KIND_WITHDRAW && tk.side == holder && on.key_of(holder) == Some(*stater_key);
+    // (Decision 216: an ended option of a position of both margins is written entered again at its day; before D a
+    // line is worthless or exercised.)
+    let mut wl = l.line;
+    if ended && !on.behind() {
+        wl = crate::options::ENTERED;
+        own = false;
+    }
+    if !ended && l.line > 1 {
+        ok = false;
+    }
     let mut u = 0;
     if skip == 0 && rd(&said, 100)? == i as i64 {
         u = rd(&said, 108)?;
@@ -1037,7 +1052,7 @@ pub fn row_judged(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, st
                 left = sub(size, u)?;
             }
             let body = [&before.h[..], &lg[..85], &sm8(left), &lg[93..103], &sm8(a), &lg[111..129]].concat();
-            h = blake2b(&[&body[..], &i9(l.line)].concat());
+            h = blake2b(&[&body[..], &i9(wl)].concat());
             if own && h != row.h {
                 h = blake2b(&[&body[..], &i9(sub(1, l.line)?)].concat());
             }

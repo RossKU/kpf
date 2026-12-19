@@ -494,7 +494,7 @@ fn fake_op(n: u8) -> TransactionOutpoint {
 fn merged(w: &World) -> (String, String, String, Mini) {
     let p = position(w);
     let mut call = p.legs[0];
-    call.entry = 11 * KAS as i64;
+    (call.entry, call.line) = (11 * KAS as i64, kpf_protocol::options::ENTERED);
     let one = |units: i64, path: &str, n: u8| {
         let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, units * call.scale, false, 10 * KAS as i64).with_limit(call.price_max);
         let mut x = p.x.clone();

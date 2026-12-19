@@ -508,8 +508,10 @@ pub fn option_merge(x1: &MergeIn, x2: &MergeIn, f_landed: i64, by: impl Into<By>
 // ---------------------------------------------------------------- an ended option dropped (`KpfBiMergeOption.drop`)
 
 /// `KpfBiMergeOption.drop` (docs/DESIGN-OPTIONS.md 8.1, 5; decision 59): leg `k` (from 1) of `p` leaves it, by anyone,
-/// where it is an option entered again at the price of its day note `note` (of its committee, market and day): it adds
-/// nothing more to either side. The position keeps one leg at the least; its count is one less, all else as it was.
+/// where it is an option a statement at or after its day entered again (its line `ENTERED`, decision 216 of
+/// docs/DESIGN-STAKE-CAP.md) at the price of its day note `note` (of its committee, market and day): it adds nothing more
+/// to either side. An option at its strike that no statement entered again is not dropped by a note at the strike. The
+/// position keeps one leg at the least; its count is one less, all else as it was.
 pub fn option_drop(p: &OptionBilateral, k: usize, note: &crate::committee::DayNote) -> Result<OptionBilateral> {
     let n = p.legs.len();
     if k < 1 || k > n || n < 2 || p.x.count % MARK != n as i64 {
@@ -518,6 +520,9 @@ pub fn option_drop(p: &OptionBilateral, k: usize, note: &crate::committee::DayNo
     let l = &p.legs[k - 1];
     if !l.is_option() || (note.committee, note.market, note.day) != (l.committee, l.market, l.day) {
         return no("the leg is not an option of the day note's committee, market and day");
+    }
+    if l.line != crate::options::ENTERED {
+        return no("the option was not entered again at or after its day by a statement: settle it first (a withdrawal of no amount at its day note's price, decision 216)");
     }
     if l.entry != note.price {
         return no(format!("the option entered again at {} sompi, not at its day note's price {}: settle it first (a withdrawal of no amount at the day note's price)", l.entry, note.price));
