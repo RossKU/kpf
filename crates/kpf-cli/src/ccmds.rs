@@ -223,7 +223,8 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
     p.charge.judge.p.check().map_err(|x| format!("the judge block fails the judge's bounds ({x}): no stake could judge this committee's charges"))?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     // The first epoch starts at the present, rounded down to a whole epoch: epochs are fixed by arithmetic.
-    let from = if a.has("from") { int(a, "from")? } else { (now(a, &mut node)? as i64 / p.epoch) * p.epoch };
+    let present = if !a.has("from") || a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
+    let from = if a.has("from") { int(a, "from")? } else { (present.unwrap_or(0) / p.epoch) * p.epoch };
     let (b, _) = create_committee(p, from, &fu, &fk, rate(a)?).map_err(e)?;
     let index = b.created.first().map(|c| c.0 as u32).ok_or("no committee output")?;
     let gen = Genesis { auth: b.tx.inputs[0].previous_outpoint, index, value: b.tx.outputs[index as usize].value, p, from };
@@ -232,8 +233,27 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
     println!("committee id   {}", to_hex(&gen.id().as_bytes()));
     println!("written     {} (the genesis facts: give this file to `market create` and to anyone who must check the committee)", out.display());
     println!("{}", committee_words(&p));
-    println!("first epoch from DAA {from}; nobody can sign a price until members hold {} KAS and someone runs `committee roll`", fmt_kas(p.min_total as i128));
+    println!("first epoch from DAA {from}; {}", first_roll_said(from, p.epoch, p.min_total, present, true));
     finish(a, "committee create: a new, empty committee", &b, &keys, net, &mut node)
+}
+
+/// Decision 263 of docs/DESIGN-STAKE-CAP.md (live run 60, finding 9): when a committee whose epoch began at `from`
+/// (`--from`, or its last roll's) can be rolled, in words: a roll takes the epoch to a later one (`roll_steps`, and the
+/// script's roll by m of 1 or more), so the first epoch table is had once the epoch that holds `from` has ended, from
+/// DAA `from + epoch`, and members hold `min_total`. At `present` (where known) a committee whose first roll waits is
+/// told, `creating` it, how to have it at once: `--from` an epoch earlier (no script changed).
+pub(crate) fn first_roll_said(from: i64, epoch: i64, min_total: i64, present: Option<i64>, creating: bool) -> String {
+    let at = from + epoch;
+    let when = match present {
+        Some(t) if t >= at => "possible now".to_string(),
+        Some(t) => format!("possible from DAA {at}, in {} DAA ({})", at - t, secs(at - t)),
+        None => format!("possible from DAA {at}"),
+    };
+    let hint = match present {
+        Some(t) if t < at && creating => format!(". For a first roll as soon as members join, `--from {}` (an epoch earlier: its first roll takes the epoch to {}, the present one's start; no script changed, decision 263 of docs/DESIGN-STAKE-CAP.md)", from - epoch, from),
+        _ => String::new(),
+    };
+    format!("the first roll, and with it the first epoch table, is {when} (a roll takes the epoch to a later one), once members hold {} KAS and someone runs `committee roll`: nobody can sign a price before it{hint}", fmt_kas(min_total as i128))
 }
 
 /// `committee check`: the wallet's check of a committee file (and, with `--committee-utxo`, of the committee's live object).
@@ -273,11 +293,18 @@ fn show_committee(r: &OLive<Committee>, t: Option<i64>) {
             println!("  member {i:>2}  empty  {bid}");
         }
     }
+    // (Decision 263 of docs/DESIGN-STAKE-CAP.md, live run 60, finding 9: a committee never rolled has no epoch table
+    // until the epoch that holds its `from` ends; said, with the DAA of its first roll.)
+    if r.s.last == [0; 32] {
+        println!("never rolled: {}", first_roll_said(r.s.from, r.s.p.epoch, r.s.p.min_total, t, false));
+    }
     if let Some(t) = t {
         match r.s.roll_steps(t) {
             Some(m) => println!("the epoch has ended: `committee roll` moves it by {m} to DAA {} (no epoch table covers the present until then)", r.s.from + m * r.s.p.epoch),
-            None => println!("the epoch ends in {} DAA ({})", r.s.from + r.s.p.epoch - t, secs(r.s.from + r.s.p.epoch - t)),
+            None => println!("the epoch ends in {} DAA ({}): the next roll is possible from DAA {}", r.s.from + r.s.p.epoch - t, secs(r.s.from + r.s.p.epoch - t), r.s.from + r.s.p.epoch),
         }
+    } else {
+        println!("a roll is possible from DAA {} (the end of the epoch that began at {})", r.s.from + r.s.p.epoch, r.s.from);
     }
 }
 

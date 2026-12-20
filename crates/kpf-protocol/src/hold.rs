@@ -310,9 +310,40 @@ pub fn void_shown_of(obj: &crate::bilateral::BilateralObj, rec: &Struck) -> Opti
         },
         _ => return None,
     };
-    let k = x.legs.iter().position(|l| l.market == rec.market && l.committee == rec.committee)?;
-    let (prev, leg) = (x.chain_before(k), x.leg_bytes_at(k));
-    opens(said, k + 1, &prev, &leg).then(|| (shown, said.clone(), k + 1, prev, leg))
+    let legs = x.legs.iter().enumerate().map(|(k, l)| (l.market, l.committee, x.chain_before(k), x.leg_bytes_at(k))).collect();
+    shown_at(shown, said, legs, rec)
+}
+
+/// The first leg of `legs` (each its market, committee, the chain before it and its bytes, in the trace's order) of the
+/// record's committee and market, where row i (from 1) of `said` opens to it: what a void shows.
+fn shown_at(shown: Vec<u8>, said: &[u8], legs: Vec<([u8; 32], [u8; 32], [u8; 32], Vec<u8>)>, rec: &Struck) -> Option<(Vec<u8>, Vec<u8>, usize, [u8; 32], Vec<u8>)> {
+    let k = legs.iter().position(|(m, c, _, _)| *m == rec.market && *c == rec.committee)?;
+    let (_, _, prev, leg) = &legs[k];
+    opens(said, k + 1, prev, leg).then(|| (shown, said.to_vec(), k + 1, *prev, leg.clone()))
+}
+
+/// `void_shown_of` of a frozen option statement (decision 265 of docs/DESIGN-STAKE-CAP.md): the option position as the
+/// statement binds it (216 bytes, or 282 on the 249 form), its words, and its first leg of the record's committee and
+/// market (an option leg of 138 bytes, whose day stands for the time at or after it, or a futures leg).
+pub fn void_shown_option(obj: &crate::option_stmt::OptionObj, rec: &Struck) -> Option<(Vec<u8>, Vec<u8>, usize, [u8; 32], Vec<u8>)> {
+    use crate::option_stmt::OptionObj;
+    let OptionObj::Frozen { of, .. } = obj else { return None };
+    let OptionObj::Statement { on, said, .. } = of.as_ref() else { return None };
+    let legs = on.legs.iter().enumerate().map(|(k, l)| (l.market, l.committee, on.chain_before(k), l.bytes())).collect();
+    shown_at(on.shown(), said, legs, rec)
+}
+
+/// `void_shown_of` of a frozen token statement (decision 265): the token position as the statement binds it (216 bytes,
+/// or 282 on the 249 form), its words, and its first leg of the record's committee and market: a futures leg, or the
+/// token leg (144 bytes), the last row, the chain of the others before it.
+pub fn void_shown_token(obj: &crate::token::TokenObj, rec: &Struck) -> Option<(Vec<u8>, Vec<u8>, usize, [u8; 32], Vec<u8>)> {
+    use crate::token::TokenObj;
+    let TokenObj::Frozen { of, .. } = obj else { return None };
+    let TokenObj::Statement { on, said, .. } = of.as_ref() else { return None };
+    let x = &on.x;
+    let mut legs: Vec<([u8; 32], [u8; 32], [u8; 32], Vec<u8>)> = x.legs.iter().enumerate().map(|(k, l)| (l.market, l.committee, x.chain_before(k), x.leg_bytes_at(k))).collect();
+    legs.push((on.tl.market, on.tl.committee, x.legs_root(), on.tl.bytes()));
+    shown_at(on.shown(), said, legs, rec)
 }
 
 /// A record written by a test where a slash would write it: an output under the committee's id (the engine reads its

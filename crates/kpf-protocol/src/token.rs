@@ -1555,6 +1555,9 @@ pub enum TokenObj {
     Pointed { on: TokenPosition, q: crate::thin::Pointed, said: Vec<u8>, u: i64 },
     Vault(VaultLive),
     Note(VaultNoteLive),
+    /// An end that stands again, frozen by `KpfStmtHold` (docs/DESIGN-STAKE-CAP.md 5.2; decision 265): the token statement
+    /// object it holds, the key F goes back to at a void, and F.
+    Frozen { of: Box<TokenObj>, back: [u8; 32], f: i64 },
 }
 
 /// A token position's bytes in a file: its 90 bytes of terms, the count of its other legs (its high bit set on the 249
@@ -1588,6 +1591,7 @@ impl TokenObj {
             TokenObj::Pointed { q, .. } => q.hash(),
             TokenObj::Vault(v) => v.hash(),
             TokenObj::Note(n) => n.hash(),
+            TokenObj::Frozen { .. } => self.frozen().map(|f| f.hash()).unwrap_or([0; 32]),
         }
     }
 
@@ -1598,6 +1602,23 @@ impl TokenObj {
             TokenObj::Pointed { .. } => "disputed token statement",
             TokenObj::Vault(_) => "vault",
             TokenObj::Note(_) => "vault note",
+            TokenObj::Frozen { .. } => "frozen token statement",
+        }
+    }
+
+    /// The statement a statement object holds.
+    pub fn stated(&self) -> Option<&Statement> {
+        match self {
+            TokenObj::Statement { st, .. } => Some(st),
+            _ => None,
+        }
+    }
+
+    /// A frozen statement's hold (`hold::Frozen`), of the statement its object holds.
+    pub fn frozen(&self) -> Option<crate::hold::Frozen> {
+        match self {
+            TokenObj::Frozen { of, back, f } => of.stated().map(|st| crate::hold::Frozen { st: *st, back: *back, f: *f }),
+            _ => None,
         }
     }
 
@@ -1611,6 +1632,7 @@ impl TokenObj {
             TokenObj::Pointed { on, q, said, u } => [vec![3], token_position_bytes(on), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), sm8(*u).to_vec(), said.clone()].concat(),
             TokenObj::Vault(v) => [vec![4], v.rid.to_vec(), v.token.id.to_vec(), v.token.tpl.to_vec(), sm8(v.token.pre).to_vec(), sm8(v.token.suf).to_vec(), v.token.ext.to_vec(), sm8(v.amount).to_vec()].concat(),
             TokenObj::Note(n) => [vec![5], n.leg.bytes(), n.to.to_vec(), sm8(n.u).to_vec(), n.owner.to_vec()].concat(),
+            TokenObj::Frozen { of, back, f } => [vec![crate::hold::HOLD_TAG as u8], back.to_vec(), sm8(*f).to_vec(), of.encode()].concat(),
         }
     }
 
@@ -1648,6 +1670,15 @@ impl TokenObj {
                 })
             }
             4 if rest.len() == 32 * 3 + 8 + 8 + 32 + 8 => Ok(TokenObj::Vault(VaultLive { rid: h32(&rest[..32]), token: TokenOf { id: h32(&rest[32..64]), tpl: h32(&rest[64..96]), pre: int8(&rest[96..104]), suf: int8(&rest[104..112]), ext: h32(&rest[112..144]) }, amount: int8(&rest[144..152]) })),
+            // (Kind 41, the hold's tag: a frozen end, the key F goes back to and F before the statement object.)
+            k if *k == crate::hold::HOLD_TAG as u8 => {
+                let b = rest.get(..40).ok_or_else(|| bad("a frozen statement's key and F"))?;
+                let of = TokenObj::decode(&rest[40..])?;
+                if of.stated().is_none_or(|st| !st.stands_again()) {
+                    return Err(bad("a frozen statement holds a statement that stands again"));
+                }
+                Ok(TokenObj::Frozen { of: Box::new(of), back: h32(&b[..32]), f: int8(&b[32..40]) })
+            }
             5 if rest.len() == TOKEN_LEG_LEN + 32 + 8 + 32 => {
                 let leg = TokenLeg::read(&rest[..TOKEN_LEG_LEN]).ok_or_else(|| bad("the token leg"))?;
                 let at = TOKEN_LEG_LEN;

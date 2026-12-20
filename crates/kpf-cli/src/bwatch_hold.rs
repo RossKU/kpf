@@ -20,6 +20,10 @@
 //!   holds its time; job thaw: a frozen statement thawed `W_MAX` after its freeze (its landing read at the node where
 //!   its file says none: decision 236).
 //!
+//! The jobs freeze, void and thaw take an option's statements and a token's too (decision 265 of
+//! docs/DESIGN-STAKE-CAP.md), each by its own loop (`bwatch_option.rs`, `bwatch_token.rs`) through `freeze_one` and
+//! `held_voids_and_thaws`.
+//!
 //! A send of the committee family the node refuses as spending what a send of the loop's own spends, waiting a minute
 //! or more, goes as that one's replacement (decision 238, `sent_c`). The sends of one round that spend one committee or
 //! one record go each on the output the one before wrote, waiting at the node; an object a waiting transaction spends is
@@ -71,13 +75,15 @@ pub(super) fn lie_seen(w: &Watch, legs: &[kpf_protocol::cross::XLeg], now: i64) 
     lies(w, now).into_iter().find(|l| legs.iter().any(|g| g.committee == l.committee && g.market == l.market)).map(|l| format!("a lie of the committee {} on the market {} was seen at DAA {} (a statement that stood again on it, beyond the feed): the loop states no priced statement there until DAA {} or a charge of it is decided (decision 208 of docs/DESIGN-STAKE-CAP.md)", &to_hex(&l.committee)[..16], &to_hex(&l.market)[..16], l.t0, l.until))
 }
 
-fn mark_lie(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, g_bps: i64, now: i64, why: &str) {
-    let p = lie_path(w, &leg.committee, &leg.market, t0);
+/// A lie seen of the committee `committee` on the market `market` at `t0` marked (a file of the folder), of a leg of any
+/// family (decision 265: an option's or a token's leg too).
+pub(super) fn mark_lie_at(w: &Watch, committee: &[u8; 32], market: &[u8; 32], t0: i64, g_bps: i64, now: i64, why: &str) {
+    let p = lie_path(w, committee, market, t0);
     if p.exists() {
         return;
     }
-    let _ = write_json(&p, &json!({ "kind": "lie seen", "committee": to_hex(&leg.committee), "market": to_hex(&leg.market), "t0": t0, "gBps": g_bps, "until": now + LIE_DAA, "why": why }));
-    println!("LIE SEEN: the committee {} on the market {} at DAA {t0}: {why}; the loop states no priced statement there for a day or until a charge of it is decided", &to_hex(&leg.committee)[..16], &to_hex(&leg.market)[..16]);
+    let _ = write_json(&p, &json!({ "kind": "lie seen", "committee": to_hex(committee), "market": to_hex(market), "t0": t0, "gBps": g_bps, "until": now + LIE_DAA, "why": why }));
+    println!("LIE SEEN: the committee {} on the market {} at DAA {t0}: {why}; the loop states no priced statement there for a day or until a charge of it is decided", &to_hex(committee)[..16], &to_hex(market)[..16]);
 }
 
 /// A lie decided (a charge of it settled): its mark ends.
@@ -187,37 +193,17 @@ fn freezes(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now:
         if w.me.contains(&st.stater_key) || loop_key(w, &st.stater_key) || !(w.me.contains(&x.a_key) || w.me.contains(&x.b_key)) {
             continue;
         }
-        let Some(landed) = en.l.f.daa else { continue };
-        let from = st.applies_from(landed as i64);
-        if now >= from {
-            alarms.push(format!("a statement that stands again on your position ({}) is judged WRONG ({why}) and may be applied from DAA {from}: too late to freeze it before its stater may apply it", en.path));
-            continue;
-        }
-        for leg in x.legs.iter() {
-            mark_lie(w, leg, st.t0, x.t.g_bps, now, &why);
-        }
-        // (Decision 253: a freeze of the loop's, or another's, waiting at the node holds it: left to it, said.)
-        if let Some(who) = waits_on(w, node, &en.l.f) {
-            println!("freeze: {} is spent by {who} waiting at the node (a freeze): looked at again once it lands or leaves", en.path);
-            continue;
-        }
-        let lib = en.l.lib;
-        let r = (|| -> R<()> {
-            let s = script(w, &lib, "KpfStmtHold", node).map_err(|x| format!("{x} (a library of 90 names or fewer holds no hold: decision 225)"))?;
-            let coin = coin_for(w, pool, st.bond + 2 * kpf_protocol::thin::ORACLE_FEE)?;
-            let (b, made) = crate::hold_cmds::freeze_built(&en.l, &s, w.funder, st.bond, landed, payer(w, &coin))?;
-            println!("freeze: {} stood again WRONG ({why}): frozen with F {} KAS back to the funder before its stater may apply it (DAA {from}); a record of an emptied member voids it, else it thaws in thirty days", en.path, fmt_kas(st.bond as i128));
-            send(w, node, "statement freeze", b, Some(Bound::Before(from)), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")]).map(|_| ())
-        })();
-        if let Err(x) = r {
-            alarms.push(format!("the freeze of {} was not sent: {x}; its stater may apply it from DAA {from}", en.path));
-            unfinished.push(format!("the freeze of {}", en.path));
-        }
+        let legs: Vec<([u8; 32], [u8; 32])> = x.legs.iter().map(|l| (l.committee, l.market)).collect();
+        let freeze = |node: &mut N, s: &LibScript, landed: u64, coin: &KeyUtxo| -> R<()> {
+            let (b, made) = crate::hold_cmds::freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
+            send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")]).map(|_| ())
+        };
+        freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, &st, &why, &legs, x.t.g_bps, now, alarms, unfinished, &freeze);
     }
 }
 
 /// The folder's records that stand: at the node, each still unspent (a void writes it again), else every one.
-fn records(w: &Watch, node: &mut N) -> Vec<(String, OLive<kpf_protocol::hold::Struck>)> {
+pub(super) fn records(w: &Watch, node: &mut N) -> Vec<(String, OLive<kpf_protocol::hold::Struck>)> {
     let mut v = crate::hold_cmds::records_in(&w.dir);
     if let Some(dir) = w.a.get("sync-dir") {
         v.extend(crate::hold_cmds::records_in(Path::new(dir)));
@@ -236,37 +222,83 @@ fn records(w: &Watch, node: &mut N) -> Vec<(String, OLive<kpf_protocol::hold::St
         .collect()
 }
 
+/// What a void of a frozen statement shows beside a record (`hold_cmds::Shown`).
+pub(super) type Shown = crate::hold_cmds::Shown;
+
+/// A frozen statement the jobs void and thaw take, of any family (decision 265 of docs/DESIGN-STAKE-CAP.md: the futures'
+/// of either live form, an option's, a token's): its file's path and facts, its library, its hold, the record of the
+/// round's that voids it with what the void shows, and the sends of its void and its thaw, each built on the copy and
+/// the coin given and sent by its family's loop.
+pub(super) struct Held<'a> {
+    pub(super) path: &'a str,
+    pub(super) f: &'a crate::files::ObjFile,
+    pub(super) lib: [u8; 32],
+    pub(super) fr: kpf_protocol::hold::Frozen,
+    #[allow(clippy::type_complexity)]
+    pub(super) record: Box<dyn Fn(&[(String, OLive<kpf_protocol::hold::Struck>)]) -> Option<(String, OLive<kpf_protocol::hold::Struck>, Shown)> + 'a>,
+    #[allow(clippy::type_complexity)]
+    pub(super) void: Box<dyn Fn(&mut N, &LibScript, &OLive<kpf_protocol::hold::Struck>, &Shown, u64, &KeyUtxo) -> R<OSigned> + 'a>,
+    #[allow(clippy::type_complexity)]
+    pub(super) thaw: Box<dyn Fn(&mut N, &LibScript, u64, &KeyUtxo) -> R<()> + 'a>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
-    let frozen: Vec<&Entry> = all.iter().filter(|en| matches!(en.l.obj, BilateralObj::Frozen { .. })).collect();
-    if frozen.is_empty() {
+    let held: Vec<Held> = all
+        .iter()
+        .filter(|en| matches!(en.l.obj, BilateralObj::Frozen { .. }))
+        .filter_map(|en| {
+            Some(Held {
+                path: &en.path,
+                f: &en.l.f,
+                lib: en.l.lib,
+                fr: en.l.obj.frozen()?,
+                record: Box::new(move |recs| crate::hold_cmds::record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
+                void: Box::new(move |node, s, rec, shown, landed, coin| {
+                    let (b, made) = crate::hold_cmds::void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;
+                    send(w, node, "statement void-struck", b, None, &en.l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")])
+                }),
+                thaw: Box::new(move |node, s, landed, coin| {
+                    let (b, made) = crate::hold_cmds::thaw_built(&en.l, s, landed, payer(w, coin))?;
+                    send(w, node, "statement thaw", b, None, &en.l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")]).map(|_| ())
+                }),
+            })
+        })
+        .collect();
+    held_voids_and_thaws(w, node, pool, held, now, alarms, unfinished, retry);
+}
+
+/// The jobs void and thaw of the frozen statements `held`, of any family (decision 265): each voided beside a record of
+/// the folder (or of `--sync-dir`) that voids it, else thawed `W_MAX` after its freeze landed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn held_voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, held: Vec<Held>, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    if held.is_empty() || !(w.jobs.contains(&"void") || w.jobs.contains(&"thaw")) {
         return;
     }
     let mut recs = records(w, node);
-    for en in frozen {
-        let Some(fr) = en.l.obj.frozen() else { continue };
+    for h in held {
+        let fr = h.fr;
         // (Decision 236 of docs/DESIGN-STAKE-CAP.md, live run 56: the loop's own freeze is written at its send, of no
         // landing; it was passed over without a word every round. Its landing is read at the node and written.)
-        let Some(landed) = en.l.f.daa.or_else(|| landed_at_node(w, node, &en.path)) else {
-            println!("the frozen statement {} says no landing and the node does not list it (its freeze waits to land, or it was spent): neither voided nor thawed this round", en.path);
+        let Some(landed) = h.f.daa.or_else(|| landed_at_node(w, node, h.path)) else {
+            println!("the frozen statement {} says no landing and the node does not list it (its freeze waits to land, or it was spent): neither voided nor thawed this round", h.path);
             continue;
         };
-        let lib = en.l.lib;
+        let lib = h.lib;
         if w.jobs.contains(&"void") {
-            if let Some((rp, rec, shown)) = crate::hold_cmds::record_for(&en.l.obj, &recs).map(|(p, r, s)| (p.to_string(), r.clone(), s)) {
+            if let Some((rp, rec, shown)) = (h.record)(&recs) {
                 // (Decision 253, live runs 57 and 58, finding 4: the loop's own void waiting at the node, built again
                 // each round it waited, alarmed "no copy of the script KpfStmtHold ... is at the node". It is left to
                 // land, said in a plain line.)
-                if let Some(who) = waits_on(w, node, &en.l.f) {
-                    println!("void: {} is spent by {who} waiting at the node (a void, or a thaw): looked at again once it lands or leaves", en.path);
+                if let Some(who) = waits_on(w, node, h.f) {
+                    println!("void: {} is spent by {who} waiting at the node (a void, or a thaw): looked at again once it lands or leaves", h.path);
                     continue;
                 }
                 let r = (|| -> R<OSigned> {
                     let s = script(w, &lib, "KpfStmtHold", node)?;
                     let coin = coin_of(w, pool)?;
-                    let (b, made) = crate::hold_cmds::void_built(&en.l, &s, &rec, &shown, landed, payer(w, &coin))?;
-                    println!("void: {} beside the record {rp} (the market {}, DAA {} to {}): the position back, the stater's bond to the stater, the kept bond to the side the statement was against, F back", en.path, &to_hex(&rec.s.market)[..16], rec.s.first, rec.s.end);
-                    send(w, node, "statement void-struck", b, None, &lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")])
+                    println!("void: {} beside the record {rp} (the market {}, DAA {} to {}): the position back, the stater's bond to the stater, the kept bond to the side the statement was against, F back", h.path, &to_hex(&rec.s.market)[..16], rec.s.first, rec.s.end);
+                    (h.void)(node, &s, &rec, &shown, landed, &coin)
                 })();
                 match r {
                     // (Decision 253, live run 57, finding 4: the round's second void beside the same record spent the
@@ -281,8 +313,8 @@ fn voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
                         }
                     }
                     Err(x) => {
-                        alarms.push(format!("the void of {} beside the record {rp} was not sent: {x}", en.path));
-                        unfinished.push(format!("the void of {}", en.path));
+                        alarms.push(format!("the void of {} beside the record {rp} was not sent: {x}", h.path));
+                        unfinished.push(format!("the void of {}", h.path));
                     }
                 }
                 continue;
@@ -294,28 +326,59 @@ fn voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
                 retry.push(from as u64);
                 continue;
             }
-            if let Some(who) = waits_on(w, node, &en.l.f) {
-                println!("thaw: {} is spent by {who} waiting at the node (a thaw, or a void): looked at again once it lands or leaves", en.path);
+            if let Some(who) = waits_on(w, node, h.f) {
+                println!("thaw: {} is spent by {who} waiting at the node (a thaw, or a void): looked at again once it lands or leaves", h.path);
                 continue;
             }
             let r = (|| -> R<()> {
                 let s = script(w, &lib, "KpfStmtHold", node)?;
                 let coin = coin_of(w, pool)?;
-                let (b, made) = crate::hold_cmds::thaw_built(&en.l, &s, landed, payer(w, &coin))?;
-                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again as it stood, F {} KAS to its stater", en.path, fmt_kas(fr.f as i128));
-                send(w, node, "statement thaw", b, None, &lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")]).map(|_| ())
+                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again as it stood, F {} KAS to its stater", h.path, fmt_kas(fr.f as i128));
+                (h.thaw)(node, &s, landed, &coin)
             })();
             if let Err(x) = r {
-                alarms.push(format!("the thaw of {} was not sent: {x}", en.path));
-                unfinished.push(format!("the thaw of {}", en.path));
+                alarms.push(format!("the thaw of {} was not sent: {x}", h.path));
+                unfinished.push(format!("the thaw of {}", h.path));
             }
         }
     }
 }
 
+/// A statement that stands again on a position of the loop's keys, the other side's, judged WRONG (`why`) by its family's
+/// judging at the feed alone (decision 254), of any family (decision 265): frozen before its stater may apply it, F of
+/// its bond back to the funder, its legs' committees and markets (`legs`) marked "lie seen" with the tolerance `g_bps`;
+/// `freeze` builds and sends it on the copy and the coin given. Too late is said.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path: &str, f: &crate::files::ObjFile, lib: [u8; 32], st: &Statement, why: &str, legs: &[([u8; 32], [u8; 32])], g_bps: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, freeze: &dyn Fn(&mut N, &LibScript, u64, &KeyUtxo) -> R<()>) {
+    let Some(landed) = f.daa else { return };
+    let from = st.applies_from(landed as i64);
+    if now >= from {
+        alarms.push(format!("a statement that stands again on your position ({path}) is judged WRONG ({why}) and may be applied from DAA {from}: too late to freeze it before its stater may apply it"));
+        return;
+    }
+    for (committee, market) in legs {
+        mark_lie_at(w, committee, market, st.t0, g_bps, now, why);
+    }
+    // (Decision 253: a freeze of the loop's, or another's, waiting at the node holds it: left to it, said.)
+    if let Some(who) = waits_on(w, node, f) {
+        println!("freeze: {path} is spent by {who} waiting at the node (a freeze): looked at again once it lands or leaves");
+        return;
+    }
+    let r = (|| -> R<()> {
+        let s = script(w, &lib, "KpfStmtHold", node).map_err(|x| format!("{x} (a library of 90 names or fewer holds no hold: decision 225)"))?;
+        let coin = coin_for(w, pool, st.bond + 2 * kpf_protocol::thin::ORACLE_FEE)?;
+        println!("freeze: {path} stood again WRONG ({why}): frozen with F {} KAS back to the funder before its stater may apply it (DAA {from}); a record of an emptied member voids it, else it thaws in thirty days", fmt_kas(st.bond as i128));
+        freeze(node, &s, landed, &coin)
+    })();
+    if let Err(x) = r {
+        alarms.push(format!("the freeze of {path} was not sent: {x}; its stater may apply it from DAA {from}"));
+        unfinished.push(format!("the freeze of {path}"));
+    }
+}
+
 /// The landing of the object of the file `path` as the node lists it, written into the file; `None` where there is no
 /// node or it does not list the object.
-fn landed_at_node(w: &Watch, node: &mut N, path: &str) -> Option<u64> {
+pub(super) fn landed_at_node(w: &Watch, node: &mut N, path: &str) -> Option<u64> {
     let n = node.as_mut()?;
     let mut f = crate::files::ObjFile::load(path).ok()?;
     if !crate::cmds::at_node(n, &mut f, w.net).ok()? {

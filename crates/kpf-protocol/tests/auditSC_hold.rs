@@ -334,6 +334,36 @@ fn freeze_void_thaw() {
     w.ok("frozen again after the thaw", &b);
 }
 
+/// Decision 265 of docs/DESIGN-STAKE-CAP.md: an option statement that stands again, frozen as an object of its own
+/// family (`OptionObj::Frozen`, kind 41): read back from its bytes, its hash the hold's; what its void shows read from it
+/// (`hold::void_shown_option`) is what the script takes beside the record of the option leg's committee and market, and
+/// nothing beside one of another market.
+#[test]
+fn decision_265_an_option_statement_frozen_as_its_object() {
+    use kpf_protocol::option_stmt::OptionObj;
+    let w = world();
+    let s = stood(&w);
+    let st = s.again.s;
+    let script = w.script("KpfStmtHold");
+    let f = w.coin(T0 as u64 + 40);
+    let (b, fr) = hold::freeze_tx(&w.lib, &s.again, &script, xk(&w.c), st.bond, w.payer(&f)).expect("the freeze");
+    let sg = w.ok("the freeze", &b);
+    let frozen: OLive<Frozen> = nth(&sg, 0, fr, T0 as u64 + 60);
+    let obj = OptionObj::Frozen { of: Box::new(OptionObj::Statement { on: s.on.clone(), st, said: s.said.clone() }), back: xk(&w.c), f: st.bond };
+    assert_eq!(OptionObj::decode(&obj.encode()).expect("read back"), obj);
+    assert_eq!(obj.hash(), fr.hash(), "its state the hold's");
+    assert_eq!(sg.tx.outputs[0].script_public_key, thb::hash_spk(&w.lib, &obj.hash()));
+    let market = w.market.id();
+    let good = OLive { s: Struck { committee: CID, market, first: T0 - 100, end: T0 + 100 }, value: hold::RECORD_VALUE as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: T0 as u64 + 30_000 };
+    let shown = hold::void_shown_option(&obj, &good.s).expect("what the void shows");
+    assert_eq!((shown.0.clone(), shown.2, shown.3, shown.4.clone()), (s.on.shown(), 1, [0u8; 32], s.on.legs[0].bytes()));
+    assert!(hold::void_shown_option(&obj, &Struck { market: [0xc1; 32], ..good.s }).is_none(), "nothing of another market");
+    let v = VoidShown { shown: &shown.0, said: &shown.1, i: shown.2, prev: shown.3, leg: &shown.4 };
+    let f = w.coin(T0 as u64 + 400_000);
+    let b = hold::void_tx(&w.lib, &frozen, &script, &good, &v, w.payer(&f)).expect("the void");
+    w.ok("the void of the option's frozen object", &b);
+}
+
 /// A record's own entries: `read` writes it again at its own index; `copy` writes it twice, alone of the id.
 #[test]
 fn the_record_is_read_and_copied() {

@@ -108,7 +108,8 @@ The book
   statement freeze --statement FILE [--back KEY|HEX|ADDR] [--f KAS]   anyone holds a statement that stands again
                    (answered right, or a late dispute of it dismissed) until the committee's judge can speak, with F
                    (its bond by default, at least that) back to --back (the funder) at a void: no apply until a record
-                   of an emptied member voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2)
+                   of an emptied member voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2); a statement on a
+                   position of futures, of an option or of a token, either live form (decision 265)
   statement void-struck --statement FILE --record FILE   anyone voids a frozen statement beside a record of an emptied
                    member of a leg's committee and market whose window holds its time (`charge settle` writes it): the
                    position back, the stater's bond to the stater, the bond the answer kept to the side the statement

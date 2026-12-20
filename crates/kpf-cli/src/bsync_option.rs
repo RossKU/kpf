@@ -205,10 +205,7 @@ pub(super) fn legs_due(f: &Folder, now: i64) -> Vec<Leg> {
     objs.extend(load(&f.dir.join("spent"), &f.lib, &rid, f.net).into_iter().map(|(_, l)| l.obj));
     let mut want: Vec<Leg> = vec![];
     for o in &objs {
-        let on = match o {
-            OptionObj::Position(p) => p,
-            OptionObj::Statement { on, .. } | OptionObj::Pointed { on, .. } => on,
-        };
+        let on = o.position();
         for l in on.legs.iter().filter(|l| l.is_option() && l.day <= now && now - l.day <= kpf_protocol::options::DAY_TABLE_LIFE) {
             if !want.iter().any(|x| (x.committee, x.market, x.day) == (l.committee, l.market, l.day)) {
                 want.push(*l);

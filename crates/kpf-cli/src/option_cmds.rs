@@ -1205,6 +1205,12 @@ fn show_cmd(a: &Args) -> R<()> {
             println!("{}: kind {} at DAA {}, its bond {} KAS, stated by {}", l.obj.kind(), st.kind, st.t0, fmt_kas(st.bond as i128), p2pk_address(&st.stater_key, net));
             on.clone()
         }
+        // (Decision 265 of docs/DESIGN-STAKE-CAP.md: a frozen option statement, as `show` says one of the futures.)
+        OptionObj::Frozen { .. } => {
+            let fr = l.obj.frozen().ok_or("a frozen statement of no statement")?;
+            println!("{}: FROZEN, kind {} at DAA {}, its bond {} KAS, stated by {}; F {} KAS, back to {} at a void; {}", l.obj.kind(), fr.st.kind, fr.st.t0, fmt_kas(fr.st.bond as i128), p2pk_address(&fr.st.stater_key, net), fmt_kas(fr.f as i128), p2pk_address(&fr.back, net), l.f.daa.map(|d| format!("it thaws from DAA {}", fr.thaws_from(d as i64))).unwrap_or_else(|| "its freeze's landing not known".into()));
+            l.obj.position().clone()
+        }
     };
     for g in &p.legs {
         if g.is_option() {

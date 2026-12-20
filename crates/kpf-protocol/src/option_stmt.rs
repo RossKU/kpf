@@ -1444,6 +1444,9 @@ pub enum OptionObj {
     Position(OptionBilateral),
     Statement { on: OptionBilateral, st: Statement, said: Vec<u8> },
     Pointed { on: OptionBilateral, q: crate::thin::Pointed, said: Vec<u8> },
+    /// A statement that stands again, frozen by `KpfStmtHold` (docs/DESIGN-STAKE-CAP.md 5.2; decision 265): the option
+    /// statement object it holds, the key F goes back to at a void, and F.
+    Frozen { of: Box<OptionObj>, back: [u8; 32], f: i64 },
 }
 
 /// An option position's bytes in a file: its 90 bytes of terms, its base, the count of its legs, each leg's length and
@@ -1498,6 +1501,7 @@ impl OptionObj {
             OptionObj::Position(p) => p.hash(),
             OptionObj::Statement { st, .. } => st.hash(),
             OptionObj::Pointed { q, .. } => q.hash(),
+            OptionObj::Frozen { .. } => self.frozen().map(|f| f.hash()).unwrap_or([0; 32]),
         }
     }
 
@@ -1506,6 +1510,32 @@ impl OptionObj {
             OptionObj::Position(_) => "option position",
             OptionObj::Statement { .. } => "option statement",
             OptionObj::Pointed { .. } => "disputed option statement",
+            OptionObj::Frozen { .. } => "frozen option statement",
+        }
+    }
+
+    /// The statement a statement object holds.
+    pub fn stated(&self) -> Option<&Statement> {
+        match self {
+            OptionObj::Statement { st, .. } => Some(st),
+            _ => None,
+        }
+    }
+
+    /// A frozen statement's hold (`hold::Frozen`), of the statement its object holds.
+    pub fn frozen(&self) -> Option<crate::hold::Frozen> {
+        match self {
+            OptionObj::Frozen { of, back, f } => of.stated().map(|st| crate::hold::Frozen { st: *st, back: *back, f: *f }),
+            _ => None,
+        }
+    }
+
+    /// The position the object is of: a statement's as it binds it, a frozen one's as its statement binds it.
+    pub fn position(&self) -> &OptionBilateral {
+        match self {
+            OptionObj::Position(p) => p,
+            OptionObj::Statement { on, .. } | OptionObj::Pointed { on, .. } => on,
+            OptionObj::Frozen { of, .. } => of.position(),
         }
     }
 
@@ -1518,12 +1548,24 @@ impl OptionObj {
             OptionObj::Position(p) => [vec![wide(p, 1)], option_position_bytes(p)].concat(),
             OptionObj::Statement { on, st, said } => [vec![wide(on, 2)], option_position_bytes(on), crate::bilateral::stated_bytes(st), said.clone()].concat(),
             OptionObj::Pointed { on, q, said } => [vec![wide(on, 3)], option_position_bytes(on), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
+            OptionObj::Frozen { of, back, f } => [vec![crate::hold::HOLD_TAG as u8], back.to_vec(), sm8(*f).to_vec(), of.encode()].concat(),
         }
     }
 
     pub fn decode(b: &[u8]) -> Result<OptionObj> {
         let bad = |why: &str| Error::Decode(format!("not the state of an option object: {why}"));
         let (kind, rest) = b.split_first().ok_or_else(|| bad("empty"))?;
+        // (Kind 41, the hold's tag: a frozen statement, the key F goes back to and F before the statement object.)
+        if *kind == crate::hold::HOLD_TAG as u8 {
+            if rest.len() < 40 {
+                return Err(bad("a frozen statement's key and F"));
+            }
+            let of = OptionObj::decode(&rest[40..])?;
+            if of.stated().is_none_or(|st| !st.stands_again()) {
+                return Err(bad("a frozen statement holds a statement that stands again"));
+            }
+            return Ok(OptionObj::Frozen { of: Box::new(of), back: rest[..32].try_into().expect("32"), f: crate::state::int8(&rest[32..40]) });
+        }
         if *kind > 13 {
             return Err(bad("unknown kind"));
         }

@@ -37,7 +37,12 @@
 //!    reading of its market, its token counted at its log's reading of that grid time held to the cap, both moved
 //!    against the liquidator (`liquidations`, through `position liquidate`).
 //!
-//! What the loop reads of a token object on the chain is `read_chain`'s, as of any object (`made_of`).
+//! 7. The hold (decision 265 of docs/DESIGN-STAKE-CAP.md, `hold_duties`): with job freeze, the other side's end that
+//!    stands again judged WRONG at the feed alone (the token's log among it), frozen; with jobs void and thaw, a frozen
+//!    one voided beside a record of a leg's committee and market (the token leg's too), or thawed thirty days after.
+//!
+//! What the loop reads of a token object on the chain is `read_chain`'s, as of any object (`made_of`), the hold's
+//! freeze, void and thaw among it.
 
 use kpf_protocol::kob::TokenState;
 use kpf_protocol::token::{TokenObj, TokenPosition};
@@ -103,6 +108,8 @@ fn holdings(w: &Watch) -> Vec<(String, OLive<TokenState>)> {
 pub(super) fn position_of(o: &TokenObj) -> Option<&TokenPosition> {
     match o {
         TokenObj::Position(t) | TokenObj::Statement { on: t, .. } | TokenObj::Pointed { on: t, .. } => Some(t),
+        // (Decision 265 of docs/DESIGN-STAKE-CAP.md: a frozen end is of the position its statement binds.)
+        TokenObj::Frozen { of, .. } => position_of(of),
         _ => None,
     }
 }
@@ -171,6 +178,7 @@ pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
         TokenObj::Position(t) => Some(t.x.dispute_period),
         TokenObj::Statement { st, .. } => Some(st.dispute_period),
         TokenObj::Pointed { q, .. } => Some(q.st.dispute_period),
+        TokenObj::Frozen { .. } => en.l.obj.frozen().map(|f| f.st.dispute_period),
         _ => None,
     }).min()
 }
@@ -192,6 +200,12 @@ pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<Stri
             TokenObj::Pointed { q, .. } => {
                 if let Some(l) = landed {
                     at(l + q.lapse_age());
+                }
+            }
+            // (Decision 265: a frozen end's thaw.)
+            TokenObj::Frozen { .. } => {
+                if let (Some(l), Some(fr)) = (landed, en.l.obj.frozen()) {
+                    at(fr.thaws_from(l));
                 }
             }
             TokenObj::Position(t) => {
@@ -422,6 +436,59 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
 
 fn tlive<T>(en: &TEntry, s: T) -> OLive<T> {
     crate::token_cmds::tlive(&en.l, s)
+}
+
+/// Decision 265 of docs/DESIGN-STAKE-CAP.md (decision 231: "options and tokens are not frozen by the tool yet"; their
+/// scripts are the same, `KpfStmtHold` of the library of 91): the hold's jobs on the folder's token objects, as
+/// `bwatch_hold`'s on the futures, of either form (183 bytes, or 249 with the other side behind its reserve). Job freeze:
+/// an end that stands again on a position of the keys, the other side's, judged WRONG at the feed alone (decision 254: a
+/// futures leg's feed and the token's log), frozen before its stater may apply it, F of its bond back to the funder, its
+/// legs' committees and markets marked "lie seen" (the token's own among them). Jobs void and thaw: a frozen end voided
+/// beside a record of a leg's committee and market whose window holds its time (a futures leg's, or the token leg's, the
+/// last row), else thawed `W_MAX` after its freeze; the token position written again as the end binds it, its token leg
+/// kept, or the end again.
+#[allow(clippy::too_many_arguments)]
+fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    if w.jobs.contains(&"freeze") {
+        for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+            let TokenObj::Statement { on, st, said, .. } = &en.l.obj else { continue };
+            if !st.stands_again() || w.me.contains(&st.stater_key) || super::loop_key(w, &st.stater_key) {
+                continue;
+            }
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Ok(Some((pt, why))) = super::feed_alone(st, || judged(w, on, st, &tk)) else { continue };
+            let why = format!("{why} (point {pt}, of a token position)");
+            let mut legs: Vec<([u8; 32], [u8; 32])> = on.x.legs.iter().map(|l| (l.committee, l.market)).collect();
+            legs.push((on.tl.committee, on.tl.market));
+            let freeze = |node: &mut N, s: &LibScript, landed: u64, coin: &KeyUtxo| -> R<()> {
+                let (b, made) = crate::hold_cmds::token_freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
+                send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtHold")]).map(|_| ())
+            };
+            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, &freeze);
+        }
+    }
+    let held: Vec<super::hold::Held> = all
+        .iter()
+        .filter(|en| matches!(en.l.obj, TokenObj::Frozen { .. }))
+        .filter_map(|en| {
+            Some(super::hold::Held {
+                path: &en.path,
+                f: &en.l.f,
+                lib: en.l.lib,
+                fr: en.l.obj.frozen()?,
+                record: Box::new(move |recs| crate::hold_cmds::token_record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
+                void: Box::new(move |node, s, rec, shown, landed, coin| {
+                    let (b, made) = crate::hold_cmds::token_void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;
+                    send(w, node, "statement void-struck", b, None, &en.l.lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtHold")])
+                }),
+                thaw: Box::new(move |node, s, landed, coin| {
+                    let (b, made) = crate::hold_cmds::token_thaw_built(&en.l, s, landed, payer(w, coin))?;
+                    send(w, node, "statement thaw", b, None, &en.l.lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtHold")]).map(|_| ())
+                }),
+            })
+        })
+        .collect();
+    super::hold::held_voids_and_thaws(w, node, pool, held, now, alarms, unfinished, retry);
 }
 
 /// Duty 1: the dispute of the point `pt` of `st`, then, where it is an end or a row, its answer chained on it.
@@ -737,7 +804,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
         if by.iter().any(|n| n == "KpfStmtDisputePoint") {
             alarms.push(format!("your dispute of point {k} of the token statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
         } else if by.iter().any(|n| n.contains("Answer")) {
-            super::mark_answered(state, super::Answered { again: h.clone(), form: "token".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA });
+            super::mark_answered(state, super::Answered { again: h.clone(), form: "token".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA, alarmed: false, quiet: 0 });
         } else {
             alarms.push(format!("the token statement you disputed (point {k}) stands again in {}: answered right or dismissed; the folder does not say which", en.path));
         }
@@ -745,9 +812,11 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
     let stands: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
         TokenObj::Statement { st, .. } => Some(to_hex(&st.hash())),
+        TokenObj::Frozen { .. } => en.l.obj.frozen().map(|f| to_hex(&f.st.hash())),
         _ => None,
     }).collect();
     super::answered_kept(w, state, "token", now, &stands, alarms);
+    hold_duties(w, node, pool, &all, now, alarms, unfinished, retry);
     let disputing: HashSet<TransactionOutpoint> = state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json).filter_map(|u| u.on.map(|(_, o)| o)).collect();
     // ---- 1: the other side's wrong token statements disputed.
     if watch {
@@ -1133,7 +1202,12 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
     // (`made_beside`), and a reserve shown written again as it was, at the script of an input the transaction spent.)
     let beside: Vec<usize> = made_beside(tx, en).into_iter().map(|(i, _)| i).collect();
     let again = |i: usize| beside.contains(&i) || tx.inputs.iter().any(|x| crate::bwatch::pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
+    // (Decision 265 of docs/DESIGN-STAKE-CAP.md: the hold of an end, as of the futures.)
+    if name == "KpfStmtHold" {
+        cands.extend(hold_candidates(&en.l.obj, args.as_deref()));
+    }
     match &en.l.obj {
+        TokenObj::Frozen { .. } => {}
         TokenObj::Position(t) => match name {
             // (The 249 form's statement: its note's side and ask, and the reserve it showed, whose `held` bounds the ask
             // its bond counts.)
@@ -1242,6 +1316,22 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
         }
     }
     Ok(out)
+}
+
+/// What `KpfStmtHold` may have made of the token object `obj` it spent (its copy's arguments `args`), as
+/// `bwatch::hold_candidates` of the futures (decision 265 of docs/DESIGN-STAKE-CAP.md): of an end that stands again, the
+/// frozen end its freeze writes; of a frozen one, the end its thaw writes and the position its void writes (as the end
+/// binds it, its token leg kept).
+pub(crate) fn hold_candidates(obj: &TokenObj, args: Option<&[Vec<u8>]>) -> Vec<TokenObj> {
+    match obj {
+        TokenObj::Frozen { of, .. } => [Some((**of).clone()), position_of(of).map(|t| TokenObj::Position(t.clone()))].into_iter().flatten().collect(),
+        o if o.stated().is_some_and(|st| st.stands_again()) => {
+            let Some(p) = args.filter(|p| p.len() == 15) else { return vec![] };
+            let (Ok(back), Some(f)) = (<[u8; 32]>::try_from(&p[13][..]), num(&p[14])) else { return vec![] };
+            vec![TokenObj::Frozen { of: Box::new(o.clone()), back, f }]
+        }
+        _ => vec![],
+    }
 }
 
 /// What an apply of a token statement of the 249 form (`en`'s, spent by `KpfStmtApply`) made under the id beside its

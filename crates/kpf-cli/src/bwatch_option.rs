@@ -56,9 +56,14 @@
 //!    keep, a written option's note applied to its reserve and the keys' own writer's order a taker would take ended
 //!    firm; with job days, a writer's order naming a reserve ended firm at its expiry (8, above).
 //!
+//! 12. The hold (decision 265 of docs/DESIGN-STAKE-CAP.md, `hold_duties`): with job freeze, the other side's statement
+//!    that stands again judged WRONG at the feed alone, frozen; with jobs void and thaw, a frozen one voided beside a
+//!    record of a leg's committee and market, or thawed thirty days after its freeze.
+//!
 //! What the loop reads of an option object on the chain is `read_chain`'s, as of any object (`made_of`): a statement,
 //! an addition and a hand-over of a position; a dispute, an apply and a void of a statement; an answer, a lapse and a
-//! dismiss of a disputed one, each rebuilt from what its transaction shows and held to its output's script.
+//! dismiss of a disputed one; a freeze, a void and a thaw of the hold, each rebuilt from what its transaction shows and
+//! held to its output's script.
 
 use kpf_protocol::committee::DayNote;
 use kpf_protocol::cross::XLeg;
@@ -118,10 +123,7 @@ pub(super) fn folder_at(dir: &std::path::Path, net: Network) -> (Vec<OEntry>, Ve
 
 /// The option position an object is of (a statement's: the position as it binds it).
 pub(super) fn position_of(o: &OptionObj) -> &OptionBilateral {
-    match o {
-        OptionObj::Position(p) => p,
-        OptionObj::Statement { on, .. } | OptionObj::Pointed { on, .. } => on,
-    }
+    o.position()
 }
 
 /// Whether an option object is of a position of the watched keys.
@@ -173,6 +175,7 @@ pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
         OptionObj::Position(p) => p.x.dispute_period,
         OptionObj::Statement { st, .. } => st.dispute_period,
         OptionObj::Pointed { q, .. } => q.st.dispute_period,
+        OptionObj::Frozen { .. } => en.l.obj.frozen().map(|f| f.st.dispute_period).unwrap_or(i64::MAX),
     }).min()
 }
 
@@ -228,6 +231,12 @@ pub(super) fn plan(w: &Watch, daa: Option<u64>, at: &mut dyn FnMut(i64), watch: 
             OptionObj::Pointed { q, .. } => {
                 if let Some(l) = landed {
                     at(l + q.lapse_age());
+                }
+            }
+            // (Decision 265 of docs/DESIGN-STAKE-CAP.md: a frozen option statement's thaw.)
+            OptionObj::Frozen { .. } => {
+                if let (Some(l), Some(fr)) = (landed, en.l.obj.frozen()) {
+                    at(fr.thaws_from(l));
                 }
             }
             OptionObj::Position(p) => {
@@ -745,6 +754,14 @@ pub(super) fn bound_spends(w: &Watch, live: Option<&HashMap<TransactionOutpoint,
                 for en in &here {
                     let OptionObj::Statement { on: o2, st, .. } = &en.l.obj else { continue };
                     if en.l.f.covenant_id == s.f.covenant_id && st.hash() == q.st.hash() && o2.hash() == on.hash() {
+                        out.push((en.l.f.op, path.clone()));
+                    }
+                }
+            }
+            // (Decision 265: a frozen statement spent the statement it holds.)
+            OptionObj::Frozen { of, .. } => {
+                for en in &here {
+                    if en.l.f.covenant_id == s.f.covenant_id && matches!(en.l.obj, OptionObj::Statement { .. }) && en.l.obj.hash() == of.hash() {
                         out.push((en.l.f.op, path.clone()));
                     }
                 }
@@ -1298,7 +1315,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
         if by.iter().any(|n| n == "KpfStmtDisputePoint") {
             alarms.push(format!("your dispute of point {k} of the option statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
         } else if by.iter().any(|n| n.contains("Answer")) {
-            super::mark_answered(state, super::Answered { again: h.clone(), form: "option".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA });
+            super::mark_answered(state, super::Answered { again: h.clone(), form: "option".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA, alarmed: false, quiet: 0 });
         } else {
             alarms.push(format!("the option statement you disputed (point {k}) stands again in {}: answered right or dismissed; the folder does not say which", en.path));
         }
@@ -1306,9 +1323,11 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
     let stands: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
         OptionObj::Statement { st, .. } => Some(to_hex(&st.hash())),
+        OptionObj::Frozen { .. } => en.l.obj.frozen().map(|f| to_hex(&f.st.hash())),
         _ => None,
     }).collect();
     super::answered_kept(w, state, "option", now, &stands, alarms);
+    hold_duties(w, node, pool, &all, now, alarms, unfinished, retry);
     let disputing = spending(state);
     // ---- 1: the other side's wrong option statements disputed.
     if watch {
@@ -1536,6 +1555,59 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             unfinished.push(format!("the application of {}", en.path));
         }
     }
+}
+
+// ---------------------------------------------------------------- the hold
+
+/// Decision 265 of docs/DESIGN-STAKE-CAP.md (decision 231: "options and tokens are not frozen by the tool yet"; their
+/// scripts are the same, `KpfStmtHold` of the library of 91): the hold's jobs on the folder's option objects, as
+/// `bwatch_hold`'s on the futures, of either form (183 bytes, or 249 with a side behind its reserve). Job freeze: a
+/// statement that stands again on a position of the keys, the other side's, judged WRONG at the feed alone (decision
+/// 254), frozen before its stater may apply it, F of its bond back to the funder, its legs' committees and markets marked
+/// "lie seen". Jobs void and thaw: a frozen one voided beside a record of the folder (or of `--sync-dir`) of a leg's
+/// committee and market whose window holds its time (an option leg's day at or after it), else thawed `W_MAX` after its
+/// freeze; the option position written again as the statement binds it, or the statement again.
+#[allow(clippy::too_many_arguments)]
+fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[OEntry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
+    if w.jobs.contains(&"freeze") {
+        for en in all.iter().filter(|en| watched(w, &en.l.obj)) {
+            let OptionObj::Statement { on, st, said } = &en.l.obj else { continue };
+            if !st.stands_again() || w.me.contains(&st.stater_key) || super::loop_key(w, &st.stater_key) {
+                continue;
+            }
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Ok(Some((pt, why))) = super::feed_alone(st, || judged(w, on, st, &tk)) else { continue };
+            let why = format!("{why} (point {pt}, of an option position)");
+            let legs: Vec<([u8; 32], [u8; 32])> = on.legs.iter().map(|l| (l.committee, l.market)).collect();
+            let freeze = |node: &mut N, s: &LibScript, landed: u64, coin: &KeyUtxo| -> R<()> {
+                let (b, made) = crate::hold_cmds::option_freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
+                send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtHold")]).map(|_| ())
+            };
+            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, &freeze);
+        }
+    }
+    let held: Vec<super::hold::Held> = all
+        .iter()
+        .filter(|en| matches!(en.l.obj, OptionObj::Frozen { .. }))
+        .filter_map(|en| {
+            Some(super::hold::Held {
+                path: &en.path,
+                f: &en.l.f,
+                lib: en.l.lib,
+                fr: en.l.obj.frozen()?,
+                record: Box::new(move |recs| crate::hold_cmds::option_record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
+                void: Box::new(move |node, s, rec, shown, landed, coin| {
+                    let (b, made) = crate::hold_cmds::option_void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;
+                    send(w, node, "statement void-struck", b, None, &en.l.lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtHold")])
+                }),
+                thaw: Box::new(move |node, s, landed, coin| {
+                    let (b, made) = crate::hold_cmds::option_thaw_built(&en.l, s, landed, payer(w, coin))?;
+                    send(w, node, "statement thaw", b, None, &en.l.lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtHold")]).map(|_| ())
+                }),
+            })
+        })
+        .collect();
+    super::hold::held_voids_and_thaws(w, node, pool, held, now, alarms, unfinished, retry);
 }
 
 // ---------------------------------------------------------------- the liquidation by R (4)
@@ -2654,6 +2726,22 @@ pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
     v
 }
 
+/// What `KpfStmtHold` may have made of the option object `obj` it spent (its copy's arguments `args`), as
+/// `bwatch::hold_candidates` of the futures (decision 265 of docs/DESIGN-STAKE-CAP.md): of a statement that stands again,
+/// the frozen statement its freeze writes; of a frozen one, the statement its thaw writes and the position its void
+/// writes (as the statement binds it).
+pub(crate) fn hold_candidates(obj: &OptionObj, args: Option<&[Vec<u8>]>) -> Vec<OptionObj> {
+    match obj {
+        OptionObj::Frozen { of, .. } => vec![(**of).clone(), OptionObj::Position(of.position().clone())],
+        o if o.stated().is_some_and(|st| st.stands_again()) => {
+            let Some(p) = args.filter(|p| p.len() == 15) else { return vec![] };
+            let (Ok(back), Some(f)) = (<[u8; 32]>::try_from(&p[13][..]), num(&p[14])) else { return vec![] };
+            vec![OptionObj::Frozen { of: Box::new(o.clone()), back, f }]
+        }
+        _ => vec![],
+    }
+}
+
 /// What a transaction that spent the option object `l` may have made under its id (`made_of`), each to be held to an
 /// output's script by whoever takes it (`made_of`, and a bilateral registry's folder: `bsync`), and the script whose copy
 /// named `l`'s input.
@@ -2665,7 +2753,14 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
     let args_of = |want: &str| args.clone().filter(|_| name == want);
     let landed = l.f.daa.unwrap_or(0) as i64;
     let mut cands: Vec<OptionObj> = vec![];
+    // (Decision 265 of docs/DESIGN-STAKE-CAP.md: the hold of an option statement, as `bwatch::hold_candidates` reads one
+    // of the futures: a statement that stands again frozen, F and the key it goes back to read from the freeze's
+    // arguments; a frozen one voided (the position as the statement binds it) or thawed (the statement again).)
+    if name == "KpfStmtHold" {
+        return Ok((name, hold_candidates(&l.obj, args.as_deref())));
+    }
     match &l.obj {
+        OptionObj::Frozen { .. } => {}
         OptionObj::Position(p) => match name {
             // (Its arguments: who, ageb, slotLen, moving, kind, t0, said, outs, stater, base, form, xn and the signature; on
             // the 249 form (`KpfBiStateOptionBehind`, steps O3a and O3b) the writer's reserve's fixed part's hash and its

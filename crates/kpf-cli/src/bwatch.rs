@@ -179,7 +179,15 @@ struct Answered {
     market: Option<String>,
     /// Said until this DAA at the most: a day after the answer was read.
     until: i64,
+    /// Decision 264: whether its alarm was given (once a statement that stands again), and the rounds since it or its
+    /// last plain line.
+    alarmed: bool,
+    quiet: u32,
 }
+
+/// Decision 264 of docs/DESIGN-STAKE-CAP.md (live run 60, finding 10: 96 alarms from three answers to the voids of
+/// their statements): an answer right is alarmed once, then said in a short plain line every this many rounds.
+const ANSWERED_EVERY: u32 = 20;
 
 impl Answered {
     fn of_json(x: &Value) -> Option<Answered> {
@@ -191,11 +199,18 @@ impl Answered {
             t0: x.get("t0")?.as_i64()?,
             market: x.get("market").and_then(Value::as_str).map(String::from),
             until: x.get("until")?.as_i64()?,
+            alarmed: x.get("alarmed").and_then(Value::as_bool).unwrap_or(false),
+            quiet: x.get("quiet").and_then(Value::as_u64).unwrap_or(0) as u32,
         })
     }
 
     fn to_json(&self) -> Value {
-        json!({ "again": self.again, "form": self.form, "position": self.position, "point": self.point, "t0": self.t0, "market": self.market, "until": self.until })
+        json!({ "again": self.again, "form": self.form, "position": self.position, "point": self.point, "t0": self.t0, "market": self.market, "until": self.until, "alarmed": self.alarmed, "quiet": self.quiet })
+    }
+
+    /// Its short plain line, after the alarm (decision 264).
+    fn short(&self) -> String {
+        format!("your dispute of point {} was answered right: the statement {} on the {}position {} stands again (alarmed once; nothing is stopped, decision 246; said every {ANSWERED_EVERY} rounds until it leaves the folder, a verdict of its lie, or DAA {})", self.point, &self.again[..self.again.len().min(16)], if self.form.is_empty() { String::new() } else { format!("{} ", self.form) }, self.position, self.until)
     }
 
     /// The round's alarm of it.
@@ -395,12 +410,23 @@ fn mark_answered(state: &mut State, m: Answered) {
 
 /// Decision 246: the answers right of the form `form` kept while their statement stands in the folder (`stands`: the
 /// hashes of its statements, a frozen one's among them), no charge of their lie was settled in this process and a day
-/// has not passed; each said.
+/// has not passed; each said: alarmed once a statement, then a short plain line every `ANSWERED_EVERY` rounds
+/// (decision 264).
 fn answered_kept(w: &Watch, state: &mut State, form: &str, now: i64, stands: &HashSet<String>, alarms: &mut Vec<String>) {
     let decided = w.rt.decided.borrow();
     state.answered.retain(|m| m.form != form || (now < m.until && stands.contains(&m.again) && !decided.iter().any(|(mk, t)| *t == m.t0 && m.market.as_deref() == Some(to_hex(mk).as_str()))));
-    for m in state.answered.iter().filter(|m| m.form == form) {
-        alarms.push(m.said());
+    for m in state.answered.iter_mut().filter(|m| m.form == form) {
+        if !m.alarmed {
+            alarms.push(m.said());
+            m.alarmed = true;
+            m.quiet = 0;
+            continue;
+        }
+        m.quiet += 1;
+        if m.quiet >= ANSWERED_EVERY {
+            println!("{}", m.short());
+            m.quiet = 0;
+        }
     }
 }
 
@@ -2799,7 +2825,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         if dismissed {
             alarms.push(format!("your dispute of point {k} of the statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost, half of it to the stater (review IR3-3). The position is watched on: this says nothing of the loop's feed", en.path));
         } else if answered {
-            mark_answered(&mut state, Answered { again: h.clone(), form: String::new(), position: p.clone(), point: k, t0: st.t0, market: point_market(legs, k), until: now + hold::LIE_DAA });
+            mark_answered(&mut state, Answered { again: h.clone(), form: String::new(), position: p.clone(), point: k, t0: st.t0, market: point_market(legs, k), until: now + hold::LIE_DAA, alarmed: false, quiet: 0 });
         } else {
             alarms.push(format!("the statement you disputed (point {k}) stands again in {}: answered right (a bond lost) or dismissed (your dispute landed late); the folder does not say which. The position is watched on; read the transaction that wrote it", en.path));
         }
@@ -5974,7 +6000,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     };
     let home = SpentHome { dir: w.dir.clone(), net: w.net };
     let by = folder_spends(w, Some(&live));
-    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![], by };
+    let unread_before = unread_of(&st);
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![], by, seen, unread_before, unread_now: HashMap::new() };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in gone {
         rd.bilateral(en, &others)?;
@@ -6018,7 +6045,9 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     // its place), to `gone/`, said once; else said, every round, as before. Then, at the first reading, an object of no
     // landing that the node does not show goes to `gone/` too.)
     let unfound = std::mem::take(&mut rd.unfound);
+    let unread_now = std::mem::take(&mut rd.unread_now);
     let mut whole_spent = rd.whole;
+    set_unread(&mut st, &unread_now);
     spent_by_folder(w, Some(&live));
     let first_look = !w.rt.looked.replace(true);
     for (path, op, said) in unfound {
@@ -6091,6 +6120,39 @@ struct Spent<'a> {
     /// the walk has not read yet is moved to `spent/` by `spent_by_folder`, said, and no alarm (decision 255 of
     /// docs/DESIGN-STAKE-CAP.md).
     by: HashMap<TransactionOutpoint, String>,
+    /// Decision 262: the node's DAA this round, the objects whose spender the walk had not read at the readings before
+    /// (`UNREAD`: since when, and how many readings), and those it has not read at this one.
+    seen: u64,
+    unread_before: HashMap<TransactionOutpoint, (u64, u32)>,
+    unread_now: HashMap<TransactionOutpoint, (u64, u32)>,
+}
+
+/// The loop's place's field of the objects whose spender is not read yet (decision 262 of docs/DESIGN-STAKE-CAP.md).
+const UNREAD: &str = "unread";
+
+/// The objects of the loop's place unread at its last reading: each the DAA it was first unread at and the readings
+/// since (`UNREAD`).
+fn unread_of(st: &Store) -> HashMap<TransactionOutpoint, (u64, u32)> {
+    st.rest.get(UNREAD).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| Some((crate::files::outpoint_from(x).ok()?, (x.get("since")?.as_u64()?, x.get("rounds")?.as_u64()? as u32)))).collect()).unwrap_or_default()
+}
+
+fn set_unread(st: &mut Store, m: &HashMap<TransactionOutpoint, (u64, u32)>) {
+    if m.is_empty() {
+        st.rest.remove(UNREAD);
+        return;
+    }
+    let mut v: Vec<(&TransactionOutpoint, &(u64, u32))> = m.iter().collect();
+    v.sort_by_key(|(o, _)| (o.transaction_id.to_string(), o.index));
+    st.rest.insert(UNREAD.into(), Value::from(v.into_iter().map(|(o, (s, r))| json!({ "txid": o.transaction_id.to_string(), "index": o.index, "since": s, "rounds": r })).collect::<Vec<_>>()));
+}
+
+/// Decision 262 of docs/DESIGN-STAKE-CAP.md (live run 60, finding 8): an object whose spender is not read yet (a copy
+/// the node lists ahead of the chain blocks it gives, or a walk cut at its bound), first so at `since` and read so
+/// `rounds` times with this one, at the node's `seen`, is alarmed only past `follow::OWED_ROUNDS` readings and
+/// `follow::AHEAD_DAA`: before, the round that reads the chain block of its landing reads it (the other side's close or
+/// answer that landed in the round), and a plain line says it.
+pub(crate) fn unread_alarmed(since: u64, rounds: u32, seen: u64) -> bool {
+    rounds >= follow::OWED_ROUNDS && seen >= since.saturating_add(follow::AHEAD_DAA)
 }
 
 impl<'a> Spent<'a> {
@@ -6115,7 +6177,16 @@ impl<'a> Spent<'a> {
                 self.unfound.push((path.to_string(), op, said));
             } else {
                 self.whole = false;
-                self.alarms.push(said);
+                // (Decision 262 of docs/DESIGN-STAKE-CAP.md, live run 60, finding 8: 17 alarms on 14 objects, each the
+                // other side's close or answer that landed in the round, read the next round, 5 DAA later. A plain
+                // line, until the bound of `unread_alarmed`.)
+                let (since, rounds) = self.unread_before.get(&op).map(|(s, r)| (*s, r + 1)).unwrap_or((self.seen, 1));
+                self.unread_now.insert(op, (since, rounds));
+                if unread_alarmed(since, rounds, self.seen) {
+                    self.alarms.push(format!("{said} (unread since DAA {since}, {rounds} readings: decision 262 of docs/DESIGN-STAKE-CAP.md)"));
+                } else {
+                    println!("{said} (unread since DAA {since}, {rounds} reading(s): the reading of its chain block reads it; an alarm past {} readings and {} DAA, decision 262)", follow::OWED_ROUNDS, follow::AHEAD_DAA);
+                }
             }
             return None;
         };
@@ -6378,7 +6449,7 @@ fn read_tx_into(dir: &Path, net: Network, t: &Transaction, daa: u64) -> R<()> {
     let place = follow::Place::default();
     let home = SpentHome { dir: dir.to_path_buf(), net };
     let mut alarms = vec![];
-    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![], by: HashMap::new() };
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![], by: HashMap::new(), seen: daa, unread_before: HashMap::new(), unread_now: HashMap::new() };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in all.iter().filter(|en| spends(&en.l.f.op)) {
         if is_series_order(en) {
@@ -6676,6 +6747,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Decision 264 of docs/DESIGN-STAKE-CAP.md (live run 60, finding 10: "answered right ... Nothing is stopped" alarmed
+    /// each round, 96 alarms): alarmed once a statement that stands again, kept so in the loop's state (a state read
+    /// again alarms it no more), then a short plain line every `ANSWERED_EVERY` rounds; a second statement alarmed once
+    /// of its own. Before: an alarm every round.
+    #[test]
+    fn decision_264_an_answer_right_is_alarmed_once() {
+        let dir = tmp("answered-once");
+        let w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true);
+        let m = |again: &str| Answered { again: again.into(), form: String::new(), position: "p".into(), point: 2, t0: 31_000, market: Some(to_hex(&[7u8; 32])), until: 31_100 + hold::LIE_DAA, alarmed: false, quiet: 0 };
+        let mut state = State { answered: vec![m("a")], ..State::default() };
+        let stands: HashSet<String> = ["a".to_string(), "b".to_string()].into();
+        let mut alarms = vec![];
+        for r in 0..2 * ANSWERED_EVERY + 1 {
+            answered_kept(&w, &mut state, "", 31_200 + r as i64, &stands, &mut alarms);
+        }
+        assert_eq!(alarms.len(), 1, "THE CORRECTION: alarmed once in {} rounds: {alarms:?}", 2 * ANSWERED_EVERY + 1);
+        state.write(&dir).expect("written");
+        let mut again = State::read(&dir);
+        assert!(again.answered[0].alarmed, "kept in the state");
+        mark_answered(&mut again, m("b"));
+        let mut alarms = vec![];
+        answered_kept(&w, &mut again, "", 31_300, &stands, &mut alarms);
+        answered_kept(&w, &mut again, "", 31_301, &stands, &mut alarms);
+        assert!(alarms.len() == 1 && alarms[0].contains("the statement b "), "the second statement's own alarm, once: {alarms:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 262 (live run 60, finding 8): an object whose spender is not read yet is a plain line until the third
+    /// reading and `AHEAD_DAA` after the first; then an alarm.
+    #[test]
+    fn decision_262_an_unread_spender_is_alarmed_past_its_bound() {
+        assert!(!unread_alarmed(31_000, 1, 31_000), "the first reading");
+        assert!(!unread_alarmed(31_000, 2, 31_500), "the second, however late");
+        assert!(!unread_alarmed(31_000, 5, 31_099), "five readings within AHEAD_DAA");
+        assert!(unread_alarmed(31_000, 3, 31_100), "three readings and AHEAD_DAA");
+    }
+
     /// Decision 246 of docs/DESIGN-STAKE-CAP.md (live run 57, finding 1): an answer right is said while its statement
     /// stands (a frozen one's too) and for a day at the most, and no more once the loop settled a charge of its market and
     /// time; another form's is left to its own loop.
@@ -6683,7 +6791,7 @@ mod tests {
     fn decision_246_an_answer_right_ends_at_its_verdict_or_a_day() {
         let dir = tmp("answered");
         let w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true);
-        let m = |again: &str, form: &str| Answered { again: again.into(), form: form.into(), position: "p".into(), point: 2, t0: 31_000, market: Some(to_hex(&[7u8; 32])), until: 31_100 + hold::LIE_DAA };
+        let m = |again: &str, form: &str| Answered { again: again.into(), form: form.into(), position: "p".into(), point: 2, t0: 31_000, market: Some(to_hex(&[7u8; 32])), until: 31_100 + hold::LIE_DAA, alarmed: false, quiet: 0 };
         let mut state = State { answered: vec![m("a", ""), m("b", ""), m("c", "option")], ..State::default() };
         let stands: HashSet<String> = ["a".to_string()].into();
         let mut alarms = vec![];
