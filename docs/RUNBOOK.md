@@ -316,9 +316,10 @@ decided after its round and settled a minute after it lands, a charge nobody con
 settle no block takes replaced a minute after it was sent; after the verdict the pool pays your receipts back as free
 stakes, aged again from then, and the paid pool is closed, its base back (decision 251; by hand `kpf charge settle-pool
 --pool P.json --receipt R.json`, then `--pool` alone); a frozen statement voided beside a record of the folder, or thawed
-thirty days after). The charges and settles of one round go one on another, so do its voids beside one record; what a
-transaction waiting at the node spends is left to it and said in a plain line (decision 253), by every job: an object a
-send of the loop's own spends, waiting or landed and not read yet, is built on by none until that send lands and the
+thirty days after; of futures, of an option or of a token, either form: decision 265, and `statement freeze`,
+`void-struck` and `thaw` take the files of all three). The charges and settles of one round go one on another, so do
+its voids beside one record; what a transaction waiting at the node spends is left to it and said in a plain line
+(decision 253), by every job: an object a send of the loop's own spends, waiting or landed and not read yet, is built on by none until that send lands and the
 chain is read, and the object the loop's own landed send spent is read from that send's files (decisions 255 and 256); a
 verdict or a settle is built once its lock time has passed at the node's score (decision 257). A key that signed a lie
 and holds no member is said once: where a record of the folder holds the lie's time, a plain line (nothing more to take);
@@ -337,7 +338,8 @@ registry (keep DIR from each position's birth); a disputed price of your own sta
 it, and is answered where the loop holds the committee's note (written from the members' posts, or from `--signed-prices
 DIR`). A delegate given your public keys and a copy of your folder runs it with `--watch-for YOUR-KEY --begin-from
 YOUR-DIR` and no key of yours. A dispute of the loop's answered right stops nothing (docs/DESIGN-STAKE-CAP.md, decision
-246): the loop says it every round until that statement leaves the folder, a verdict of its lie, or a day, and disputes
+246): the loop alarms it once a statement that stands again, then says it in a short plain line every 20 rounds
+(decision 264), until that statement leaves the folder, a verdict of its lie, or a day, and disputes
 every later statement it judges wrong, on that position and on any new one of the same keys and terms; the statement
 that stands again is not disputed again (the job `freeze` holds it where the loop judges it a lie). Where the answers
 right are your feed parting from an honest committee, each costs a bond: mend the feed, or raise `--margin-bps`.
@@ -376,7 +378,10 @@ reorganization takes out is undone to `DIR/undone/` and read again from the new 
 time the loop waits for is counted from it again); what one round reads is applied to the end of each chain of spends
 (a statement read again and your dispute of it read with it: the statement to `DIR/spent/` in that round); a lie is
 disputed as soon as it is read, settled or not; a dispute of yours that a reorganization removes and the new chain does
-not take is sent again on its coin, which stands again. `--from-now` begins the loop's reading at the present. What it asked and heard is the line in
+not take is sent again on its coin, which stands again. An object of yours whose spender the loop has not read yet (the
+other side's close or answer the node lists ahead of the chain block of its landing) is said in a plain line and read a
+round later; it is an alarm only past three readings and 100 DAA (decision 262). `--from-now` begins the loop's
+reading at the present. What it asked and heard is the line in
 `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see them land,
 or kill them past their time; so its disputes past the last time to dispute.
 
@@ -399,7 +404,11 @@ or kill them past their time; so its disputes past the last time to dispute.
 ## 5. A committee member
 
 1. Joining: `kpf member join --committee R.json --genesis COMMITTEE.json --member I --amount KAS`; epochs are
-   started by anyone with `kpf committee roll --committee R.json`.
+   started by anyone with `kpf committee roll --committee R.json`. A roll takes the epoch to a later one, so a new
+   committee's first epoch table comes once the epoch that holds its `--from` has ended: `committee create` and
+   `committee show` say from which DAA. For a first table as soon as the members join, create it with `--from` an epoch
+   before the present epoch's start (the line `committee create` prints says the number; docs/DESIGN-STAKE-CAP.md,
+   decision 263).
 2. Signing on a grid: `kpf member run --market M.json --key MEMBER --price-file FEED --node URL [--grid DAA]`
    (signs the time at each whole multiple of the grid; nothing when the source fails).
 3. **When asked for a citation.** A disputed price point is answered only by a price note of the statement's own `t0`

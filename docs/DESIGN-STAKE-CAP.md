@@ -5,7 +5,8 @@ of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (th
 decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
 decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`, `docs/LIVE-58.md`) and what
 the runs found is built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249;
-"As built, after live run 58", 250 to 254; "As built, after live run 59", 255 to 261).
+"As built, after live run 58", 250 to 254; "As built, after live run 59", 255 to 261; "As built, after live run 60",
+262 to 265).
 `docs/PRINCIPLES.md` holds over this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads
 CJ2, CJ3, CJ13, CJ15 and X-10 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -783,8 +784,8 @@ transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 byt
      the void as built refused every futures leg without a fee, which the engine test of a lie on P183 found. The same
      length, another template: the library of 91 changes its 91st script before any library of 91 stood on chain.
 231. **A frozen statement's file is the statement object it holds, the key F goes back to and F** (`BilateralObj::Frozen`,
-     tag 41), of either live form; what it voids or thaws to is read from it. Options and tokens are not frozen by the
-     tool yet (their scripts are the same; their files and loops are not).
+     tag 41), of either live form; what it voids or thaws to is read from it. An option's and a token's frozen statement
+     is a file of its own family, of the same tag (decision 265).
 232. **The records the tool reads are files**: `charge settle` and the loop's job decide write the record's file, each
      void writes it again (another outpoint), and the loop reads those of its folder and of `--sync-dir` that stand at
      the node. A record another key wrote is not found on chain by the tool: its window's end is the decided charge's
@@ -808,9 +809,9 @@ transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 byt
 
 ### Not built, still
 
-- **Options and tokens in the tool**: their statements are frozen, voided and thawed by hand only through the scripts
-  (no file of a frozen option or token statement, no job); the 249 form's loop counters no shield; the shield's wrong
-  price of an option or a token is said for a hand (`statement answer --point P --price-note NOTE`).
+- **Options and tokens in the tool**: the 249 form's loop counters no shield; the shield's wrong price of an option or a
+  token is said for a hand (`statement answer --point P --price-note NOTE`). (Their statements frozen, voided and thawed
+  by the tool, at the command line and in the loop: built, decision 265.)
 - **The loop's settle of an exit, or of a member held for several charges** (said for a hand), and the record of a
   slash another key sent, found on chain (decision 232).
 - **The live run of 10.5** is `docs/LIVE-56.md` (a trial judge of 1,200 DAA in place of the testnet's week); the thaw
@@ -1048,7 +1049,7 @@ built (`kpf_protocol::oracle_build::pool_settle`, `pool_close`); the tool alone.
      it right and says nothing of a lie. The job freeze (234: "judged WRONG by the loop's own judging, beyond the
      tolerance and `--margin-bps` at the feed") and the round's list of what it judged wrong, which the loop never
      applies, ask the feed; they asked the committee's price wherever the loop held one. Of the futures of either live
-     form, the statements the hold's jobs serve (231: options and tokens are not frozen by the tool). (Finding 7, read in
+     form, the statements the hold's jobs serve, and of an option and a token since decision 265. (Finding 7, read in
      `run/w3/sc/a/loop58.txt`: P183c's answer landed at DAA 654,378,288; in the rounds of 654,378,294 to 471 the loop
      held the members' posts of 654,377,100, read for P249b's dispute still waiting for its answer, and judged P183c's
      statement right at them, saying nothing; once P249b was answered no post was read, the statement was judged at the
@@ -1073,8 +1074,8 @@ at the lie's price; before, judged right and not frozen). `help_cli`: `charge se
 
 **Not built, still** (of the run): the thaw on testnet-10 (live run 57's finding 7); a send of the committee family
 that finds the committee spent by the loop's own transaction of an earlier round, still waiting, goes a round later
-(said), not on that one's output; options and tokens frozen by the tool (231). The live run of 250 to 254 is the next
-one.
+(said), not on that one's output. The live run of 250 to 254 is the next one. (Options and tokens frozen by the tool:
+built, decision 265.)
 
 ## As built, after live run 59 (21 December 2026)
 
@@ -1219,6 +1220,110 @@ DAA later, or at the landing and an epoch, refused in `a_partial_slash_writes_no
 the new words and windows: `live56_cli` (the replaced settle's record the committee's), `live57_cli`.
 
 **Not built, still** (of the run): the exit's window (261); of different machines, two closes at one moment still race
-(259, the second built again at once); the thaw on testnet-10; options and tokens frozen by the tool (231); a send of
-the committee family that finds the committee spent by the loop's own transaction of an earlier round goes a round later
-(said). The live run of 255 to 261 is the next one, on a new committee (261).
+(259, the second built again at once); the thaw on testnet-10; a send of the committee family that finds the committee
+spent by the loop's own transaction of an earlier round goes a round later (said). The live run of 255 to 261 is the
+next one, on a new committee (261). (Options and tokens frozen by the tool: built, decision 265.)
+
+## As built, after live run 60 (21 December 2026)
+
+Built from `main` at `d4236d14`: what `docs/LIVE-60.md` found (8, 9 and 10 of "What the run found") and the line left
+open since decision 231 (options and tokens frozen by the tool), each with a test that fails on the code before it. No
+script changed: the library of 91 and the committee family's pins are as they were; the tool alone.
+
+| Finding | What is built | Decision |
+|---|---|---|
+| 8. the other side's close or answer that landed in the round: "its spender is not read yet", an alarm (17 on 14 objects), read the next round | a plain line; an alarm only past three readings and 100 DAA | 262 |
+| 9. a new committee's first table came at the end of the epoch that held its creation, said nowhere | `committee create` and `committee show` say from which DAA, and how to have it at once (`--from` an epoch earlier) | 263 |
+| 10. "answered right ... Nothing is stopped" alarmed every round (96) | an alarm once a statement that stands again, then a short plain line every 20 rounds | 264 |
+| (231) options and tokens not frozen by the tool | the loop's freeze, void and thaw of an option's and a token's statements, both live forms; the three commands of their files; their reading from the chain | 265 |
+
+### Decisions 262 to 265
+
+262. **An object whose spender is not read yet is said in a plain line, and alarmed only past `follow::OWED_ROUNDS`
+     (three) readings and `follow::AHEAD_DAA` (100 DAA) since it was first so.** The loop's place keeps each such object
+     with the DAA it was first unread and the readings since (`unread` in `DIR/watch-place.json`); the line says both.
+     Where the node lists a copy that the other side's statement or answer wrote and no chain block of its landing is
+     given yet (the virtual block accepted it), the next reading reads it (5 DAA later in the run); where the walk is cut
+     at its bound, a round soon goes on. A copy is ahead only within 100 DAA of its landing (`follow::AHEAD_DAA`); after
+     that the object is one whose spender was not found, alarmed as before. Decision 255's reading from the folder's
+     files stays for the loop's own sends. (Finding 8: 17 alarms on 14 objects, B's closes and answers, each read 5 DAA
+     later.)
+263. **A new committee's first roll is said, with how to have it at once; no script changes.** A roll takes the epoch to
+     a later one (`roll_steps`; the script's roll asks `m >= 1` and a lock time at or past `from + m * epoch`), so a
+     committee whose `from` is the present epoch's start (the default) has no epoch table until that epoch ends.
+     `committee create` says "the first roll, and with it the first epoch table, is possible from DAA F + E, in N DAA",
+     once members hold the least total and someone rolls, and, where that is still to come, "`--from F - E`": a
+     committee an epoch earlier rolls first to F, the present epoch's start, as soon as its members join. `committee
+     show` says the same of a committee never rolled (`last` zero), and of every committee the DAA of its next roll. A
+     first table of the present epoch from F itself would need a roll by m = 0 where `last` is zero: a branch of tens of
+     bytes in `KpfCommittee`, `KpfCommitteeDay` and `KpfCommitteeStruck` (e), and with them new pins and a new committee
+     (decision 261's rule). Not made: `--from` an epoch earlier does the same with no script changed. What it changes:
+     the first table's window reaches one epoch back, as every roll's does (`[F - E, F + E)`), over an epoch before the
+     committee existed, whose times no statement of its markets can have; a member that leaves before the first roll is
+     released an epoch sooner (`from + epoch + exit`), having signed in no table. The default `--from` stays (the tests
+     and runs before count on it); the runbook says to give it. (Finding 9: lie A moved to the second epoch, an hour
+     more, and the loop alarmed 130 times, as it should, that the disputed prices had no table.)
+264. **An answer right of the loop's dispute is alarmed once a statement that stands again, then said in a short plain
+     line every `ANSWERED_EVERY` (20) rounds**, until that statement leaves the folder, a verdict of its lie, or a day
+     (246). The loop's state keeps it (`alarmed` and `quiet` of each `answeredRight`), so a loop started again does not
+     alarm it again; a state written before alarms each once more. The alarm says what to do (mend the feed, or raise
+     `--margin-bps`); a second statement that stands again is alarmed once of its own. Decision 246's "alarms each round"
+     is replaced. (Finding 10: 96 alarms of three answers, each from its answer to the void of its statement.)
+265. **The tool freezes, voids and thaws an option's and a token's statements, of both live forms, by the scripts as
+     built.** `KpfStmtHold` reads a statement object by its change hash, which an option's and a token's statements
+     share; its void takes a position shown of 216 or 282 bytes, which an option position and a token position are
+     (`OptionBilateral::shown`, `TokenPosition::shown`), and a leg of 111 bytes or more that a row of the trace opens: an
+     option leg of 138 bytes (its day stands for the time at or after it), and a token leg of 144, the last row, the
+     other legs' root the chain before it. So no script changes; what was missing was the tool's:
+     - *The objects*: `OptionObj::Frozen` and `TokenObj::Frozen` (kind 41, the hold's tag: the key F goes back to, F,
+       the statement object), each a file of its own family (`option`, `token`); `hold::void_shown_option` and
+       `hold::void_shown_token` read from them what a void shows.
+     - *The command line*: `statement freeze`, `statement void-struck` and `statement thaw` take a file of any of the
+       three families (`hold_cmds::HeldFile`) and write the frozen statement, the position or the statement again as its
+       family writes its files; `show` of a frozen option statement.
+     - *The loop*: the jobs freeze, void and thaw of the option loop and of the token loop, as the futures' and by the
+       same code (`bwatch_hold::freeze_one`, `held_voids_and_thaws`): the other side's statement that stands again on a
+       position of the loop's keys, judged WRONG at the feed alone (254: a futures leg's feed, an option's, the token's
+       log), frozen before its stater may apply it, F of its bond back to the funder, its legs' committees and markets
+       marked "lie seen" (the token's too); a frozen one voided beside a record of the folder or of `--sync-dir` of a
+       leg's committee and market, else thawed at `W_MAX`, a time the loop waits for. A frozen statement's statement
+       stands for an answer right's mark (246).
+     - *The reading*: the loop's reading of the chain, `registry read-tx` and a registry's folder read a freeze of an
+       option's or a token's statement (F and its key from the freeze's arguments), its void and its thaw
+       (`bwatch_option::hold_candidates`, `bwatch_token::hold_candidates`, as `bwatch::hold_candidates` of the futures).
+
+     F, the void's payments and the thaw's are the futures' (decisions 202 to 206, 221). The sizes (m, the loop's dry
+     runs, each verified in the engine before its files are written, `live60_cli.rs`):
+
+     | Transaction | Bytes | Compute mass | Storage mass |
+     |---|---|---|---|
+     | The freeze of an option's statement (183; 249) | 2,962 | 5,062 | 5,872; 5,819 |
+     | Its void beside a record of the option leg (183; 249) | 4,120; 4,187 | 7,770; 7,837 | 56,729; 56,598 |
+     | Its thaw (183; 249) | 3,014 | 5,474 | 9,441; 9,372 |
+     | The freeze of a token's end (183; 249) | 2,963 | 5,063 | 4,764; 5,089 |
+     | Its void beside a record of the token leg (183), of the futures leg (249) | 4,240; 4,274 | 7,890; 7,924 | 47,715; 49,574 |
+     | Its thaw (183; 249) | 3,015 | 5,475 | 5,767; 6,523 |
+
+     (The futures': a freeze 2,962 bytes, a void 4,093 to 4,159.) Not built: `market risk`'s hold lines and the
+     registry's `DIR/listing.json` count the futures' frozen statements alone; the shield's wrong price of an option or a
+     token is said for a hand (233).
+
+**Tests** (each fails on `d4236d14`): `crates/kpf-cli/tests/live60_cli.rs`:
+`the_other_sides_landing_is_a_plain_line` (262: B's close accepted by the virtual block alone, A's loop on a node served
+on this machine says it in a plain line, and reads and disputes it the round the chain block is given; before, an
+alarm); `a_new_committees_first_roll_is_said` (263: the DAA said by `committee create` and `committee show`, and a
+committee of `--from` an epoch earlier rolled at once); `an_option_statement_is_frozen_voided_and_thawed` (265: B's lie
+on an option position of 183 bytes and of 249 (the holder behind), standing again: frozen, voided beside a record of the
+option leg's committee and market and thawed by A's loop; `statement freeze` and `void-struck` of the option's files by
+hand; `registry read-tx` of the freeze and the void); `a_token_statement_is_frozen_voided_and_thawed` (265: B's
+liquidation stating A's token below its log, standing again, on 183 bytes and on 249: frozen, voided beside a record of
+the token leg (183) or the futures leg (249), thawed); `crates/kpf-cli/src/bwatch.rs`
+`decision_264_an_answer_right_is_alarmed_once` (one alarm in 41 rounds, kept in the state; before, one a round) and
+`decision_262_an_unread_spender_is_alarmed_past_its_bound`; `crates/kpf-protocol/tests/auditSC_hold.rs`
+`decision_265_an_option_statement_frozen_as_its_object` (the frozen option object read back, its hash the hold's, what
+its void shows taken by the engine).
+
+**Not built, still** (of the run): the exit's window (261); of different machines, two closes at one moment still race
+(259); the thaw on testnet-10; a send of the committee family on the committee the loop's own earlier send spent goes a
+round later (said); a first roll by m = 0 (a script change, 263: not made); `market risk` and `DIR/listing.json` of
+frozen options and tokens (265). The live run of 262 to 265 is the next one.
