@@ -3,7 +3,8 @@
 Status: a design on paper, by one protocol designer, from `main` at `38fe9547` (the library of 90, decisions up to 180
 of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (the library of 91: "As built", at the end,
 decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
-decisions 227 to 235), and nothing is run. `docs/PRINCIPLES.md` holds over
+decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`) and what it found is built ("As built, after live
+run 56", decisions 236 to 245). `docs/PRINCIPLES.md` holds over
 this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads CJ2, CJ3, CJ13, CJ15 and X-10
 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -810,9 +811,100 @@ transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 byt
   price of an option or a token is said for a hand (`statement answer --point P --price-note NOTE`).
 - **The loop's settle of an exit, or of a member held for several charges** (said for a hand), and the record of a
   slash another key sent, found on chain (decision 232).
-- **The live run of 10.5**: a committee of `committee create --struck` with four members of the operator's keys rolled
-  (its exit thirty days and two epochs), judge stake under its judge block staked a week before (`charge stake`, aged
-  6,048,000 DAA at the testnet's judge, at least each member's stake and 100 KAS), a market of it, a position of 183
-  bytes and one of 249, three members signing a false price at one grid time, the victims' loops with
-  `--judge-stake FILE` and `--committee FILE` (freeze, charge, contest), the verdict 13 hours later (decide, settle
-  writing the record), the voids. The thaw at the engine only (30 days).
+- **The live run of 10.5** is `docs/LIVE-56.md` (a trial judge of 1,200 DAA in place of the testnet's week); the thaw
+  at the engine and in the tool's tests only (30 days). What it found: "As built, after live run 56", below.
+
+## As built, after live run 56 (20 December 2026)
+
+Built from `main` at `21f32cb9`: what `docs/LIVE-56.md` found ("What the run found", 1 to 8), each with a test that
+fails on the code before it. No script changed: the library of 91 and the committee family's pins are as they were
+(the fee is the builders', the rest the tool's).
+
+| Finding | What is built | Decision |
+|---|---|---|
+| 1. the loop does not read its own freeze | a frozen statement watched as its statement, `KpfStmtHold` walked, a file of no landing read at the node | 236 |
+| 2. the settle bound a landing one DAA late, never in a block | a decided charge settled, and a charge contested, a minute after its landing; a stuck send of the loop's replaced; `charge settle --replace` | 237, 238 |
+| 3. the committee family paid on compute mass; the same roll sent 25 times | the family's builders pay on the mass a block counts; no roll while one waits | 239, 240 |
+| 4. a member's tables carry no DAA | the member's loop writes their landing | 244 |
+| 5. charges nobody contested hold their members | the loop settles them, lapsed | 245 |
+| 6. the loop's committee sends write to `--out-dir` alone | `--out-dir` is `--dir` for the loop; the runbook says so | 241 |
+| 7. the feed's reading of a lie's time not found | the log read back to the time judged | 242 |
+| 8. `market risk` lists records that do not stand; "aged a week" | the records the node lists; the judge's own age | 243 |
+
+### Decisions 236 to 245
+
+236. **The loop watches a frozen statement as the statement it holds, and walks the hold's script.** `KpfStmtHold` is
+     among the scripts whose copies the loop walks (fifty), and a frozen statement is a watched object where its
+     statement is one: its address listed each round, its landing written, its void or thaw followed to what it wrote,
+     its thaw a time the loop waits for. A frozen statement whose file says no landing is read at the node before it is
+     voided or thawed; one the node does not list is said, not passed over. (Finding 1: the frozen statements' files
+     never got their landing, the job void passed them over, and the statements they spent were "not found" every
+     round.)
+237. **A send of the committee family that binds an object's landing waits until that landing is a minute deep**
+     (`LANDED_DEPTH`, 600 DAA). The landing a node lists is the DAA score of the chain block that accepted the
+     transaction, which a reorganization of the chain's tip may move; a settle binds the decided charge's
+     (`KpfCommitteeStruck.slash` reads it by `OpTxInputDaaScore` for the record's end), a contest the pending charge's.
+     The loop settles a decided charge 600 DAA after its landing, read at the node in that round, and contests a charge
+     600 DAA after its landing, or at once where less than 600 DAA of its window would be left. (Finding 2: the loop's
+     settle, sent the round after its decide, bound 654,208,045; the node then listed the charge, and the settle by hand
+     that landed bound it, at 654,208,044. Read: the decided charge was listed at a chain block whose place a
+     reorganization moved; the node took the settle and no block could.)
+238. **A send of the loop's committee family that the node holds and no block takes is replaced a minute after it was
+     sent.** The loop keeps its own sends of the family (`DIR/csent/`: the id, the DAA it was sent at, the rate it paid,
+     the funder's coins and the objects it spent). Where the node refuses a send as spending what one of them spends,
+     waiting ("already spent by transaction ... in the memory pool"), the send is the same act built again (it spends
+     every object that one spent, and it is no charge, whose id its first coin authors: the settle of another charge of
+     the same committee replaces nothing, and waits), and that one was sent 600 DAA before or more (`REPLACE_DAA`), the
+     send goes as its replacement (`submitTransactionReplacement`), at twice its rate and one more of the mass a block
+     counts, held to `--fee-max`; an input that spends the change of the one replaced (a round's sends go on the change
+     of the one before) is taken from the coins that one spent, which the replacement frees. A waiting transaction not
+     of the loop's is said, not replaced. `charge settle --replace --fee-rate N` replaces one by hand. (Finding 2: the
+     loop built the right settle each round and the node refused it as a double spend of the stuck one, replaced by
+     hand.)
+239. **The committee family pays its rate on the mass a block counts** (`FeeMode::Priority`: the largest of the compute,
+     storage and transient masses), in every builder of `committee_build.rs`; one whose compute mass is the larger pays
+     as before. At the relay floor the run's roll would pay about 0.24 KAS where it paid 0.050284, its contest about
+     0.119 where 0.024492, the settle that wrote the record about 0.047 where 0.040906, and `committee create --struck`
+     0.04 where 0.002083 (c: the storage masses of `docs/LIVE-56.md` at 100 sompi a gram). (Finding 3: the roll paid 21
+     sompi a gram of its storage mass and waited 1,144 DAA for a block; the contest 21.)
+240. **A member's loop rolls nothing while a transaction waiting at the node spends the committee's output**, said once
+     an output. (Finding 3: member 3's loop followed the committee back to the output its waiting roll spends and sent
+     the same roll 25 times more, each refused.)
+241. **The loop's sends write their files where it reads them: `--out-dir` is `--dir` where the loop is given
+     none**, for every send of the loop and every command it runs. (Finding 6: the committee family's charge, contest,
+     verdict and settle wrote their files to `--out-dir` alone, `kpf-out` where none was given, as the runbook's loop
+     gives none; there the charge would be neither contested, decided nor settled by the loop.)
+242. **The loop reads a feed's log back to the time it judges** (`reserve_cmds::tick_readings_to`): the newest 200
+     lines, and the older ones while their times are no older than two grid times before the time judged; the band of
+     `market risk` is read back to a day before the present. A lie seen is charged up to a day after it, and a statement
+     that stands again is judged a dispute and an answer after its time. (Finding 7: thirty minutes after the lie the
+     loop found no reading of its time, line 424 of a log of 772, in the newest 200.)
+243. **`market risk` lists the records that stand and says the judge's own age.** With a node a record is listed where
+     the node lists it (one that never landed, or one a void spent, is passed over and counted); without one, where its
+     file says its landing. The line of each count of liars says the stake is "aged N DAA (D days) before the charge",
+     the age of the committee's judge. (Finding 8.)
+244. **A member's loop writes the landing into the files of the tables its rolls wrote**: each round, a table of its
+     rolls (its journal beside its key) whose file in the out dir says no DAA is looked for at the node and its landing
+     written, so that `price write --from-chain --epoch-table FILE` takes it with no `node status --update`; a table
+     whose retire is due is not looked for. (Finding 4.)
+245. **The loop settles a charge of its own that nobody contested once its window has passed**: lapsed, its bond burned
+     (as the charge's rule burns it, whoever settles), the member's hold for it ended; a minute after the charge's
+     landing (237), against the committee followed on chain where the member is held for that charge alone. The loop
+     still charges every liar it holds a signature of, a judge stake to contest each or not; a charge it cannot contest
+     costs its bond. (Finding 5: two of three charges, uncontested with one judge stake, held members 0 and 2 until
+     someone settled them; nobody did.)
+
+**Tests** (each fails on `21f32cb9`): `crates/kpf-cli/tests/live56_cli.rs`, on a node of a chain run in the process or
+over a folder: the loop's freeze read and voided beside the folder's record (236), thawed thirty days after (236), a
+decided charge listed one DAA late settled only once a minute deep and, listed late past that, its stuck settle
+replaced by the right one a minute after (237, 238), the loop's uncontested charge settled lapsed (245), the loop's
+contest with no `--out-dir` written into its folder and nothing into `kpf-out` (241), a lie's reading behind 300 newer
+lines of the log read and the lie frozen (242), `market risk` (243); `auditIR13_posts_cli.rs`: a member's round while
+its roll waits rolls nothing (240, in `w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers`), the
+roll's tables say their landing at the next round (244, `live56_a_members_roll_writes_its_tables_landing`);
+`crates/kpf-protocol/tests/auditSC_struck.rs`: the new committee's roll and a contest, heavier in storage than in
+compute, pay their rate on the mass a block counts (239); `help_cli`: `charge settle --replace`.
+
+**Not built, still** (of the run): the loop charges with no regard to the judge stakes it holds to contest (245); a
+reorganization deeper than a minute moves a landing after the send, which only the replacement of 238 answers; the thaw
+on testnet-10.
