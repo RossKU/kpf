@@ -283,6 +283,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    | --exit E.json) [--before HEX --later ID,ID]   judge stake joins the trailing side
   charge decide    --charge C.json --dispute D.json   after the round: the verdict reaches the charge
   charge settle    --charge C.json (--committee R.json [--member I] | --exit E.json) [--before HEX --later ID,ID]
+                   [--replace --fee-rate N]   --replace: sent as the replacement of the transaction waiting at the
+                   node that spends what it spends (one that no block takes), at a higher rate a gram
   charge hold-witness --ids ID,ID,... --of ID   `--before` and `--later` of one of a held stake's charges
 
 Keys and the node
@@ -313,7 +315,8 @@ The earlier families (frozen: the thin position family and the three before it)
   legacy           COMMAND [--flag value]...   `kpf legacy help` lists them; their words are of their day
 
 Units: prices, rates and KAS amounts are decimal KAS (or <n>s for exact sompi); sizes are decimal whole tokens of the
-market's scale (or <n>s for base units). Object files are written by every builder (--out-dir, default ./kpf-out).
+market's scale (or <n>s for base units). Object files are written by every builder (--out-dir, default ./kpf-out; the
+loop's, `executor run --dir DIR` with jobs, default DIR).
 ";
 
 /// The earlier families, under `kpf legacy`: their commands, flags and words as they were (fixed only where the

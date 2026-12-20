@@ -2964,18 +2964,33 @@ pub(crate) fn period_holds(what: &str, period: i64) -> R<()> {
 }
 
 /// The feed's readings in its log (`tools/feed --tick`), the newest first: the time, when it was read (ms), the price.
+/// Of its newest 200 lines (a statement's present).
 pub(crate) fn tick_readings(text: &str) -> Vec<(i64, i64, i64)> {
-    text.lines()
-        .rev()
-        .take(200)
-        .filter_map(|line| {
-            let v = serde_json::from_str::<Value>(line).ok()?;
-            let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
-            let mut pa = Args::default();
-            pa.set("price", &v.get("p")?.to_string());
-            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
-        })
-        .collect()
+    text.lines().rev().take(200).filter_map(tick_reading).collect()
+}
+
+/// `tick_readings` back to the grid time `from` (decision 242 of docs/DESIGN-STAKE-CAP.md, live run 56: thirty minutes
+/// after a lie the loop found no reading of its time, line 424 of a log of 772, in the newest 200): the newest 200 lines,
+/// and older ones while their times are `from` or later.
+pub(crate) fn tick_readings_to(text: &str, from: i64) -> Vec<(i64, i64, i64)> {
+    let mut v = vec![];
+    for (k, line) in text.lines().rev().enumerate() {
+        let Some(r) = tick_reading(line) else { continue };
+        if k >= 200 && r.0 < from {
+            break;
+        }
+        v.push(r);
+    }
+    v
+}
+
+/// One line of a feed's log: its time, when it was read (ms), its price.
+fn tick_reading(line: &str) -> Option<(i64, i64, i64)> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
+    let mut pa = Args::default();
+    pa.set("price", &v.get("p")?.to_string());
+    price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
 }
 
 /// Of the feed's readings `ticks` (the newest first), its last time of the members' grid, its reading, and its age in

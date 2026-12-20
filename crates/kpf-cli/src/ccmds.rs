@@ -1025,8 +1025,14 @@ fn later_of(a: &Args) -> R<Later> {
 }
 
 /// `charge settle`: a charge leaves its stake: slashed if the judge refuted the signed price, the hold ended otherwise.
+/// `--replace` (decision 238 of docs/DESIGN-STAKE-CAP.md, live run 56): sent as the replacement of the transaction
+/// waiting at the node that spends what it spends (the node's `submitTransactionReplacement`; a higher `--fee-rate`
+/// than that one's).
 pub fn charge_settle_cmd(a: &Args) -> R<()> {
-    only(a, &["charge", "committee", "exit", "member", "before", "later"])?;
+    only(a, &["charge", "committee", "exit", "member", "before", "later", "replace"])?;
+    if a.has("replace") && !a.has("fee-rate") {
+        return Err("--replace: give --fee-rate N, above the rate of the waiting transaction it replaces (the node takes a replacement only where it pays more a gram)".into());
+    }
     let net = network(a)?;
     let mut node = connect(a)?;
     let ch = charge_of(a, "charge", &mut node, net)?;

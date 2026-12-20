@@ -265,12 +265,15 @@ fn id_of<T>(l: &OLive<T>, what: &str) -> Result<Hash> {
 }
 
 fn draft() -> ODraft {
-    ODraft::new(0, FeeMode::Relay)
+    ODraft::new(0, FeeMode::Priority)
 }
 
+/// A transaction of the committee family pays its rate on the mass a block counts, the largest of its compute, storage
+/// and transient masses (decision 239 of docs/DESIGN-STAKE-CAP.md, live run 56: on the compute mass alone a roll paid
+/// 21 sompi a gram of its storage mass and waited 1,144 DAA for a block, a contest 21).
 fn start(rate: u64) -> ODraft {
     let _ = draft;
-    ODraft::new(rate, FeeMode::Relay)
+    ODraft::new(rate, FeeMode::Priority)
 }
 
 fn tmpl(t: &crate::artifacts::Template) -> [Arg; 2] {

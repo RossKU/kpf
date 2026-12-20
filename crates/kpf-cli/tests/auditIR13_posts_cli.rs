@@ -858,10 +858,41 @@ fn w3_a_member_given_a_file_many_rolls_old_rolls_the_newest_and_answers() {
     assert!(out.contains("read from the statement's legs"), "the dispute is read: {out}");
     let roll = w.submitted().into_iter().find(|t| t.inputs.first().is_some_and(|i| i.previous_outpoint.transaction_id == far_roll.id())).expect("the roll spends the newest roll's output");
     assert!(roll.inputs.len() >= 6, "the committee and five coins of 1 KAS: {}", roll.inputs.len());
+    // (Decision 240 of docs/DESIGN-STAKE-CAP.md, live run 56: while its roll waits at the node, the member's next round
+    // rolls nothing; before, it followed the committee back to the output its waiting roll spends and sent the roll
+    // again every round, 25 times, each refused.)
+    let out = w.answer(&m0, 249_542, &["--committee", &w.committee]);
+    assert!(out.contains("not rolled again while it waits") && !out.contains("== committee roll"), "THE CORRECTION (decision 240): {out}");
     w.mine(249_545);
     let out = w.answer(&m0, 249_550, &["--committee", &w.committee]);
     assert!(out.contains("price post: 1 record(s), DAA 249500") && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
     assert!(!out.contains("NOT ROLLED") && !out.contains("roll: no epoch table"), "{out}");
+}
+
+/// Decision 244 of docs/DESIGN-STAKE-CAP.md (live run 56): the files of the tables a member's roll wrote, written before
+/// it landed (of no DAA), say its landing at the member's next round once the node lists them, so that `price write
+/// --from-chain --epoch-table FILE` takes them with no `node status --update`. The world of the test before: member 0
+/// rolls the committee by two epochs at 249,540; the roll lands at 249,545; its round at 249,550 writes the landing.
+#[test]
+fn live56_a_members_roll_writes_its_tables_landing() {
+    let mut w = world_all("l56tables", "7", 249_500, false, Some(243_000));
+    let far_dir = PathBuf::from(&w.newer.as_ref().unwrap().0).parent().unwrap().display().to_string();
+    let far_roll = tx_in(&far_dir);
+    let stranger = w.stranger.clone();
+    w.disputed(&stranger);
+    let m0 = w.members[0].clone();
+    small_coins(&w, &m0, 8);
+    w.sign(&m0, 249_520);
+    w.answer(&m0, 249_540, &["--committee", &w.committee]);
+    let roll = w.submitted().into_iter().find(|t| t.inputs.first().is_some_and(|i| i.previous_outpoint.transaction_id == far_roll.id())).expect("the roll");
+    let tag: String = roll.id().to_string().chars().take(8).collect();
+    let tables: Vec<String> = files(&format!("{m0}.out"), "-epoch-table.json").into_iter().filter(|f| PathBuf::from(f).file_name().unwrap().to_string_lossy().starts_with(&tag)).collect();
+    assert!(!tables.is_empty() && tables.iter().all(|f| read(f)["daa"].is_null()), "written at the send, of no DAA");
+    w.mine(249_545);
+    w.answer(&m0, 249_550, &["--committee", &w.committee]);
+    for f in &tables {
+        assert_eq!(read(f)["daa"].as_u64(), Some(249_545), "THE CORRECTION: {f} says its landing");
+    }
 }
 
 /// Live run W3, corrected, then on the covenant index (decision 135): where the committee's output was spent and no

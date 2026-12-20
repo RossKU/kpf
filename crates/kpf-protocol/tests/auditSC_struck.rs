@@ -435,6 +435,32 @@ fn a_lie_is_frozen_struck_and_voided() {
     w.refused("thawed a DAA short of W_MAX", &b);
 }
 
+/// Decision 239 of docs/DESIGN-STAKE-CAP.md (live run 56): a transaction of the committee family pays its rate on the
+/// mass a block counts, the largest of its masses. The new committee's roll and a contest weigh more in storage than in
+/// compute; before, each paid on its compute mass alone (the run's roll 21 sompi a gram of its storage mass, waiting
+/// 1,144 DAA for a block). A charge and a verdict, whose compute mass is the larger, pay as before.
+#[test]
+fn the_committee_family_pays_on_the_mass_a_block_counts() {
+    let w = world();
+    let c = committee(&w, [12; 4]);
+    let f = w.coin(&w.f);
+    let (b, _, _, _) = cb::roll_days(&c, 1, &f, &xk(&w.f), MIN_FEE_RATE).expect("a roll");
+    let roll = w.ok("the roll, priced", &b);
+    let sp = sign_price(&w.members[0], &CID, &w.market.id(), T0, LIE);
+    let f = w.coin(&w.f);
+    let (b, ch, _) = cb::charge(&Staked::Member(&c, 0), &w.market.id(), &sp, xk(&w.b), &f, &xk(&w.f), MIN_FEE_RATE).expect("the charge");
+    let charge = w.ok("the charge, priced", &b);
+    let opener = stake(&w, 20);
+    let f = w.coin(&w.f);
+    let (b, _, _) = cb::charge_contest(&nth(&charge, 1, ch, CHARGED), &opener, 10_000_000, &f, &xk(&w.f), MIN_FEE_RATE).expect("the contest");
+    let contest = w.ok("the contest, priced", &b);
+    for (what, sg) in [("the roll", &roll), ("the contest", &contest), ("the charge", &charge)] {
+        let owed = kpf_protocol::tx::relay_fee_for_mass(sg.mass.priority_mass, MIN_FEE_RATE);
+        assert!(sg.fee >= owed, "{what}: a fee of {} sompi on {} grams of the mass a block counts (compute {}, storage {}), owed {owed}", sg.fee, sg.mass.priority_mass, sg.mass.compute, sg.mass.storage);
+    }
+    assert!(roll.mass.storage > roll.mass.compute && contest.mass.storage > contest.mass.compute, "the roll and the contest weigh more in storage");
+}
+
 // ---------------------------------------------------------------- 10.4 (2)
 
 #[test]

@@ -95,9 +95,11 @@ pub fn risk_cmd(a: &Args) -> R<()> {
         println!("  aged judge stake: not read (give --judge-stake FILE, each a stake of that block: no list of them is kept)");
     }
     let n = c.members.iter().filter(|x| x.taken()).count();
+    // (Decision 243 of docs/DESIGN-STAKE-CAP.md, live run 56: "aged a week" was said beside a judge of 1,200 DAA.)
+    let aged_as = age_said(judge.p.age);
     for liars in k.min(n)..=n {
         let (e, stake) = to_empty(&c, liars);
-        println!("  {liars} liar(s): {e} to empty, {} KAS of their stake; a lie is held only where the honest side brings at least that, aged a week, and more than 0.8 of what the liars bring", fmt_kas(stake as i128));
+        println!("  {liars} liar(s): {e} to empty, {} KAS of their stake; a lie is held only where the honest side brings at least that, aged {aged_as} before the charge, and more than 0.8 of what the liars bring", fmt_kas(stake as i128));
     }
     // The gross.
     let mut pots: i128 = 0;
@@ -129,12 +131,30 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     // The hold.
     println!("the hold: a statement disputed and answered RIGHT waits a dispute period; a frozen one waits a verdict or thirty days; a record of an emptied member gives every frozen statement of its market and span back (`statement freeze`, `statement void-struck`; the loop's jobs freeze, charge, decide and void)");
     if let Some(dir) = a.get("dir") {
-        let records: Vec<_> = crate::hold_cmds::records_in(Path::new(dir)).into_iter().filter(|(_, r)| r.s.committee == id).collect();
+        // (Decision 243, live run 56: a record's file is written at its send; one that never stood (its slash taken by
+        // the node and by no block) and one a void spent were listed. A record is listed where the node lists it, or
+        // without a node where its file says its landing.)
+        let mut passed = 0;
+        let mut records = vec![];
+        for (p, r) in crate::hold_cmds::records_in(Path::new(dir)).into_iter().filter(|(_, r)| r.s.committee == id) {
+            let stands = match node.as_mut() {
+                Some(n) => crate::files::ObjFile::load(&p).and_then(|mut f| crate::cmds::at_node(n, &mut f, net)).unwrap_or(false),
+                None => crate::files::ObjFile::load(&p).is_ok_and(|f| f.daa.is_some()),
+            };
+            if stands {
+                records.push((p, r));
+            } else {
+                passed += 1;
+            }
+        }
         if records.is_empty() {
-            println!("  no record of an emptied member of this committee in {dir}");
+            println!("  no record of an emptied member of this committee stands in {dir}");
         }
         for (p, r) in records {
             println!("  a record: the market {}, DAA {} to {} ({p})", &to_hex(&r.s.market)[..16], r.s.first, r.s.end);
+        }
+        if passed > 0 {
+            println!("  {passed} record file(s) of {dir} passed over: {}", if node.is_some() { "not at the node (never landed, or spent by a void: each void writes the record again)" } else { "no landing in the file (give --node: a record is listed where the node lists it)" });
         }
     }
     if !c.p.struck() {
@@ -145,13 +165,19 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
+/// A judge's age in DAA as words: its DAA and its days.
+fn age_said(age: i64) -> String {
+    format!("{age} DAA ({:.1} days)", age as f64 / 864_000.0)
+}
+
 /// The folder's price notes of the market of the last day (of `--dir`), against the feed log's reading of each time.
 fn band(a: &Args, m: &kpf_protocol::cmarket::CMarket, id: &[u8; 32], now: Option<i64>) {
     let (Some(dir), Some(log)) = (a.get("dir"), a.get("feed-log")) else {
         println!("the band: not read (give --dir and --feed-log: the committee's notes of the last day against the market's feed, CJ2)");
         return;
     };
-    let ticks = std::fs::read_to_string(log).map(|t| crate::reserve_cmds::tick_readings(&t)).unwrap_or_default();
+    // (Decision 242: the log read back to the day's first time, not its newest 200 lines.)
+    let ticks = std::fs::read_to_string(log).map(|t| crate::reserve_cmds::tick_readings_to(&t, now.map_or(i64::MIN, |n| n - 864_000))).unwrap_or_default();
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut gaps: Vec<i64> = vec![];
     for p in rd.flatten().map(|x| x.path().display().to_string()).filter(|p| p.ends_with("-note.json")) {

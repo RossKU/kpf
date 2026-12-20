@@ -1275,6 +1275,7 @@ pub(crate) fn seen_line(dir: &Path, name: &str, v: Value) {
 fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfollow::Followed) {
     let committee = mb.m.committee_id;
     retire_duty(mb, node, now);
+    rolled_landings(mb, node, now);
     let Some(n) = node.as_mut() else { return };
     if table_for(&mb.tables_with(f), &committee, now as i64, Some(&mut *n), mb.net).is_ok() {
         return;
@@ -1290,6 +1291,16 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
             return Err(format!("the committee was rolled to [{}, {}) and no table of that roll is known to this member: its roll's transaction was not read", live.s.from, live.s.from + live.s.p.epoch));
         };
         let n = node.as_mut().expect("a node");
+        // (Decision 240 of docs/DESIGN-STAKE-CAP.md, live run 56: a roll waiting at the node spends the committee's
+        // output; the member's loop followed the committee back to that output and sent the same roll again every round,
+        // 25 times, each refused. While a transaction waiting at the node spends it, nothing is rolled.)
+        let at = p2sh_address(&CObj::Committee(live.s).redeem(), mb.net);
+        if n.waiting_spends(std::slice::from_ref(&at))?.contains(&format!("{}:{}", live.op.transaction_id, live.op.index)) {
+            if mb.told.borrow_mut().insert(i64::MIN + live.daa as i64) {
+                println!("roll: a transaction waiting at the node spends the committee's output {}:{} (a roll sent before, this member's or another's): not rolled again while it waits", live.op.transaction_id, live.op.index);
+            }
+            return Ok(());
+        }
         // (A committee that writes day tables: its roll writes them too, each of an epoch table's value.)
         let need = (live.s.p.epoch_tables + live.s.roll_days(m).len() as i64) * live.s.p.epoch_table_value + 10_000_000;
         // (Live run W3: four coins at the most, and members whose coins were of 1 KAS each could not pay four tables of
@@ -1327,6 +1338,39 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
     })();
     if let Err(x) = r {
         println!("NOT ROLLED: {x}");
+    }
+}
+
+/// Decision 244 of docs/DESIGN-STAKE-CAP.md (live run 56): the files of the tables the member's rolls wrote (in the out
+/// dir, written before the roll landed, so of no DAA) get the landing the node lists, once it lists them, so that
+/// `price write --from-chain --epoch-table FILE` takes them as they are, with no `node status --update`. Tables whose
+/// retire is due are not looked for.
+fn rolled_landings(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
+    let Some(n) = node.as_mut() else { return };
+    let dir = crate::ocmds::out_dir(mb.a, false);
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    let names: Vec<String> = rd.flatten().filter_map(|x| x.file_name().to_str().map(String::from)).filter(|f| f.ends_with("-epoch-table.json") || f.ends_with("-day-table.json")).collect();
+    let committee = to_hex(&mb.m.committee_id);
+    let tags: HashSet<String> = std::fs::read_to_string(mb.rolled_path())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|l| l["committee"].as_str() == Some(committee.as_str()) && l["retireFrom"].as_i64().is_some_and(|r| r > now as i64))
+        .filter_map(|l| l["txid"].as_str().map(|t| t.chars().take(8).collect()))
+        .collect();
+    for name in names.iter().filter(|f| tags.iter().any(|t| f.starts_with(&format!("{t}-")))) {
+        let p = dir.join(name);
+        let Ok(mut v) = crate::files::read_json(&p.display().to_string()) else { continue };
+        if v.get("daa").and_then(Value::as_u64).is_some() {
+            continue;
+        }
+        let Ok(mut f) = crate::files::ObjFile::from_json(&v) else { continue };
+        if let Ok(true) = crate::cmds::at_node(n, &mut f, mb.net) {
+            v["daa"] = json!(f.daa);
+            if write_json(&p, &v).is_ok() {
+                println!("the table of this member's roll landed at DAA {}: its file {} says so", f.daa.unwrap_or(0), p.display());
+            }
+        }
     }
 }
 

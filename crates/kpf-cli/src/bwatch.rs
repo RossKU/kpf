@@ -118,13 +118,15 @@ const CURSOR: &str = "watch-place.json";
 /// (`KpfBackedDeposit`), forty-four (one book a market: one match of a side behind, one take, one cancel,
 /// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
 /// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
-/// watched. Forty-nine, kept of one listing of the outputs under the library's id (`snapshot`); `WALKED_249_TOKEN` more
-/// where the folder holds an object of the 249 form.
-const WALKED: [&str; 49] = [
+/// watched. And the hold's (`KpfStmtHold`: a freeze, a void, a thaw of a statement on either form; decision 236 of
+/// docs/DESIGN-STAKE-CAP.md). Fifty, kept of one listing of the outputs under the library's id (`snapshot`);
+/// `WALKED_249_TOKEN` more where the folder holds an object of the 249 form.
+const WALKED: [&str; 50] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
+    "KpfStmtHold",
 ];
 /// The four of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit; step T3.3: its
 /// hand-over), listed with `WALKED` only where the folder holds a watched object of the 249 form or a token object of it:
@@ -587,6 +589,14 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let mut keys = f.keys;
     // (Review IR22-3: where the loop executes tickets, a key of its own that is no side's.)
     let executor = if jobs.contains(&"exits") { executor_key(&dir, net, &mut keys) } else { None };
+    // (Decision 241 of docs/DESIGN-STAKE-CAP.md, live run 56: the files of the loop's sends go where it reads, its
+    // folder, unless `--out-dir` says otherwise; the committee family's sends wrote theirs to `kpf-out` alone, and a
+    // charge was then neither contested, decided nor settled by the loop.)
+    let mut a = a.clone();
+    if !a.has("out-dir") {
+        a.set("out-dir", &dir.display().to_string());
+    }
+    let a = &a;
     let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max: std::cell::Cell::new(bond_max), bond_said: a.has("bond-max"), margin_bps, feeds, funder: f.key, keys, executor, resumed, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(sync), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
     let rounds = if a.has("rounds") {
         int_or(a, "rounds", 0)?
@@ -782,6 +792,12 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
                 }
                 if let Some(l) = landed {
                     at(l + 2 * x.t.late_daa);
+                }
+            }
+            // (Decision 236: a frozen statement's thaw.)
+            BilateralObj::Frozen { .. } => {
+                if let (Some(l), Some(fr)) = (landed, en.l.obj.frozen()) {
+                    at(fr.thaws_from(l));
                 }
             }
             _ => {}
@@ -1275,11 +1291,13 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
 
 /// The prices the loop's feed gives a leg's market at the grid time `t0` (3.3, T29-10): its reading of `t0`, else
 /// those of the two grid times either side; each held to the leg's limit. None: no log of that market, or no reading.
+/// The log is read back to the time before `t0` (decision 242 of docs/DESIGN-STAKE-CAP.md: a lie is charged up to a day
+/// after it, and a statement that stands again is judged a dispute and an answer after its time).
 fn lines(w: &Watch, market: &[u8; 32], price_max: i64, t0: i64) -> Option<Vec<i64>> {
     let f = log_of(w, market)?;
     let text = std::fs::read_to_string(f).ok()?;
-    let ticks = crate::reserve_cmds::tick_readings(&text);
     let grid = crate::reserve_cmds::GRID_DAA;
+    let ticks = crate::reserve_cmds::tick_readings_to(&text, t0 - 2 * grid);
     let at: Vec<i64> = ticks.iter().filter(|(t, _, _)| *t == t0).map(|(_, _, p)| *p).collect();
     // (Review T37-5: where the feed has not written `t0` yet, nothing is judged on the reading before it: the times
     // either side serve only once the log has passed `t0` without a reading of it.)
@@ -1302,7 +1320,7 @@ fn newest(w: &Watch, market: &[u8; 32]) -> Option<(i64, i64, String)> {
 fn reading_at(w: &Watch, market: &[u8; 32], price_max: i64, t0: i64) -> Option<i64> {
     let f = log_of(w, market)?;
     let text = std::fs::read_to_string(f).ok()?;
-    crate::reserve_cmds::tick_readings(&text).iter().find(|(t, _, _)| *t == t0).map(|(_, _, p)| (*p).clamp(0, price_max))
+    crate::reserve_cmds::tick_readings_to(&text, t0 - crate::reserve_cmds::GRID_DAA).iter().find(|(t, _, _)| *t == t0).map(|(_, _, p)| (*p).clamp(0, price_max))
 }
 
 /// A price a leg of `legs` at one grid time (docs/DESIGN-LAYOUT-W3.md 3.2, one price a market; review T42-8 on the 249
@@ -5537,9 +5555,12 @@ fn is_series_order(en: &Entry) -> bool {
 }
 
 /// Whether an object of the folder is the watched keys': a position of theirs, a statement on one, a note of theirs.
+/// A frozen statement is the statement's (decision 236 of docs/DESIGN-STAKE-CAP.md, live run 56: the loop's own freeze
+/// was never read, so its file had no landing and the loop voided and thawed nothing).
 fn is_watched(w: &Watch, o: &BilateralObj) -> bool {
     match o {
         BilateralObj::Offer(n) => w.me.contains(&n.key),
+        BilateralObj::Frozen { of, .. } => is_watched(w, of),
         BilateralObj::Either(x) => either::watched(w, x),
         o => position_of(o).is_some_and(|x| ours(w, x)),
     }
