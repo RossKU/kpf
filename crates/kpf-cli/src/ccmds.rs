@@ -1010,6 +1010,68 @@ pub fn charge_decide_cmd(a: &Args) -> R<()> {
     finish(a, "charge decide", &b, &keys, net, &mut node)
 }
 
+/// What a file given as a judge stake holds, in words, where it is no free stake (decision 250 of
+/// docs/DESIGN-STAKE-CAP.md, live run 58: a contest's receipt was counted as free stake): a receipt of a contest, a
+/// stake that is leaving, a dispute or a pool. `None`: a free stake.
+pub(crate) fn not_free_said(s: &kpf_protocol::judge::Js) -> Option<String> {
+    use kpf_protocol::judge::*;
+    match s.status {
+        STATUS_FREE => None,
+        STATUS_RECEIPT => Some(format!("a receipt of a contest ({} KAS on {}): not free until the verdict, and then only once its pool pays it back as a free stake (`charge settle-pool`, or the loop's job decide), aged again from that landing", fmt_kas(s.amt as i128), if s.side == YES { "YES" } else { "NO" })),
+        STATUS_UNBONDING => Some("a stake that is leaving (unbonding): it counts nowhere".into()),
+        STATUS_DISPUTE => Some("a charge's dispute, not a stake".into()),
+        STATUS_RESOLVED => Some("a decided charge's pool, not a stake (`charge settle-pool` pays its receipts)".into()),
+        x => Some(format!("of status {x}, not a stake")),
+    }
+}
+
+/// `charge settle-pool --pool P.json [--receipt R.json]...`: after a charge's verdict its pool (the dispute resolved,
+/// output 0 of `charge decide`) pays its receipts, up to seven a transaction: a winner's comes back as a free stake of its
+/// owner (its value and its share of the losers', its age begun again), a loser's is forfeited. With no receipt, a pool
+/// whose receipts are all paid is closed: its base back to the funder, the rest burned. Anyone sends it (decision 251 of
+/// docs/DESIGN-STAKE-CAP.md, live run 58: a contest's stake left its receipt only by `legacy settle-pool`).
+pub fn settle_pool_cmd(a: &Args) -> R<()> {
+    use kpf_protocol::judge::{STATUS_RECEIPT, STATUS_RESOLVED};
+    only(a, &["pool", "receipt"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let pool = crate::ocmds::stake_at(a.need("pool")?, &mut node, net)?;
+    if pool.s.status != STATUS_RESOLVED {
+        return Err(format!("--pool is {}: the pool is the decided charge's resolved dispute (output 0 of `charge decide`)", not_free_said(&pool.s).unwrap_or_else(|| "a free stake".into())));
+    }
+    let mut rs = vec![];
+    for p in a.all("receipt") {
+        let r = crate::ocmds::stake_at(p, &mut node, net)?;
+        if r.s.status != STATUS_RECEIPT || r.id != pool.id || r.s.anchor != pool.s.anchor {
+            return Err(format!("REFUSED: {p} is not a receipt of this pool's dispute (a receipt of its charge's covenant id and anchor)"));
+        }
+        rs.push(r);
+    }
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if rs.is_empty() {
+        if pool.s.w_left != 0 || pool.s.l_left != 0 {
+            return Err(format!("REFUSED: the pool still owes its winners {} unit(s) and holds {} KAS of losers' stake not forfeited: pay its receipts first (--receipt R.json)", pool.s.w_left, fmt_kas(pool.s.l_left as i128)));
+        }
+        let mut b = kpf_protocol::oracle_build::pool_close(&pool, &fk, rate(a)?).map_err(e)?;
+        crate::fees::on_block_mass(&mut b);
+        let rest = pool.value as i64 - pool.s.base;
+        println!("closed: every receipt of the pool is paid; its base {} KAS back to the funder (less the fee){}", fmt_kas(pool.s.base as i128), if rest > 0 { format!(", the rest {} KAS burned (the losers' burn and the rounding)", fmt_kas(rest as i128)) } else { String::new() });
+        return finish(a, "charge settle-pool: the pool closed", &b, &keys, net, &mut node);
+    }
+    let (mut b, after) = kpf_protocol::oracle_build::pool_settle(&pool, &rs, &fu, &fk, rate(a)?).map_err(e)?;
+    // (Decision 239: the judge's pool pays its rate on the mass a block counts, its storage mass the larger.)
+    crate::fees::on_block_mass(&mut b);
+    for r in &rs {
+        if r.s.side == pool.s.side {
+            println!("paid: the receipt of {} KAS of {} won: a free stake of the judge again, its age begun again at this landing (a contest takes it {} DAA after)", fmt_kas(r.value as i128), p2pk_address(&r.s.owner, net), pool.s.m.p.age);
+        } else {
+            println!("forfeited: the receipt of {} KAS of {} lost", fmt_kas(r.value as i128), p2pk_address(&r.s.owner, net));
+        }
+    }
+    println!("the pool owes {} unit(s) to winners and holds {} KAS of losers' stake after it{}", after.w_left, fmt_kas(after.l_left as i128), if after.w_left == 0 && after.l_left == 0 { ": every receipt paid, `charge settle-pool --pool` with no receipt closes it (its base back)" } else { "" });
+    finish(a, "charge settle-pool", &b, &keys, net, &mut node)
+}
+
 fn later_of(a: &Args) -> R<Later> {
     let mut l = NO_LATER;
     if let Some(s) = a.get("later") {

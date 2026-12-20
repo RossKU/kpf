@@ -140,10 +140,10 @@ Markets
   market risk      --market M.json --committee R.json [--dir DIR] [--judge-stake FILE...] [--feed-log FILE]
                    [--daa N | --node URL]   what a lie of the market's committee reaches and what holds it
                    (docs/DESIGN-STAKE-CAP.md 7): the quorum (the members, the fewest that make it and their least
-                   stake), the judge (its block, the aged stake of the files given, and for each count of liars the
-                   members to empty and the stake that takes), the gross under the committee in --dir (pots and the
-                   reserves' legs), the band (the folder's notes of the last day against the feed log), the hold and
-                   the records that stand, the exit time
+                   stake), the judge (its block, the aged free stake of the files given, a contest's receipt said
+                   apart, and for each count of liars the members to empty and the stake that takes), the gross under
+                   the committee in --dir (pots and the reserves' legs), the band (the folder's notes of the last day
+                   against the feed log), the hold and the records that stand, the exit time
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa); the market's options
                    of a registry's folder (options.jsonl and the day notes of listing.json) in options.json
@@ -285,6 +285,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   charge settle    --charge C.json (--committee R.json [--member I] | --exit E.json) [--before HEX --later ID,ID]
                    [--replace --fee-rate N]   --replace: sent as the replacement of the transaction waiting at the
                    node that spends what it spends (one that no block takes), at a higher rate a gram
+  charge settle-pool --pool P.json [--receipt R.json]...   after the verdict the pool pays its receipts: a winner's a
+                   free stake again (its age begun again), a loser's forfeited; no receipt: the paid pool closed
   charge hold-witness --ids ID,ID,... --of ID   `--before` and `--later` of one of a held stake's charges
 
 Keys and the node
@@ -345,7 +347,7 @@ pub const COMMANDS: &[&str] = &[
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
     "price sign", "price check", "price write", "price post", "price posts", "price cite", "price reclaim",
     "charge create", "charge stake", "charge contest", "charge answer", "charge decide", "charge settle",
-    "charge hold-witness",
+    "charge settle-pool", "charge hold-witness",
     "key create", "key address", "key sign", "key coins", "key send",
     "node utxos", "node status", "node daa", "node verify", "node submit", "node call", "node probe-seq-commit",
     "node probe-cite",
@@ -714,6 +716,7 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         "charge answer" => ccmds::charge_answer_cmd(a),
         "charge decide" => ccmds::charge_decide_cmd(a),
         "charge settle" => ccmds::charge_settle_cmd(a),
+        "charge settle-pool" => ccmds::settle_pool_cmd(a),
         "charge hold-witness" => ccmds::hold_witness_cmd(a),
 
         "key create" => cmds::keygen(a),

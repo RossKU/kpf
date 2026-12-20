@@ -38,9 +38,16 @@ pub(crate) fn fewest(c: &Committee) -> (usize, i64) {
 /// quorum of what remains, `(L - k) x 10,000 < quorumBps x (N - k)` in weight (docs/DESIGN-STAKE-CAP.md 5.8), emptying
 /// the heaviest liars first: their count and their stake (the NO each charge must bring at the least).
 pub(crate) fn to_empty(c: &Committee, liars: usize) -> (usize, i64) {
-    let w = weights(c);
-    let total: i64 = w.iter().sum();
-    let lying: Vec<i64> = w.iter().take(liars).copied().collect();
+    let lying: Vec<i64> = weights(c).into_iter().take(liars).collect();
+    to_empty_of(c, &lying)
+}
+
+/// The same for liars of the weights `lying` (the loop's job charge, decision 252: the members whose signed price of a
+/// lie it read beyond its feed), the heaviest emptied first.
+pub(crate) fn to_empty_of(c: &Committee, lying: &[i64]) -> (usize, i64) {
+    let total: i64 = weights(c).iter().sum();
+    let mut lying = lying.to_vec();
+    lying.sort_by_key(|v| std::cmp::Reverse(*v));
     let (mut lie, mut left, mut stake) = (lying.iter().sum::<i64>() as i128, total as i128, 0i64);
     for (k, x) in lying.iter().enumerate() {
         if lie * 10_000 < c.p.quorum_bps as i128 * left {
@@ -77,6 +84,7 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     // The judge.
     let judge = &c.p.charge.judge;
     let mut aged = 0i64;
+    let mut receipts = 0i64;
     let mut largest = (0i64, None);
     for p in a.all("judge-stake") {
         // (Decision 247 of docs/DESIGN-STAKE-CAP.md, live run 57: a stake the loop's contest spent stopped the command
@@ -84,13 +92,29 @@ pub fn risk_cmd(a: &Args) -> R<()> {
         let s = match crate::ocmds::stake_at(p, &mut node, net) {
             Ok(s) => s,
             Err(x) if x.contains("is not at the node") => {
-                println!("  the judge stake {p} is not at the node: spent (a contest holds it in the charge's dispute until the verdict gives it back, or its owner withdrew it), or not landed yet: counted as none");
+                println!("  the judge stake {p} is not at the node: spent (a contest made it a receipt in the charge's dispute, which the pool pays back as a free stake after the verdict: `charge settle-pool`; or its owner withdrew it), or not landed yet: counted as none");
                 continue;
             }
             Err(x) => return Err(x),
         };
+        // (Decision 250, live run 58: a contest's receipt, status 6, was counted as free aged stake; the loop contests
+        // with a free stake alone, status 4, and said "no --judge-stake FILE is free" each round. What the loop can open
+        // a contest with is counted; a receipt is said, and summed apart.)
+        if let Some(why) = crate::ccmds::not_free_said(&s.s) {
+            println!("  the judge stake {p} is {why}: counted as none");
+            if s.s.status == kpf_protocol::judge::STATUS_RECEIPT && s.s.m.id == judge.id {
+                receipts += s.value as i64;
+            }
+            continue;
+        }
         let old = now.is_some_and(|t| s.daa as i64 + judge.p.age <= t);
-        if s.s.m.id == judge.id && old && !c.members.iter().any(|x| x.taken() && x.key == s.s.owner) {
+        if s.s.m.id != judge.id {
+            println!("  the judge stake {p} is of another judge block ({}): counted as none", &to_hex(&s.s.m.id)[..16]);
+        } else if c.members.iter().any(|x| x.taken() && x.key == s.s.owner) {
+            println!("  the judge stake {p} is held by a member's key: counted as none");
+        } else if !old {
+            println!("  the judge stake {p} ({} KAS, free) landed at DAA {}: aged from DAA {}, counted as none before it", fmt_kas(s.value as i128), s.daa, s.daa as i64 + judge.p.age);
+        } else {
             aged += s.value as i64;
             if s.value as i64 > largest.0 {
                 largest = (s.value as i64, Some(s.s.owner));
@@ -99,7 +123,10 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     }
     println!("the judge: block {}, a charge contested by stakes aged {} DAA ({:.1} days), rounds of {} DAA, the least stake {} KAS", &to_hex(&judge.id)[..16], judge.p.age, judge.p.age as f64 / 864_000.0, judge.p.round, fmt_kas(judge.p.min_stake as i128));
     if a.has("judge-stake") {
-        println!("  aged judge stake now (of the files given, held by keys that are not members{}): {} KAS{}", if now.is_none() { "; no present: give --daa or --node, none is counted aged" } else { "" }, fmt_kas(aged as i128), largest.1.map(|o| format!(", the largest {} KAS of {}", fmt_kas(largest.0 as i128), p2pk_address(&o, net))).unwrap_or_default());
+        println!("  aged judge stake now (of the files given, free, held by keys that are not members{}): {} KAS{}", if now.is_none() { "; no present: give --daa or --node, none is counted aged" } else { "" }, fmt_kas(aged as i128), largest.1.map(|o| format!(", the largest {} KAS of {}", fmt_kas(largest.0 as i128), p2pk_address(&o, net))).unwrap_or_default());
+        if receipts > 0 {
+            println!("  receipts of contests (not free, counted as none above): {} KAS; each a free stake again once its pool pays it after the verdict, aged again from then", fmt_kas(receipts as i128));
+        }
     } else {
         println!("  aged judge stake: not read (give --judge-stake FILE, each a stake of that block: no list of them is kept)");
     }

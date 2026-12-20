@@ -521,6 +521,14 @@ struct Runtime {
     /// entry and the gain it was stated at. Where the position comes back at that entry (the mark given back), no mark
     /// is stated again until the gain is half the option's floor above it, or the folder holds the reserve's file.
     marks_blind: RefCell<HashMap<String, (i64, i64)>>,
+    /// The committee as the loop's own last send of the committee family this round wrote it (a charge, a settle), by
+    /// the committee's id, with the round (decision 253 of docs/DESIGN-STAKE-CAP.md, live runs 56 to 58: the charges of
+    /// one round each spent the committee's output, and all but one were refused): the next send of the round spends it,
+    /// waiting at the node, in place of the output the chain lists.
+    committees: RefCell<HashMap<[u8; 32], (u64, OLive<kpf_protocol::committee::Committee>)>>,
+    /// The members of a lie the loop did not charge for want of a judge stake to contest them, as said (decision 252):
+    /// an alarm once a process, a plain line after.
+    charges_told: RefCell<HashSet<String>>,
 }
 
 impl Watch {
@@ -1447,7 +1455,7 @@ fn readings_at(w: &Watch, legs: &[kpf_protocol::cross::XLeg], k: usize) -> R<Opt
 /// where it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 /// `Err`: why it cannot judge a price (no log, no reading), where nothing exact is wrong.
 fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, Unjudged> {
-    unjudged(unpanicked(|| judged_at(w, on, st, tk)))
+    unjudged(unpanicked(|| feed_alone(st, || judged_at(w, on, st, tk))))
 }
 
 /// Why the loop holds no verdict of a statement: its judging failed (`failed`: a panic caught, a number of the stater's
@@ -2089,6 +2097,10 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
 /// library a note is under), else the members' signed prices of `--signed-prices DIR` attested on `--epoch-table FILE`
 /// (the price and spread a note written from them carries). `Err`: why it holds none.
 fn committee_price(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<Held, String> {
+    // (Decision 254 of docs/DESIGN-STAKE-CAP.md: none while a statement that stands again is judged, `feed_alone`.)
+    if FEED_ALONE.with(|c| c.get()) {
+        return Err("a statement that stands again is judged at the loop's feed alone (decision 254)".into());
+    }
     // (Review IR13-11: the bands of the folder's notes, and the quorum windows of the members' prices where the loop
     // holds them; a price is judged by what any of them proves, `Held::verdict`.)
     let notes = notes_of(w, None, &leg.market, Some(&leg.committee), t0);
@@ -2169,6 +2181,30 @@ thread_local! {
     /// Item 5: the prices this round judged at the feed that lie in the loop's band (wrong at the script, not disputed),
     /// by the statement's hash: said once a round where nobody disputed them (`band_said`).
     static BAND: RefCell<Vec<(String, String)>> = const { RefCell::new(vec![]) };
+    /// Set while a statement that stands again is judged (`feed_alone`): `committee_price` holds none.
+    static FEED_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Decision 254 of docs/DESIGN-STAKE-CAP.md (live run 58, finding 7): `f`, a judging of `st`, at the loop's feed alone
+/// where `st` stands again. Its answer RIGHT was proved by the committee's price of its time, so that price, which the
+/// loop holds where a note of the time is in its folder or the members' posts of it were read this round (another
+/// dispute of the same time waiting for them), proves it right and nothing of a lie: the job freeze, and the round's
+/// list of what it judged wrong (no apply of a lie by the loop), ask the feed. In the run, P183c's lie was judged RIGHT at
+/// the posts the dispute of P249b at the same time had the loop read, and frozen 189 DAA after its answer, once that
+/// dispute was answered; the third lie, alone, 2 DAA after.
+pub(crate) fn feed_alone<T>(st: &Statement, f: impl FnOnce() -> T) -> T {
+    if !st.stands_again() {
+        return f();
+    }
+    struct Unset;
+    impl Drop for Unset {
+        fn drop(&mut self) {
+            FEED_ALONE.with(|c| c.set(false));
+        }
+    }
+    FEED_ALONE.with(|c| c.set(true));
+    let _u = Unset;
+    f()
 }
 
 /// Item 5: a price of `st` (point `pt`) in the loop's band, kept to be said this round.

@@ -740,7 +740,8 @@ pub(super) fn named_reserve(o: &BilateralObj, sids: &HashSet<[u8; 32]>) -> bool 
 /// The first point of `st` on `on` that the loop judges wrong (3.3): an end or a row judged exactly; a price only where
 /// it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 pub(super) fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, super::Unjudged> {
-    super::unjudged(super::unpanicked(|| judged_at(w, on, st, tk)))
+    // (Decision 254: a statement that stands again at the feed alone.)
+    super::unjudged(super::unpanicked(|| super::feed_alone(st, || judged_at(w, on, st, tk))))
 }
 
 fn judged_at(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {

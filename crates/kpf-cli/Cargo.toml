@@ -368,6 +368,10 @@ name = "live57_cli"
 path = "tests/live57_cli.rs"
 
 [[test]]
+name = "live58_cli"
+path = "tests/live58_cli.rs"
+
+[[test]]
 name = "options_indexer_cli"
 path = "tests/options_indexer_cli.rs"
 

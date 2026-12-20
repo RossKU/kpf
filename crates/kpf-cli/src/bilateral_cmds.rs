@@ -306,11 +306,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. The hold (docs/DESIGN-STAKE-CAP.md 8; jobs
                    freeze, void, thaw, charge and decide, on by default): a statement that stands again on your
                    position, the other side's and judged WRONG at the feed, frozen at once with F of its bond, its
-                   committee and market marked \"lie seen\" (no liquidation of the loop's there for a day); each member
-                   whose signed price of it lies beyond the feed charged, contested at once with a --judge-stake FILE
-                   aged and at least its stake, decided after its round and settled (the committee of
-                   `committee create --struck` writes the record of an emptied member); a frozen statement voided
-                   beside a record of the folder, or thawed thirty days after its freeze. A round: the other side's wrong statements
+                   committee and market marked \"lie seen\" (no liquidation of the loop's there for a day); the members
+                   whose signed price of it lies beyond the feed charged, the heaviest first, each only where a free
+                   judge stake the loop holds (a --judge-stake FILE, or one its pools paid back) aged and at least its
+                   stake is left to contest it, the others said; each contested with its stake, decided after its
+                   round and settled (the committee of `committee create --struck` writes the record of an emptied
+                   member), the pool paying the loop's receipts back as free stakes and closed; a frozen statement
+                   voided beside a record of the folder, or thawed thirty days after its freeze. A round: the other side's wrong statements
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
