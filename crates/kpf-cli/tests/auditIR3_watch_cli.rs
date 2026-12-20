@@ -542,7 +542,8 @@ fn ir3_3_a_dismissed_dispute_does_not_stop_the_watch_refused() {
     assert!(out.contains("landed after the last time to dispute and was dismissed: its bond is lost"), "the dismissal said: {out}");
     assert!(!out.contains("is disputed no more"), "the position not stopped: {out}");
     let state = read(&format!("{}/watch-state.json", m.w));
-    assert_eq!(state["stopped"].as_array().map(Vec::len), Some(0), "nothing stopped in the loop's state: {state}");
+    // (Decision 246 of docs/DESIGN-STAKE-CAP.md: an answer right stops nothing either; a dismissal is not one.)
+    assert!(state.get("stopped").is_none() && state["answeredRight"].as_array().map(Vec::len) == Some(0), "nothing stopped or marked in the loop's state: {state}");
 }
 
 /// IR3-4 (medium), TURNED by the tool. Two lies of B, landed at 31,010, are read at 31,620 (the last time to dispute is

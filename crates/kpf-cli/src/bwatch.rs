@@ -37,10 +37,13 @@
 //! MARKET=FILE`), at the statement's own grid time or the two either side (T29-10), held to the leg's limit; a price
 //! is disputed only where it is beyond the position's tolerance and `--margin-bps` (16 unless said; below it refused
 //! unless `--force`) from every one of them against the stater, or beyond the most spread a citation carries and
-//! `--margin-bps` in its favour (E5). Ends and rows are judged exactly. A position on which a dispute of the
-//! loop's was answered right (a bond lost; a dismissal is no stop, review IR3-3) is disputed no more and alarms every
-//! round until `--resume FILE`; a price point's bond above `--bond-max` (by default the largest a statement on what the
-//! loop watches can carry) is not posted and alarms every round.
+//! `--margin-bps` in its favour (E5). Ends and rows are judged exactly. A dispute of the loop's answered right is marked
+//! by the statement that stands again and stops nothing (decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57: the
+//! position's id stopped every new position of the same keys and terms, and a lie on it stood undisputed): it alarms
+//! until that statement leaves the folder, a verdict of its lie, or a day, and the loop disputes every later statement
+//! it judges wrong; the statement that stands again is not disputed again (decision 215). A price point's bond above
+//! `--bond-max` (by default the largest a statement on what the loop watches can carry) is not posted and alarms every
+//! round.
 //!
 //! The delegate (`--watch-for`, 3.4 b): the participant's public keys and its folder, and no key of its: duties 1 to
 //! 5, the exit's tickets, and the alarms; merges and same-way nets by nobody's signature where `--jobs` names them (not by
@@ -159,11 +162,55 @@ pub fn is_loop(a: &Args) -> bool {
     a.has("watch-for") || a.has("rounds") || a.has("loop") || a.has("listen") || a.has("bond-max") || a.get("jobs").is_some_and(|j| j.split(',').any(|x| !["merge", "net"].contains(&x.trim())))
 }
 
+/// A dispute of the loop's answered RIGHT (decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57): marked by the
+/// statement that stands again, never by the position, and it stops nothing; said each round until that statement leaves
+/// the folder (applied, or voided beside a record), a verdict of its lie, or a day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Answered {
+    /// The hash of the statement that stands again.
+    again: String,
+    /// The form whose loop reads it: "" (either live form of futures), "option" or "token".
+    form: String,
+    /// The position's id (`position_id`), for the words alone.
+    position: String,
+    point: i64,
+    /// The statement's time, and the market of the point's leg (a price's; none of an end or a row).
+    t0: i64,
+    market: Option<String>,
+    /// Said until this DAA at the most: a day after the answer was read.
+    until: i64,
+}
+
+impl Answered {
+    fn of_json(x: &Value) -> Option<Answered> {
+        Some(Answered {
+            again: x.get("again")?.as_str()?.to_string(),
+            form: x.get("form").and_then(Value::as_str).unwrap_or("").to_string(),
+            position: x.get("position")?.as_str()?.to_string(),
+            point: x.get("point")?.as_i64()?,
+            t0: x.get("t0")?.as_i64()?,
+            market: x.get("market").and_then(Value::as_str).map(String::from),
+            until: x.get("until")?.as_i64()?,
+        })
+    }
+
+    fn to_json(&self) -> Value {
+        json!({ "again": self.again, "form": self.form, "position": self.position, "point": self.point, "t0": self.t0, "market": self.market, "until": self.until })
+    }
+
+    /// The round's alarm of it.
+    fn said(&self) -> String {
+        format!("your dispute of point {} was answered right: the statement {} on the {}position {} stands again. Nothing is stopped (decision 246 of docs/DESIGN-STAKE-CAP.md): the loop disputes every later statement it judges wrong, on this position and every other. Where it judges this one a lie, the job freeze holds it, its liars are charged and a record voids it; where the loop's feed parts from an honest committee, each later dispute answered right costs its bond: mend the feed, or raise --margin-bps past the gap. Said until the statement leaves the folder, a verdict of its lie, or DAA {}", self.point, &self.again[..self.again.len().min(16)], if self.form.is_empty() { String::new() } else { format!("{} ", self.form) }, self.position, self.until)
+    }
+}
+
 /// What the loop keeps between rounds and runs (`DIR/watch-state.json`).
 #[derive(Default)]
 struct State {
-    /// Positions disputed no more (a bond lost), by `position_id`, and why.
-    stopped: Vec<(String, String)>,
+    /// The loop's disputes answered RIGHT (decision 246): marked by the statement that stands again; nothing stopped.
+    answered: Vec<Answered>,
+    /// Positions a state written before decision 246 stopped (a key `stopped`): counted, said once, and dropped.
+    stopped_before: usize,
     /// The disputes the loop sent: the hash of the statement as it would stand again if the point were answered right,
     /// the position's id, the point.
     disputed: Vec<(String, String, i64)>,
@@ -237,7 +284,8 @@ impl State {
         let strs = |k: &str| v.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
         let nums = |k: &str| strs(k).iter().filter_map(Value::as_f64).collect::<Vec<f64>>();
         State {
-            stopped: strs("stopped").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("why")?.as_str()?.to_string()))).collect(),
+            answered: strs("answeredRight").iter().filter_map(Answered::of_json).collect(),
+            stopped_before: strs("stopped").len(),
             disputed: strs("disputed").iter().filter_map(|x| Some((x.get("again")?.as_str()?.to_string(), x.get("position")?.as_str()?.to_string(), x.get("point")?.as_i64()?))).collect(),
             seen: nums("seen"),
             landed: nums("landed"),
@@ -281,7 +329,7 @@ impl State {
             &dir.join(STATE),
             &json!({
                 "format": "kpf-watch/1",
-                "stopped": self.stopped.iter().map(|(p, w)| json!({"position": p, "why": w})).collect::<Vec<_>>(),
+                "answeredRight": self.answered.iter().map(Answered::to_json).collect::<Vec<_>>(),
                 "disputed": self.disputed.iter().map(|(a, p, k)| json!({"again": a, "position": p, "point": k})).collect::<Vec<_>>(),
                 "seen": last(&self.seen), "landed": last(&self.landed), "cited": last(&self.cited),
                 "pending": self.pending.iter().map(|(m, s)| json!({"made": m, "sent": s})).collect::<Vec<_>>(),
@@ -324,6 +372,36 @@ impl State {
 /// A position's identity for the stop (3.3): its two keys and its fixed part, which a statement on it does not change.
 fn position_id(x: &Bilateral) -> String {
     to_hex(&blake2b(&[&x.a_key[..], &x.b_key[..], &x.fixed_hash()[..]].concat()))[..16].to_string()
+}
+
+/// Why a statement judged wrong is not disputed where it stands again (decision 215 of docs/DESIGN-STAKE-CAP.md: its
+/// remedy is the hold's freeze), or `None`.
+pub(crate) fn stands_again_said(st: &Statement) -> Option<String> {
+    st.stands_again().then(|| "it stands again, its dispute answered right, and a statement that stands again is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md): the job freeze holds it where the loop judges it a lie".to_string())
+}
+
+/// The market, in hex, of the leg of the price point `k` (2i: row i's price) of a position of `legs`; none of an end or
+/// a row.
+fn point_market(legs: &[kpf_protocol::cross::XLeg], k: i64) -> Option<String> {
+    (k > 0 && k % 2 == 0).then(|| legs.get((k / 2 - 1) as usize)).flatten().map(|l| to_hex(&l.market))
+}
+
+/// An answer right of the loop's dispute marked (decision 246 of docs/DESIGN-STAKE-CAP.md), once a statement.
+fn mark_answered(state: &mut State, m: Answered) {
+    if !state.answered.iter().any(|x| x.again == m.again) {
+        state.answered.push(m);
+    }
+}
+
+/// Decision 246: the answers right of the form `form` kept while their statement stands in the folder (`stands`: the
+/// hashes of its statements, a frozen one's among them), no charge of their lie was settled in this process and a day
+/// has not passed; each said.
+fn answered_kept(w: &Watch, state: &mut State, form: &str, now: i64, stands: &HashSet<String>, alarms: &mut Vec<String>) {
+    let decided = w.rt.decided.borrow();
+    state.answered.retain(|m| m.form != form || (now < m.until && stands.contains(&m.again) && !decided.iter().any(|(mk, t)| *t == m.t0 && m.market.as_deref() == Some(to_hex(mk).as_str()))));
+    for m in state.answered.iter().filter(|m| m.form == form) {
+        alarms.push(m.said());
+    }
 }
 
 /// The loop's configuration, read once.
@@ -370,6 +448,12 @@ struct Watch {
 struct Runtime {
     /// Rounds in a row in which a duty failed or was not finished: the pause before the next try doubles with it.
     again: std::cell::Cell<u32>,
+    /// The lies whose charge of the loop's was settled in this process, by market and time (`hold::decides`): the
+    /// answers right of their statements are said no more (decision 246).
+    decided: RefCell<Vec<([u8; 32], i64)>>,
+    /// The addresses of the members whose posts a price the loop disputed waits for (decision 248: a post wakes a
+    /// round of a loop that listens; `posts_pass`).
+    post_addrs: RefCell<BTreeSet<String>>,
     /// The chain is read at the next round, whatever woke it: a duty failed, or a watched object is not read yet.
     reread: std::cell::Cell<bool>,
     /// The DAA of the last round that read the chain.
@@ -739,6 +823,18 @@ fn retry_soon(w: &Watch, now: Option<i64>) -> Option<u64> {
 const FEED_LAG: u64 = 30;
 /// A statement whose price the feed has not read yet is judged again this many DAA later.
 const RETRY_DAA: i64 = 20;
+/// What the loop leaves an answer before its deadline to be sent and land (decision 248): ten seconds.
+const ANSWER_ROOM: i64 = 100;
+
+/// When a disputed price the loop would answer, and cannot yet (the committee's price is not held: the members' posts
+/// reach no quorum, no note), is looked at again, its answer's deadline `deadline` (decision 248 of
+/// docs/DESIGN-STAKE-CAP.md, live run 57: a round every 20 DAA until the deadline, 1,800 DAA after the dispute; 281 such
+/// rounds in the run): a quarter of what is left before `ANSWER_ROOM`, and at least `RETRY_DAA`, so that nineteen rounds
+/// cover 1,800 DAA, the last ones every `RETRY_DAA`; none where the deadline is nearer. A member's post wakes a
+/// round of a loop that listens at once (the members' addresses are watched while a price waits for them: `posts_pass`).
+fn answer_retry(now: i64, deadline: i64) -> Option<u64> {
+    (now + RETRY_DAA < deadline).then(|| (now + ((deadline - ANSWER_ROOM - now) / 4).max(RETRY_DAA)) as u64)
+}
 /// The void of a counterparty's late statement is priced to land within half of this many DAA (review T36-2).
 const VOID_SOON: i64 = 100;
 /// A void sent this many rounds without landing alarms (review T36-2).
@@ -818,6 +914,9 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
     if let (Some(at), Some(least)) = (w.rt.chain_at.get(), shortest_period(w)) {
         at_chain(at + (least / 3).max(10), &mut p);
     }
+    // (Decision 248: while a disputed price waits for the members' posts, their addresses: a post wakes a round that
+    // reads it, where the loop waited a fixed 20 DAA between rounds.)
+    watch.extend(w.rt.post_addrs.borrow().iter().cloned());
     p.watch = watch;
     if w.a.get("funding").is_none() {
         p.coins.insert(p2pk_address(&w.funder, w.net));
@@ -1739,6 +1838,7 @@ fn point_price(obj: &BilateralObj) -> Option<(kpf_protocol::cross::XLeg, i64, Op
 /// "As built, small"). Where a note of the folder already proves the price, the posts are not read, the notes are.
 fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>) {
     POSTED.with(|p| p.borrow_mut().clear());
+    w.rt.post_addrs.borrow_mut().clear();
     if w.a.has("signed-prices") {
         return;
     }
@@ -1769,6 +1869,9 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
     // (Each with whether a note of the folder already proves its price: the posts are then not read, but the notes on
     // chain are, for two prices of one key.)
     let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64, bool)> = vec![];
+    // (Decision 248: the disputed prices, whose members' addresses a loop that listens watches while their posts are
+    // owed; a lie seen's are read for its charges alone, and not watched.)
+    let owed: Vec<([u8; 32], [u8; 32], i64)> = points.iter().filter(|(_, _, p)| p.is_some()).map(|(t0, l, _)| (l.market, l.committee, *t0)).collect();
     for (t0, leg, price) in points {
         // (Review IR13-11: the posts are read where no note of the folder proves the disputed price either way; two
         // notes of one time are expected, the second written from the window that proves it.)
@@ -1827,6 +1930,9 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         let got = match (&table, proved) {
             (Ok(table), false) => (|| -> Result<_, String> {
                 let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|m| m.taken()).map(|m| m.key).collect();
+                if owed.contains(&(leg.market, leg.committee, t0)) {
+                    w.rt.post_addrs.borrow_mut().extend(keys.iter().map(|k| p2pk_address(k, w.net)));
+                }
                 let seen = crate::posts::posts_of(n, w.net, &keys, t0.max(0) as u64)?;
                 records = crate::posts::records_of(&seen, &leg.committee);
                 let signed = kpf_protocol::post::of_table(&table.s, &leg.committee, &leg.market, t0, &records);
@@ -2497,10 +2603,18 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     for u in &unread {
         alarms.push(format!("a file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1): rebuild it from your folder, or (a broken position: a lie applied undisputed) move to a new key, place nothing more from that key, and end it by `position close --both` (T29-9, T32-7)"));
     }
+    // (Decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57: an answer right stopped the position's id, the two keys and
+    // the terms, for good; every new position of them was born stopped, and a lie on it stood undisputed. Nothing is
+    // stopped now; a state that held such stops drops them, said once.)
+    if state.stopped_before > 0 {
+        println!("the loop's state held {} position(s) stopped by an answer right, as before decision 246 of docs/DESIGN-STAKE-CAP.md: dropped. Nothing is stopped now: the loop disputes every statement it judges wrong", state.stopped_before);
+        state.stopped_before = 0;
+    }
     if let Some(r) = &w.resumed {
-        if state.stopped.iter().any(|(p, _)| p == r) {
-            println!("--resume: the position {r} is disputed again, at a margin of {} basis points", w.margin_bps);
-            state.stopped.retain(|(p, _)| p != r);
+        let had = state.answered.len();
+        state.answered.retain(|m| m.position != *r);
+        if had > state.answered.len() || w.rt.round.get() <= 1 {
+            println!("--resume: nothing is stopped since decision 246 of docs/DESIGN-STAKE-CAP.md (an answer right is marked by its statement and stops no dispute); the answers right of the position {r} are said no more, and it is disputed at a margin of {} basis points", w.margin_bps);
         }
     }
     // (Listed again where they changed, or where the last round sent something; else as the last round left them.)
@@ -2603,15 +2717,16 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             state.landings.push((again, landed - q.st.last_dispute()));
         }
     }
-    // (A bond lost: a statement the loop disputed stands again, by a right answer. Review IR3-3: a dispute that landed
-    // after the last time to dispute is dismissed into the very object a right answer writes; that is an alarm, never
-    // a stop. Which wrote it is read from what made the statement's file (the copies its transaction spent: a dismiss
-    // spends KpfStmtDisputePoint, an answer an answer's script), else from the dispute's landing the loop saw; where
-    // neither is known, it is said, and the position is watched on.)
+    // (A statement the loop disputed stands again, by a right answer. Review IR3-3: a dispute that landed after the last
+    // time to dispute is dismissed into the very object a right answer writes; that is an alarm. Which wrote it is read
+    // from what made the statement's file (the copies its transaction spent: a dismiss spends KpfStmtDisputePoint, an
+    // answer an answer's script), else from the dispute's landing the loop saw; where neither is known, it is said.
+    // Decision 246 of docs/DESIGN-STAKE-CAP.md (live run 57): an answer right is marked by the statement that stands
+    // again and stops nothing; the position, and every position of the same keys and terms, is disputed on.)
     for en in &all {
-        let st = match &en.l.obj {
-            BilateralObj::Statement { on, st, .. } if ours(w, on) => st,
-            BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on, st, .. }) if ours(w, &on.x) => st,
+        let (st, legs) = match &en.l.obj {
+            BilateralObj::Statement { on, st, .. } if ours(w, on) => (st, &on.legs),
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on, st, .. }) if ours(w, &on.x) => (st, &on.x.legs),
             _ => continue,
         };
         let h = to_hex(&st.hash());
@@ -2623,23 +2738,21 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         if dismissed {
             alarms.push(format!("your dispute of point {k} of the statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost, half of it to the stater (review IR3-3). The position is watched on: this says nothing of the loop's feed", en.path));
         } else if answered {
-            if !state.stopped.iter().any(|(s, _)| *s == p) {
-                state.stopped.push((p.clone(), format!("its dispute of point {k} was answered right: a bond lost, the committee's price and the loop's feed part by more than the margin")));
-            }
+            mark_answered(&mut state, Answered { again: h.clone(), form: String::new(), position: p.clone(), point: k, t0: st.t0, market: point_market(legs, k), until: now + hold::LIE_DAA });
         } else {
             alarms.push(format!("the statement you disputed (point {k}) stands again in {}: answered right (a bond lost) or dismissed (your dispute landed late); the folder does not say which. The position is watched on; read the transaction that wrote it", en.path));
         }
         state.disputed.retain(|(a, _, _)| *a != h);
         state.landings.retain(|(a, _)| *a != h);
     }
-    let stopped = |x: &Bilateral, state: &State| state.stopped.iter().find(|(p, _)| *p == position_id(x)).map(|(_, why)| why.clone());
+    // (Decision 246: an answer right is said until its statement leaves the folder (applied, or voided beside a record;
+    // a frozen statement holds it), a verdict of its lie, or a day.)
+    let stands: HashSet<String> = all.iter().filter_map(|en| en.l.obj.stated().copied().or_else(|| en.l.obj.frozen().map(|f| f.st)).map(|st| to_hex(&st.hash()))).collect();
+    answered_kept(w, &mut state, "", now, &stands, &mut alarms);
     let mut periods = vec![];
     for en in &watched {
         let x = position_of(&en.l.obj).expect("a position");
         periods.push(x.dispute_period);
-        if let Some(why) = stopped(x, &state) {
-            alarms.push(format!("the position {} ({}) is disputed no more: {why}. Any lie on it takes its margin until `--resume FILE --margin-bps M` (M past the gap the citation showed) or you leave it (`offer place`, `position close`)", position_id(x), en.path));
-        }
         if let BilateralObj::Statement { st, .. } = &en.l.obj {
             let h = to_hex(&st.hash());
             if node.is_some() && state.known.insert(h) {
@@ -2695,9 +2808,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             println!("WRONG: {} by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
             let judged = format!("{why} (point {pt})");
             let key = to_hex(&st.hash());
-            if let Some(s) = stopped(on, &state) {
-                alarms.push(format!("not disputed: the position is stopped ({s})"));
-                wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
+            // (Decision 215: a statement that stands again is not disputed again; the job freeze holds it where the loop
+            // judges it a lie. Decision 246: nothing else is held back by an answer right.)
+            if let Some(why) = stands_again_said(st) {
+                println!("{}: {why}", en.path);
+                wrong.insert(key, (judged, format!("not disputed: {why}")));
                 continue;
             }
             if let Some(x) = over_bond_max(w, pt, st.bond) {
@@ -2804,9 +2919,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                                 Ok(said) => println!("{said}"),
                                 Err(x) => {
                                     alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
-                                    if now + RETRY_DAA < landed as i64 + q.lapse_age() {
-                                        retry.push((now + RETRY_DAA) as u64);
-                                    }
+                                    // (Decision 248: paced to the answer's deadline; a member's post wakes a round at once.)
+                                    retry.extend(answer_retry(now, landed as i64 + q.lapse_age()));
                                 }
                             }
                         }
@@ -2821,9 +2935,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                             let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);
                             if would {
                                 alarms.push(format!("the price of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
-                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
-                                    retry.push((now + RETRY_DAA) as u64);
-                                }
+                                // (Decision 248: paced to the answer's deadline; a member's post wakes a round at once.)
+                                retry.extend(answer_retry(now, landed as i64 + q.lapse_age()));
                             }
                         }
                     }
@@ -6408,6 +6521,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).expect("a folder");
         d
+    }
+
+    /// Decision 248 of docs/DESIGN-STAKE-CAP.md (live run 57, finding 5). An answer owed 1,800 DAA after its dispute,
+    /// waiting for the members' posts, is looked at again nineteen times, the last 20 DAA apart, and never at or past its
+    /// deadline (before: every 20 DAA, 89 times); while a price waits for their posts, the members' addresses are
+    /// among what a loop that listens watches, so that a post wakes a round.
+    #[test]
+    fn decision_248_an_owed_answer_is_paced_and_a_post_wakes_the_loop() {
+        let (mut now, deadline, mut times) = (10i64, 1_800i64, vec![]);
+        while let Some(at) = answer_retry(now, deadline) {
+            assert!(at as i64 > now && (at as i64) < deadline, "{at} after {now}, before {deadline}");
+            times.push(at as i64);
+            now = at as i64;
+        }
+        assert_eq!(times.len(), 19, "nineteen rounds: {times:?}");
+        assert_eq!(times[1] - times[0], (deadline - ANSWER_ROOM - times[0]) / 4, "a quarter of what is left: {times:?}");
+        assert!(times.windows(2).rev().take(3).all(|p| p[1] - p[0] == RETRY_DAA), "the last ones every 20 DAA: {times:?}");
+        let dir = tmp("posts-watched");
+        let w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true);
+        let member = p2pk_address(&xk(&kp(7)), Network::Testnet10);
+        assert!(!plan_of(&w, None).watch.contains(&member), "no member's address watched while no post is owed");
+        w.rt.post_addrs.borrow_mut().insert(member.clone());
+        assert!(plan_of(&w, None).watch.contains(&member), "THE CORRECTION: a member's post owed wakes the loop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 246 of docs/DESIGN-STAKE-CAP.md (live run 57, finding 1): an answer right is said while its statement
+    /// stands (a frozen one's too) and for a day at the most, and no more once the loop settled a charge of its market and
+    /// time; another form's is left to its own loop.
+    #[test]
+    fn decision_246_an_answer_right_ends_at_its_verdict_or_a_day() {
+        let dir = tmp("answered");
+        let w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true);
+        let m = |again: &str, form: &str| Answered { again: again.into(), form: form.into(), position: "p".into(), point: 2, t0: 31_000, market: Some(to_hex(&[7u8; 32])), until: 31_100 + hold::LIE_DAA };
+        let mut state = State { answered: vec![m("a", ""), m("b", ""), m("c", "option")], ..State::default() };
+        let stands: HashSet<String> = ["a".to_string()].into();
+        let mut alarms = vec![];
+        answered_kept(&w, &mut state, "", 31_200, &stands, &mut alarms);
+        assert_eq!(state.answered.iter().map(|x| x.again.as_str()).collect::<Vec<_>>(), ["a", "c"], "b's statement left the folder; c is the option loop's");
+        assert!(alarms.len() == 1 && alarms[0].contains("was answered right") && alarms[0].contains("Nothing is stopped"), "{alarms:?}");
+        let mut later = State { answered: state.answered.clone(), ..State::default() };
+        answered_kept(&w, &mut later, "", 31_100 + hold::LIE_DAA, &stands, &mut vec![]);
+        assert!(!later.answered.iter().any(|x| x.again == "a"), "a day after: ended");
+        w.rt.decided.borrow_mut().push(([7u8; 32], 31_000));
+        answered_kept(&w, &mut state, "", 31_200, &stands, &mut vec![]);
+        assert!(!state.answered.iter().any(|x| x.again == "a"), "THE CORRECTION: ended at the verdict of its lie");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Two built transactions of the shape `[object, copy, funding...] -> [object, copy, change]` made one: the objects

@@ -399,8 +399,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    liquidated whole, its token counted at that log's reading of the market's grid time; their vault
                    notes paid, the vault and its tokens read from DIR;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
-                   beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
-                   no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
+                   beyond the tolerance and --margin-bps alone; a dispute answered right is said until its statement
+                   leaves the folder, a verdict of its lie, or a day, and stops nothing (--resume FILE ends what is said
+                   of that position). --watch-for: a delegate with no key of the participant's, which never
                    liquidates, offers, sets off, takes or marks. With --node it reads the chain each round through the
                    node's covenant index, its place in DIR/watch-place.json, as `registry sync` reads (what a
                    reorganization takes out undone to DIR/undone and read again from the new chain; a lie is disputed

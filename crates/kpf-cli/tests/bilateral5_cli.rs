@@ -10,8 +10,8 @@
 //! statement whose end is not the rule's and answers its own dispute chained on it, and is refused `liquidate`;
 //! (g) a shield answered right and the lie it shields disputed, chained; (h) a measured latency past
 //! the shortest period alarms, and the loop goes on; (i) two statements
-//! of one process, each of its own grid time (Q2); (j) a dispute answered right stops the position and alarms, and a
-//! bond above `--bond-max` alarms; (k) the counterparty's withdrawal that stood applied; (l) a file not read alarms;
+//! of one process, each of its own grid time (Q2); (j) a dispute answered right alarms and stops nothing (decision 246
+//! of docs/DESIGN-STAKE-CAP.md), and a bond above `--bond-max` alarms; (k) the counterparty's withdrawal that stood applied; (l) a file not read alarms;
 //! (m) its own note cancelled at its expiry.
 
 use std::io::Write;
@@ -111,7 +111,7 @@ fn part_b_at_the_command_line() {
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("a delegate's watch") && out.contains("WRONG: a close alone (kind 4) by side B of DAA 31000: its price 11 KAS is beyond the tolerance and the margin") && out.contains("dispute: the point 2") && out.contains("its price is answered with the committee's citation"), "judged at the line of its own time: {out}");
     assert!(out.contains("== statement dispute") && out.matches("not submitted").count() == 1, "{out}");
-    // (j) Its dispute answered right: the statement stands again, and the position is disputed no more.
+    // (j) Its dispute answered right: the statement stands again, said; nothing is stopped.
     let v = read(&lie);
     let BilateralObj::Statement { on, st, said } = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement") };
     let again = BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() };
@@ -121,13 +121,14 @@ fn part_b_at_the_command_line() {
     let mut v = v;
     v["by"] = json!(["KpfBiAnswerPrice", "KpfPriceCite"]);
     write_obj(&v, &again, &format!("{w}/again.json"));
+    // (Decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57: the answer is marked by the statement that stands again and
+    // stops nothing; that statement is not disputed again, decision 215.)
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a]);
-    assert!(ok && out.contains("ALARM: the position") && out.contains("is disputed no more: its dispute of point 2 was answered right: a bond lost") && out.contains("ALARM: not disputed: the position is stopped"), "{out}");
-    assert!(!out.contains("== statement dispute"), "{out}");
-    // --resume of the position: a statement that stands again is not disputed again (decision 215 of
-    // docs/DESIGN-STAKE-CAP.md); said.
+    assert!(ok && out.contains("ALARM: your dispute of point 2 was answered right") && out.contains("Nothing is stopped") && out.contains("is not disputed again"), "{out}");
+    assert!(!out.contains("== statement dispute") && !out.contains("the position is stopped"), "{out}");
+    // --resume of the position: nothing is stopped; the answer is said no more.
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a, "--resume", &x, "--margin-bps", "20"]);
-    assert!(ok && out.contains("--resume: the position") && out.contains("not disputed again") && !out.contains("== statement dispute"), "{out}");
+    assert!(ok && out.contains("--resume: nothing is stopped") && !out.contains("was answered right") && !out.contains("== statement dispute"), "{out}");
     // A bond above --bond-max alarms.
     let w2 = h.p("watch2");
     std::fs::create_dir_all(&w2).unwrap();

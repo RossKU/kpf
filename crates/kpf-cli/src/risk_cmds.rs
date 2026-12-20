@@ -79,7 +79,16 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     let mut aged = 0i64;
     let mut largest = (0i64, None);
     for p in a.all("judge-stake") {
-        let s = crate::ocmds::stake_at(p, &mut node, net)?;
+        // (Decision 247 of docs/DESIGN-STAKE-CAP.md, live run 57: a stake the loop's contest spent stopped the command
+        // here, "UTXO ... is not at the node", and nothing after the quorum was read.)
+        let s = match crate::ocmds::stake_at(p, &mut node, net) {
+            Ok(s) => s,
+            Err(x) if x.contains("is not at the node") => {
+                println!("  the judge stake {p} is not at the node: spent (a contest holds it in the charge's dispute until the verdict gives it back, or its owner withdrew it), or not landed yet: counted as none");
+                continue;
+            }
+            Err(x) => return Err(x),
+        };
         let old = now.is_some_and(|t| s.daa as i64 + judge.p.age <= t);
         if s.s.m.id == judge.id && old && !c.members.iter().any(|x| x.taken() && x.key == s.s.owner) {
             aged += s.value as i64;

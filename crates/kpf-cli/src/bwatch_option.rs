@@ -1284,29 +1284,27 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             retry.push((now + RETRY_DAA) as u64);
         }
     };
-    let stopped = |on: &OptionBilateral, state: &State| state.stopped.iter().find(|(p, _)| *p == pid(on)).map(|(_, why)| why.clone());
-    // (A bond lost: an option statement the loop disputed stands again by a right answer: disputed no more, 3.3.)
+    // (An option statement the loop disputed stands again by a right answer: marked by that statement, and nothing is
+    // stopped, decision 246 of docs/DESIGN-STAKE-CAP.md.)
     for en in &watched_all {
-        let OptionObj::Statement { st, .. } = &en.l.obj else { continue };
+        let OptionObj::Statement { on, st, .. } = &en.l.obj else { continue };
         let h = to_hex(&st.hash());
         let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
         let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         if by.iter().any(|n| n == "KpfStmtDisputePoint") {
             alarms.push(format!("your dispute of point {k} of the option statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
         } else if by.iter().any(|n| n.contains("Answer")) {
-            if !state.stopped.iter().any(|(s, _)| *s == p) {
-                state.stopped.push((p.clone(), format!("its dispute of point {k} of an option statement was answered right: a bond lost")));
-            }
+            super::mark_answered(state, super::Answered { again: h.clone(), form: "option".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA });
         } else {
             alarms.push(format!("the option statement you disputed (point {k}) stands again in {}: answered right or dismissed; the folder does not say which", en.path));
         }
         state.disputed.retain(|(a, _, _)| *a != h);
     }
-    for en in &watched_all {
-        if let Some(why) = stopped(position_of(&en.l.obj), state) {
-            alarms.push(format!("the option position {} ({}) is disputed no more: {why}", pid(position_of(&en.l.obj)), en.path));
-        }
-    }
+    let stands: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
+        OptionObj::Statement { st, .. } => Some(to_hex(&st.hash())),
+        _ => None,
+    }).collect();
+    super::answered_kept(w, state, "option", now, &stands, alarms);
     let disputing = spending(state);
     // ---- 1: the other side's wrong option statements disputed.
     if watch {
@@ -1344,9 +1342,10 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             println!("WRONG: {} of an option position by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
             let judged = format!("{why} (point {pt})");
             let key = to_hex(&st.hash());
-            if let Some(s) = stopped(on, state) {
-                alarms.push(format!("not disputed: the option position is stopped ({s})"));
-                wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
+            // (Decision 215: not disputed again where it stands again; decision 246: nothing else held back.)
+            if let Some(why) = super::stands_again_said(st) {
+                println!("{}: {why}", en.path);
+                wrong.insert(key, (judged, format!("not disputed: {why}")));
                 continue;
             }
             if let Some(x) = over_bond_max(w, pt, st.bond) {
@@ -1481,9 +1480,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                             Ok(s) => println!("{s}"),
                             Err(x) => {
                                 alarms.push(format!("the {} of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", if by_day { "day's price" } else { "price" }, en.path, q.point, landed as i64 + q.lapse_age()));
-                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
-                                    retry.push((now + RETRY_DAA) as u64);
-                                }
+                                // (Decision 248: paced to the answer's deadline; a member's post wakes a round at once.)
+                                retry.extend(super::answer_retry(now, landed as i64 + q.lapse_age()));
                             }
                         },
                         Ok(Some(_)) => {}
@@ -1492,9 +1490,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                             let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);
                             if would {
                                 alarms.push(format!("the {} of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", if by_day { "day's price" } else { "price" }, en.path, q.point, landed as i64 + q.lapse_age()));
-                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
-                                    retry.push((now + RETRY_DAA) as u64);
-                                }
+                                // (Decision 248: paced to the answer's deadline; a member's post wakes a round at once.)
+                                retry.extend(super::answer_retry(now, landed as i64 + q.lapse_age()));
                             }
                         }
                     }

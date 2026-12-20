@@ -113,12 +113,41 @@ pub(super) fn duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[En
     if w.jobs.contains(&"void") || w.jobs.contains(&"thaw") {
         voids_and_thaws(w, node, pool, all, now, alarms, unfinished, retry);
     }
-    if w.jobs.contains(&"charge") {
-        contests(w, node, pool, now, alarms, retry);
+    // (Decision 249 of docs/DESIGN-STAKE-CAP.md, live run 57: the folder's charges and stakes listed at the node once a
+    // round, in one request, where each file was asked alone, twice a round.)
+    if w.jobs.contains(&"charge") || w.jobs.contains(&"decide") {
+        let objs = cobjs(w, node);
+        if w.jobs.contains(&"charge") {
+            contests(w, node, pool, &objs, now, alarms, retry);
+        }
+        if w.jobs.contains(&"decide") {
+            decides(w, node, pool, &objs, now, alarms, retry);
+        }
     }
-    if w.jobs.contains(&"decide") {
-        decides(w, node, pool, now, alarms, retry);
+}
+
+/// The files `files` (with what each holds) as the node lists them, in one request of all their addresses (decision
+/// 249): each listed has its value, landing and covenant id read from the node into its facts, as `cmds::at_node` reads
+/// one; one the node does not list, or all where the request fails, left out. Without a node, every file as it is.
+fn listed<T>(w: &Watch, node: &mut N, files: Vec<(String, crate::files::ObjFile, T)>) -> Vec<(String, crate::files::ObjFile, T)> {
+    let Some(n) = node.as_mut() else { return files };
+    if files.is_empty() {
+        return files;
     }
+    let mut addrs: Vec<String> = files.iter().map(|(_, f, _)| p2sh_address(&f.redeem, w.net)).collect();
+    addrs.sort();
+    addrs.dedup();
+    let Ok(list) = n.utxos(&addrs) else { return vec![] };
+    files
+        .into_iter()
+        .filter_map(|(p, mut f, o)| {
+            let u = list.iter().find(|u| u.op == f.op)?;
+            f.amount = u.amount;
+            f.daa = Some(u.daa);
+            f.covenant_id = u.covenant_id.unwrap_or_default();
+            Some((p, f, o))
+        })
+        .collect()
 }
 
 fn freezes(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
@@ -158,17 +187,18 @@ fn records(w: &Watch, node: &mut N) -> Vec<(String, OLive<kpf_protocol::hold::St
     if let Some(dir) = w.a.get("sync-dir") {
         v.extend(crate::hold_cmds::records_in(Path::new(dir)));
     }
-    if let Some(n) = node.as_mut() {
-        v.retain_mut(|(p, r)| {
-            let Ok(mut f) = crate::files::ObjFile::load(p) else { return false };
-            if crate::cmds::refresh(n, &mut f, w.net).is_err() {
-                return false;
-            }
-            r.daa = f.daa.unwrap_or(r.daa);
-            true
-        });
+    if node.is_none() {
+        return v;
     }
-    v
+    // (Decision 249: one request a round for every record file.)
+    let files: Vec<(String, crate::files::ObjFile, OLive<kpf_protocol::hold::Struck>)> = v.into_iter().filter_map(|(p, r)| Some((p.clone(), crate::files::ObjFile::load(&p).ok()?, r))).collect();
+    listed(w, node, files)
+        .into_iter()
+        .map(|(p, f, mut r)| {
+            r.daa = f.daa.unwrap_or(r.daa);
+            (p, r)
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -400,22 +430,18 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
 /// What a transaction of the committee family needs beyond its bond: its fee, at the most.
 const KAS_MARGIN: i64 = 100_000_000;
 
-/// The folder's objects of the committee family of a kind, live (at the node where there is one): their files.
+/// The folder's charges and judge stakes, live (at the node where there is one, all in one request: decision 249):
+/// their files.
 fn cobjs(w: &Watch, node: &mut N) -> Vec<(String, crate::files::ObjFile, OObj)> {
     let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
     let mut v = vec![];
     for p in rd.flatten().map(|x| x.path().display().to_string()).filter(|p| p.ends_with("-charge.json") || p.ends_with("-stake.json")) {
-        let Ok(mut f) = crate::files::ObjFile::load(&p) else { continue };
-        if let Some(n) = node.as_mut() {
-            if crate::cmds::refresh(n, &mut f, w.net).is_err() {
-                continue;
-            }
-        }
+        let Ok(f) = crate::files::ObjFile::load(&p) else { continue };
         if let Ok(o) = OObj::decode(&f.redeem) {
             v.push((p, f, o));
         }
     }
-    v
+    listed(w, node, v)
 }
 
 fn live_c<T>(f: &crate::files::ObjFile, s: T) -> OLive<T> {
@@ -424,9 +450,9 @@ fn live_c<T>(f: &crate::files::ObjFile, s: T) -> OLive<T> {
 
 /// Job charge: each pending charge of the loop's (its author the funder) contested once with a judge stake of
 /// `--judge-stake FILE` that is free, of the charge's judge block, aged before the charge and at least the member's stake.
-fn contests(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
-    let objs = cobjs(w, node);
-    for (p, f, o) in &objs {
+#[allow(clippy::too_many_arguments)]
+fn contests(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, crate::files::ObjFile, OObj)], now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    for (p, f, o) in objs {
         let OObj::C(CObj::Charge(ch)) = o else { continue };
         if ch.status != CHARGE_PENDING || ch.pay_key != w.funder {
             continue;
@@ -482,9 +508,9 @@ fn contests(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, now: i64, alarms: 
 /// settled against the member of the committee followed on chain (the record written where its slash empties it), once
 /// its landing is `LANDED_DEPTH` deep (decision 237); and each charge of the loop's that nobody contested settled once
 /// its window has passed, lapsed (decision 245: its bond burned, the member's hold for it ended).
-fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
-    let objs = cobjs(w, node);
-    for (p, f, o) in &objs {
+#[allow(clippy::too_many_arguments)]
+fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, crate::files::ObjFile, OObj)], now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
+    for (p, f, o) in objs {
         let OObj::C(CObj::Charge(ch)) = o else { continue };
         if ch.pay_key != w.funder || f.daa.is_none() {
             continue;
@@ -533,7 +559,12 @@ fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, now: i64, alarms: &
         }
         let r = settle(w, node, pool, p, &chl, now, retry);
         match r {
-            Ok(true) => unmark_lie(w, &ch.committee_id, &ch.market, ch.t0),
+            // (The lie seen ends with its charge; so does the loop's mark of an answer right of a statement of that
+            // market and time: decision 246.)
+            Ok(true) => {
+                unmark_lie(w, &ch.committee_id, &ch.market, ch.t0);
+                w.rt.decided.borrow_mut().push((ch.market, ch.t0));
+            }
             Ok(false) => {}
             Err(x) => alarms.push(format!("the settle of {p} was not sent: {x}")),
         }

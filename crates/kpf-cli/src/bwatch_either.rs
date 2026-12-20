@@ -1112,10 +1112,11 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         Ok(Some((pt, why))) => {
                             println!("WRONG: {} by side {} of DAA {} on a position with a side behind: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
                             let judged = format!("{why} (point {pt})");
-                            let stopped = state.stopped.iter().find(|(p, _)| *p == position_id(&on.x)).map(|(_, why)| why.clone());
-                            let done = if let Some(s) = stopped {
-                                alarms.push(format!("not disputed: the position is stopped ({s})"));
-                                format!("not disputed: the position is stopped ({s})")
+                            // (Decision 215: a statement that stands again is not disputed again, the job freeze holds
+                            // it; decision 246: an answer right stops nothing else.)
+                            let done = if let Some(why) = crate::bwatch::stands_again_said(st) {
+                                println!("{}: {why}", en.path);
+                                format!("not disputed: {why}")
                             } else if let Some(x) = over_bond_max(w, pt, st.bond) {
                                 alarms.push(format!("not disputed: {x}: the lie takes from the reserve behind a side unless somebody disputes it by DAA {}", st.last_dispute()));
                                 format!("not disputed: {x}")
@@ -1286,9 +1287,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                                 // (Told where no quorum's signatures are found, two rounds before the period ends at the
                                 // least: every round from then.)
                                 alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
-                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
-                                    retry.push((now + RETRY_DAA) as u64);
-                                }
+                                // (Decision 248: paced to the answer's deadline; a member's post wakes a round at once.)
+                                retry.extend(super::answer_retry(now, landed as i64 + q.lapse_age()));
                             }
                         }
                     }
