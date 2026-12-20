@@ -557,7 +557,9 @@ Each line: what, its number, and what closes it.
    0.18 KAS on 100 KAS, a liquidation after 0.244 % (c). Closed by the tool: judge at the committee's price note where
    the loop holds it, not at its feed with a margin.
 6. **The lapse is a probe.** A self-disputed right statement shows within a round whether the watch is up, for about
-   0.02 KAS (by reading). Closed by the tool: lapse at a drawn time, or only when the watched side needs the position.
+   0.02 KAS (by reading). Closed by the tool in December 2026 by a lapse at a drawn time; reopened on purpose by
+   decision 260 of docs/DESIGN-STAKE-CAP.md (the lapse at once): a lapse is had only where nobody answers, and there a
+   lie's own dispute shows the same sooner, for a statement's fee, so the drawn time hid nothing.
 7. **Notes of several legs still race (N2).** The morning's six whole and four at 7.2 % holds where every note is of
    several legs (c). Closed by a script.
 8. **The F171 family (rows 1, 2, 3, 5, N7).** A stranger's lie breaks even at 0.998 at 100 KAS (c). Closed by its

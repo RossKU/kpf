@@ -229,7 +229,10 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   connection opened and what the statement reads read first, then the next new reading of a time of the grid waited for in
   the log (35 s at the most, nothing sent past it) and the statement built, signed and sent at once; it says the seconds
   from the reading's appearance to the node's acceptance (docs/LIVE-38.md, 3 and 5). One log a market, in the order the
-  position's legs first name their markets.
+  position's legs first name their markets. Two commands of one machine at one moment take different copies of a script
+  (a copy another took within 30 s passed over where another is free), and a statement refused for a copy a waiting
+  transaction spends is built again at once, of the same reading, while its max delay allows (docs/DESIGN-STAKE-CAP.md,
+  decision 259): two closes of one key pair at one grid time need no `--script` each.
 - One exit: `kpf position exit --position FILE --side a|b` is every way out of a position of any kind, the form read from
   the file: by default your own close at the last grid time (`--now`; coins about 75 s after its time, its bond held
   meanwhile); `--units N [--leg K] [--amount KAS | --leave KAS]` a part; `--ask-counterparty [--pay-bps 5]` a close by both,
@@ -298,7 +301,8 @@ KEY --submit [--bond-max KAS] [--listen]` (`--registry`, or `--anchor FILE`, is 
 The files of what the loop sends are written into DIR, where its jobs read them (`--out-dir` is DIR unless you give
 another: docs/DESIGN-STAKE-CAP.md, decision 241); give no other where the loop charges, contests, decides and settles.
 Unless `--jobs` says otherwise your own loop runs `keep` (applies statements that stood, the counterparty's
-too; voids late ones; lapses unanswered points; dismisses late disputes; applies the notes that pay your keys or your
+too; voids late ones; lapses unanswered points in the round they may be, docs/DESIGN-STAKE-CAP.md, decision 260;
+dismisses late disputes; applies the notes that pay your keys or your
 reserves), `watch` (disputes the other side's wrong statements, answers disputes of your own), `take` (an order behind a
 reserve that your key faces and that is worth more than the tolerance and `--margin-bps`, matched within `--take-budget`),
 `exits` (executes tickets), `settle`, `merge` and `net`, and the hold's `freeze`, `void`, `thaw`, `charge` and `decide`
@@ -313,7 +317,12 @@ settle no block takes replaced a minute after it was sent; after the verdict the
 stakes, aged again from then, and the paid pool is closed, its base back (decision 251; by hand `kpf charge settle-pool
 --pool P.json --receipt R.json`, then `--pool` alone); a frozen statement voided beside a record of the folder, or thawed
 thirty days after). The charges and settles of one round go one on another, so do its voids beside one record; what a
-transaction waiting at the node spends is left to it and said in a plain line (decision 253). `market risk
+transaction waiting at the node spends is left to it and said in a plain line (decision 253), by every job: an object a
+send of the loop's own spends, waiting or landed and not read yet, is built on by none until that send lands and the
+chain is read, and the object the loop's own landed send spent is read from that send's files (decisions 255 and 256); a
+verdict or a settle is built once its lock time has passed at the node's score (decision 257). A key that signed a lie
+and holds no member is said once: where a record of the folder holds the lie's time, a plain line (nothing more to take);
+else an alarm (decision 258). `market risk
 --judge-stake` counts a free stake alone and says a contest's receipt apart, as the loop's first round says each
 `--judge-stake` file it cannot contest with (decision 250). A delegate's loop runs `keep`, `watch`, `exits` and the hold's
 five.
@@ -414,8 +423,11 @@ or kill them past their time; so its disputes past the last time to dispute.
    `charge decide` and `charge settle`; then the pool pays the receipts that won back as free stakes (`charge
    settle-pool --pool P.json --receipt R.json`, anyone). An unanswered contest is a verdict against you (C5-F1). On a committee of
    `committee create --struck` a slash that empties you writes the committee's record of it (1 KAS of the burn), which
-   gives back every frozen statement of that market from the charged time to the verdict and an epoch
-   (`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool").
+   gives back every frozen statement of that market from the charged time to the last time your signature counts, the
+   end of the epoch tables of the committee's last roll before the slash (an exit's: the verdict's landing)
+   (`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool" and decision 261). A committee of
+   `committee create --struck` made before 21 December 2026 (the record to the verdict and an epoch) is operated by a
+   tool of its own bytes (a build of `f907c5b6` or before), as an older library is (decision 225).
 6. **Leaving**: `kpf member leave --committee R.json --member I --key MEMBER` (released after the epoch and the
    unbonding time, 2 h: `DESIGN-COMMITTEE.md` 6), then `kpf member withdraw --exit E.json`. A held unbonding stake is not withdrawn.
 7. **The fees**: none are paid. The library of the live forms has no fee pool (the oracle fee of an operation stays in the

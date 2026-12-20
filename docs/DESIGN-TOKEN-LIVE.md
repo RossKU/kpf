@@ -675,8 +675,8 @@ token holdings beside the bilateral ones, and does on them what it does on any s
 - **Disputes** (jobs watch and keep): an end, a row, the token row or a token price of 0 answered by its exact verdict,
   a price by the committee's price note the loop cites or writes (`KpfBiAnswerPriceToken` and `KpfPriceCite`), each
   only by the rule of any statement (WRONG where the statement is another's, RIGHT where the dispute is none of the
-  loop's and the statement is its own or right whole); a point nobody answered lapsed at a time of the loop's own
-  drawing, a late dispute dismissed.
+  loop's and the statement is its own or right whole); a point nobody answered lapsed in the round it may be (decision
+  260 of docs/DESIGN-STAKE-CAP.md), a late dispute dismissed.
 - **Apply and pay** (job keep): a token statement that stood is applied (never one judged wrong; another's at a time of
   the loop's own drawing), its vault note written; a vault note of a watched key is paid as soon as its vault and the
   vault's tokens are in the folder: the holding owned by the vault's id, of its token and amount, never the token

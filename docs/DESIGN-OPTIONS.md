@@ -1219,8 +1219,8 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
     four to eight seconds `--next-grid` saves a command are not paid. The close needs no feed's reading (its price is the
     day note's) and is stated with at least half its delay left; the liquidation reads the feed's newest grid reading, the
     loop woken at the next grid time as for futures.
-29. **A dispute nobody answered is lapsed at once** where the watched side's liquidation of the other is due
-    (`lapse_now`, items 6 and 14), as on every form.
+29. **A dispute nobody answered is lapsed at once**, in the round it may be, as on every form (decision 260 of
+    docs/DESIGN-STAKE-CAP.md, which replaced items 6 and 14's drawn time and `lapse_now`).
 30. **On the chain** an option object is followed as any (`opt::made_of`): where the folder holds an option file the five
     scripts of `WALKED_OPTION` are listed and walked, `KpfBiStateOption` among the scripts walked first. A statement, a
     dispute, an answer, a lapse, a dismiss, an apply and a void are shown at the engine; an addition and a hand-over are

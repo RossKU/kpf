@@ -1319,8 +1319,8 @@ match a fresh compile. `--features legacy` was not run. No node was used.
 closes are built, with no script, artifact or pin changed: the loop of the form of both margins (183 bytes) answers a
 disputed price with the committee's price note, as the 249 form's does (item 4); a loop judges a price at the
 committee's price where it holds it, exactly as the citation answers, and says each wrong price of its band where it
-holds none (item 5); a point nobody answered is lapsed at a time of the loop's own drawing within one dispute period
-after its period, at once where the watched side needs the position (items 6 and 14); a right point of the other
+holds none (item 5); a point nobody answered is lapsed in the round it may be (items 6 and 14, as decision 260 of
+docs/DESIGN-STAKE-CAP.md replaced their drawn time); a right point of the other
 side's that a key not the loop's disputes, its own key holding the position off among them, is answered RIGHT (item
 9); the bond rate's break-even, the band, the lapse, the funder a watch needs and the price line are told before an
 entry of either form is signed, and stand in the help (item 17 and the "Not told" list). At q = 0 (no member has
@@ -1350,11 +1350,11 @@ signed on a network) the price items change nothing on testnet-10; they take eff
    the most a citation carries; the tolerance against the stater) and inside that band is said, once a round, with
    the band, the price's distance in basis points and the last time to dispute it by hand, unless the statement is
    disputed already. The loop says at its start how it judges and where its band is (`watch_said`).
-3. **Items 6 and 14, the lapse** (`bwatch.rs`: `lapse_at`, `lapse_now`, `funder_short`, `liquidation_due`;
-   `bwatch_either.rs`: `liquidation_due`; the lapse of both forms' duties). A point nobody answered within its period is
-   lapsed at a time drawn from the loop's own number (`State::salt`, as review IR3-7's apply) and the dispute, below one
-   dispute period after the period's end: never at the end itself, on an event the other side chose, and a liar that
-   wants its bond back lapses its own point first, for its own fee. At once where the watched side needs the position:
+3. **Items 6 and 14, the lapse** (replaced by decision 260 of docs/DESIGN-STAKE-CAP.md, 21 December 2026: a point
+   nobody answered is lapsed in the round it may be, `bwatch::lapse_from`; the drawn time hid nothing a lie's own
+   dispute does not show, and held the position frozen. What follows is what was built on 7 December and is no more.)
+   A point nobody answered within its period was lapsed at a time drawn from the loop's own number and the dispute,
+   below one dispute period after the period's end. At once where the watched side needed the position:
    the participant's own loop's liquidation of the other side is due at the newest reading (the test of duty 6, now one
    function of each form that `liquidate` calls too); the funder holds less than a lie on every watched position would
    ask and the dispute is the loop's own (its bond is wanted back); on the 249 form, a position of a called reserve the
@@ -1370,7 +1370,7 @@ signed on a network) the price items change nothing on testnet-10; they take eff
    `buy`/`sell --reserve`, `position hand-over`, `offer take`, and the help). Before an entry of either form is signed:
    the bond rate and its break-even 1/(1 + 2r) at the order's or position's rate (0.833 at 1,000 basis points, 0.980 at
    100, 0.9998 at 1), and that at q = 0 a price lie costs fees alone at any rate; the loop's band where it holds no
-   committee's price (28 and 66 basis points at a tolerance of 50); the lapse at a drawn time and when at once; the
+   committee's price (28 and 66 basis points at a tolerance of 50); the lapse (in the round it may be: decision 260); the
    funder a watch needs (every bond of a lie on every watched position at once, 200 KAS for a reserve of 100 KAS facing
    ten positions); and on the 183 form the price line the 249 form's limits already said, with the time the other side
    may state again (2,601 DAA after its time at the default periods). The help of both forms holds them (a `LIMITS`
@@ -1402,8 +1402,6 @@ signed on a network) the price items change nothing on testnet-10; they take eff
 
 - q = 0: no member has signed on a network, so on testnet-10 a disputed price is still answered by nobody and lapses;
   items 4, 5 and 9 (of a price) take effect as members sign every grid time (decision 2), and are measured by run W3.
-- The lapse at a drawn time still tells a prober, after the window, whether the loop was up at some time inside it (a
-  lapse that never came); the window is one period.
 - The dispute's own words of the 183 form (`dispute_and_answer`) and the chaining of a round's disputes are not touched
   here (review IR5-1's correction is built apart).
 
@@ -1415,8 +1413,8 @@ signed on a network) the price items change nothing on testnet-10; they take eff
   `item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said` (B's closes 20 and 11 basis points in its
   favour: at the feed neither disputed, the first said in the band beyond 12; with the epoch table both said beyond 10;
   with the signed prices both judged at the committee's 10 KAS and disputed; the loop's own dispute then answered WRONG
-  by the note it writes), `items6_14_the_lapse_is_at_a_drawn_time_or_at_once_where_needed` (nothing at the period's
-  end nor before the drawn time, the lapse at it; a funder of 5 KAS against a bond of 8: at once),
+  by the note it writes), `decision_260_the_lapse_is_sent_in_the_round_it_may_be` (as decision 260 replaced
+  items 6 and 14's test: nothing a DAA before it may lapse, the lapse at once at it, whatever the loop's number),
   `item9_the_other_sides_own_dispute_of_its_right_close_is_answered_right` (183: B's own dispute of its end answered
   RIGHT, of its price the note written; B's own loop answers neither), `item9_on_the_249_form` (the same end on a
   position of 249 bytes, and the lines told before its entry),

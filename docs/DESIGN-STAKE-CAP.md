@@ -5,7 +5,7 @@ of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (th
 decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
 decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`, `docs/LIVE-58.md`) and what
 the runs found is built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249;
-"As built, after live run 58", 250 to 254).
+"As built, after live run 58", 250 to 254; "As built, after live run 59", 255 to 261).
 `docs/PRINCIPLES.md` holds over this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads
 CJ2, CJ3, CJ13, CJ15 and X-10 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -56,8 +56,8 @@ second. A **round trip** is one close of a faced position and its entry again.
    2. in that period anyone **freezes** it with a bond F of at least the statement's bond; frozen, it waits W_max =
       **30 days** (25,920,000 DAA) **[R5]**;
    3. a refuted charge **whose slash empties its member** writes a **struck record** under the committee's id, out of
-      what the slash burns: the charged market, the charged price's time t_first and the decided charge's landing t_end,
-      the span at most W_max **[R4, R12]**;
+      what the slash burns: the charged market, the charged price's time t_first and t_end, the last time the emptied
+      member's signature counts (decision 261), the span at most W_max **[R4, R12]**;
    4. anyone **voids** a frozen statement of a position with a leg of that committee and market whose time lies in
       [t_first, t_end]: the position as it was, the stater's bond to the stater, **the kept bond to the side the
       statement was against**, F to the freezer **[R1]**;
@@ -243,7 +243,7 @@ into a **`KpfStruck`** output under the committee's id; a slash that takes a par
 |---|---|---|
 | market | 32 | the charged market |
 | t_first | 8 | the charged signed price's time, or t_end less W_max where that is later |
-| t_end | 8 | the landing of the decided charge as the slash spends it (`decide` is anyone's: the loop sends it at the round's end), plus the committee's epoch (the emptied member signs until its epoch ends) |
+| t_end | 8 | the last time the emptied member's signature counts: the end of the epoch tables of the committee's last roll before the slash, `from + epochDaa - 1` (decision 261; an exit's: the decided charge's landing, its key signing no more) |
 
 `KpfStruck` is written as `KpfDayNote` is, and read as it is: `read` (anyone; spent and written again as it was, beside a
 void) and `copy` (two of it, so that voids in one block each read one), kept for good (`contracts/committee/KpfDayNote.sil`
@@ -502,7 +502,7 @@ voids. The thaw is run at the engine only (30 days).
 | 201 | When is a statement that stands again applied? | **No sooner than its position's dispute period after it stood**, in the four applying scripts and their `back` entries |
 | 202 | Who freezes, with what, and what? | **Anyone, with F at least the statement's bond, naming a key `back` for F alone; only a change with the mark** |
 | 203 | How long does a frozen statement wait without a record? | **W_max = 25,920,000 DAA (30 days)**; then anyone thaws it, F to the stater; it may be frozen again (as reviewed: R5) |
-| 204 | What does a refuted charge leave that a script reads? | **A `KpfStruck` under the committee's id, only where the slash empties the member: market, t_first (cut to t_end less W_max), t_end (the decided charge's landing and an epoch)**; 1 KAS of what it burns; read and copied as `KpfDayNote`, kept for good (as reviewed: R4, R12) |
+| 204 | What does a refuted charge leave that a script reads? | **A `KpfStruck` under the committee's id, only where the slash empties the member: market, t_first (cut to t_end less W_max), t_end (the last time its signature counts: decision 261)**; 1 KAS of what it burns; read and copied as `KpfDayNote`, kept for good (as reviewed: R4, R12) |
 | 205 | What does a record void? | **Every frozen statement of a position with a leg of that committee and market, t0 (an option leg: its day) in [t_first, t_end]**: the position back, the stater's bond to the stater, the kept bond to the side the statement was against, F to `back`; nothing burned, nobody paid (as reviewed: R1) |
 | 206 | What happens to the disputer's bond at an answer RIGHT? | **0.1 KAS to whoever answers; the rest kept**; at the apply a quarter of the bond to the stater and the rest to the copy; at a void all of it to the side the statement was against (24 answers; as reviewed: R9) |
 | 207 | What of the committee family? | **A new committee**: the record in `slash` of `KpfCommitteeDay`, `KpfCommittee` and `KpfExit`; `KpfStruck`'s signature scripts of lengths and tags no `slash` or `clear` has; every reader of the committee's id listed and checked before building; **its exit time a day at the least** (one that writes day tables keeps its 30 days and two epochs: as reviewed, R8) |
@@ -702,7 +702,7 @@ family's, the record `contracts/artifacts/hold/`'s):
 
 | Script | Bytes (m) | What |
 |---|---|---|
-| `KpfCommitteeStruck` | 17,646 (`KpfCommitteeDay` 17,305; the paper's estimate +250) | `KpfCommitteeDay` whose `slash` that empties a member writes `KpfStruck` as the second output of its id, 1 KAS of the burn, its window the charged price's time to the decided charge's landing and an epoch, cut to `W_MAX` (204, 228); its roll refuses an exit below a day (207, 229) |
+| `KpfCommitteeStruck` | 17,646 (`KpfCommitteeDay` 17,305; the paper's estimate +250); 17,647 since decision 261 | `KpfCommitteeDay` whose `slash` that empties a member writes `KpfStruck` as the second output of its id, 1 KAS of the burn, its window the charged price's time to the end of the epoch tables of its last roll (decision 261), cut to `W_MAX` (204, 228); its roll refuses an exit below a day (207, 229) |
 | `KpfExitStruck` | 4,964 (`KpfExit` 4,639) | `KpfExit` whose `slash` that takes the whole amount writes the record as the one output of the id, its window ending at the landing (226) |
 | `KpfCharge` | 1,819 | the same source compiled again with the two scripts' lengths and the tags of their `slash` and `clear` (227) |
 | `KpfStmtHold` | 1,989 (unchanged length) | a void takes a leg of 111 bytes or more (230) |
@@ -775,7 +775,7 @@ transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 byt
      `(cb, ib, a, later)`, so the committee's own `KpfCharge` is `KpfCharge.sil` compiled again with the new lengths
      and tags, S8 held by the same lengths and tags as built (decision 207), and the slash checks no template's hash.
 228. **A slash writes the record only where it empties the stake, burns its value (1 KAS) or more, and its window is
-     not empty** (a charged time after the landing and an epoch writes none, so that every record is readable); a
+     not empty** (a charged time after the window's end writes none, so that every record is readable); a
      slash that takes a part writes none and burns what it burns as built.
 229. **The new committee is a day committee whose exit is a day at the least**, checked by its roll (decision 207);
      `committee create --struck` implies `--days` (its exit thirty days and two epochs by default, decision 226).
@@ -1075,3 +1075,150 @@ at the lie's price; before, judged right and not frozen). `help_cli`: `charge se
 that finds the committee spent by the loop's own transaction of an earlier round, still waiting, goes a round later
 (said), not on that one's output; options and tokens frozen by the tool (231). The live run of 250 to 254 is the next
 one.
+
+## As built, after live run 59 (21 December 2026)
+
+Built from `main` at `f907c5b6`: what `docs/LIVE-59.md` found (3 (a) to (c), 5 to 8 of "What the run found"), each with
+a test that fails on the code before it. One script changed, `KpfCommitteeStruck` (decision 261), and with it the
+committee family's pins; the library of 91 and the judge are as they were.
+
+| Finding | What is built | Decision |
+|---|---|---|
+| 3 (a) the round after the loop's own freeze or void landed: "its spender is not read yet" | the object read from the files of its spender the folder holds | 255 |
+| 3 (b) a lapse built again while the loop's own waited, refused as spent and then as an orphan (8 alarms) | no job builds on an object a waiting transaction spends, the loop's own landed and not read yet among them | 256 |
+| 3 (c) a verdict built a DAA before its lock time | built once the lock time has passed at the node's score | 257 |
+| 8 an emptied liar alarmed each round with "charge its exit by hand" | said once, by what holds the lie | 258 |
+| 6 two closes of one key pair at one grid time on one copy of `KpfBiState` | a copy another command of this machine took is passed over; a refusal for a copy built again at once of the same reading | 259 |
+| 7 lapses 347 and 535 DAA after they could be | lapsed in the round it may be | 260 |
+| 5 a record voids statements 2 to 4 DAA after their freeze, an epoch past its verdict | its window ends where the member's signature counts no more | 261 |
+
+### Decisions 255 to 261
+
+255. **An object of the folder whose spender the walk of the chain has not read, and that a file of the folder says its
+     landed transaction spent, is read from that file, said in a plain line, and goes to `spent/` that round.** The
+     loop's own freeze or void lands; the node lists what it wrote (its file's output) before any chain block of its
+     landing is given, so the walk has the copy it wrote "ahead"; the folder holds that send's files, whose `spends`
+     name the object (decision 41's map, `folder_spends`). (Finding 3 (a): lie 1's freeze and void and lie 5's second
+     freeze each alarmed once "its spender is not read yet: 1 copy or anchor output(s) the node lists were written by
+     transactions no chain block gives at their landing yet".)
+256. **No job builds on an object that a transaction waiting at the node spends; decision 253's rule, for every job.**
+     In the loop's process: an object a send of the loop's own of an earlier round spends, waiting, or landed and not
+     read with the chain yet (`landed_in`: what the round's look at its own sends found landed, until the chain is read,
+     which the next round does), is built on by no duty of the round's (said once a round: "is spent by the loop's own
+     transaction ... no duty builds on it"), and no send of the 183, 249, option or token loops goes out on it (two
+     sends of one round on one object stay the node's to refuse, as built); a void of a late statement that waits is
+     counted each round as before (review T36-2: said after three); where every copy of a script the node lists is
+     spent by the loop's own waiting sends, said, not alarmed. After a restart, from the node: a lapse or a dismiss asks
+     the node first (as the freeze, void and thaw: 253), and a send of any job the node refuses because a waiting
+     transaction spends an object of the folder among its inputs (the output the refusal names, else the one the node
+     says is spent) is said, "left to it", not alarmed and not moved to `gone/`. A copy so held is not this: its send
+     takes another copy, as built (review IR3-4). Each is tried again in a round soon.
+     (Finding 3 (b): each of four lapses built again in the next two rounds, "already spent by transaction ... in the
+     mempool", then "an orphan where orphan is disallowed" once it landed, its statement then moved to `gone/`: two
+     alarms each.)
+257. **A send of the committee family whose lock time has not passed at the round's score is not sent; the verdict is
+     built from the score after its round's close.** A lock time t passes once the score is above t (`usable_from`):
+     `charge decide` locks to the round's close, a lapsed charge's settle to its window's end; both were built at that
+     score and refused. Every send of the family (`sent_c`) is held to its lock, said, and the round is woken at it.
+     (Finding 3 (c): "the verdict ... was not delivered: not submitted, the node would refuse it: usable from DAA
+     654460280 (now 654460279)".)
+258. **A key that signed a lie seen and holds no member of the committee followed is said once a process.** Where a
+     record of the folder (or of `--sync-dir`) of the lie's committee and market stands and holds the lie's time, a
+     plain line: that record voids the lie's frozen statements, and an emptied member has nothing more to take. Else an
+     alarm, once, that says both cases: emptied, nothing to take, and a record of this lie is had by charging its other
+     signers that hold a member; left, its exit charged by hand. (Finding 8: member 1, emptied in lie 1 and still in its
+     epoch's table, signed lie 4; the loop alarmed each round "charge its exit by hand", which an emptied member has
+     not.)
+259. **Two commands of one machine take different copies of a script, and a statement refused for a copy a waiting
+     transaction spends is built again at once, of the same reading.** A copy (or any output `tcmds::found` takes) a
+     command takes is written down for 30 s in the system's temporary folder (the output, the process, the second); a
+     command of another process passes it over where another is free, and takes it where none is (nothing refused by
+     it). A statement of `--next-grid` refused for an output a waiting transaction spends, nothing sent, is built again
+     at once, twice at the most, of the same reading, on what is free at the node then (the node's waiting spends asked
+     at the moment): the statement's own bound refuses one that would land late. Of different machines the second
+     still loses its race; it keeps its grid time where its max delay allows. (Finding 6: lie 4's second close took the
+     first's copy, was refused, waited for that one in a block, then for the next reading, and gave up after 35 s, no
+     statement; in lie 5 `--script` named two copies by hand.)
+260. **A disputed point nobody answered is lapsed in the round it may be; items 6 and 14's drawn time is deleted.** Why
+     it was drawn (review IR3-7's rule for the apply, carried to the lapse): a lapse at a fixed delay from an event the
+     other side chose shows whether the loop is up. A lapse is had only where nobody answers; for a price, where no
+     committee's price is had. There the prober's own wrong statement, disputed within seconds by a loop that is up,
+     both bonds back at its lapse, tells the same, sooner, at a time of its choosing, for its statement's fee: the drawn
+     time hid nothing (IR3-7's probe of an apply has no such twin, and its drawn time stays). What it cost: the watched
+     side's position frozen up to a dispute period (60 s) after a lie failed, its own close and liquidation held back
+     unless due. What the drawn time gave besides: a liar that wanted its position back sooner lapsed it itself, for its
+     own fee (IR3-8's asymmetry, a watch paying a dispute and a lapse to a lie's statement, about 0.019 KAS against
+     0.0095); lapsed at once the cycle of a lie is its lapse age and a round (1,800 DAA for a price), against about 2,100
+     on average before, a seventh more lies a day at the most. IR3-8's "lapse only when needed" stays not built. The
+     loop's start says so; `lapse_at`, `lapse_now` and `funder_short` are gone, and the lapse of each loop (183, 249,
+     options, tokens) is sent from `lapse_from`, its landing and its age. (Finding 7: lie 2's lapses came 347 and 535
+     DAA after they could be, lie 3's 31: the draws.)
+261. **A member's record ends at the last time its signature counts, the end of the epoch tables of its committee's
+     last roll before the slash (`from + epochDaa - 1`), in place of the decided charge's landing and an epoch.** The
+     analysis (finding 5):
+     - *What the window is for* (5.3): the liars sign through the dispute, and every note of the market needs the
+       quorum, the emptied member among it, while a table lists it. Every roll before the slash lists it (a charge
+       does not suspend a member) and none after (the slash takes it out); the last roll's tables end at `from +
+       epochDaa` (`KpfEpochTable`: `t0 < until`). The landing and an epoch was that end only where the last roll came
+       before the verdict. Where a roll came between the verdict and the slash (the slash a minute after at the
+       soonest, decision 237; any later where nobody settles), its tables carried the member's signature past the
+       window, and lies signed with them stood uncovered: a gap as long as the slash was late. Where the last roll
+       came before, the window ran up to an epoch past the member's tables, over notes its slashed stake never signed:
+       in the run lie 5, signed in the next epoch by members joined again with fresh stakes, was voided by lie 4's
+       record (to 654,514,353), whose slashed stakes signed nothing after 654,479,999.
+     - *Honest statements in a window.* Anyone freezes a statement that stands again and anyone voids one with a
+       record. A statement stands again only where it was disputed and answered RIGHT, so an honest one is voided only
+       where the side it is against disputed it and its stater answered: at the void that side gets its dispute bond
+       back as the kept bond (R1) and F back as `back`. Its cost: the answerer's 0.1 KAS and about 0.03 KAS of fees; the
+       honest statement (a close, a liquidation, a mark) undone, its position frozen meanwhile, to be stated again, and
+       in the window again the same. Outside a window the same grief costs three quarters of the dispute bond at the
+       apply and F at each thaw (9.1). No script tells it from a lie's void: in the window the market's notes are not
+       to be trusted, whoever signed them, and a lie's victim is the disputer too. So the window is where a market's
+       honest statements may be undone for 0.1 KAS, and it must be no longer than the slashed stake's signature
+       counted. From the lie to the slash (13 to 25 h on mainnet's terms) it cannot be shorter without leaving the
+       lie's own frozen statements, and the later lies of the same quorum, standing; after the slash, with this
+       decision, the rest of the last roll's epoch at the most (an hour at the most, `epochDaa <= HOUR`), nothing where
+       those tables ended first; before it, up to an epoch more. What the honest stater pays: the delay of its statement,
+       and a liquidation's delay its counterparty's market risk beyond its margin; the griefer 0.1 KAS a statement.
+     - *A liar and a known window:* a lie in a standing record's window is voided by that record at once (lies 4 and 5
+       of the run, 2 to 4 DAA after their freezes); a lie after it needs signers whose stake was not slashed, each to
+       be charged. Knowing the window gives a liar nothing; the cheap grief above is the side's, not the liars'.
+     - *The change:* `KpfCommitteeStruck.slash` writes `tEnd = from + epochDaa - 1` in place of `OpTxInputDaaScore(c) +
+       epochDaa` (17,646 to 17,647 bytes; the slash that writes the record 20,453 to 20,454 bytes, compute mass 25,883
+       to 25,884, storage mass 43,488 as it was, its stack 100 of 244; the roll 24,968 to 24,969 bytes, m at the
+       engine); `KpfCharge` and `KpfExitStruck` compiled again against it (1,819 and 4,964
+       bytes as they were, their templates new: decision 227's fixed point), pinned in
+       `contracts/artifacts/committee-struck/` (the templates of the committee `3211ff3e...`, the charge `3f604127...`,
+       the exit `8ac2774d...`). The model (`charge_settle_record`, `Struck::of_slash`) writes the same window. A
+       member's slash no longer reads the decided charge's landing, so a reorganization that moves it no longer makes
+       a settle no block takes (decision 237's case); the depth of 237 stays, for the exit's.
+     - *The exit's window stays the decided charge's landing* (`KpfExitStruck`): its key signs no more after the tables
+       of the last roll before it left, an end its state does not hold (its `release` adds the committee's exit time,
+       which it does not keep). On the mainnet's terms the landing comes after that end (a round of 12 h against an
+       epoch of an hour at the most), so its window is too long by up to the verdict's time, never short; with a judge
+       whose round is shorter than an epoch (the live runs' trial judge: rounds of about 1,200 DAA, epochs of 36,000)
+       it can end before. Not built: the exit holding its last epoch's end (its state and the committee's leave).
+     - *The committees written before:* a committee of `committee create --struck` written before this is of another
+       template, and this tool operates it no more (decision 225's rule: the tool of its own bytes, a build of
+       `f907c5b6` or before, does). The next live run makes a new committee, its judge stakes and its markets.
+
+**Tests** (each fails on `f907c5b6`): `crates/kpf-cli/tests/live59_cli.rs`, the loop run as the command on a node served
+on this machine that also accepts a transaction into the virtual block alone:
+`decision_255_the_loops_own_freeze_that_landed_is_read_from_its_file` (255);
+`decision_256_what_a_waiting_send_spends_is_left_to_it` (256 and 260: a lapse and an apply sent at 32,830, nothing
+built again in a second round of the process, and a process begun again says both, no alarm; before, no lapse at
+32,830 and the apply alarmed); `decision_257_a_verdict_is_built_once_its_lock_time_has_passed` (257);
+`decision_258_an_emptied_liar_is_said_once` (258: two rounds of one process, a plain line once with a record, one
+alarm with none; before, the alarm each round); `decision_259_a_second_close_takes_another_copy` (259);
+`crates/kpf-cli/tests/par_tool_cli.rs` `decision_260_the_lapse_is_sent_in_the_round_it_may_be` and
+`either_watch_cli.rs` (260, both forms); `crates/kpf-cli/src/bwatch.rs`
+`decision_260_a_lapse_is_at_the_time_it_may_be`; `crates/kpf-protocol/tests/auditSC_struck.rs`
+`decision_261_the_window_ends_where_the_members_signature_counts_no_more` (a roll between the verdict and the slash: the
+record to 11,999, the window of the landing and an epoch refused; with no roll, to 8,999) and the record that ends a
+DAA later, or at the landing and an epoch, refused in `a_partial_slash_writes_no_record` (261). The older suites hold
+the new words and windows: `live56_cli` (the replaced settle's record the committee's), `live57_cli`.
+
+**Not built, still** (of the run): the exit's window (261); of different machines, two closes at one moment still race
+(259, the second built again at once); the thaw on testnet-10; options and tokens frozen by the tool (231); a send of
+the committee family that finds the committee spent by the loop's own transaction of an earlier round goes a round later
+(said). The live run of 255 to 261 is the next one, on a new committee (261).
