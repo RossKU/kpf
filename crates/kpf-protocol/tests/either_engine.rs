@@ -1490,13 +1490,15 @@ const REGISTRY_GENESIS_BEFORE: &str = "121171e4b716cfad87dc76f66c1b5a9b3239285e2
 // (96d3fe19); the least copy stays 9 KAS (8.53; 422,183 grams there); the first 28 do not. The four of the committee's
 // silence (docs/DESIGN-SILENCE.md, "As built"; KpfStmtVoid among the first 28 changed) move the first 28 (05a32823), all
 // 90 (dce78867 of the 86), the genesis (01a01716) to 100 outputs, 8,879 bytes and 359,969 grams at 11 KAS, and the
-// registry (5c2eef6c); the least copy stays 9 KAS.)
+// registry (5c2eef6c); the least copy stays 9 KAS. The hold's void taking a leg of 111 bytes (docs/DESIGN-STAKE-CAP.md,
+// decision 230: KpfStmtHold of the same length) moves all 91 (aa9654fb; 1dbf1271 before), the genesis (fa5d7019; e91294c3
+// before) and the registry (792d25f3; 257ee2dd before); the first 28, the genesis's bytes and grams do not.)
 const LIB_29: &str = "007b6d5c7c856c0624e4a699553f95a74cf9d202ce03a528f6fa6869249c9841";
-const LIB_60: &str = "1dbf1271e7dfebf59e0253fb838a87d9b257d2fc5ab474da37873432734beba2";
-const LIB_GENESIS: &str = "e91294c3a27743bc367c9e5a363c6904d00d48f02931e63f70eb2227f50978e6";
+const LIB_60: &str = "aa9654fb6cbd26e9259d906ce205b8b31b7cb01178e4439e1124b79f96ed2341";
+const LIB_GENESIS: &str = "fa5d7019f1947b760be94aab9fdf2b815057a3ba89adeb6b2f1ac046c51bc443";
 const LIB_GENESIS_SIZE: u64 = 8_966;
 const LIB_GENESIS_STORAGE: u64 = 363_606;
-const REGISTRY_GENESIS: &str = "257ee2dd43a15b39c70ec7fbf896b97aff01a7268376f34eacfb92a1235d8178";
+const REGISTRY_GENESIS: &str = "792d25f30576d24982d3ee835e9ea25d0ec80450ab451b511b78f539f9ff9a5a";
 /// The genesis at the tool's least copy, 9 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (8_531, 422_183);
 
