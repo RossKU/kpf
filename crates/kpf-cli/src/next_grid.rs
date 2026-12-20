@@ -56,6 +56,10 @@ const CATCH_UP: Duration = Duration::from_secs(5);
 /// How often the logs are read while the reading is waited for.
 const STEP: Duration = Duration::from_millis(20);
 
+/// How many times a statement refused for an output a waiting transaction spends is built again at once, of the same
+/// reading (decision 259 of docs/DESIGN-STAKE-CAP.md).
+const AGAIN_SAME: usize = 2;
+
 thread_local! {
     /// The reading the running statement is of, and when it appeared (`run`).
     static GIVEN: Cell<Option<(i64, Instant)>> = const { Cell::new(None) };
@@ -447,7 +451,22 @@ pub(crate) fn run(a: &Args) -> R<()> {
         let b = with_reading(a, &legs, &r);
         GIVEN.with(|g| g.set(Some((r.t0, r.seen))));
         SAID.with(|s| s.set(false));
-        let out = crate::run_one(&b);
+        let before = crate::node::SENT.load(std::sync::atomic::Ordering::Relaxed);
+        let mut out = crate::run_one(&b);
+        // (Decision 259 of docs/DESIGN-STAKE-CAP.md, live run 59, finding 6: a second close of one key pair at one grid
+        // time took the copy the first's waiting transaction spends, was refused, waited for that one in a block and
+        // then for the next reading, and gave up after 35 s. Refused so and nothing sent, it is built again at once, of
+        // the same reading, on what is free at the node now (the copy that one spends left to it), while its max delay
+        // allows: the statement refuses one that would land late.)
+        for k in 1..=AGAIN_SAME {
+            match &out {
+                Err(x) if !a.has("script") && crate::node::SENT.load(std::sync::atomic::Ordering::Relaxed) == before && x.contains("already spent by transaction") => {
+                    println!("--next-grid: refused for an output a transaction waiting at the node spends ({}): built again at once, of the same reading (DAA {}), on what is free at the node now ({k} of {AGAIN_SAME})", crate::node::spender_named(x).map(|id| id[..16].to_string()).unwrap_or_else(|| "?".into()), r.t0);
+                    out = crate::run_one(&b);
+                }
+                _ => break,
+            }
+        }
         GIVEN.with(|g| g.set(None));
         if !a.has("submit") {
             println!("--next-grid: the command ran in {:.2} s from the reading's appearance; nothing sent (no --submit)", r.seen.elapsed().as_secs_f64());

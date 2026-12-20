@@ -492,9 +492,15 @@ fn charged(tag: &str, contested: bool) -> Charged {
     Charged { h, funder, judge, genesis, market, held, stake, charge, cid, mid, epoch, base }
 }
 
-/// The script of the record a slash of `w`'s charged member writes, its window ending at `landed` and an epoch.
-fn record_spk(w: &Charged, landed: i64) -> kaspa_consensus_core::tx::ScriptPublicKey {
-    kpf_protocol::tx::p2sh_spk(&Struck::of_slash(w.cid, w.mid, 30_500, landed + w.epoch, 0).script())
+/// The script of the record a slash of `w`'s charged member writes: its window from the charged price's time to the end
+/// of the epoch tables of the committee's last roll (decision 261 of docs/DESIGN-STAKE-CAP.md), whatever the decided
+/// charge's landing.
+fn record_spk(w: &Charged) -> kaspa_consensus_core::tx::ScriptPublicKey {
+    let from = match kpf_protocol::oracle_build::OObj::decode(&ObjFile::load(&w.held).unwrap().redeem).unwrap() {
+        kpf_protocol::oracle_build::OObj::C(kpf_protocol::committee_build::CObj::Committee(c)) => c.from,
+        o => panic!("{} is a {}", w.held, o.kind()),
+    };
+    kpf_protocol::tx::p2sh_spk(&Struck::of_slash(w.cid, w.mid, 30_500, from - 1, w.epoch).script())
 }
 
 /// The hold's world (`live56_cli.rs`'s, with the position and B's lie kept): A long and B short of 10 units at 10 KAS,

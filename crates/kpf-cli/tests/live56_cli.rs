@@ -560,9 +560,15 @@ fn charged(tag: &str, contested: bool) -> Charged {
     Charged { h, funder, judge, genesis, market, held, stake, charge, cid, mid, epoch, base }
 }
 
-/// The script of the record a slash of `w`'s charged member writes, its window ending at `landed` and an epoch.
-fn record_spk(w: &Charged, landed: i64) -> kaspa_consensus_core::tx::ScriptPublicKey {
-    kpf_protocol::tx::p2sh_spk(&Struck::of_slash(w.cid, w.mid, 30_500, landed + w.epoch, 0).script())
+/// The script of the record a slash of `w`'s charged member writes: its window from the charged price's time to the end
+/// of the epoch tables of the committee's last roll (decision 261 of docs/DESIGN-STAKE-CAP.md), whatever the decided
+/// charge's landing.
+fn record_spk(w: &Charged) -> kaspa_consensus_core::tx::ScriptPublicKey {
+    let from = match kpf_protocol::oracle_build::OObj::decode(&ObjFile::load(&w.held).unwrap().redeem).unwrap() {
+        kpf_protocol::oracle_build::OObj::C(kpf_protocol::committee_build::CObj::Committee(c)) => c.from,
+        o => panic!("{} is a {}", w.held, o.kind()),
+    };
+    kpf_protocol::tx::p2sh_spk(&Struck::of_slash(w.cid, w.mid, 30_500, from - 1, w.epoch).script())
 }
 
 // ------------------------------------------------------------------------------------------- the tests
@@ -629,8 +635,9 @@ fn the_loop_thaws_its_own_freeze_after_w_max() {
 /// 2. That settle, of the landing listed then, is taken by the node and never put in a block (its landing moved: a
 ///    reorganization deeper than the depth). From 31,400 the landing is listed at 30,760; the loop's settle of it is
 ///    refused as a double spend of the waiting one, its own; a minute after that one was sent, it is sent as its
-///    replacement (`submitTransactionReplacement`), at more than twice its rate, its record ending at 30,760 and an
-///    epoch, and lands. Before: refused every round, never replaced (the run replaced it by hand).
+///    replacement (`submitTransactionReplacement`), at more than twice its rate, and lands (its record's window the
+///    committee's since decision 261, the same in both). Before: refused every round, never replaced (the run replaced
+///    it by hand).
 #[test]
 fn the_settle_binds_a_deep_landing_and_replaces_a_stuck_one() {
     let w = charged("live56-settle", true);
@@ -648,11 +655,11 @@ fn the_settle_binds_a_deep_landing_and_replaces_a_stuck_one() {
     let first = sent_by(&st, "submitTransaction").into_iter().find(|(_, t)| spends(t, &op));
     let (at, s1) = first.expect("the settle sent");
     assert!(at >= 30_761 + 600, "THE CORRECTION: the settle waits until the charge's landing is a minute deep: sent at {at}");
-    assert_eq!(s1.outputs[2].script_public_key, record_spk(&w, 30_761), "the record of the landing listed then");
+    assert_eq!(s1.outputs[2].script_public_key, record_spk(&w), "the record: its window is the committee's, not the landing's (decision 261)");
     let replaced: Vec<(u64, Transaction)> = sent_by(&st, "submitTransactionReplacement").into_iter().filter(|(_, t)| spends(t, &op)).collect();
     let (rat, s2) = replaced.first().cloned().expect("THE CORRECTION: the stuck settle replaced");
     assert!(rat >= at + 600, "replaced a minute after the stuck one was sent: {rat}");
-    assert_eq!(s2.outputs[2].script_public_key, record_spk(&w, 30_760), "the record of the landing as it is");
+    assert_eq!(s2.outputs[2].script_public_key, record_spk(&w), "the same record");
     assert!(landed(&st, &s2) && !landed(&st, &s1), "the replacement landed, the stuck one never");
     drop(w.h);
 }

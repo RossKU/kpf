@@ -8,8 +8,8 @@
 //!   chain block that accepted it.
 //! - Item 5: a price is judged at the committee's price where the loop holds it, not at its feed with a margin; where
 //!   it holds none, a wrong price inside the loop's band is said.
-//! - Items 6 and 14: a point nobody answered is lapsed at a time of the loop's own drawing within a dispute period after
-//!   its period, at once where the watched side needs the position.
+//! - Items 6 and 14, as decision 260 of docs/DESIGN-STAKE-CAP.md replaced them: a point nobody answered is lapsed in
+//!   the round it may be.
 //! - Item 9: the other side's right statement held off by its own key's dispute is answered RIGHT.
 //! - Item 17: the bond rate's break-even, the band, the lapse, the funder and the price line told before an entry is
 //!   signed, on both forms, and in the help.
@@ -298,19 +298,18 @@ fn item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said() {
     assert!(out.contains("price write: the committee's price of the market") && out.contains("at DAA 33500 is 10 KAS") && out.contains("the disputed price of") && out.contains("answered WRONG by it"), "the loop's own dispute answered by the note it writes: {out}");
 }
 
-/// Items 6 and 14: the lapse is not a probe. B's lie (a close at 20 KAS while the market is at 10) is disputed by A's
-/// delegate; nobody answers its price, which lapses. The loop no longer lapses it at its period's end, on an event the
-/// liar chose: at the time it may lapse (35,330: a price point waits P_PRICE, 1,800 DAA) nothing is sent; at a time of the loop's own drawing within the next period
-/// the lapse is sent (both bonds back, the position again). Where the watched side needs the position, at once: here
-/// the funder holds 5 KAS, short of the 8 KAS bond the loop's own dispute holds.
+/// Decision 260 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 7), replacing items 6 and 14's drawn time: B's lie (a
+/// close at 20 KAS while the market is at 10) is disputed by A's delegate; nobody answers its price, which lapses. A
+/// DAA before it may (35,329: a price point waits P_PRICE, 1,800 DAA, after its dispute) nothing is sent; at 35,330 the
+/// lapse is sent (both bonds back, the position again), whatever the loop's own number. Before, at 35,330 nothing was
+/// sent, the lapse waiting a time of the loop's drawing within the next period.
 #[test]
-fn items6_14_the_lapse_is_at_a_drawn_time_or_at_once_where_needed() {
+fn decision_260_the_lapse_is_sent_in_the_round_it_may_be() {
     let mut k = cm("lapse", 2);
     let pos = k.position(0);
     let lie = k.close_by_b(&pos, "20");
     let c = k.c.clone();
     let pointed = k.dispute(&c, &lie, "2", 33_530);
-    // The loop's number, chosen here so that its draw falls 100 DAA or more after the period's end.
     let q = match BilateralObj::decode(&kpf_protocol::error::from_hex(read(&pointed)["bilateral"].as_str().unwrap()).unwrap()).unwrap() {
         BilateralObj::Pointed { q, .. } => q,
         o => panic!("a dispute, not {}", o.kind()),
@@ -318,26 +317,17 @@ fn items6_14_the_lapse_is_at_a_drawn_time_or_at_once_where_needed() {
     // (A price point may lapse P_PRICE after its dispute, where that is longer than the period: `Pointed::lapse_age`.)
     assert_eq!(q.lapse_age(), 1_800);
     let end = 33_530 + q.lapse_age();
-    let (salt, at) = (1u8..=255).map(|s| ([s; 32], kpf_cli::bwatch::lapse_at(&[s; 32], &q, 33_530))).find(|(_, at)| *at >= end + 100).expect("a number");
-    assert!(at < end + q.st.dispute_period, "inside one period after the period's end");
-    let state = json!({"format": "kpf-watch/1", "salt": kpf_protocol::error::to_hex(&salt)}).to_string();
-    let w = k.folder("a-loop");
-    landed_in(&pointed, 33_530, &w, "pointed.json");
-    std::fs::write(format!("{w}/watch-state.json"), &state).unwrap();
+    assert_eq!(end, 35_330);
     let coins = k.h.funding_at(1_000, 30_000);
-    let out = k.round(&w, &k.a, &end.to_string(), &coins, &[]);
-    assert!(!out.contains("lapse: nobody answered") && !out.contains("== statement lapse"), "at the period's end, nothing: {out}");
-    let out = k.round(&w, &k.a, &(at - 1).to_string(), &coins, &[]);
-    assert!(!out.contains("lapse: nobody answered") && !out.contains("== statement lapse"), "nor before the drawn time: {out}");
-    let out = k.round(&w, &k.a, &at.to_string(), &coins, &[]);
-    assert!(out.contains("lapse: nobody answered the point 2 within the period: the position again, both bonds back") && out.contains("== statement lapse"), "at the drawn time: {out}");
-    // Needed at once: the funder short of the bonds a round asks (its own dispute's 8 KAS among them).
-    let w2 = k.folder("a-loop-short");
-    landed_in(&pointed, 33_530, &w2, "pointed.json");
-    std::fs::write(format!("{w2}/watch-state.json"), &state).unwrap();
-    let short = k.h.funding_at(5, 30_000);
-    let out = k.round(&w2, &k.a, &end.to_string(), &short, &[]);
-    assert!(out.contains("lapse at once: the funder is short of the bonds") && out.contains("== statement lapse"), "{out}");
+    for s in [1u8, 0x7f] {
+        let w = k.folder(&format!("a-loop-{s}"));
+        landed_in(&pointed, 33_530, &w, "pointed.json");
+        std::fs::write(format!("{w}/watch-state.json"), json!({"format": "kpf-watch/1", "salt": kpf_protocol::error::to_hex(&[s; 32])}).to_string()).unwrap();
+        let out = k.round(&w, &k.a, &(end - 1).to_string(), &coins, &[]);
+        assert!(!out.contains("lapse: nobody answered") && !out.contains("== statement lapse"), "a DAA before it may: {out}");
+        let out = k.round(&w, &k.a, &end.to_string(), &coins, &[]);
+        assert!(out.contains("lapse: nobody answered the point 2 within the period: the position again, both bonds back") && out.contains("== statement lapse"), "THE CORRECTION: in the round it may be: {out}");
+    }
 }
 
 /// Item 9 on the form of both margins: a side holds off its own liquidation by disputing its own close. B closes at the
@@ -386,7 +376,7 @@ fn item9_on_the_249_form() {
     let ra = k.h.obj(&d, "either-reserve", 30_100);
     let (d, out) = k.h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &s(&k, "KpfOrderPlace")]);
     // (Item 17: told before the entry of this form is signed, once each, beside the limits.)
-    assert!(out.contains("the bond rate is 1000 basis points") && out.contains("0.833 at this rate") && out.contains("the funder holds all their bonds at once") && out.contains("lapses it at a time of its own drawing"), "{out}");
+    assert!(out.contains("the bond rate is 1000 basis points") && out.contains("0.833 at this rate") && out.contains("the funder holds all their bonds at once") && out.contains("lapses it in the round it may lapse"), "{out}");
     assert_eq!(out.matches("prices are checked only where the committee signs").count(), 1, "the price line once: {out}");
     let long = k.h.obj(&d, "either-order", 30_200);
     let (d, _) = k.h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[2], "--registry", &k.lib.registry, "--lib", &k.lib.genesis, "--script", &s(&k, "KpfOrderPlace")]);
@@ -415,14 +405,14 @@ fn item17_the_limits_are_told_before_signing_and_in_the_help() {
     let place = k.script("KpfOrderPlace");
     let a = k.a.clone();
     let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &place]);
-    for said in ["prices are checked only where the committee signs", "the other side may state again 2601 DAA after its time", "the bond rate is 1000 basis points", "1/(1 + 2r) of the time: 0.833 at this rate", "disputes a price in the stater's favour only beyond 28 basis points", "against the stater only beyond 66", "lapses it at a time of its own drawing within one dispute period (600 DAA)", "the funder holds all their bonds at once"] {
+    for said in ["prices are checked only where the committee signs", "the other side may state again 2601 DAA after its time", "the bond rate is 1000 basis points", "1/(1 + 2r) of the time: 0.833 at this rate", "disputes a price in the stater's favour only beyond 28 basis points", "against the stater only beyond 66", "lapses it in the round it may lapse (its period, 600 DAA", "the funder holds all their bonds at once"] {
         assert!(out.contains(said), "`{said}` told before signing: {out}");
     }
     let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--bond-bps", "100", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &place]);
     assert!(out.contains("the bond rate is 100 basis points") && out.contains("0.980 at this rate"), "{out}");
     let help = k.h.ok(&["help"]);
     assert!(help.matches("1/(1 + 2r)").count() >= 2 && help.contains("LIMITS, told before every entry of this form is signed") && help.contains("WATCH (docs/DESIGN-IR-CORRECTIONS.md"), "both forms' help: {help}");
-    assert!(help.contains("lapsed at a time of the loop's own drawing within one") && help.contains("answered on both forms with the committee's price note"), "the loop's help: {help}");
+    assert!(help.contains("lapsed in the round it may be") && help.contains("answered on both forms with the committee's price note"), "the loop's help: {help}");
 }
 
 /// P_PRICE at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.8, the tool's part): `statement lapse` of a price

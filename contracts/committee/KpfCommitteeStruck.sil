@@ -3,7 +3,8 @@ pragma silverscript ^0.1.0;
 // KpfCommitteeStruck is KpfCommitteeDay whose slash that empties a member
 // writes the committee's record of it (KpfStruck) under this committee's id.
 // The record names the charged market and a window: from the charged price's
-// time to the decided charge's landing and an epoch, thirty days at the most.
+// time to the last time the member's signature counts, the end of the epoch
+// tables of its last roll, thirty days at the most.
 // A frozen statement of that market in the window is voided by it
 // (KpfStmtHold). Its roll, stakes, exits and charges are KpfCommitteeDay's.
 //
@@ -440,11 +441,12 @@ contract KpfCommitteeStruck(
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(st.slice(CHARGE_PAYKEY_AT, CHARGE_PAYKEY_AT + 32)))));
         require(tx.outputs[c].value >= tx.inputs[c].value + reward);
 
-        // The window: the charged price's time to the decided charge's landing
-        // and an epoch, the member signing until its epoch ends. It is cut to
+        // The window: the charged price's time to the last time the member's
+        // signature counts: in the tables of the rolls before this slash, the
+        // last one's to from + epochDaa, and in none after it. It is cut to
         // W_MAX.
         int burned = s - reward;
-        int tEnd = OpTxInputDaaScore(c) + epochDaa;
+        int tEnd = from + epochDaa - 1;
         int tFirst = int(byte[8](st.slice(CHARGE_T0_AT, CHARGE_T0_AT + 8)));
         if (tEnd - W_MAX > tFirst) {
             tFirst = tEnd - W_MAX;

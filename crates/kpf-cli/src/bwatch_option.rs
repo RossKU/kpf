@@ -19,8 +19,8 @@
 //!    written again at its place); each only by the rule of any statement (WRONG where the statement is another's, RIGHT
 //!    where the dispute is none of the loop's own and the statement is its own or right whole). A right point of the
 //!    other side's statement wrong at another point (a shield, Z7) answered RIGHT at once and the wrong point disputed
-//!    after it. A point nobody answered lapsed at a time of the loop's own drawing (at once where the watched side's
-//!    liquidation is due), a late dispute dismissed.
+//!    after it. A point nobody answered lapsed in the round it may be (decision 260 of
+//!    docs/DESIGN-STAKE-CAP.md), a late dispute dismissed.
 //! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): an end's
 //!    payments, or the position a withdrawal or a step leaves. One that landed beyond its max delay voided.
 //! 4. With job liquidate, the other side of a watched option position of one market liquidated by R at the newest grid
@@ -895,6 +895,10 @@ fn hint(on: &OptionBilateral, st: &Statement, pt: i64) -> Vec<u8> {
 /// kept for the round's next sends.
 fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[OMade]) -> R<OSigned> {
     let sa = send_args(w);
+    // (Decision 256 of docs/DESIGN-STAKE-CAP.md: not built again on what the loop's own send waiting at the node spends.)
+    if let Some(x) = super::own_held(w, &b.tx) {
+        return Err(x);
+    }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
@@ -1266,7 +1270,7 @@ fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
 
 /// The loop's duties on the folder's option objects (the module's 1 to 3), after the bilateral positions'.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, others: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
+pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, _others: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
     landings(w, node, alarms);
     let (all, unread) = folder(w);
     for u in &unread {
@@ -1386,7 +1390,16 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let Some(tk) = PosWithdraw::read(said) else { continue };
             let Some(landed) = en.l.f.daa else { continue };
             let st = &q.st;
-            if landed as i64 > st.last_dispute() {
+            // (Decision 256 of docs/DESIGN-STAKE-CAP.md: a disputed statement a transaction waiting at the node spends is
+            // left to it.)
+            let late = landed as i64 > st.last_dispute();
+            if keep && (late || lapse_from(q, landed as i64) <= now) {
+                if let Some(who) = super::hold::waits_on(w, node, &en.l.f) {
+                    println!("{}: {} is spent by {who} waiting at the node: looked at again once it lands or leaves", if late { "dismiss" } else { "lapse" }, en.path);
+                    continue;
+                }
+            }
+            if late {
                 if keep {
                     if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, landed, true) {
                         alarms.push(format!("the dismiss of {} was not sent: {x}", en.path));
@@ -1395,17 +1408,9 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 }
                 continue;
             }
-            if landed as i64 + q.lapse_age() <= now {
+            // (Decision 260: lapsed in the round it may be.)
+            if lapse_from(q, landed as i64) <= now {
                 if keep {
-                    let at = lapse_at(&salt, q, landed as i64);
-                    let need = lapse_now(w, q, due_now(w, on, en.l.f.amount as i64 - 2 * st.bond, now), funder_short(w, pool, others));
-                    if now < at && need.is_none() {
-                        retry.push(at as u64);
-                        continue;
-                    }
-                    if let Some(why) = need {
-                        println!("lapse at once: {why} ({})", en.path);
-                    }
                     if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, landed, false) {
                         alarms.push(format!("the lapse of {} was not sent: {x}", en.path));
                         unfinished.push(format!("the lapse of {}", en.path));
@@ -1563,12 +1568,6 @@ fn liquidation_due(w: &Watch, p: &OptionBilateral, held: i64, now: i64) -> Optio
     let px = shade_up(x, os::favours_up(p, &first, &key), &os::as_xleg(&first), p.x.t.g_bps);
     let s = p.liq_or_step(other, &vec![px; p.legs.len()], t0, held).ok().flatten()?;
     Some(Due { other, t0, p: px, s })
-}
-
-/// Items 6 and 14 on an option position: whether the watched side's liquidation of the other side is due (`lapse_now`'s
-/// reason to lapse a dispute nobody answered at once).
-fn due_now(w: &Watch, p: &OptionBilateral, held: i64, now: i64) -> Option<&'static str> {
-    (w.jobs.contains(&"liquidate") && liquidation_due(w, p, held, now).is_some()).then_some(LIQUIDATION_DUE)
 }
 
 /// Duty 4 on the watched option positions (job liquidate): the other side stepped or liquidated where

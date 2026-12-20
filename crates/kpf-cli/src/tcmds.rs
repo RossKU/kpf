@@ -120,13 +120,101 @@ pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], 
     }
     // (Inside the participant's loop: none a send of the loop's own spends while it waits, a command's of this round or of
     // one before among them: review IR22-2.)
+    let listed = list.len();
     list.retain(|u| !crate::ocmds::ledger_spends(&u.op));
+    if list.is_empty() && listed > 0 {
+        // (Decision 256 of docs/DESIGN-STAKE-CAP.md: every one the node lists is the loop's own waiting send's: said, not
+        // alarmed, and the duty tried again once one of them lands.)
+        return Err(format!("every {what} the node lists under the id {} is spent by a send of the loop's own waiting there: tried again once one lands {}", to_hex(id), crate::bwatch::NOT_ALARM));
+    }
     if list.is_empty() {
         return Err(format!("no {what} under the id {} is at the node this moment (each is in a transaction not yet in a block, or none was made): ask again", to_hex(id)));
     }
-    // (By the clock and by the process: commands started in the same instant differ in the second.)
-    let u = &list[crate::node::pick(list.len())];
-    Ok(ObjFile { op: u.op, amount: u.amount, daa: Some(u.daa), covenant_id: Hash::from_bytes(*id), redeem })
+    // (Decision 259 of docs/DESIGN-STAKE-CAP.md, live run 59, finding 6: two closes of one key pair at one grid time,
+    // started together, took the same copy of KpfBiState before either was sent; the second was refused. One taken by
+    // another command of this machine a moment ago is passed over where another is free, and each takes its own.)
+    let mut skip: Vec<TransactionOutpoint> = vec![];
+    loop {
+        let free: Vec<_> = list.iter().filter(|u| !skip.contains(&u.op) && !taken::by_another(&u.op)).cloned().collect();
+        let others = list.len() - free.len();
+        let pool = if free.is_empty() { list.clone() } else { free };
+        // (By the clock and by the process: commands started in the same instant differ in the second.)
+        let u = pool[crate::node::pick(pool.len())].clone();
+        if taken::take(&u.op) || pool.len() == 1 || skip.len() >= list.len() {
+            if others > 0 && pool.len() < list.len() {
+                println!("{others} of the {} at the node ({what}) taken by another command of this machine within {} s: one of the others is taken (decision 259)", list.len(), taken::HOLD.as_secs());
+            }
+            return Ok(ObjFile { op: u.op, amount: u.amount, daa: Some(u.daa), covenant_id: Hash::from_bytes(*id), redeem });
+        }
+        skip.push(u.op);
+    }
+}
+
+/// Decision 259 of docs/DESIGN-STAKE-CAP.md: the copies (and other outputs `found` takes) that a command of this machine
+/// took a moment ago, a file each under the system's temporary folder, named by the output and holding the process
+/// that took it and when. Another process passes such a one over for `HOLD` where another is free; nothing is refused
+/// by it (a copy that every command took is taken again). Files older than `KEEP` are removed as they are met.
+mod taken {
+    use super::TransactionOutpoint;
+    use std::io::Write;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    /// How long an output another process took is passed over: three grid steps, as long as `--next-grid` waits.
+    pub(crate) const HOLD: Duration = Duration::from_secs(30);
+    const KEEP: Duration = Duration::from_secs(3_600);
+
+    fn dir() -> std::path::PathBuf {
+        std::env::temp_dir().join("kpf-taken")
+    }
+
+    fn path(op: &TransactionOutpoint) -> std::path::PathBuf {
+        dir().join(format!("{}-{}", op.transaction_id, op.index))
+    }
+
+    fn now() -> u64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    }
+
+    /// The process and the second of a file's taking.
+    fn read(op: &TransactionOutpoint) -> Option<(u32, u64)> {
+        let t = std::fs::read_to_string(path(op)).ok()?;
+        let mut it = t.split_whitespace();
+        Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+    }
+
+    /// Whether another process of this machine took `op` within `HOLD`.
+    pub(crate) fn by_another(op: &TransactionOutpoint) -> bool {
+        read(op).is_some_and(|(pid, at)| pid != std::process::id() && now().saturating_sub(at) < HOLD.as_secs())
+    }
+
+    /// `op` taken by this process; false where another took it first (a file made at the same instant).
+    pub(crate) fn take(op: &TransactionOutpoint) -> bool {
+        let _ = std::fs::create_dir_all(dir());
+        sweep();
+        let p = path(op);
+        if read(op).is_some_and(|(pid, at)| pid == std::process::id() || now().saturating_sub(at) >= HOLD.as_secs()) {
+            let _ = std::fs::remove_file(&p);
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut f) => {
+                let _ = write!(f, "{} {}", std::process::id(), now());
+                true
+            }
+            Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => !by_another(op),
+            // (A folder that cannot be written: nothing is kept, and the pick stands.)
+            Err(_) => true,
+        }
+    }
+
+    /// The files older than `KEEP` removed.
+    fn sweep() {
+        let Ok(rd) = std::fs::read_dir(dir()) else { return };
+        for f in rd.flatten() {
+            if f.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|e| e > KEEP) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
 }
 
 /// What a transaction wrote that a later command takes as a file.

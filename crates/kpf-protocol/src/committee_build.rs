@@ -754,8 +754,9 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
 
 /// The same, and the committee's record of the emptied stake (`KpfStruck`) the slash writes where the committee's
 /// family writes one (`KpfCommitteeStruck`, `KpfExitStruck`: decisions 204, 226 and 228 of docs/DESIGN-STAKE-CAP.md):
-/// the stake emptied, the record's value of what it burns, the window from the charged price's time to the decided
-/// charge's landing (and an epoch, for a member), cut to `W_MAX`. The record is the second output of the committee's
+/// the stake emptied, the record's value of what it burns, the window from the charged price's time to the last time the
+/// stake's signature counts (a member's: the end of its committee's newest epoch tables, `from + epoch - 1`, decision
+/// 261; an exit's: the decided charge's landing), cut to `W_MAX`. The record is the second output of the committee's
 /// id after the payKey's (out 2), or for an exit the one output of the id after the payKey's.
 #[allow(clippy::too_many_arguments)]
 pub fn charge_settle_record(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &Later, lock: u64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Settled, Option<crate::hold::Struck>)> {
@@ -782,7 +783,9 @@ pub fn charge_settle_record(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], la
     let out = if slash {
         const AUTHOR: &str = "the charge's author: its bond and its share of the slash";
         // (The committee whose slash writes the record of an emptied member: decisions 204, 226 and 228 of
-        // docs/DESIGN-STAKE-CAP.md. Its window ends at the decided charge's landing, and an epoch for a member.)
+        // docs/DESIGN-STAKE-CAP.md. Its window ends where the stake's signature counts no more: a member's at the end of
+        // the epoch tables of its committee's last roll (decision 261: every roll until the slash lists it, none after),
+        // an exit's at the decided charge's landing.)
         let struck = stake.params().struck;
         let landed = ch.daa as i64;
         let record_of = |end: i64, s: i64, reward: i64| {
@@ -796,7 +799,7 @@ pub fn charge_settle_record(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], la
             Staked::Member(r, i) => {
                 let (r2, s, reward) = r.s.slash(*i, &ch.s, &cid, a, later).map_err(refuse)?;
                 unbacked(&r2, r.value as i64 - s)?;
-                let record = record_of(landed + r.s.p.epoch, s, reward);
+                let record = record_of(r.s.from + r.s.p.epoch - 1, s, reward);
                 d.contract(*r, OWhich::C(CWhich::committee(&r.s)), CObj::Committee(r.s).redeem(), entry, wit, "committee", 0);
                 settle(&mut d);
                 d.obj(OObj::C(CObj::Committee(r2)), (r.value as i64 - s) as u64, Some((0, id)), "committee");

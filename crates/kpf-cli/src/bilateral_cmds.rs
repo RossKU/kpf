@@ -454,9 +454,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    disputed price is answered on both forms with the committee's price note it cites or writes: WRONG
                    where the statement is another's, RIGHT where the dispute is none of the loop's own and the
                    statement is its own or right whole (the other side's own key holding the position off; an end or
-                   a row likewise). A point nobody answered is lapsed at a time of the loop's own drawing within one
-                   dispute period after its period, at once where the watched side needs the position (its
-                   liquidation due, the funder short of the bonds, a called reserve's position)
+                   a row likewise). A point nobody answered is lapsed in the round it may be (decision 260 of
+                   docs/DESIGN-STAKE-CAP.md), neither while a transaction waiting at the node spends it
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -514,8 +513,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    that holds no committee's price of a time disputes a price in the stater's favour only beyond the
                    most spread a citation carries and its margin (28 basis points at a tolerance of 50), against it
                    beyond the tolerance and its margin (66): a wrong price inside stands unless disputed by hand. A
-                   loop lapses an unanswered point at a time of its own drawing within a dispute period after its
-                   period, at once where the watched side needs the position. A watch's funder holds the bonds of a
+                   loop lapses an unanswered point in the round it may be. A watch's funder holds the bonds of a
                    lie on every position it watches at once
 ";
 

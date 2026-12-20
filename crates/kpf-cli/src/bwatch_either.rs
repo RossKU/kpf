@@ -1208,23 +1208,14 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 let Some(tk) = PosWithdraw::read(said) else { continue };
                 let Some(landed) = en.l.f.daa else { continue };
                 let st = &q.st;
-                // ---- 5: a late dispute dismissed; a point nobody answered lapsed (items 6 and 14: at a time of the
-                // loop's own drawing within a dispute period after its period, at once where the watched side needs the
-                // position: its liquidation due, a called reserve's position, the funder short of the bonds).
+                // ---- 5: a late dispute dismissed; a point nobody answered lapsed in the round it may be (decision 260
+                // of docs/DESIGN-STAKE-CAP.md), neither while a transaction waiting at the node spends it (decision 256).
                 let late = landed as i64 > st.last_dispute();
-                if late || landed as i64 + q.lapse_age() <= now {
+                if late || super::lapse_from(q, landed as i64) <= now {
                     if keep {
-                        if !late {
-                            let at = super::lapse_at(&salt, q, landed as i64);
-                            let due = if called_of(on) { Some("a position of a called reserve the watched keys face is to be closed") } else { (w.jobs.contains(&"liquidate") && liquidation_due(w, on, en.l.f.amount as i64 - 2 * st.bond, now).ok().flatten().is_some()).then_some(super::LIQUIDATION_DUE) };
-                            let need = super::lapse_now(w, q, due, super::funder_short(w, pool, all));
-                            if now < at && need.is_none() {
-                                retry.push(at as u64);
-                                continue;
-                            }
-                            if let Some(why) = need {
-                                println!("lapse at once: {why} ({})", en.path);
-                            }
+                        if let Some(who) = super::hold::waits_on(w, node, &en.l.f) {
+                            println!("{}: {} is spent by {who} waiting at the node: looked at again once it lands or leaves", if late { "dismiss" } else { "lapse" }, en.path);
+                            continue;
                         }
                         let r = coin_of(w, pool).and_then(|c| {
                             let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;

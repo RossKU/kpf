@@ -14,6 +14,10 @@
 //!   slash that empties and leaves the record out, or writes another window, less than 1 KAS or under no id, refused;
 //!   an exit emptied writes it as the one output of the id, its window ending at the landing; the day committee's slash
 //!   writes none.
+//! - `decision_261_the_window_ends_where_the_members_signature_counts_no_more` (live run 59, finding 5): a member's
+//!   record ends at the end of the epoch tables of its committee's last roll before the slash, the last time its
+//!   signature counts: a roll between the verdict and the slash carries it an epoch on, and the window with it; the
+//!   window of the decided charge's landing and an epoch, refused. Before: the landing and an epoch, whatever the rolls.
 //! - `s8_no_reader_of_the_committees_id_takes_the_record` (10.4 (7)): `KpfCharge.settle` beside the record in place of
 //!   the committee, the committee's roll and an exit's withdrawal beside a record, and a price note written from the
 //!   record in place of an epoch table: refused. The record's copy.
@@ -271,7 +275,7 @@ fn struck(w: &W, c: &OLive<Committee>) -> (OLive<Struck>, OSigned) {
     let (b, out, rec) = cb::charge_settle_record(&Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER, DECIDED + 50, &f, &xk(&w.f), MIN_FEE_RATE).expect("the slash");
     let rec = rec.expect("the slash empties the member: a record");
     assert_eq!(out, Settled::Slashed { stake: 12 * KAS, taken: 12 * KAS, reward: 12 * KAS / 10, burned: 12 * KAS - 12 * KAS / 10 - RECORD_VALUE });
-    assert_eq!((rec.committee, rec.market, rec.first, rec.end), (CID, w.market.id(), T0, DECIDED as i64 + E), "the charged market, its time, the landing and an epoch");
+    assert_eq!((rec.committee, rec.market, rec.first, rec.end), (CID, w.market.id(), T0, held.s.from + E - 1), "the charged market, its time, and the end of the tables of the committee's last roll (decision 261)");
     let sg = w.ok("the slash that writes the record", &b);
     assert_eq!(sg.tx.outputs[2].script_public_key, rec.spk(), "the record, the second output of the id");
     assert_eq!((sg.tx.outputs[2].value as i64, sg.tx.outputs[2].covenant.map(|x| x.covenant_id)), (RECORD_VALUE, Some(Hash::from_bytes(CID))));
@@ -528,7 +532,7 @@ fn a_partial_slash_writes_no_record() {
     forged.output_labels.remove(2);
     forged.change = forged.change.map(|x| if x > 2 { x - 1 } else { x });
     w.refused_at("the record left out", &forged, 0);
-    for (what, other) in [("a window that begins later", Struck { first: rec.first + 1, ..rec }), ("a window that ends sooner", Struck { end: rec.end - 1, ..rec }), ("another market", Struck { market: [0xc1; 32], ..rec })] {
+    for (what, other) in [("a window that begins later", Struck { first: rec.first + 1, ..rec }), ("a window that ends sooner", Struck { end: rec.end - 1, ..rec }), ("a window that ends later", Struck { end: rec.end + 1, ..rec }), ("the decided charge's landing and an epoch (before decision 261)", Struck { end: DECIDED as i64 + E, ..rec }), ("another market", Struck { market: [0xc1; 32], ..rec })] {
         let mut forged = b.clone();
         forged.tx.outputs[2].script_public_key = other.spk();
         w.refused_at(&format!("the record of {what}"), &forged, 0);
@@ -571,6 +575,42 @@ fn a_partial_slash_writes_no_record() {
     let (b, _, rec) = cb::charge_settle_record(&Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER, DECIDED + 50, &f, &xk(&w.f), MIN_FEE_RATE).expect("the day committee's slash");
     assert!(rec.is_none(), "the day committee writes no record");
     w.ok("the day committee's slash, as built", &b);
+}
+
+/// Decision 261 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 5). Member 0 of the committee rolled to 6,000 (its
+/// tables [3,000, 9,000)) signs the lie of 6,500, is charged and refuted (the verdict landed at 6,900). Where the slash
+/// comes before another roll, the record ends at 8,999, the last time the member's signature counts, where the landing
+/// and an epoch made it 9,900. Where a roll to 9,000 comes between the verdict and the slash (the member still listed: a
+/// charge does not suspend it), its tables of [6,000, 12,000) count the member's signature to 11,999: the record ends
+/// there, and the window of the landing and an epoch, which left 9,901 to 11,999 open to the member's lies, is refused.
+#[test]
+fn decision_261_the_window_ends_where_the_members_signature_counts_no_more() {
+    let w = world();
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    assert_eq!(c.s.from, 6_000);
+    let (decided, cid, sg) = refuted(&w, &Staked::Member(&c, 0), 0, 20);
+    let held = nth(&sg, 0, c.s.charged(0, &cid.as_bytes()).expect("held"), CHARGED);
+    let f = w.coin(&w.f);
+    let (b, _, rec) = cb::charge_settle_record(&Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER, DECIDED + 50, &f, &xk(&w.f), MIN_FEE_RATE).expect("the slash");
+    let rec = rec.expect("a record");
+    assert_eq!((rec.first, rec.end), (T0, 8_999), "no roll since: the end of the tables of [3,000, 9,000)");
+    w.ok("the slash, its window to 8,999", &b);
+    // A roll to 9,000 between the verdict and the slash: the member listed in its tables, [6,000, 12,000).
+    let f = w.coin(&w.f);
+    let (bl, again, t, _) = cb::roll_days(&held, 1, &f, &xk(&w.f), MIN_FEE_RATE).expect("a roll of the held committee");
+    assert_eq!((t.from, t.until), (6_000, 12_000), "its tables reach an epoch back: the members as at the last roll");
+    assert!(t.members.iter().any(|m| m.key == xk(&w.members[0]) && m.weight == 12 * KAS), "the charged member listed, its whole stake");
+    let sr = w.ok("a roll between the verdict and the slash", &bl);
+    let held2 = nth(&sr, 0, again, 9_010);
+    let f = w.coin(&w.f);
+    let (b, _, rec) = cb::charge_settle_record(&Staked::Member(&held2, 0), &decided, &NO_HOLD, &NO_LATER, 9_050, &f, &xk(&w.f), MIN_FEE_RATE).expect("the slash after the roll");
+    let rec = rec.expect("a record");
+    assert_eq!((rec.first, rec.end), (T0, 11_999), "THE CORRECTION: to the end of the tables of the roll before it");
+    w.ok("the slash after a roll, its window to 11,999", &b);
+    let k = b.tx.outputs.iter().position(|o| o.script_public_key == rec.spk()).expect("the record's output");
+    let mut forged = b.clone();
+    forged.tx.outputs[k].script_public_key = Struck { end: DECIDED as i64 + E, ..rec }.spk();
+    w.refused_at("the window of the decided charge's landing and an epoch, after a roll", &forged, 0);
 }
 
 // ---------------------------------------------------------------- 10.4 (7)

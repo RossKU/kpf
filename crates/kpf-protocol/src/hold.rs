@@ -109,11 +109,12 @@ pub struct Struck {
 }
 
 impl Struck {
-    /// The window a slash that empties a member writes (decision 204, review R4): the end the landing of the decided
-    /// charge it spends and an epoch (the emptied member signs until its epoch ends); the first the charged price's time,
+    /// The window a slash that empties a stake writes (decision 204, review R4): its end `at + span`, the last time the
+    /// stake's signature counts (a member's: its committee's `from` and an epoch less one, the end of the tables of its
+    /// last roll, decision 261; an exit's: the decided charge's landing, no span); the first the charged price's time,
     /// or the end less `W_MAX` where that is later.
-    pub fn of_slash(committee: [u8; 32], market: [u8; 32], charged: i64, landed: i64, epoch: i64) -> Struck {
-        let end = landed + epoch;
+    pub fn of_slash(committee: [u8; 32], market: [u8; 32], charged: i64, at: i64, span: i64) -> Struck {
+        let end = at + span;
         Struck { committee, market, first: charged.max(end - W_MAX), end }
     }
 

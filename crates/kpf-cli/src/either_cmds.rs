@@ -203,8 +203,7 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    0.9998 at 1). A loop that holds no committee's price of a time disputes a price in the stater's
                    favour only beyond the most spread a citation carries and its margin (28 basis points at a
                    tolerance of 50), against it beyond the tolerance and its margin (66): a wrong price inside stands
-                   unless disputed by hand. A loop lapses an unanswered point at a time of its own drawing within a
-                   dispute period after its period, at once where the watched side needs the position. A watch's
+                   unless disputed by hand. A loop lapses an unanswered point in the round it may be. A watch's
                    funder holds the bonds of a lie on every position it watches at once (a reserve of 100 KAS facing
                    ten positions: 200 KAS at 1,000 basis points).
 ";

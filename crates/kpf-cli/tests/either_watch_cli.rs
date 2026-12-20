@@ -253,12 +253,11 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
     for f in files(&w, "either-statement") {
         std::fs::rename(&f, format!("{w}/spent/{}", PathBuf::from(&f).file_name().unwrap().to_string_lossy())).unwrap();
     }
-    // (Items 6 and 14 of docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items": lapsed at a time of the
-    // loop's own drawing within a dispute period after it may lapse: a price point waits P_PRICE, 1,800 DAA, so from 32,830,
-    // by 33,430. Not before: at 32,829 nothing.)
+    // (Decision 260 of docs/DESIGN-STAKE-CAP.md: lapsed in the round it may be: a price point waits P_PRICE, 1,800 DAA,
+    // so at 32,830. Not before: at 32,829 nothing.)
     let out = round(&h, &a, "32829", None);
     assert!(!out.contains("lapse: nobody answered"), "a price point lapses at P_PRICE, not at the period: {out}");
-    let out = round(&h, &a, "33430", None);
+    let out = round(&h, &a, "32830", None);
     assert!(out.contains("lapse: nobody answered the point 2"), "{out}");
     let again = files(&format!("{w}/dry-run"), "either-position");
     assert_eq!(again.len(), 1, "the position again: {out}");

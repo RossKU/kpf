@@ -144,10 +144,11 @@ pub(super) fn duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[En
 
 /// What waits at the node spending the object of the file `f` (decision 253 of docs/DESIGN-STAKE-CAP.md, live runs 57
 /// and 58, finding 4: the loop built its void again while its own waited, and alarmed "no copy of the script KpfStmtHold
-/// ... is at the node" for the rounds it waited): a send of the loop's own (its record of them), else a transaction the
-/// node says waits; `None` where nothing does, or without a node.
-fn waits_on(w: &Watch, node: &mut N, f: &crate::files::ObjFile) -> Option<&'static str> {
-    if w.rt.spent.borrow().contains(&f.op) {
+/// ... is at the node" for the rounds it waited; decision 256, live run 59, finding 3 (b): the same of a lapse): a send of
+/// the loop's own (its record of them, one that landed and is not read yet among them), else a transaction the node says
+/// waits; `None` where nothing does, or without a node.
+pub(super) fn waits_on(w: &Watch, node: &mut N, f: &crate::files::ObjFile) -> Option<&'static str> {
+    if w.rt.spent.borrow().contains(&f.op) || w.rt.landed_in.borrow().contains(&f.op) {
         return Some("the loop's own transaction");
     }
     let n = node.as_mut()?;
@@ -397,6 +398,12 @@ fn off_replaced(mut b: OBuilt, id: &str, coins: &[KeyUtxo]) -> R<OBuilt> {
 #[allow(clippy::too_many_arguments)]
 fn sent_c(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64, retry: &mut Vec<u64>, again: bool) -> R<OSigned> {
     let sg = b.sign(&w.keys).map_err(e)?;
+    // (Decision 257: a send of the committee family whose lock is not passed at the round's present is not sent, said,
+    // and sent in the round at that score.)
+    if let Some((from, why)) = crate::ocmds::usable_from(&sg.tx, &sg.entries).filter(|(from, _)| node.is_some() && now < *from as i64) {
+        retry.push(from);
+        return Err(format!("{title}: usable from DAA {from} (now {now}; {why}): sent in the round at that score {}", super::NOT_ALARM));
+    }
     let sg = match crate::ocmds::finish_signed(&send_args(w), title, &sg, w.net, node, w.a.has("submit")) {
         Ok(()) => sg,
         Err(x) => {
@@ -475,7 +482,7 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
                 continue;
             };
             let Some(i) = c.s.members.iter().position(|m| m.taken() && m.key == r.sp.key) else {
-                alarms.push(format!("the key {} signed a lie of DAA {} and holds no member now: charge its exit by hand (`charge create --exit FILE --signed-price FILE`)", &to_hex(&r.sp.key)[..16], l.t0));
+                gone_member(w, node, &r.sp.key, &l, alarms);
                 continue;
             };
             liars.push((r, i, c.s.members[i].weight, mark));
@@ -538,6 +545,25 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
         } else {
             println!("charge: {line}");
         }
+    }
+}
+
+/// Decision 258 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 8: member 1, emptied in lie 1 and still in its epoch's
+/// table, signed lie 4, and the loop alarmed each round "charge its exit by hand", which an emptied member has not): the
+/// key `key` signed the lie `l` and holds no member of the committee followed. Said once a process: where a record of the
+/// folder (or of `--sync-dir`) of the lie's committee and market, standing, holds its time, that record voids the lie's
+/// frozen statements and there is nothing more to take from the key (a plain line); else an alarm that says both cases
+/// (an emptied member: nothing to take, a record of another charge of the lie is had by charging its other signers; a
+/// member that left: its exit charged by hand).
+fn gone_member(w: &Watch, node: &mut N, key: &[u8; 32], l: &Lie, alarms: &mut Vec<String>) {
+    if !w.rt.charges_told.borrow_mut().insert(format!("gone-{}-{}-{}", to_hex(key), to_hex(&l.market), l.t0)) {
+        return;
+    }
+    let who = &to_hex(key)[..16];
+    let covered = records(w, node).into_iter().find(|(_, r)| r.s.committee == l.committee && r.s.market == l.market && r.s.first <= l.t0 && l.t0 <= r.s.end);
+    match covered {
+        Some((p, r)) => println!("charge: the key {who} signed the lie of DAA {} and holds no member now: the record {p} (DAA {} to {}) holds that time, so every frozen statement of the lie on the market {} is voided beside it (the job void), and an emptied member has nothing more to take: no charge (decision 258)", l.t0, r.s.first, r.s.end, &to_hex(&l.market)[..16]),
+        None => alarms.push(format!("the key {who} signed the lie of DAA {} and holds no member now, and no record of the folder holds that time: emptied, it has nothing to take, and a record of this lie is had by charging its other signers that still hold a member; left, its exit is charged by hand (`charge create --exit FILE --signed-price FILE`). Said once (decision 258 of docs/DESIGN-STAKE-CAP.md)", l.t0)),
     }
 }
 
@@ -817,7 +843,10 @@ fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, cr
                 _ => None,
             }) else { continue };
             let dispute: OLive<Js> = live_c(df, ds);
-            let at = kpf_protocol::oracle_build::resolve_from(&dispute) as i64;
+            // (Decision 257 of docs/DESIGN-STAKE-CAP.md, live run 59, finding 3 (c): the verdict's lock time is the
+            // round's close, and a lock time passes once the DAA score is above it: built at that score, the node refused
+            // it, "usable from DAA 654460280 (now 654460279)". Built once the score is past it.)
+            let at = kpf_protocol::oracle_build::resolve_from(&dispute) as i64 + 1;
             if now < at {
                 retry.push(at as u64);
                 continue;
@@ -840,10 +869,11 @@ fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, cr
         }
         // (Decision 245, live run 56: two of the loop's three charges stayed uncontested, one judge stake, and held their
         // members until someone settled them; nobody did.)
-        let lapsed = ch.status == CHARGE_PENDING && now >= chl.daa as i64 + ch.p.daa;
+        // (Decision 257: a lapsed charge's settle is locked to its window's end, passed once the score is above it.)
+        let lapsed = ch.status == CHARGE_PENDING && now > chl.daa as i64 + ch.p.daa;
         if !lapsed && ![CHARGE_REFUTED, CHARGE_UPHELD, CHARGE_LAPSED].contains(&ch.status) {
             if ch.status == CHARGE_PENDING {
-                retry.push((chl.daa as i64 + ch.p.daa).max(0) as u64);
+                retry.push((chl.daa as i64 + ch.p.daa + 1).max(0) as u64);
             }
             continue;
         }

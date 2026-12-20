@@ -529,6 +529,13 @@ struct Runtime {
     /// The members of a lie the loop did not charge for want of a judge stake to contest them, as said (decision 252):
     /// an alarm once a process, a plain line after.
     charges_told: RefCell<HashSet<String>>,
+    /// What the loop's own sends that landed spent, kept until the chain is read again (decision 256 of
+    /// docs/DESIGN-STAKE-CAP.md, live run 59: a lapse that landed between two readings of the chain was built again on
+    /// the statement it spent, refused as an orphan, and its object moved to `gone/`): no send builds on them meanwhile.
+    landed_in: RefCell<HashSet<TransactionOutpoint>>,
+    /// What the loop's own sends of earlier rounds spend, waiting or landed and not read yet, as the round began
+    /// (decision 256): no send of the round is built on it (`own_held`).
+    held: RefCell<HashSet<TransactionOutpoint>>,
 }
 
 impl Watch {
@@ -1248,6 +1255,24 @@ fn send_args(w: &Watch) -> Args {
     w.a.with_only(&["node", "network", "submit", "out-dir", "no-save", "fee-rate", "fee-max", "brief"])
 }
 
+/// The words a round's line ends with where it is said, not alarmed (decisions 256 and 257 of docs/DESIGN-STAKE-CAP.md):
+/// a send left to the loop's own, or to another, waiting at the node, or one whose lock time has not passed; the round
+/// prints such a line as it is, and tries the send again in a round soon.
+pub(crate) const NOT_ALARM: &str = "(said, not an alarm: decisions 256 and 257 of docs/DESIGN-STAKE-CAP.md)";
+
+/// Decision 256 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 3 (b): a lapse built again each round while the
+/// loop's own waited, refused as spent, then as an orphan once it landed, with two alarms each): the input of `tx` that
+/// a send of the loop's own spends, waiting at the node or landed and not read yet, where one does. No send of any job
+/// is built on it again: said, and tried again once that one has landed and the chain is read, or it left the node.
+fn own_held(w: &Watch, tx: &Transaction) -> Option<String> {
+    let held = w.rt.held.borrow();
+    let landed = w.rt.landed_in.borrow();
+    let op = tx.inputs.iter().map(|i| i.previous_outpoint).find(|o| held.contains(o))?;
+    let by = w.rt.sent.borrow().iter().find(|t| t.inputs.iter().any(|i| i.previous_outpoint == op)).map(|t| format!(" {}", &t.id().to_string()[..16])).unwrap_or_default();
+    let how = if landed.contains(&op) { "that landed, read with the chain in a round soon" } else { "waiting at the node" };
+    Some(format!("its input {}:{} is spent by the loop's own transaction{by} {how}: not built again on it {NOT_ALARM}", op.transaction_id, op.index))
+}
+
 /// A transaction of the loop signed (bound to a time where it has one) and sent; with `--submit` the files of what it
 /// made are written into the folder as well.
 fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[Made2]) -> R<OSigned> {
@@ -1262,6 +1287,8 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
     let mut sa = send_args(w);
     if replace {
         sa.set("replace", "");
+    } else if let Some(x) = own_held(w, &b.tx) {
+        return Err(x);
     }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
@@ -2174,7 +2201,7 @@ pub(crate) fn in_band(a: i64, l: i64, g_bps: i64, margin_bps: i64, spread_bps: i
 
 /// What the loop says at its start of how it judges a price and when it lapses (items 5, 6, 9 and 14).
 fn watch_said(margin_bps: i64, signed: bool) -> String {
-    format!("a price is judged at the committee's price of its time where the loop holds it (a price note in DIR, or the members' signed prices of --signed-prices on --epoch-table{}), exactly as its citation answers; where it holds none, at its feed: disputed in the stater's favour beyond the most spread a citation carries and {margin_bps} basis points ({} at a tolerance of 50), against the stater beyond the tolerance and {margin_bps} ({}); an exit stated by another key than the side's, in its stater's favour beyond the committee's spread (an --epoch-table's or a --committee's, else the testnet's terms) and {margin_bps} ({} at the testnet: review IR14-7); a wrong price inside that band is not disputed, and is said. A disputed point nobody answered is lapsed at a time of the loop's own drawing within one dispute period after its period, at once where the watched side needs the position. A right point of the other side's that a key not the loop's disputes (its own key, holding off its liquidation) is answered RIGHT, a price by the committee's price note", if signed { "" } else { ": none given" }, kpf_protocol::thin::spread_most(50) + margin_bps, 50 + margin_bps, kpf_protocol::committee::CommitteeParams::testnet().spread_bps + margin_bps)
+    format!("a price is judged at the committee's price of its time where the loop holds it (a price note in DIR, or the members' signed prices of --signed-prices on --epoch-table{}), exactly as its citation answers; where it holds none, at its feed: disputed in the stater's favour beyond the most spread a citation carries and {margin_bps} basis points ({} at a tolerance of 50), against the stater beyond the tolerance and {margin_bps} ({}); an exit stated by another key than the side's, in its stater's favour beyond the committee's spread (an --epoch-table's or a --committee's, else the testnet's terms) and {margin_bps} ({} at the testnet: review IR14-7); a wrong price inside that band is not disputed, and is said. A disputed point nobody answered is lapsed in the round it may be (decision 260 of docs/DESIGN-STAKE-CAP.md). A right point of the other side's that a key not the loop's disputes (its own key, holding off its liquidation) is answered RIGHT, a price by the committee's price note", if signed { "" } else { ": none given" }, kpf_protocol::thin::spread_most(50) + margin_bps, 50 + margin_bps, kpf_protocol::committee::CommitteeParams::testnet().spread_bps + margin_bps)
 }
 
 thread_local! {
@@ -2401,46 +2428,17 @@ fn price_answer_183(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry
     Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the position again; half the stater's bond to the funder" }))
 }
 
-// ---------------------------------------------------------------- the lapse (items 6 and 14)
+// ---------------------------------------------------------------- the lapse
 
-/// Items 6 and 14 (review IR3-7's rule, for the lapse): when the loop lapses a disputed point nobody answered. At a time
-/// of its own drawing (`State::salt` and the dispute), below one dispute period after the point may lapse (its age
-/// `Pointed::lapse_age`: the period, or `P_PRICE` where a price point waits longer), known to
-/// nobody else: a lapse at a time the other side chose says nothing of whether the loop is up, and a liar that wants
-/// its bond back lapses its own point first, for its own fee. It stays inside that period: the loop holds a position
-/// frozen no longer by its choice. Earlier only where the watched side needs the position (`lapse_now`).
-pub fn lapse_at(salt: &[u8; 32], q: &Pointed, landed: i64) -> i64 {
-    let h = blake2b(&[&salt[..], &b"lapse"[..], &q.hash()[..]].concat());
-    let n = u64::from_le_bytes(h[..8].try_into().expect("eight bytes"));
-    landed + q.lapse_age() + (n % q.st.dispute_period.max(1) as u64) as i64
-}
-
-/// Items 6 and 14: why a lapse is sent at once where the watched side's liquidation is due.
-const LIQUIDATION_DUE: &str = "the watched side's liquidation of the other side is due at the newest reading";
-
-/// Items 6 and 14: whether the funder holds less than a lie on every watched position at once would ask of disputes'
-/// bonds and fees (the round's alarm, of the coins at hand): then the bonds of the loop's own disputes that nobody
-/// answered are wanted back at once.
-fn funder_short(w: &Watch, pool: &[KeyUtxo], all: &[Entry]) -> bool {
-    let mut held: HashMap<TransactionOutpoint, i64> = HashMap::new();
-    for c in pool {
-        held.insert(c.outpoint, c.amount as i64);
-    }
-    let holds: i64 = held.values().sum();
-    let need: i64 = bonds_of(w, all).iter().map(|(_, b)| b.saturating_add(DISPUTE_FEES)).fold(0i64, |s, b| s.saturating_add(b));
-    holds < need
-}
-
-/// Items 6 and 14: why the watched side needs at once the position a disputed point `q` holds frozen (its lapse sent
-/// now, not at the drawn time), if it does: `due`, why the position is wanted (its liquidation of the other side due
-/// at the newest reading; on the 249 form, a called reserve's position to be closed); or the dispute is the loop's own
-/// and the funder is short of the bonds a round may ask (`funder_short`).
-fn lapse_now(w: &Watch, q: &Pointed, due: Option<&'static str>, short: bool) -> Option<&'static str> {
-    if due.is_some() {
-        return due;
-    }
-    let own = w.me.contains(&q.disputer) || q.disputer == w.funder;
-    (own && short).then_some("the funder is short of the bonds a lie on every watched position would ask, and this dispute's bond is the loop's")
+/// When the loop lapses a disputed point nobody answered: in the round it may (decision 260 of docs/DESIGN-STAKE-CAP.md,
+/// live run 59, finding 7: lapses sent 347 and 535 DAA after they could be, at a time of the loop's own drawing within a
+/// dispute period, items 6 and 14's rule, which this replaces). Its age `Pointed::lapse_age`: the period, or `P_PRICE`
+/// where a price point waits longer. A lapse is had only where nobody answers, which for a price is where no
+/// committee's price is had; there the prober's own wrong statement, disputed within seconds by a loop that is up, both
+/// bonds back at its lapse, tells the same, sooner, at a time of its choosing, so the drawn time hid nothing, and it held
+/// the watched side's position frozen up to a period after a lie failed.
+pub fn lapse_from(q: &Pointed, landed: i64) -> i64 {
+    landed + q.lapse_age()
 }
 
 /// Duty 6's test, and items 6 and 14's: where the participant's own loop liquidates the other side of `x` (holding
@@ -2492,6 +2490,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     let mut chain_read = false;
     if node.is_some() && read {
         w.rt.reread.set(false);
+        // (Decision 256: what the loop's own landed sends spent is read with the chain now.)
+        w.rt.landed_in.borrow_mut().clear();
         match read_chain(w, node, &mut state, &mut alarms, before.max(0) as u64) {
             Ok(Chain::Whole) => {}
             Ok(Chain::Unfinished) => unfinished.push("a watched object's spender is not read yet, or the folder was moved by a reorganization".into()),
@@ -2619,6 +2619,31 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         state.unwaited = keep;
     }
     let (all, unread) = folder(w);
+    // (Decision 256 of docs/DESIGN-STAKE-CAP.md, live run 59, finding 3 (b): an object a send of the loop's own spends,
+    // waiting at the node or landed and not read yet, is built on by no duty of this round (a lapse was built again each
+    // round while its own waited, refused as spent, then as an orphan once it landed). Said in a plain line; its
+    // verdicts are kept (`held`), and the round after that send lands and the chain is read, it is gone or back.)
+    // (What the sends of earlier rounds hold, kept for the round's sends, `own_held`: a send of this round that spends what
+    // another of this round spent is the node's to refuse, as built.)
+    *w.rt.held.borrow_mut() = w.rt.spent.borrow().iter().chain(w.rt.landed_in.borrow().iter()).copied().collect();
+    let (all, held): (Vec<Entry>, Vec<Entry>) = {
+        let own = w.rt.held.borrow();
+        all.into_iter().partition(|en| !own.contains(&en.l.f.op))
+    };
+    for en in &held {
+        println!("{} is spent by the loop's own transaction{}: no duty builds on it this round (decision 256 of docs/DESIGN-STAKE-CAP.md)", en.path, if w.rt.landed_in.borrow().contains(&en.l.f.op) { " that landed, read with the chain in a round soon" } else { " waiting at the node" });
+        // (Review T36-2: the loop's own void of a late statement that does not land is counted each round it waits, and
+        // said after `VOID_ROUNDS`, as when it was sent again each round.)
+        if let BilateralObj::Statement { st, .. } = &en.l.obj {
+            let h = to_hex(&st.hash());
+            if let Some(v) = state.voided.iter_mut().find(|(x, _, _)| *x == h) {
+                v.2 += 1;
+                if v.2 >= VOID_ROUNDS {
+                    alarms.push(format!("the void of {} was first sent at DAA {} and has not landed in {} rounds: the late statement holds the position (no liquidation, close, withdrawal or deposit of it until it is ended); the loop's own void waits at the node (decision 256 of docs/DESIGN-STAKE-CAP.md: not built again while it waits; sent again where it leaves the node). Where it never lands: `statement void --statement FILE --fee-rate N` from another funder", en.path, v.1, v.2));
+                }
+            }
+        }
+    }
     // (Review T35-4: a log of no market said serves the folder's one market; with several it serves none, and a market
     // with no log of its own is said.)
     let ms = folder_markets(w);
@@ -2901,6 +2926,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             // `KpfStmtDisputePoint.lapse`; one nobody answered within the period lapses.)
             if landed as i64 > st.last_dispute() {
                 if keep {
+                    if let Some(who) = hold::waits_on(w, node, &en.l.f) {
+                        println!("dismiss: {} is spent by {who} waiting at the node: looked at again once it lands or leaves", en.path);
+                        continue;
+                    }
                     if let Err(x) = lapse_or_dismiss(w, node, &mut pool, &en.l, q, landed, true) {
                         alarms.push(format!("the dismiss of {} was not sent: {x}", en.path));
                         unfinished.push(format!("the dismiss of {}", en.path));
@@ -2908,20 +2937,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 }
                 continue;
             }
-            if (landed as i64) + q.lapse_age() <= now {
+            if lapse_from(q, landed as i64) <= now {
                 if keep {
-                    // (Items 6 and 14: lapsed at a time of the loop's own drawing within a dispute period after the
-                    // period, never at once on an event the other side chose; at once where the watched side needs the
-                    // position.)
-                    let at = lapse_at(&salt, q, landed as i64);
-                    let due = (w.jobs.contains(&"liquidate") && liquidation_due(w, on, en.l.f.amount as i64 - 2 * st.bond, now).is_some()).then_some(LIQUIDATION_DUE);
-                    let need = lapse_now(w, q, due, funder_short(w, &pool, &all));
-                    if now < at && need.is_none() {
-                        retry.push(at as u64);
+                    // (Decision 260: lapsed in the round it may be. Decision 256: not built again while a transaction
+                    // waiting at the node spends it, the loop's own lapse among them.)
+                    if let Some(who) = hold::waits_on(w, node, &en.l.f) {
+                        println!("lapse: {} is spent by {who} waiting at the node (a lapse, or an answer): looked at again once it lands or leaves", en.path);
                         continue;
-                    }
-                    if let Some(why) = need {
-                        println!("lapse at once: {why} ({})", en.path);
                     }
                     if let Err(x) = lapse_or_dismiss(w, node, &mut pool, &en.l, q, landed, false) {
                         alarms.push(format!("the lapse of {} was not sent: {x}", en.path));
@@ -3319,14 +3341,21 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         }
         println!("the loop: D {} (a statement's landing to its dispute's), C {:.1} s{} (a dispute's to its citation's); the shortest period watched {least} DAA", d.map(|v| format!("{v:.1} s")).unwrap_or_else(|| "not measured yet".into()), c, if state.c().is_none() { " (assumed: none measured)" } else { "" });
     }
+    // (Decisions 256 and 257: a send left to a transaction waiting at the node, or to its lock time, is said, not alarmed.)
+    let mut real = 0;
     for a in &alarms {
-        println!("ALARM: {a}");
+        if a.contains(NOT_ALARM) {
+            println!("{a}");
+        } else {
+            real += 1;
+            println!("ALARM: {a}");
+        }
     }
-    if alarms.is_empty() {
+    if real == 0 {
         println!("no alarm");
     }
     // (A verdict is kept while its statement is in the folder.)
-    let mut here: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
+    let mut here: HashSet<String> = all.iter().chain(held.iter()).filter_map(|en| match &en.l.obj {
         BilateralObj::Statement { st, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) => Some(to_hex(&st.hash())),
         _ => None,
     }).collect();
@@ -3493,6 +3522,12 @@ fn reconcile(w: &Watch, node: &mut N, kept: &HashSet<TransactionId>) -> R<()> {
         } else {
             landed.insert(t.id());
         }
+    }
+    // (Decision 256: what a landed send spent is built on by no send until the chain is read again, which the next round
+    // does.)
+    if !landed.is_empty() {
+        w.rt.landed_in.borrow_mut().extend(sent.iter().filter(|t| landed.contains(&t.id())).flat_map(|t| t.inputs.iter().map(|i| i.previous_outpoint)));
+        w.rt.reread.set(true);
     }
     w.rt.sent.borrow_mut().retain(|t| !landed.contains(&t.id()));
     w.rt.change.borrow_mut().retain(|c| !landed.contains(&c.outpoint.transaction_id));
@@ -5592,6 +5627,25 @@ fn gone_said(path: &str, op: &TransactionOutpoint, why: &str) -> String {
 /// disputed one says it by what it binds, where its file says nothing of it (`opt::bound_spends`). An output the node
 /// lists (`live`) is never moved. The count moved.
 fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) -> usize {
+    let by = folder_spends(w, live);
+    let mut moved = 0;
+    // (Decision 67: a day note's file too, where a file of the folder whose landing is known read it and wrote it again.)
+    for ob in objects(w).into_iter().chain(opt::note_objs(w)) {
+        let Some(spender) = by.get(&ob.op) else { continue };
+        if live.is_some_and(|l| l.contains_key(&ob.op)) || *spender == ob.path {
+            continue;
+        }
+        if moved_to(w, &ob.path, "spent") {
+            moved += 1;
+            println!("{} (its output {}:{}) is spent by the transaction of the folder's file {spender}: moved to spent/ (docs/DESIGN-OPTIONS.md decision 41)", ob.path, ob.op.transaction_id, ob.op.index);
+        }
+    }
+    moved
+}
+
+/// The outputs the folder's files say their landed transactions spent (`spent_by_folder`), each with the file that says
+/// it.
+fn folder_spends(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) -> HashMap<TransactionOutpoint, String> {
     let mut by: HashMap<TransactionOutpoint, String> = HashMap::new();
     // (Decision 123: and `gone/`, where a file says its landing: what made it landed, whatever became of it since. Live
     // run 54: the position a mark's apply wrote went to `gone/`, spent by a statement nobody read, and the mark it spent
@@ -5615,19 +5669,7 @@ fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) 
     for (o, p) in opt::bound_spends(w, live) {
         by.entry(o).or_insert(p);
     }
-    let mut moved = 0;
-    // (Decision 67: a day note's file too, where a file of the folder whose landing is known read it and wrote it again.)
-    for ob in objects(w).into_iter().chain(opt::note_objs(w)) {
-        let Some(spender) = by.get(&ob.op) else { continue };
-        if live.is_some_and(|l| l.contains_key(&ob.op)) || *spender == ob.path {
-            continue;
-        }
-        if moved_to(w, &ob.path, "spent") {
-            moved += 1;
-            println!("{} (its output {}:{}) is spent by the transaction of the folder's file {spender}: moved to spent/ (docs/DESIGN-OPTIONS.md decision 41)", ob.path, ob.op.transaction_id, ob.op.index);
-        }
-    }
-    moved
+    by
 }
 
 /// Decision 42 (live run 45): a send of the loop that the node refused as spending what is not there (an orphan, or an
@@ -5639,6 +5681,11 @@ fn spent_by_folder(w: &Watch, live: Option<&HashMap<TransactionOutpoint, u64>>) 
 fn refused_aside(w: &Watch, node: &mut N, tx: &Transaction, x: String) -> String {
     if !refused_input(&x) {
         return x;
+    }
+    // (Decision 256 of docs/DESIGN-STAKE-CAP.md: an object of the folder a transaction waiting at the node spends is left
+    // to it, said: a send of any job, after a restart too. A copy of a script so held is not this: its send takes another.)
+    if let Some(said) = held_object(w, node, tx, &x) {
+        return said;
     }
     let Some(n) = node.as_mut() else { return x };
     let ins: HashSet<TransactionOutpoint> = tx.inputs.iter().map(|i| i.previous_outpoint).collect();
@@ -5658,6 +5705,36 @@ fn refused_aside(w: &Watch, node: &mut N, tx: &Transaction, x: String) -> String
     } else {
         format!("{x}. {}", said.join(". "))
     }
+}
+
+/// The output a refusal names as spent by a waiting transaction (rusty-kaspa: "output (TXID, INDEX) already spent by
+/// transaction ID in the mempool"), where it names one.
+fn named_output(refusal: &str) -> Option<TransactionOutpoint> {
+    let rest = refusal.split("output (").nth(1)?;
+    let id: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    let index: u32 = rest.get(id.len()..)?.strip_prefix(", ")?.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;
+    Some(TransactionOutpoint { transaction_id: kpf_protocol::error::hex32(&id).ok().map(TransactionId::from_bytes)?, index })
+}
+
+/// Decision 256 (live run 59, finding 3 (b)): where the node refused `tx` for an output a waiting transaction spends, and
+/// that output is an object of the folder among its inputs (the output the refusal names; else the one the node says a
+/// waiting transaction spends), what is said: it is left to that transaction (the loop's own, or another's), and the
+/// round tries again once it has landed or left. `None`: no object of the folder so held (a copy of a script, a coin).
+fn held_object(w: &Watch, node: &mut N, tx: &Transaction, x: &str) -> Option<String> {
+    let id = crate::node::spender_named(x)?;
+    let ins: HashSet<TransactionOutpoint> = tx.inputs.iter().map(|i| i.previous_outpoint).collect();
+    let obs: Vec<Obj> = objects(w).into_iter().filter(|ob| ins.contains(&ob.op)).collect();
+    let ob = match named_output(x) {
+        Some(op) => obs.into_iter().find(|ob| ob.op == op)?,
+        None => {
+            let n = node.as_mut()?;
+            let addrs: Vec<String> = obs.iter().map(|ob| p2sh_address(&ob.redeem, w.net)).collect();
+            let taken = n.waiting_spends(&addrs).ok()?;
+            obs.into_iter().find(|ob| taken.contains(&format!("{}:{}", ob.op.transaction_id, ob.op.index)))?
+        }
+    };
+    let own = w.rt.sent.borrow().iter().any(|t| t.id().to_string() == id);
+    Some(format!("{} (its output {}:{}) is spent by {} {} waiting at the node: left to it, looked at again once it lands or leaves {NOT_ALARM}", ob.path, ob.op.transaction_id, ob.op.index, if own { "the loop's own transaction" } else { "the transaction" }, &id[..16]))
 }
 
 /// Decision 42 at the loop's first reading of the chain (`read_chain`): the folder's objects of no landing (`daa`
@@ -5896,7 +5973,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         p
     };
     let home = SpentHome { dir: w.dir.clone(), net: w.net };
-    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![] };
+    let by = folder_spends(w, Some(&live));
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![], by };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in gone {
         rd.bilateral(en, &others)?;
@@ -6009,6 +6087,10 @@ struct Spent<'a> {
     /// each path, its output and what is said of it where it stays (decisions 41 and 42: `read_chain` moves it, or says
     /// it).
     unfound: Vec<(String, TransactionOutpoint, String)>,
+    /// What the folder's files say their landed transactions spent (`folder_spends`): an object so spent whose spender
+    /// the walk has not read yet is moved to `spent/` by `spent_by_folder`, said, and no alarm (decision 255 of
+    /// docs/DESIGN-STAKE-CAP.md).
+    by: HashMap<TransactionOutpoint, String>,
 }
 
 impl<'a> Spent<'a> {
@@ -6017,6 +6099,17 @@ impl<'a> Spent<'a> {
     fn of(&mut self, path: &str, op: TransactionOutpoint, unread: impl FnOnce(&follow::Place, bool) -> String) -> Option<(u64, &'a Transaction)> {
         let spenders = self.spenders;
         let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
+            // (Decision 255 of docs/DESIGN-STAKE-CAP.md, live run 59, finding 3 (a): the loop's own freeze or void landed,
+            // the node listed what it wrote and no chain block gave it at its landing yet, and the object it spent was
+            // alarmed "its spender is not read yet" while the folder held that spender's files. A file of the folder,
+            // landed or listed, says what spent it: said, and it goes to `spent/` this round.)
+            if let Some(f) = self.by.get(&op).filter(|f| f.as_str() != path) {
+                println!("{path} (its output {}:{}) is spent by the transaction of the folder's file {f}, which landed (the loop's own send, or a file given): read from that file, the walk of the chain reads the transaction in a round soon", op.transaction_id, op.index);
+                if self.cut || self.place.ahead_said().is_some() {
+                    self.whole = false;
+                }
+                return None;
+            }
             let said = unread(self.place, self.cut);
             if !self.cut && self.place.ahead_said().is_none() {
                 self.unfound.push((path.to_string(), op, said));
@@ -6285,7 +6378,7 @@ fn read_tx_into(dir: &Path, net: Network, t: &Transaction, daa: u64) -> R<()> {
     let place = follow::Place::default();
     let home = SpentHome { dir: dir.to_path_buf(), net };
     let mut alarms = vec![];
-    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![] };
+    let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![], by: HashMap::new() };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();
     for en in all.iter().filter(|en| spends(&en.l.f.op)) {
         if is_series_order(en) {
@@ -7343,36 +7436,18 @@ mod tests {
         assert_eq!(shade(l, kpf_protocol::bilateral::KIND_POSITION_CLOSE, SIDE_B, &capped, 50), l, "held to the leg's limit");
     }
 
-    /// Items 6 and 14 (docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items"): a disputed point nobody answered
-    /// is lapsed at a time of the loop's own drawing, inside one dispute period after its period ends: the same each
-    /// round, different from one dispute to the next and from one loop's number to another's, never at the period's end
-    /// for all of them. At once only where the watched side needs the position: its liquidation due, or the funder
-    /// short of the bonds where the dispute is the loop's own.
+    /// Decision 260 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 7: lapses 347 and 535 DAA after they could be, at a
+    /// time of the loop's own drawing): a disputed point nobody answered is lapsed from the time it may be, its age past
+    /// its dispute's landing: a price point's `P_PRICE` (1,800 DAA) where that is longer than the period, a row point's
+    /// period.
     #[test]
-    fn items_6_14_a_lapse_is_at_a_drawn_time_inside_the_window() {
+    fn decision_260_a_lapse_is_at_the_time_it_may_be() {
         let st = |t0: i64| Statement { position: [7; 32], dispute_period: 600, max_delay: 100, kind: KIND_POSITION_WITHDRAW, t0, arg: [1; 32], outs: Outs::of(&[kpf_protocol::bilateral::Out { key: false, to: [3; 32], value: 1 }]).expect("an entry"), bond: KAS, stater_key: [2; 32], held: 10 * KAS };
         let q = |t0: i64, by: u8| Pointed { st: st(t0), disputer: [by; 32], point: 2 };
-        let (s1, s2) = ([0x11u8; 32], [0x22u8; 32]);
         let landed = 31_030;
-        let at: Vec<i64> = (0..200).map(|k| lapse_at(&s1, &q(6_500 + 100 * k, 4), landed)).collect();
-        // (A price point may lapse P_PRICE after its dispute, 1,800 DAA, where that is longer than the period: the draw is
-        // within one period after that. A row point lapses at the period.)
-        assert_eq!(q(6_500, 4).lapse_age(), 1_800);
-        assert!(at.iter().all(|x| (landed + 1_800..landed + 2_400).contains(x)), "inside one period after the price point may lapse");
-        let row = Pointed { point: 1, ..q(6_500, 4) };
-        assert!((landed + 600..landed + 1_200).contains(&lapse_at(&s1, &row, landed)), "a row point: within one period after the period");
-        let distinct: HashSet<i64> = at.iter().copied().collect();
-        assert!(distinct.len() > 150, "drawn: {} distinct of 200", distinct.len());
-        assert!(at.iter().filter(|x| **x == landed + 1_800).count() < 5, "not at the time it may lapse");
-        assert_eq!(lapse_at(&s1, &q(6_500, 4), landed), at[0], "the same each round");
-        assert!((0..200).any(|k| lapse_at(&s2, &q(6_500 + 100 * k, 4), landed) != at[k as usize]), "another loop's number draws others");
-        assert_ne!(lapse_at(&s1, &q(6_500, 4), landed) - landed - 1_800, apply_delay(&s1, &st(6_500)), "a draw of its own, not the apply's");
-        let mut w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true);
-        w.funder = [9; 32];
-        assert!(lapse_now(&w, &q(6_500, 4), None, false).is_none(), "nothing needs it: at the drawn time");
-        assert!(lapse_now(&w, &q(6_500, 4), Some(LIQUIDATION_DUE), false).is_some_and(|x| x.contains("liquidation")), "the watched side's liquidation due: at once");
-        assert!(lapse_now(&w, &q(6_500, 4), None, true).is_none(), "another's dispute: its bond is not the funder's");
-        assert!(lapse_now(&w, &q(6_500, 9), None, true).is_some_and(|x| x.contains("funder is short")), "the loop's own dispute and the funder short: at once");
+        assert_eq!(lapse_from(&q(6_500, 4), landed), landed + 1_800, "a price point: P_PRICE after its dispute");
+        assert_eq!(lapse_from(&Pointed { point: 1, ..q(6_500, 4) }, landed), landed + 600, "a row point: the period");
+        assert!(watch_said(16, false).contains("lapsed in the round it may be"));
     }
 
     /// Item 5: where the loop holds no committee's price of a time, a price it does not dispute at its reading may still
@@ -7390,7 +7465,7 @@ mod tests {
         assert!(in_band(at(-20), l, 50, 16, 10, Some(false)), "a lower price in its favour where it is short");
         assert!(!in_band(at(-49), l, 50, 16, 10, Some(true)) && in_band(at(-51), l, 50, 16, 10, Some(true)) && !in_band(at(-67), l, 50, 16, 10, Some(true)), "against it: 50 to 66");
         assert!(in_band(at(-11), l, 50, 16, 10, None) && in_band(at(11), l, 50, 16, 10, None), "a stater of neither side: the spread both ways");
-        assert!(watch_said(16, false).contains("28 at a tolerance of 50") && watch_said(16, false).contains("lapsed at a time of the loop's own drawing"));
+        assert!(watch_said(16, false).contains("28 at a tolerance of 50"));
     }
     /// Review IR14-1: an exit's transaction, read from the chain. The statement holds the position's coins alone, and the
     /// ticket the execution wrote again (the id's second output) is read as the ticket it was, so that the folder keeps it.
