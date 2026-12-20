@@ -305,9 +305,9 @@ reserve that your key faces and that is worth more than the tolerance and `--mar
 (`docs/DESIGN-STAKE-CAP.md` 8: a statement that stands again on your position, the other side's and WRONG at the feed,
 frozen at once with F of its bond; the members that signed it charged and contested with `--judge-stake FILE`, aged as
 the committee's judge asks (a week at the testnet's) and at least each member's stake, a minute after the charge lands;
-the verdict decided and settled a minute after it lands, a charge nobody contested settled once its window passed, a
-settle no block takes replaced a minute after it was sent; a frozen statement voided beside a record of the folder, or
-thawed thirty days after); a delegate's loop runs `keep`, `watch`, `exits` and the hold's five.
+the verdict decided after its round and settled a minute after it lands, a charge nobody contested settled once its
+window passed, a settle no block takes replaced a minute after it was sent; a frozen statement voided beside a record of
+the folder, or thawed thirty days after); a delegate's loop runs `keep`, `watch`, `exits` and the hold's five.
 `liquidate`, `offers` (`--reoffer`), `close-both` and `sort` are yours to name. A `--jobs` list is the whole list, so
 one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one (of both
 margins in the position), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
