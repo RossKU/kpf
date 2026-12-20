@@ -3,10 +3,10 @@
 Status: a design on paper, by one protocol designer, from `main` at `38fe9547` (the library of 90, decisions up to 180
 of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (the library of 91: "As built", at the end,
 decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
-decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`) and what it found is built ("As built, after live
-run 56", decisions 236 to 245). `docs/PRINCIPLES.md` holds over
-this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads CJ2, CJ3, CJ13, CJ15 and X-10
-beside them. Decisions continue the numbering from 200 (section 11).
+decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`) and what the runs found is
+built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249).
+`docs/PRINCIPLES.md` holds over this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads
+CJ2, CJ3, CJ13, CJ15 and X-10 beside them. Decisions continue the numbering from 200 (section 11).
 
 Reviewed on 20 December 2026 by one reviewer, on paper, given this page and the code's paths and not the author's
 conclusions (R1 to R13, the last section). The body carries the amendments, marked with their finding's id; where the
@@ -908,3 +908,66 @@ compute, pay their rate on the mass a block counts (239); `help_cli`: `charge se
 **Not built, still** (of the run): the loop charges with no regard to the judge stakes it holds to contest (245); a
 reorganization deeper than a minute moves a landing after the send, which only the replacement of 238 answers; the thaw
 on testnet-10.
+
+## As built, after live run 57 (20 December 2026)
+
+Built from `main` at `db4a1574`: what `docs/LIVE-57.md` found (1, 2 and 5 of "What the run found"), each with a test
+that fails on the code before it. No script changed: the library of 91 and the committee family's pins are as they
+were; the tool alone.
+
+| Finding | What is built | Decision |
+|---|---|---|
+| 1. the stop of an answer right outlived its record and held every new position of the same keys and terms | an answer right stops no dispute; it is marked by the statement that stands again, for a day at the most | 246 |
+| 2. `market risk --judge-stake` stopped at a stake a contest spent | the stake said and counted as none, the rest read | 247 |
+| 5. a round every 20 DAA between a dispute and its answer; 8,085 requests by round 320 | the wait paced to the answer's deadline, a member's post wakes a round; the charges, stakes and records listed in one request a round | 248, 249 |
+
+### Decisions 246 to 249
+
+246. **An answer right of the loop's dispute stops no dispute.** What the loop's `stopped` held, and why: from
+     `DESIGN-STEP3-OFFERED.md` 3.3, every dispute of a position's id (its two keys and its fixed terms), in the four
+     loops (futures of either live form, options, tokens), from any answer right of a dispute of the loop's until
+     `--resume FILE`, so that a feed parting from the committee lost one bond a position; it alarmed and held nothing
+     else. Under the hold it does the opposite of what this paper needs: the freeze takes only a change with the mark
+     (202), so a lie the loop does not dispute is applied with no remedy, while a disputed one is frozen and given back;
+     and the stop outlived the slash, the record and the voids and held every new position of the same keys and terms,
+     so the first lie of live run 57 stood undisputed. This paper halts the loop's own priced statements alone (its
+     liquidations, "lie seen", 208), narrowed to its positions, agreeing venues, and a day or a decision (R11, 9.13); it
+     halts no dispute. So: an answer right is marked by the statement that stands again (its hash), never by the
+     position, so that no new position, nor the same position once that statement is applied, voided or thawed,
+     carries it; the mark holds nothing and alarms each round; it ends where that statement leaves the folder (applied,
+     or voided beside a record: a frozen statement keeps it), where the loop settles a charge of its market and time,
+     or a day after it was read (`LIE_DAA`). The statement that stands again is not disputed (215; the builder refuses
+     it) and is held back from the apply as one judged wrong: the job freeze is its remedy. A state written before
+     drops its stops, said once; `--resume FILE` ends what is said of that position. The cost, as
+     `DESIGN-STEP3-OFFERED.md` 3.3 (iii) now says: where the loop's feed parts from an honest committee, a bond each
+     statement it disputes, where the stop risked a lie's margin each statement after the first; the alarm says to mend
+     the feed or raise `--margin-bps`. This paper does not change (208 and 9.13 hold as written); the stop of
+     `DESIGN-STEP3-OFFERED.md` 3.3, the rule it replaces, is deleted there.
+247. **`market risk` says a judge stake the node does not list and reads on**: "spent (a contest holds it in the
+     charge's dispute until the verdict gives it back, or its owner withdrew it), or not landed yet: counted as none".
+     (Finding 2: with the stake the loop's contest spent, the command stopped after the quorum.)
+248. **The loop waits for an owed answer at the pace its deadline needs.** Where a disputed price the loop would answer
+     waits for the committee's price (the members' posts reach no quorum, no note), it is looked at again a quarter of
+     what is left before the answer's room (`ANSWER_ROOM`, 100 DAA) after, and at least `RETRY_DAA` (20) after:
+     nineteen rounds over 1,800 DAA, the last ones every 20 DAA; the slow round reads the chain as before. While its
+     posts are owed, the members' addresses of the epoch table of its time are among what a loop that listens watches,
+     so that a member's post wakes a round at once (a lie seen's members are read for its charges, not watched).
+     (Finding 5: a round every 20 DAA until the deadline, 281 rounds in the run.)
+249. **The folder's charges and judge stakes are listed at the node in one request a round**, shared by the jobs charge
+     and decide, and the records in one request where a frozen statement waits; each file was asked alone, the charges
+     and stakes twice a round (sixteen files in the run's folder: thirty-two requests a round).
+
+**Tests** (each fails on `db4a1574`): `crates/kpf-cli/tests/live57_cli.rs`:
+`a_right_answer_stops_no_dispute` (246: B's lie on P183 disputed and answered right; B's lie on a new position of the
+same keys and terms disputed in the round that reads the answer, the statement that stands again not; the mark said,
+ended a day after and where its statement leaves the folder; before, "not disputed: the position is stopped");
+`market_risk_says_a_stake_in_a_contest_and_goes_on` (247); `the_loop_waits_for_an_answer_at_its_deadlines_pace` (248,
+249: a dispute of the loop's waiting 1,800 DAA for posts that never come, sixteen charge and stake files the node does
+not list: **3,000 requests (getUtxosByAddresses 2,898) in 90 rounds before, 78 (42) in 24 rounds after**);
+`crates/kpf-cli/src/bwatch.rs`: `decision_246_an_answer_right_ends_at_its_verdict_or_a_day`,
+`decision_248_an_owed_answer_is_paced_and_a_post_wakes_the_loop` (the nineteen times, the members' addresses watched).
+The older suites hold the new words: `bilateral5_cli` (j), `auditIR3_watch_cli` (IR3-3).
+
+**Not built, still** (of the run): findings 3 and 4, a round's second charge of one committee and second void of one
+record refused and sent a round later (each spends the output the first spent); finding 7, the thaw on testnet-10,
+which needs a library of another `W_MAX`; finding 8, not reached.

@@ -249,7 +249,7 @@ citation's landing, measured on every price answered (members sign a disputed gr
 | 6 | Liquidate | the other side below its maintenance at the grid time, its own cooldown passed; `--keys` only (no key with `--watch-for`) | X11's shape: answer the loser's disputes of it at once, state again at the next time |
 | 7 | Merge, net, withdraw the surplus after a set-off | `--keys`: as built (`watch_dir`), with T32-8's warning; `--watch-for`: merges and same-way nets by nobody's signature, never a set-off | T32-5: a set-off the delegated participant cannot follow by a withdrawal |
 | 8 | Offers | its own notes cancelled at their expiry and where of no position; with `--reoffer`, a note the stayer's withdrawal ended placed again at once at the participant's price (`--keys` only) | 2.5 |
-| 9 | Measure and alarm | alarm every round where one and a half of `max(D, C)` passes the shortest period watched, a position is unread (3.1), a bond passes `--bond-max`, or a position is stopped (3.3). **It never exits** | WHOLE 2.4's third, of the latency and not of a pass |
+| 9 | Measure and alarm | alarm every round where one and a half of `max(D, C)` passes the shortest period watched, a position is unread (3.1), a bond passes `--bond-max`, or a dispute was answered right (3.3). **It never exits** | WHOLE 2.4's third, of the latency and not of a pass |
 | 10 | A broken position or a lie applied undisputed | "move to a new key"; nothing more placed from that key; `position close --both` offered | T29-9, T32-7 |
 
 Citations and price notes run in a worker of their own, so no dispute waits for one.
@@ -274,16 +274,19 @@ or the two either side, the line held to the leg's limit as the script holds the
 (`KpfBiAnswerPrice.sil` 244). It disputes a price only beyond the position's tolerance `g` plus **a margin `m`**
 (`--margin-bps`, default 16: the most two readers of one feed differed over the logs, 15.54 basis points (m);
 refused below it unless forced). Rows and ends are judged exactly.
-- After one dispute of a position answered right (a bond lost), the loop disputes nothing more on that position and
-  alarms every round, until its operator resumes it (`--resume FILE --margin-bps M`, `M` past the gap that the
-  answering citation showed) or the participant leaves by an offer or a close.
+- A dispute answered right (a bond lost) stops nothing: it alarms until its statement leaves the folder, a verdict of
+  its lie or a day, and the loop disputes every later statement it judges wrong (decision 246 of
+  `DESIGN-STAKE-CAP.md`, live run 57: the stop that stood here, of the position's id until `--resume`, held every new
+  position of the same keys and terms, and a lie on it stood undisputed; under the hold a lie is frozen and voided only
+  where it was disputed).
 - A bond above `--bond-max` is not posted; it alarms every round.
 
 **What stays exposed.** (i) A price lie within `g + m` passes: `m` beyond the tolerance, which the stater keeps where
 the position then closes, 0.32 KAS at a notional of 200 KAS (c). (ii) Where the committee's price and the loop's
-line part by more than `m`, one bond a position (4 KAS at margins of 20 and 20 at 1,000 basis points, (c)), half of
-it to a stater that answers itself; since nothing is published, a stater must guess a gap beyond the most measured.
-(iii) While a position is stopped or its bond is above `--bond-max`, any lie on it: that position's margin.
+line part by more than `m`, one bond each statement the loop disputes (4 KAS at margins of 20 and 20 at 1,000 basis
+points, (c); one a position under the stop decision 246 of `DESIGN-STAKE-CAP.md` removed), half of it to a stater that
+answers itself; since nothing is published, a stater must guess a gap beyond the most measured. (iii) While its bond
+is above `--bond-max`, any lie on a position: that position's margin.
 
 ### 3.4 The delegate
 
@@ -989,8 +992,8 @@ MARKET=FILE`, `MARKET` a market file or its id; a log without `MARKET=` serves e
 either side, each held to the leg's limit; a price is disputed only where it is beyond the tolerance and `--margin-bps`
 (16; below it refused unless `--force`) from every line; ends and rows exactly (`wrong_point` at the statement's own
 prices). No reading of the market at that time: no price is disputed, and it alarms. A statement that stands again
-after a dispute the loop sent (a bond lost) stops the position: it is disputed no more and alarms every round until
-`--resume FILE` (the position's or a statement's file) with `--margin-bps M`. A bond above `--bond-max` is not posted and
+after a dispute the loop sent (a bond lost) alarms until it leaves the folder, a verdict of its lie or a day, and stops
+nothing (decision 246 of `DESIGN-STAKE-CAP.md`). A bond above `--bond-max` is not posted and
 alarms. `D` is measured with a node (a statement's landing to the round that saw it, and the loop's sends to their
 landing); the alarm of 9 is one and a half of the larger of `D` and `C` past the shortest period watched.
 
@@ -1080,8 +1083,8 @@ Of section 7's (l) the alarm of a file not read is tested; `registry sync` of a 
 10. B's withdrawal that stood: applied by the loop of A's keys (`--jobs keep`).
 11. A's own loop with `--reoffer`: A offers; B adds 0.2 KAS, withdraws 0.1 at a price off the entry and applies it; the
     loop places the note again at its price, the old one cancelled first; C takes it.
-12. A dispute answered right by B's citation (members signing the disputed time): the loop stops the position and
-    alarms every round; `--resume FILE --margin-bps 40` resumes it.
+12. A dispute answered right by B's citation (members signing the disputed time): the loop alarms and disputes on
+    (decision 246 of `DESIGN-STAKE-CAP.md`).
 13. A loop over one position while another key sends N transactions of the library a round: `D` against N (section 11,
     row 8).
 14. `registry sync` of a bilateral registry is not built (A1): a delegate begun with `--begin-from` after a merge sees the

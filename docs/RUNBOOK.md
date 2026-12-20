@@ -318,7 +318,12 @@ own time, 16 basis points beyond the tolerance; it reads the objects of your fol
 registry (keep DIR from each position's birth); a disputed price of your own statement alarms with the commands to cite
 it, and is answered where the loop holds the committee's note (written from the members' posts, or from `--signed-prices
 DIR`). A delegate given your public keys and a copy of your folder runs it with `--watch-for YOUR-KEY --begin-from
-YOUR-DIR` and no key of yours.
+YOUR-DIR` and no key of yours. A dispute of the loop's answered right stops nothing (docs/DESIGN-STAKE-CAP.md, decision
+246): the loop says it every round until that statement leaves the folder, a verdict of its lie, or a day, and disputes
+every later statement it judges wrong, on that position and on any new one of the same keys and terms; the statement
+that stands again is not disputed again (the job `freeze` holds it where the loop judges it a lie). Where the answers
+right are your feed parting from an honest committee, each costs a bond: mend the feed, or raise `--margin-bps`.
+`--resume FILE` is no longer needed; it ends what is said of that position.
 
 Where the loop runs `exits` it draws a key of its own, of no side, into `DIR/executor.key.json` (review IR22-3; a folder
 inside a git tree is refused a key file): it states the execution of a ticket where your funder is a side's key, so that a
@@ -336,7 +341,11 @@ your trading tool just opened), and `--resync-daa` DAA after the last round that
 shortest dispute period you watch at the most: 200 for a period of 600; a larger one is refused unless `--force`). A
 duty that fails (a dispute the node refused, a chain not read) is tried again 5 DAA later, the pause doubling to 40
 while it fails; a dispute whose copy of `KpfStmtDisputePoint` a waiting transaction holds waits for that one in a
-block, within the dispute's time, and is built again; a dispute the node dropped is sent again. Add `--sync-dir DIR2
+block, within the dispute's time, and is built again; a dispute the node dropped is sent again. A disputed price whose
+answer waits for the members' posts is looked at again a quarter of the time left before its deadline (20 DAA apart at
+the end), and a member's post wakes a round at once: nineteen rounds over the 1,800 DAA, where every 20 DAA made
+ninety (decision 248); the folder's charges, judge stakes and records are listed at the node in one request a round
+(decision 249). Add `--sync-dir DIR2
 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder (`registry sync`, the Indexer;
 `market candles --dir DIR2` draws it) on the same connection: the loop
 learns from it each round the positions of your keys that it does not hold (a second match, a taking), each said
