@@ -3,8 +3,9 @@
 Status: a design on paper, by one protocol designer, from `main` at `38fe9547` (the library of 90, decisions up to 180
 of `docs/DESIGN-SILENCE.md`); decision 216, the statement's side of the hold (the library of 91: "As built", at the end,
 decisions 217 to 226), the committee's record and the tool are built ("As built, the committee's side and the tool",
-decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`) and what the runs found is
-built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249).
+decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`, `docs/LIVE-58.md`) and what
+the runs found is built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249;
+"As built, after live run 58", 250 to 254).
 `docs/PRINCIPLES.md` holds over this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads
 CJ2, CJ3, CJ13, CJ15 and X-10 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -798,7 +799,8 @@ transaction's 100,000 (the paper's 10.2 estimated the slash at +0.3 kB: +428 byt
      folder (committee, market, time, a day), which holds the loop's own liquidations on that market. Charge: a member
      whose post or note's attest of a lie seen lies beyond the feed by the tolerance and `--margin-bps`, once, its author
      the funder; contested with a `--judge-stake` file that is free, of the charge's block, aged before the charge and
-     at least the member's stake, each file once. Decide at the round's end; settle against the committee followed on
+     at least the member's stake, each file once (which members, and with which stakes: decisions 251 and 252). Decide
+     at the round's end; settle against the committee followed on
      chain where the member is held for that charge alone (else by hand with `charge hold-witness`; an exit by hand).
 235. **`market risk` reads what it is given and binds nobody**: the members to empty for each count of liars take the
      heaviest liars, emptied heaviest first; the band is the folder's notes of the last day against the feed log's
@@ -889,10 +891,9 @@ fails on the code before it. No script changed: the library of 91 and the commit
      whose retire is due is not looked for. (Finding 4.)
 245. **The loop settles a charge of its own that nobody contested once its window has passed**: lapsed, its bond burned
      (as the charge's rule burns it, whoever settles), the member's hold for it ended; a minute after the charge's
-     landing (237), against the committee followed on chain where the member is held for that charge alone. The loop
-     still charges every liar it holds a signature of, a judge stake to contest each or not; a charge it cannot contest
-     costs its bond. (Finding 5: two of three charges, uncontested with one judge stake, held members 0 and 2 until
-     someone settled them; nobody did.)
+     landing (237), against the committee followed on chain where the member is held for that charge alone. Which
+     members the loop charges: decision 252. (Finding 5: two of three charges, uncontested with one judge stake, held
+     members 0 and 2 until someone settled them; nobody did.)
 
 **Tests** (each fails on `21f32cb9`): `crates/kpf-cli/tests/live56_cli.rs`, on a node of a chain run in the process or
 over a folder: the loop's freeze read and voided beside the folder's record (236), thawed thirty days after (236), a
@@ -905,9 +906,9 @@ roll's tables say their landing at the next round (244, `live56_a_members_roll_w
 `crates/kpf-protocol/tests/auditSC_struck.rs`: the new committee's roll and a contest, heavier in storage than in
 compute, pay their rate on the mass a block counts (239); `help_cli`: `charge settle --replace`.
 
-**Not built, still** (of the run): the loop charges with no regard to the judge stakes it holds to contest (245); a
-reorganization deeper than a minute moves a landing after the send, which only the replacement of 238 answers; the thaw
-on testnet-10.
+**Not built, still** (of the run): a reorganization deeper than a minute moves a landing after the send, which only the
+replacement of 238 answers; the thaw on testnet-10. (The loop's charges with no regard to its judge stakes: built,
+decision 252.)
 
 ## As built, after live run 57 (20 December 2026)
 
@@ -943,9 +944,10 @@ were; the tool alone.
      statement it disputes, where the stop risked a lie's margin each statement after the first; the alarm says to mend
      the feed or raise `--margin-bps`. This paper does not change (208 and 9.13 hold as written); the stop of
      `DESIGN-STEP3-OFFERED.md` 3.3, the rule it replaces, is deleted there.
-247. **`market risk` says a judge stake the node does not list and reads on**: "spent (a contest holds it in the
-     charge's dispute until the verdict gives it back, or its owner withdrew it), or not landed yet: counted as none".
-     (Finding 2: with the stake the loop's contest spent, the command stopped after the quorum.)
+247. **`market risk` says a judge stake the node does not list and reads on**: "spent (a contest made it a receipt in
+     the charge's dispute, which the pool pays back as a free stake after the verdict: `charge settle-pool`; or its
+     owner withdrew it), or not landed yet: counted as none" (worded so by decision 251, which builds what the words
+     say). (Finding 2: with the stake the loop's contest spent, the command stopped after the quorum.)
 248. **The loop waits for an owed answer at the pace its deadline needs.** Where a disputed price the loop would answer
      waits for the committee's price (the members' posts reach no quorum, no note), it is looked at again a quarter of
      what is left before the answer's room (`ANSWER_ROOM`, 100 DAA) after, and at least `RETRY_DAA` (20) after:
@@ -968,6 +970,108 @@ not list: **3,000 requests (getUtxosByAddresses 2,898) in 90 rounds before, 78 (
 `decision_248_an_owed_answer_is_paced_and_a_post_wakes_the_loop` (the nineteen times, the members' addresses watched).
 The older suites hold the new words: `bilateral5_cli` (j), `auditIR3_watch_cli` (IR3-3).
 
-**Not built, still** (of the run): findings 3 and 4, a round's second charge of one committee and second void of one
-record refused and sent a round later (each spends the output the first spent); finding 7, the thaw on testnet-10,
-which needs a library of another `W_MAX`; finding 8, not reached.
+**Not built, still** (of the run): finding 7, the thaw on testnet-10, which needs a library of another `W_MAX`; finding
+8, not reached. (Findings 3 and 4, a round's second charge of one committee and second void of one record refused:
+built, decision 253.)
+
+## As built, after live run 58 (21 December 2026)
+
+Built from `main` at `87b9649f`: what `docs/LIVE-58.md` found (2, 3, 6 and 7 of "What the run found", and the bonds the
+first lie's uncontested charges burned), each with a test that fails on the code before it. No script changed: the
+library of 91 and the committee family's pins are as they were; the judge's `KpfStake.settle` and `close` are run as
+built (`kpf_protocol::oracle_build::pool_settle`, `pool_close`); the tool alone.
+
+| Finding | What is built | Decision |
+|---|---|---|
+| 2. `market risk` counted a contest's receipt as aged judge stake; the loop said only "no --judge-stake FILE is free" | a free stake alone counted, a receipt said and summed apart; the loop says each file it cannot open a contest with | 250 |
+| 3. a contest's stake left its receipt only by `legacy settle-pool` by hand | `charge settle-pool`; after a verdict the job decide pays the loop's receipts back as free stakes and closes the paid pool; the job charge contests with them | 251 |
+| (the first lie) three charges and no stake to contest them: 3 KAS of bonds burned | a member charged only where a free stake of the loop's is left to contest it, the heaviest first, the stake held for that charge | 252 |
+| 6. a round's second charge refused for the committee's output, sent 214 and 230 DAA later; the void's alarm while its own send waited (live run 57: 3 and 4) | the round's charges and settles go one on another, so do its voids beside one record; what waits is said in a plain line | 253 |
+| 7. P183c's freeze 189 DAA after its answer; the third lie's 2 | a statement that stands again judged at the feed alone | 254 |
+
+### Decisions 250 to 254
+
+250. **`market risk` counts as aged judge stake only a free stake, the one the loop contests with; a contest's receipt
+     is said and summed apart.** Each `--judge-stake` file that is no free stake is said (a receipt of a contest, a stake
+     leaving, a dispute, a pool) and counted as none, the receipts of the committee's judge summed on a line of their
+     own; a free stake of another judge block, held by a member's key or not aged by the present is said too. The
+     loop says in its first round each `--judge-stake` file it cannot open a contest with (an alarm), and the alarm of a
+     charge it does not contest says why each file given is none. (Finding 2: given live run 57's receipt, `market risk`
+     said 12 KAS of aged judge stake; the loop said "no --judge-stake FILE is free" each round, and the first lie's three
+     charges lapsed.)
+251. **After a verdict the pool pays the loop's receipts back, and the paid pool is closed: the job decide, and
+     `charge settle-pool` by hand.** `charge settle-pool --pool P.json [--receipt R.json]...` of the live family runs
+     the judge's `settle` (up to seven receipts) or, with no receipt, its `close`, paying on the mass a block counts
+     (239). The job decide: each pool of the folder (a charge's dispute resolved, output 0 of `charge decide`) pays the
+     receipts that won of keys the loop signs with, each a free stake of its owner again, its value and its share of the
+     losers', its age begun again at that landing (`KpfStake.settle` as built); a pool of a charge the loop contested or
+     authored whose receipts are all paid is closed, its base (the 0.5 KAS the contest funded) back to the funder. The
+     job charge contests with the free stakes of its folder beside those of `--judge-stake`, once aged (a contest asks a
+     stake `ageDaa` before the charge: 1,200 DAA of the trial judge on testnet-10, a week of the testnet's). So decision
+     247's line holds as written: a contest holds the stake in the charge's dispute and the verdict gives it back. A
+     receipt that lost is left (it pays the winners), and so is a receipt of another's key. As the tool builds them
+     (the test `a_pool_pays_a_receipt_back_at_the_command_line`, a stake of 20 KAS): the settle of one receipt 19,887
+     bytes, compute mass 25,587, storage mass 80,500 (its fee 0.0805 KAS at 100 sompi a gram of the mass a block counts);
+     the close 9,882 bytes, compute mass 10,342, 0.019764 KAS of its 0.5 KAS base. (Finding 3: the run's two `legacy settle-pool`, 20,247 bytes, 0.040494 KAS each,
+     by hand.)
+252. **The loop charges a member only where a free judge stake it holds is left to contest it.** Of the members whose
+     signed price of a lie seen lies beyond the feed, the heaviest first (the members whose emptying ends the lie, 5.8:
+     emptied heaviest first), each with the least free stake that fits it: of the charge's judge block, aged by the
+     round, at least the member's stake, of a key the loop signs with, taken by no contest of the loop's and held for no
+     other of its charges; the stake is then held for that charge (a mark of the folder, until the charge is contested,
+     or its window and two minutes have passed) and its contest takes it. A member left uncharged is said, an alarm once
+     a process and a plain line after: who, how many emptied members end the lie, how many were charged, and why each
+     file given is none; it is charged in a later round while the lie is marked (a day, or until a charge of it is
+     settled: 208) once a stake is free and aged for it (a receipt paid back, 251; a stake added). Why not every liar,
+     as 245 had it: a charge nobody contests lapses and burns its bond (the charge's rule, whoever settles); it holds its
+     member only until then, slashes nothing and writes no record, so its bond buys nothing. Decision 208 asks each
+     charge "opened with at least its stake from `--judge-stake`": this keeps that, where 245 had charged beyond it;
+     245's sentence is replaced. (The run: the first lie's three charges, no free stake, 3 KAS burned; the third lie's
+     two charges beyond its one stake, 2 KAS.)
+253. **The sends of one round that spend one committee or one record go one on another; an object a transaction
+     waiting at the node spends is left to it, said in a plain line.** A charge or a settle of the loop's writes the
+     committee again (its output 0); the round's next charge or settle of that committee spends that output, waiting at
+     the node: `KpfCommitteeStruck.charge`, `slash` and `clear` read no age and no landing of the committee's input (a
+     slash or a clear reads the charge's, `OpTxInputDaaScore(c)`), so the round's charges land together. A void writes
+     the record again at its input's index; the round's next void beside it reads that output (`KpfStruck.read` reads no
+     age). In a later round, a statement that stands again, or a frozen one, that a transaction waiting at the node
+     spends (the loop's own freeze, void or thaw, as the loop's record of its sends or the node's list of waiting
+     transactions says it, so after a restart too) is not built again: said "is spent by ... waiting at the node", no
+     alarm. A decide, a settle or a pool's send of the loop's own, waiting less than a minute (`REPLACE_DAA`), is not
+     built again before decision 238 may replace it, said; a charge or a contest refused for the loop's own waiting
+     transaction is said and tried in a later round. No script changed. (Live run 58's finding 6, live run 57's 3 and 4:
+     members 2 and 1 refused three and four times, sent 214 and 230 DAA after the first; the void's alarm "no copy of
+     the script KpfStmtHold ... is at the node" for the two rounds its own send waited.)
+254. **A statement that stands again is judged at the loop's feed alone.** Its answer RIGHT was proved by the
+     committee's price of its time, so that price, which the loop holds where its folder holds a note of the time or it
+     read the members' posts of the time this round (for another dispute of the same time that waits for them), proves
+     it right and says nothing of a lie. The job freeze (234: "judged WRONG by the loop's own judging, beyond the
+     tolerance and `--margin-bps` at the feed") and the round's list of what it judged wrong, which the loop never
+     applies, ask the feed; they asked the committee's price wherever the loop held one. Of the futures of either live
+     form, the statements the hold's jobs serve (231: options and tokens are not frozen by the tool). (Finding 7, read in
+     `run/w3/sc/a/loop58.txt`: P183c's answer landed at DAA 654,378,288; in the rounds of 654,378,294 to 471 the loop
+     held the members' posts of 654,377,100, read for P249b's dispute still waiting for its answer, and judged P183c's
+     statement right at them, saying nothing; once P249b was answered no post was read, the statement was judged at the
+     feed and frozen at 654,378,477, 189 DAA after its answer, of the 600 before its stater may apply it. The third lie,
+     alone, 2 DAA after. Had the second answer come 600 DAA later, or the loop's folder held the note, the lie would
+     have stood unfrozen, and the loop's job keep, which applies the counterparty's statements too, could have applied
+     it.)
+
+**Tests** (each fails on `87b9649f`): `crates/kpf-cli/tests/live58_cli.rs`, the loop run as the command one round a
+run on a node served on this machine that refuses a transaction spending what a waiting one spends:
+`market_risk_counts_a_receipt_as_none` (250); `a_pool_pays_a_receipt_back_at_the_command_line` (251);
+`the_loop_pays_its_receipt_back_and_contests_the_next_charge_with_it` (251: the receipt paid back and the pool closed
+in two rounds, the next charge contested with that stake, no `--judge-stake` given; before, no pool paid and the next
+charge "not contested"); `the_loop_charges_only_what_it_can_contest` (252: three liars and one stake, one charge
+contested; before, three charges); `a_rounds_charges_and_settles_go_one_on_another` (252, 253: three liars and two
+stakes, two charges in one round, the second on the committee the first wrote, both landed in one block, each
+contested with its own stake, decided, the pools paid and closed, the round's settles one on another; before, the
+round's second and third charges refused); `a_rounds_voids_go_one_on_another_and_a_waiting_void_is_quiet` (253: two
+voids in one round beside one record, and the next round, while they wait, no alarm of them; before, the second
+refused); `a_lie_that_stands_again_is_frozen_whatever_the_committee_said` (254: the folder holding the committee's note
+at the lie's price; before, judged right and not frozen). `help_cli`: `charge settle-pool`.
+
+**Not built, still** (of the run): the thaw on testnet-10 (live run 57's finding 7); a send of the committee family
+that finds the committee spent by the loop's own transaction of an earlier round, still waiting, goes a round later
+(said), not on that one's output; options and tokens frozen by the tool (231). The live run of 250 to 254 is the next
+one.

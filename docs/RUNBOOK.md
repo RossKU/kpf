@@ -303,11 +303,20 @@ reserves), `watch` (disputes the other side's wrong statements, answers disputes
 reserve that your key faces and that is worth more than the tolerance and `--margin-bps`, matched within `--take-budget`),
 `exits` (executes tickets), `settle`, `merge` and `net`, and the hold's `freeze`, `void`, `thaw`, `charge` and `decide`
 (`docs/DESIGN-STAKE-CAP.md` 8: a statement that stands again on your position, the other side's and WRONG at the feed,
-frozen at once with F of its bond; the members that signed it charged and contested with `--judge-stake FILE`, aged as
-the committee's judge asks (a week at the testnet's) and at least each member's stake, a minute after the charge lands;
-the verdict decided after its round and settled a minute after it lands, a charge nobody contested settled once its
-window passed, a settle no block takes replaced a minute after it was sent; a frozen statement voided beside a record of
-the folder, or thawed thirty days after); a delegate's loop runs `keep`, `watch`, `exits` and the hold's five.
+frozen at once with F of its bond (judged at your feed alone, never at the committee's price it stood on:
+docs/DESIGN-STAKE-CAP.md, decision 254); the members that signed it charged, the heaviest first, each only where a free
+judge stake the loop holds is left to contest it (`--judge-stake FILE`, or a stake its pools paid back into DIR), aged
+as the committee's judge asks (a week at the testnet's) and at least that member's stake, the others said (a charge
+nobody contests burns its bond: decision 252); each contested with its stake a minute after it lands; the verdict
+decided after its round and settled a minute after it lands, a charge nobody contested settled once its window passed, a
+settle no block takes replaced a minute after it was sent; after the verdict the pool pays your receipts back as free
+stakes, aged again from then, and the paid pool is closed, its base back (decision 251; by hand `kpf charge settle-pool
+--pool P.json --receipt R.json`, then `--pool` alone); a frozen statement voided beside a record of the folder, or thawed
+thirty days after). The charges and settles of one round go one on another, so do its voids beside one record; what a
+transaction waiting at the node spends is left to it and said in a plain line (decision 253). `market risk
+--judge-stake` counts a free stake alone and says a contest's receipt apart, as the loop's first round says each
+`--judge-stake` file it cannot contest with (decision 250). A delegate's loop runs `keep`, `watch`, `exits` and the hold's
+five.
 `liquidate`, `offers` (`--reoffer`), `close-both` and `sort` are yours to name. A `--jobs` list is the whole list, so
 one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one (of both
 margins in the position), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
@@ -402,7 +411,8 @@ or kill them past their time; so its disputes past the last time to dispute.
    key (`DESIGN-COMMITTEE.md` 5a). A charge does not stop you signing. Answer a contest within its round (12 h)
    with judge stake aged before the charge and at least 1.25 times the contest: `kpf charge answer --dispute
    D.json --charge C.json --side yes --stake ST.json --key OWNER --committee R.json --member I`; then
-   `charge decide` and `charge settle`. An unanswered contest is a verdict against you (C5-F1). On a committee of
+   `charge decide` and `charge settle`; then the pool pays the receipts that won back as free stakes (`charge
+   settle-pool --pool P.json --receipt R.json`, anyone). An unanswered contest is a verdict against you (C5-F1). On a committee of
    `committee create --struck` a slash that empties you writes the committee's record of it (1 KAS of the burn), which
    gives back every frozen statement of that market from the charged time to the verdict and an epoch
    (`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool").
