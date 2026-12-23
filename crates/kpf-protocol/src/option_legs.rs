@@ -181,6 +181,14 @@ pub(crate) fn risk_searched_legs(on: &OptionBilateral, kind: i64, t0: i64, said:
         u = rd(said, 108)?;
         kc = rd(said, 100)?;
     }
+    if kind == crate::option_stmt::KIND_WITHDRAW && rd(said, 16)? != 0 {
+        // (A leg out: a cut of all its units, said as side B's.)
+        u = rd(said, 108)?;
+        if u < 0 {
+            u = sub(0, u)?;
+        }
+        kc = rd(said, 16)?;
+    }
     if kc < 1 || kc > c as i64 {
         kc = 1;
     }

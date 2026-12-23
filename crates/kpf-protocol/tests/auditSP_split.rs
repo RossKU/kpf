@@ -1,9 +1,14 @@
-//! Review SP: one script a call (docs/DESIGN-SPLIT.md, "Review SP"), at the engine. Every transaction runs the pinned
-//! scripts; what a test shows is what holds today, a finding as much as what held.
+//! Review SP: one script a call (docs/DESIGN-SPLIT.md, "Review SP" and "The corrections of review SP"), at the engine.
+//! Every transaction runs the pinned scripts. Each finding's attack is kept, and refused.
 //!
-//! - `sp1_stand_keeps_every_match_away`: SP-1. `stand` spends a copy of the match at any age, for its fee alone.
-//! - `sp2_a_ticket_on_a_position_of_options`: `KpfBiStateTicketOption` built and run: a ticket placed before a merge
-//!   nobody signs lives after it, and SP-2, its level that keeps nothing closes every leg.
+//! - `sp1_a_stand_leaves_the_matches_their_window`: SP-1. `stand` spends a copy of the match only once it stood 40 DAA, so
+//!   that whoever stands every copy as often as it may leaves each match 20 DAA of every 40.
+//! - `sp2_a_ticket_on_a_position_of_options`: SP-2. A ticket placed before a merge nobody signs lives after it, and takes
+//!   out or parts its own leg alone; `sp2_a_ticket_of_an_option_leg`: the same of an option's leg, at its day.
+//! - `sp2_a_merge_and_a_ticket_on_both_forms`: which merges end a ticket, of futures and of options: the same ones.
+//! - `sp3_a_companion_runs_beside_its_answer`: SP-3. A companion's copy is spent beside an end that names it alone.
+//! - `sp4_no_part_cuts_an_ended_option`: SP-4, found while SP-2 was closed: such a part wrote a base below nothing, on
+//!   which no statement is taken.
 //! - `sp_the_companions_at_the_edge`: the proof against the search, a sompi at a time around where the answer turns.
 //! - `sp_the_search_of_five_legs_is_relayed`: the answer left to the companion that tries every cut is within a standard
 //!   transaction's mass.
@@ -18,14 +23,14 @@ use std::cell::RefCell;
 
 use kaspa_consensus_core::tx::{CovenantBinding, Transaction, TransactionId, TransactionInput, TransactionOutpoint, TransactionOutput, UtxoEntry};
 use kaspa_consensus_core::Hash;
-use kpf_protocol::bilateral::{Bilateral, BilateralOrder, BilateralTerms, By};
+use kpf_protocol::bilateral::{Bilateral, BilateralOrder, BilateralTerms, By, Shown};
 use kpf_protocol::bilateral_build::{self as tb};
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XLeg, XTerms};
 use kpf_protocol::either::{EitherOrder, BEHIND_LEAST, TAKES_BEHIND};
 use kpf_protocol::either_build::{self as eb, Behind};
-use kpf_protocol::exit::{exit_to, ticket_h_183, ExitNote};
+use kpf_protocol::exit::{self, ticket_h_183, ExitNote};
 use kpf_protocol::option_build::{self as ob, Merged};
 use kpf_protocol::option_stmt::{self as os, close_end, close_outs, risk_head, withdraw_end, RiskHead, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
 use kpf_protocol::options::{next_day_of, option_match, Leg, OptionBilateral, Series, CALL, DAY_DAA};
@@ -209,11 +214,10 @@ fn book(w: &W) -> Book {
 
 /// SP-1. A match of a side behind a reserve spends a copy of itself only where that copy stood 20 DAA, and an order's
 /// firm end only where it stood 40, so that no spend of the copies holds the takes back to the end (review IR10-1).
-/// `stand` spends a copy written a block before, by anybody, with nothing of its own and for its fee alone: spent every
-/// 19 DAA, no match lands on it, for as long as somebody pays. Before the split the cheapest spend was a match of the
-/// spender's own (an order rested a minute and a quiet reserve for each) or a copy more by `KpfLibCopy`.
+/// `stand` asks the end's 40: the attack, each copy stood every 19 DAA, is refused at every age below it, and whoever
+/// stands every copy as often as it may leaves each match the 20 DAA before the next.
 #[test]
-fn sp1_stand_keeps_every_match_away() {
+fn sp1_a_stand_leaves_the_matches_their_window() {
     let w = world();
     let bk = book(&w);
     let count = |n: &str| w.copies(n).len();
@@ -230,10 +234,9 @@ fn sp1_stand_keeps_every_match_away() {
         b
     };
     let mut copies = w.copies("KpfOrderMatchBehind");
-    let first = matched(&copies[0]);
     let open = LANDED + 600;
-    let m0 = w.ok("the match at the rest's end, on a copy nobody touched", &at(&first, open));
-    // Each copy is spent just before the rest's end and every 19 DAA after it, all the open minute.
+    let m0 = w.ok("the match at the rest's end, on a copy nobody touched", &at(&matched(&copies[0]), open));
+    // Each copy is stood just before the rest's end, and again as soon as it may be, all the open minute.
     let (mut spent, mut cost) = (0u64, 0u64);
     let mut t = open - 1;
     while t < open + 600 {
@@ -243,33 +246,41 @@ fn sp1_stand_keeps_every_match_away() {
             *c = LibScript { op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, value: sg.tx.outputs[0].value, daa: t, ..c.clone() };
             cost += sg.fee + 200_000;
             spent += 1;
+            for age in [1, 19, 20, 39] {
+                let f = w.coin(LANDED);
+                w.refused("a copy stands again too soon", &stand(&w, c, &f, t + age), 0);
+            }
         }
         for c in &copies {
             w.refused("a match on a copy 19 DAA old", &at(&matched(c), t + 19), 2);
+            w.ok("the match, 20 DAA after a stand", &at(&matched(c), t + 20));
+            w.ok("and in the last DAA before the next", &at(&matched(c), t + 39));
         }
-        t += 19;
+        t += 40;
     }
-    // Then twenty DAA nobody spends the copies, and the match lands: before the end, which waits forty.
+    // The end waits as long as it did, and its own stand holds it back by nothing.
     let last = copies[0].daa;
-    w.ok("the match, twenty DAA after the last", &at(&matched(&copies[0]), last + 20));
-    let end = |lock: u64| {
+    let end = |copy: &LibScript, lock: u64| {
         let f = w.coin(LANDED);
         let terms = w.terms().bytes();
         let firm = eb::Firm { reserve: &bk.r, take: &take, end: &w.script("KpfOrderEndFirmBehind"), terms: &terms };
-        at(&eb::cancel_behind(&w.lib, &bk.long, Some(&firm), &copies[0], w.payer(&f)).expect("the end"), lock)
+        at(&eb::cancel_behind(&w.lib, &bk.long, Some(&firm), copy, w.payer(&f)).expect("the end"), lock)
     };
-    let e = end(last + 40);
+    let e = end(&copies[0], last + 40);
     let i = e.input_labels.iter().position(|l| l == "KpfOrderEndFirmBehind").expect("the end's copy");
-    w.refused("the owner's end 39 DAA after", &end(last + 39), i);
+    w.refused("the owner's end 39 DAA after", &end(&copies[0], last + 39), i);
     w.ok("and at 40", &e);
-    // The two spends there were.
+    w.ok("on copies nobody touched, at the end of the open minute", &end(&w.copies("KpfOrderMatchBehind")[1], LANDED + 1_200));
+    // A copy more made of one that just stood: a copy is made at any age, and each is one more to hold.
     let f = w.coin(LANDED);
-    let lc = w.ok("a copy more by KpfLibCopy", &tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), &w.copies("KpfOrderMatchBehind")[0], 1, w.payer(&f)).expect("a copy"));
+    let lc = w.ok("a copy more by KpfLibCopy, of one just stood", &tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), &copies[0], 1, w.payer(&f)).expect("a copy"));
+    // The option's match, the same rule.
+    let o = w.copies("KpfOrderMatchWrittenOption").remove(0);
     let f = w.coin(LANDED);
-    let option = w.ok("the option's match stands too", &stand(&w, &w.copies("KpfOrderMatchWrittenOption")[0], &f, LANDED));
+    w.refused("the option's match stands too soon", &stand(&w, &o, &f, o.daa + 39), 0);
+    let option = w.ok("and at 40", &stand(&w, &o, &f, o.daa + 40));
     let kas = |s: u64| s as f64 / KAS as f64;
-    println!("{spent} spends of two copies hold the open minute: {:.4} KAS; one spend {:.5} (the option's {:.5}); before: a match of one's own {:.5}, a copy more {:.5} and {} KAS put away", kas(cost), kas(cost / spent), kas(option.fee + 200_000), kas(m0.fee + 400_000), kas(lc.fee + 200_000), kas(lc.tx.outputs[2].value));
-    assert!(cost / spent < (m0.fee + 400_000) / 2, "less than half of the cheapest spend before");
+    println!("{spent} stands of two copies in the open minute: {:.4} KAS, each match held 20 DAA of every 40; one stand {:.5} (the option's {:.5}); a match of one's own {:.5}; a copy more {:.5} and {} KAS put away", kas(cost), kas(cost / spent), kas(option.fee + 200_000), kas(m0.fee + 400_000), kas(lc.fee + 200_000), kas(lc.tx.outputs[2].value));
 }
 
 /// The firm end beside another script's copy where the match's stands, or with the match's copy left out.
@@ -321,43 +332,6 @@ fn merged(w: &W, f: &OLive<OptionBilateral>, fm: bool, o: &OLive<OptionBilateral
     nth(&sg, 0, out, daa)
 }
 
-/// The `h` of a ticket of `side` on leg `k` of a position of options, as `KpfBiStateOption` builds it.
-fn ticket_h(x: &OptionBilateral, side: i64, k: usize, keep_lo: i64, keep_hi: i64) -> [u8; 32] {
-    let (mv, lk) = (x.moving(), x.legs[k - 1].bytes());
-    let (time, birth) = (165 + 9 * (side as usize - 1), 129 + 9 * side as usize);
-    blake2b(&[&x.terms()[..], &mv[time..time + 9], &mv[birth..birth + 9], &lk[..84], &lk[93..102], &sm8(keep_lo), &sm8(keep_hi)].concat())
-}
-
-/// `KpfBiStateTicketOption.state`, which no builder makes: `st` on the position (input 0) through the note `n` (input 2,
-/// at places 1 and 2), the stater signing; the note again at output 2.
-fn ticket_state(w: &W, pos: &OLive<OptionBilateral>, n: &OLive<ExitNote>, st: &Statement, said: &[u8], funds: &[KeyUtxo]) -> OBuilt {
-    let mut b = ob::option_state(&w.lib, pos, &w.script("KpfBiStateOption"), st, said, w.payer(funds)).expect("the statement");
-    let code = tb::code_of("KpfBiStateTicketOption").expect("the part").to_vec();
-    let spk = kaspa_txscript::pay_to_script_hash_script(&code);
-    b.entries[1].script_public_key = spk.clone();
-    b.tx.outputs[1].script_public_key = spk;
-    b.input_labels[1] = "KpfBiStateTicketOption".into();
-    let k = n.s.k as usize;
-    let (chain, leg) = if k <= pos.s.legs.len() { (pos.s.chain_before(k - 1), pos.s.legs[k - 1].bytes()) } else { ([0; 32], vec![0; 111]) };
-    let OPlan::Contract { which, redeem, args, .. } = &mut b.plans[1] else { panic!("a contract") };
-    (*which, *redeem) = (OWhich::T("KpfBiStateTicketOption"), code);
-    args[0] = places(0, 2, 2);
-    let at = args.len() - 2;
-    args[at] = bv([n.s.xn().to_vec(), chain.to_vec(), leg].concat());
-    // The note, as the object it is, at input and output 2.
-    let note = kpf_protocol::thin_artifacts::kit().object(&w.lib, &n.s.hash());
-    let nspk = kaspa_txscript::pay_to_script_hash_script(&note);
-    let OPlan::Contract { which, entry, .. } = b.plans[0].clone() else { panic!("the object") };
-    b.plans.insert(2, OPlan::Contract { which, redeem: note, entry, args: vec![iv(1), iv(1)] });
-    b.input_labels.insert(2, "the exit note".into());
-    b.entries.insert(2, UtxoEntry::new(n.value, nspk.clone(), n.daa, false, n.id));
-    b.tx.inputs.insert(2, TransactionInput::new_with_compute_budget(n.op, vec![], 0, 0));
-    b.tx.outputs.insert(2, TransactionOutput { value: n.value, script_public_key: nspk, covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: n.id.expect("under the id") }) });
-    b.output_labels.insert(2, "the exit note again".into());
-    b.change = b.change.map(|c| if c >= 2 { c + 1 } else { c });
-    b
-}
-
 /// A close of the whole by `stater` through a ticket of `side` that pays it `fee`, at `a` a leg of `t0`.
 fn ticket_close(x: &OptionBilateral, held: i64, side: i64, a: &[i64], t0: i64, stater: [u8; 32], fee: i64) -> (Statement, PosWithdraw, OptionBilateral) {
     let skip = if x.legs.len() == 1 { 1 } else { 0 };
@@ -386,112 +360,262 @@ fn end_is(w: &W, q: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, rig
     }
 }
 
-/// `KpfBiStateTicketOption`, reached with no builder's help: any key places a note (`KpfOfferPlaceOne` reads no `h`), a
-/// position of options stands under the notes' id, and anybody states through one. The ticket P placed on its futures
-/// position lives after a merge nobody signs with a position of options. SP-2: at a level that keeps nothing, or its
-/// time, it closes every leg, where `KpfBiState` takes a ticket's close of a position of one leg alone.
+/// The ticket of these words that `key` places (`KpfOfferPlaceOne`, which reads no `h`).
+fn placed(w: &W, key: &Keypair, n: ExitNote) -> OLive<ExitNote> {
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+    let f = vec![KeyUtxo { outpoint: op(30_000 + w.k()), amount: 100 * KAS as u64, daa: LANDED, key: xk(key) }];
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &n.offer(), (n.fee + 20_000_000) as u64, Payer { change_to: xk(key), ..w.payer(&f) }).expect("the placement");
+    nth(&w.ok("a ticket placed", &b), 0, n, LANDED)
+}
+fn applied(w: &W, sg: &OSigned, st: &Statement) -> OSigned {
+    let obj = nth(sg, 0, *st, st.t0 as u64 + 10);
+    let f = w.coin(st.t0 as u64);
+    w.ok("applied", &tb::bilateral_apply(&w.lib, &obj, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply"))
+}
+fn paid_to(tx: &Transaction, key: &[u8; 32]) -> i64 {
+    tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(key)).map(|o| o.value as i64).sum()
+}
+
+/// SP-2. A stop P placed on its futures position lives after a merge nobody signs with a position of options. Its level
+/// that keeps nothing closed every leg; it takes its own leg out, before the day as at it, and the others go on. A level
+/// that keeps units parts its leg. On a position of one leg it closes it. Any key states each.
 #[test]
 fn sp2_a_ticket_on_a_position_of_options() {
     let w = world();
     let c = xk(&w.c);
     let fee = 10_000_000;
-    let note = |hu: [u8; 32], lo: i64, after: i64, k: i64, keep_lo: i64| ExitNote { hu, key: xk(&w.p), side: 1, lo, hi: 0, after, expiry: 0, fee, k, keep_lo, keep_hi: 0 };
-    let placed = |n: ExitNote| -> OLive<ExitNote> {
-        let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
-        let f = vec![KeyUtxo { outpoint: op(30_000 + w.k()), amount: 100 * KAS as u64, daa: LANDED, key: xk(&w.p) }];
-        let mut o = n.offer();
-        o.to = exit_to(n.after);
-        let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, (fee + 20_000_000) as u64, Payer { change_to: xk(&w.p), ..w.payer(&f) }).expect("the placement");
-        nth(&w.ok("a ticket placed", &b), 0, n, LANDED)
-    };
-    // P's stop on its first futures leg, placed on that position alone, and one that leaves 4 of its 10 units.
+    let note = |hu: [u8; 32], keep_lo: i64| ExitNote { hu, key: xk(&w.p), side: 1, lo: 9 * KAS, hi: 0, after: 0, expiry: 0, fee, k: 1, keep_lo, keep_hi: 0 };
     let (f1, x1) = futures(&w, 10 * SC, P10, 6_500);
-    let stop = placed(note(ticket_h_183(&x1, 1, 1, 0, 0).expect("h"), 9 * KAS, 0, 1, 0));
-    let part = placed(note(ticket_h_183(&x1, 1, 1, 4 * SC, 0).expect("h"), 9 * KAS, 0, 1, 4 * SC));
+    let stop = placed(&w, &w.p, note(ticket_h_183(&x1, 1, 1, 0, 0).expect("h"), 0));
+    let part = placed(&w, &w.p, note(ticket_h_183(&x1, 1, 1, 4 * SC, 0).expect("h"), 4 * SC));
     // Merged by nobody with the call P wrote, then with another futures position of the same two.
     let two = merged(&w, &f1, false, &call(&w, 11 * KAS, 10 * SC), true, "the call merged");
     let (f2, _) = futures(&w, 3 * SC, P10, 0);
     let pos = merged(&w, &two, true, &f2, false, "a second futures leg merged");
     let x = &pos.s;
     let held = pos.value as i64;
-    assert_eq!(x.legs.len(), 3);
-    assert_eq!(ticket_h(x, 1, 1, 0, 0), stop.s.hu, "P's stop is a ticket of the position merged");
+    assert_eq!((x.legs.len(), stop.s.on_option(x), part.s.on_option(x)), (3, Some(stop.s), Some(part.s)), "both are tickets of the position merged");
+    let state = w.script("KpfBiStateOption");
 
-    // Before the day C closes the whole at 8.9 through the stop: the state takes it, and the option's row is WRONG.
+    // The attack: the whole closed through the stop, before the day and at it.
     let p = 890_000_000;
-    let (st, tk, bound) = ticket_close(x, held, 1, &[p, p, p], T0, c, fee);
-    let f = w.coin(T0 as u64);
-    let sg = w.ok("C's close through the stop, before the day", &ticket_state(&w, &pos, &stop, &st, &tk.said(), &f));
-    let q = disputed(&w, &sg, &st, 3);
-    let f = w.coin(T0 as u64);
-    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.f), w.payer(&f), None).expect("the row");
-    assert!(!v, "a close before the day is WRONG at the option's row");
-    w.ok("the option's row WRONG", &b);
-
-    // The part, before the day: leg 1 left 4 units, RIGHT, the rest of the position as it was.
-    let u = 6 * SC;
-    let tk = PosWithdraw::of_cut(1, fee, x.trace(&[p, p, p], T0, 0, (1, u), None), 1, SC, u);
-    let bound = x.bound_by(KIND_WITHDRAW, 1, T0, &c);
-    let hd = risk_head(&bound, KIND_WITHDRAW, T0, &tk.said()).expect("a head");
-    let (outs, _) = withdraw_end(&bound, KIND_WITHDRAW, T0, &tk, &c, held, &hd, None).expect("the part's outputs");
-    let st = Statement { position: bound.hash(), dispute_period: 600, max_delay: 100, kind: KIND_WITHDRAW, t0: T0, arg: tk.arg(), outs, bond: x.bond_of(1), stater_key: c, held };
-    let f = w.coin(T0 as u64);
-    let sg = w.ok("C's part through the ticket", &ticket_state(&w, &pos, &part, &st, &tk.said(), &f));
-    end_is(&w, &disputed(&w, &sg, &st, 0), &bound, &tk, true, "C's part RIGHT");
-    let f = w.coin(T0 as u64);
-    w.refused("the part through the stop, which keeps nothing", &ticket_state(&w, &pos, &stop, &st, &tk.said(), &f), 1);
-
-    // From the day the stop closes the whole: the call, leg 1 and leg 3, which no ticket names. RIGHT, applied, C paid.
     let d = w.day();
-    let (st, tk, bound) = ticket_close(x, held, 1, &[p, p, p], d, c, fee);
-    let f = w.coin(d as u64);
-    let good = ticket_state(&w, &pos, &stop, &st, &tk.said(), &f);
-    let sg = w.ok("C's close through the stop, at the day", &good);
-    assert!(sg.tx.outputs[2].script_public_key == thb::hash_spk(&w.lib, &stop.s.hash()), "the note again");
-    end_is(&w, &disputed(&w, &sg, &st, 0), &bound, &tk, true, "SP-2: the whole closed by a stop of one leg, RIGHT");
-    let obj = nth(&sg, 0, st, d as u64 + 10);
-    let f = w.coin(d as u64);
-    let sa = w.ok("applied", &tb::bilateral_apply(&w.lib, &obj, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply"));
-    let to_c: u64 = sa.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&c)).map(|o| o.value).sum();
-    assert_eq!(to_c, (fee + st.bond) as u64, "C has the fee and its bond");
-    assert!(sa.tx.outputs.iter().all(|o| o.covenant.is_none_or(|c| c.covenant_id != Hash::from_bytes(OID))), "nothing of the position goes on");
+    for t0 in [T0, d] {
+        let (st, tk, _) = ticket_close(x, held, 1, &[p, p, p], t0, c, fee);
+        let f = w.coin(t0 as u64);
+        w.refused("SP-2: every leg closed through a stop of one", &ob::option_state_exit(&w.lib, &pos, &stop, &state, &st, &tk.said(), w.payer(&f)).expect("built"), 1);
+    }
 
-    // What it refuses: a price above the level; another key's note; a fee not the note's; a note not written again.
-    let (st2, tk2, _) = ticket_close(x, held, 1, &[P10, P10, P10], d, c, fee);
-    let f = w.coin(d as u64);
-    w.refused("a price above the level", &ticket_state(&w, &pos, &stop, &st2, &tk2.said(), &f), 1);
+    // What the stop does: leg 1 out at 8.9, the call and leg 3 as they were, C paid the fee. RIGHT, and applied.
+    for (t0, a) in [(T0, p), (d, p)] {
+        let f = w.coin(t0 as u64);
+        let (b, s) = ob::option_ticket(&w.lib, &pos, &stop, &state, &[a; 3], t0, c, w.payer(&f)).expect("the leg out");
+        let sg = w.ok("C takes leg 1 out through the stop", &b);
+        println!("a leg out through a ticket: {} bytes, fee {:.5} KAS, stated beside {}", sg.mass.size, sg.fee as f64 / KAS as f64, b.input_labels[1]);
+        assert!(b.refused_by_other_parts(&w.keys).expect("only the ticket's part takes it") >= 2);
+        assert!(sg.tx.outputs[2].script_public_key == thb::hash_spk(&w.lib, &stop.s.hash()) && sg.tx.outputs[2].value == stop.value, "the note again");
+        let bound = x.bound_by(KIND_WITHDRAW, 1, t0, &c);
+        for i in 0..3 {
+            assert!(os::row_right(&bound, KIND_WITHDRAW, t0, &s.tk, &c, i), "row {i} is right");
+        }
+        end_is(&w, &disputed(&w, &sg, &s.st, 0), &bound, &s.tk, true, "leg 1 out RIGHT");
+        // (Its rows, each answered by its script.)
+        for i in 1..=3 {
+            let q = disputed(&w, &sg, &s.st, 2 * i - 1);
+            let f = w.coin(t0 as u64);
+            let name = ob::row_answer_name(&bound, &s.tk, 2 * i - 1).expect("a row");
+            let (b, v) = ob::option_answer_row_at(&w.lib, &q, &bound, &s.tk, 2 * i - 1, &w.script(name), xk(&w.f), w.payer(&f), None).expect("the row");
+            assert!(v, "row {i}");
+            w.ok("the row RIGHT", &b);
+        }
+        let after = s.after.clone().expect("the position after");
+        assert_eq!((after.legs.len(), after.x.count % 1_000), (2, 2));
+        assert_eq!(after.legs.iter().map(|l| (l.is_option(), l.size)).collect::<Vec<_>>(), vec![(true, 10 * SC), (false, 3 * SC)], "the legs nobody named");
+        assert!(stop.s.on_option(&after).is_some() == (after.legs[1].dir == x.legs[0].dir), "leg 3 is of leg 1's market and direction: the ticket names it now");
+        let sa = applied(&w, &sg, &s.st);
+        assert_eq!(paid_to(&sa.tx, &c), fee + s.st.bond, "C has the fee and its bond");
+        let on = nth(&sa, 0, after.clone(), t0 as u64 + 720);
+        assert!(sa.tx.outputs[0].script_public_key == thb::hash_spk(&w.lib, &after.hash()), "the position goes on");
+        // And it is a position like any other: the call withdrawn from by its writer.
+        let t = t0 + 10_000;
+        if t0 == T0 {
+            let s = after.take(1, 0, &[P10, P10], t, on.value as i64, (0, 0), None).expect("a withdrawal of nothing");
+            let f = w.coin(t as u64);
+            w.ok("P states on what stays", &ob::option_state(&w.lib, &on, &state, &s.st, &s.tk.said(), w.payer(&f)).expect("built"));
+        }
+    }
+
+    // A lie in it is refused or WRONG: another leg out than the ticket's; its units; a price short of the level; no fee.
+    let f = w.coin(T0 as u64);
+    let (good, s) = ob::option_ticket(&w.lib, &pos, &stop, &state, &[p; 3], T0, c, w.payer(&f)).expect("the leg out");
+    let restate = |tk: &PosWithdraw, outs: Outs| Statement { arg: tk.arg(), outs, ..s.st };
+    let other = PosWithdraw { skip: 3, rows: x.trace(&[p; 3], T0, 3, (0, 0), None), leave: Some(os::leave_of(&x.legs[2])), ..s.tk.clone() };
+    w.refused("leg 3 out through a ticket of leg 1", &ob::option_state_exit(&w.lib, &pos, &stop, &state, &restate(&other, s.st.outs), &other.said(), w.payer(&f)).expect("built"), 1);
+    let (head, units) = s.tk.leave.expect("the leg");
+    let half = PosWithdraw { leave: Some((head, units / 2)), ..s.tk.clone() };
+    w.refused("half its units said", &ob::option_state_exit(&w.lib, &pos, &stop, &state, &restate(&half, s.st.outs), &half.said(), w.payer(&f)).expect("built"), 1);
+    let free = PosWithdraw { amount: 2 * fee, ..s.tk.clone() };
+    w.refused("twice the fee", &ob::option_state_exit(&w.lib, &pos, &stop, &state, &restate(&free, s.st.outs), &free.said(), w.payer(&f)).expect("built"), 1);
     let theirs = OLive { s: ExitNote { key: c, ..stop.s }, ..stop.clone() };
-    w.refused("C's own note of the same words", &ticket_state(&w, &pos, &theirs, &st, &tk.said(), &f), 1);
-    let (st3, tk3, _) = ticket_close(x, held, 1, &[p, p, p], d, c, 2 * fee);
-    w.refused("twice the note's fee", &ticket_state(&w, &pos, &stop, &st3, &tk3.said(), &f), 1);
+    w.refused("C's own note of the same words", &ob::option_state_exit(&w.lib, &pos, &theirs, &state, &s.st, &s.tk.said(), w.payer(&f)).expect("built"), 1);
     let mut taken = good.clone();
     taken.tx.outputs[2].value -= 1;
     w.refused("a sompi taken from the note", &taken, 1);
+    assert!(ob::option_ticket(&w.lib, &pos, &stop, &state, &[P10; 3], T0, c, w.payer(&f)).is_err(), "at 10 no level fires");
+    // The side's own key takes no leg out: it states on its own, and no ticket is shown.
+    let own = Statement { stater_key: xk(&w.p), ..s.st };
+    w.refused("a leg out with no ticket", &ob::option_state(&w.lib, &pos, &state, &own, &s.tk.said(), w.payer(&f)).expect("built"), 1);
 
-    // A ticket on the option's leg: its time at the day or after, and no level.
-    for (what, lo, after, right) in [("at the day", 0, d, true), ("a time before the day", 0, d - 100, false), ("a level", 12 * KAS, d, false)] {
-        let n = placed(note(ticket_h(x, 1, 2, 0, 0), lo, after, 2, 0));
-        let f = w.coin(d as u64);
-        let b = ticket_state(&w, &pos, &n, &st, &tk.said(), &f);
-        if right { w.ok(what, &b); } else { w.refused(what, &b, 1) }
+    // The part: leg 1 left 4 units, RIGHT, the rest as it was; the stop, which keeps nothing, parts nothing.
+    let f = w.coin(T0 as u64);
+    let (b, s) = ob::option_ticket(&w.lib, &pos, &part, &state, &[p; 3], T0, c, w.payer(&f)).expect("the part");
+    let sg = w.ok("C's part through the ticket", &b);
+    assert_eq!(s.after.as_ref().expect("after").legs.iter().map(|l| l.size).collect::<Vec<_>>(), vec![4 * SC, 10 * SC, 3 * SC]);
+    end_is(&w, &disputed(&w, &sg, &s.st, 0), &x.bound_by(KIND_WITHDRAW, 1, T0, &c), &s.tk, true, "C's part RIGHT");
+    w.refused("the part through the stop", &ob::option_state_exit(&w.lib, &pos, &stop, &state, &s.st, &s.tk.said(), w.payer(&f)).expect("built"), 1);
+
+    // One leg: the stop closes it.
+    let mut lone = OptionBilateral::of_futures(&x1).expect("a futures position");
+    lone.base = 5 * KAS;
+    lone.x.a_margin += 20 * KAS;
+    let one = OLive { value: lone.pot() as u64, s: lone, id: f1.id, op: op(w.k()), daa: LANDED };
+    let f = w.coin(T0 as u64);
+    let (b, s) = ob::option_ticket(&w.lib, &one, &stop, &state, &[p], T0, c, w.payer(&f)).expect("the close");
+    let sg = w.ok("C closes a position of one leg through the stop", &b);
+    assert_eq!(s.st.kind, KIND_CLOSE);
+    end_is(&w, &disputed(&w, &sg, &s.st, 0), &one.s.bound_by(KIND_CLOSE, 1, T0, &c), &s.tk, true, "the close RIGHT");
+    assert_eq!(paid_to(&applied(&w, &sg, &s.st).tx, &c), fee + s.st.bond);
+}
+
+/// SP-2, of a ticket on an option's leg: its time at the day or after, and no level. Placed on the call alone, it closes
+/// it at its day; merged by somebody with a futures position, it takes the call out, the futures leg and the asks as they
+/// were, though the other legs' notional is less than the option's units are worth; and where every other leg ended too.
+#[test]
+fn sp2_a_ticket_of_an_option_leg() {
+    let w = world();
+    let (c, d, fee) = (xk(&w.c), w.day(), 10_000_000);
+    let state = w.script("KpfBiStateOption");
+    let lone = call(&w, 11 * KAS, 10 * SC);
+    let words = |x: &OptionBilateral, k: i64, lo: i64, after: i64| ExitNote { hu: exit::ticket_h_option(x, 1, k, 0, 0).expect("h"), key: x.x.a_key, side: 1, lo, hi: 0, after, expiry: 0, fee, k, keep_lo: 0, keep_hi: 0 };
+    let n = placed(&w, &w.q, words(&lone.s, 1, 0, d));
+    let up = 12 * KAS;
+    let f = w.coin(d as u64);
+    let (b, s) = ob::option_ticket(&w.lib, &lone, &n, &state, &[up], d, c, w.payer(&f)).expect("the close at the day");
+    let sg = w.ok("the call alone closed at its day", &b);
+    assert_eq!(s.st.kind, KIND_CLOSE);
+    end_is(&w, &disputed(&w, &sg, &s.st, 0), &lone.s.bound_by(KIND_CLOSE, 1, d, &c), &s.tk, true, "RIGHT");
+    assert!(ob::option_ticket(&w.lib, &lone, &n, &state, &[up], d - 100, c, w.payer(&f)).is_err(), "not before its day");
+
+    // Merged with a futures leg of 3 units, 30 KAS of notional beside 120 of the option's: the call keeps its side's time.
+    let (f1, _) = futures(&w, 3 * SC, P10, 0);
+    let pos = merged(&w, &lone, true, &f1, false, "the futures position merged");
+    let x = &pos.s;
+    assert_eq!(n.s.on_option(x), Some(n.s), "the ticket is of the position merged");
+    let f = w.coin(d as u64);
+    let (b, s) = ob::option_ticket(&w.lib, &pos, &n, &state, &[up, up], d, c, w.payer(&f)).expect("the call out");
+    let sg = w.ok("the call out at its day", &b);
+    let on = x.bound_by(KIND_WITHDRAW, 1, d, &c);
+    end_is(&w, &disputed(&w, &sg, &s.st, 0), &on, &s.tk, true, "the call out RIGHT");
+    let q = disputed(&w, &sg, &s.st, 1);
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &on, &s.tk, &w.script("KpfBiAnswerRowOption"), xk(&w.f), w.payer(&f), None).expect("the row");
+    assert!(v, "its row RIGHT");
+    w.ok("its row RIGHT", &b);
+    let after = s.after.expect("after");
+    assert_eq!((after.legs.len(), after.legs[0].is_option(), after.base), (1, false, x.base), "the futures leg goes on, nothing scaled");
+    assert_eq!((after.x.a_counter_margin, after.x.b_counter_margin), (x.x.a_counter_margin, x.x.b_counter_margin));
+    assert_eq!(s.st.outs.list().len(), 2, "the position and the fee: nothing is paid out beside");
+    // Q holds the call and is short 3 units: 10 KAS of payoff in, 6 of loss and the fee out.
+    assert_eq!(after.x.a_margin, x.x.a_margin + 10 * KAS - 6 * KAS - fee, "the payoff is in Q's margin");
+
+    // Every leg an option of the day: nothing has a notional, and the ticket's leg leaves all the same.
+    let both = merged(&w, &lone, true, &call(&w, 13 * KAS, 2 * SC), true, "a second call merged");
+    let m = placed(&w, &w.q, words(&both.s, 1, 0, d));
+    let f = w.coin(d as u64);
+    let (b, s) = ob::option_ticket(&w.lib, &both, &m, &state, &[up, up], d, c, w.payer(&f)).expect("one call out");
+    let sg = w.ok("one of two calls out at the day", &b);
+    end_is(&w, &disputed(&w, &sg, &s.st, 0), &both.s.bound_by(KIND_WITHDRAW, 1, d, &c), &s.tk, true, "RIGHT");
+
+    // What the state refuses of a ticket on an option's leg: a time before the day, and a level.
+    let f = w.coin(d as u64);
+    let (_, s) = ob::option_ticket(&w.lib, &pos, &n, &state, &[up, up], d, c, w.payer(&f)).expect("the call out");
+    for (what, lo, after) in [("a time before the day", 0, d - 100), ("a level", 13 * KAS, d)] {
+        let n = placed(&w, &w.q, words(x, 1, lo, after));
+        w.refused(what, &ob::option_state_exit(&w.lib, &pos, &n, &state, &s.st, &s.tk.said(), w.payer(&f)).expect("built"), 1);
     }
-    // No other part takes a ticket, and this one takes no statement without.
-    for name in ["KpfBiStateWithdrawOption", "KpfBiStateCloseOption"] {
-        let mut b = good.clone();
-        let code = tb::code_of(name).expect("a part").to_vec();
-        let spk = kaspa_txscript::pay_to_script_hash_script(&code);
-        b.entries[1].script_public_key = spk.clone();
-        b.tx.outputs[1].script_public_key = spk;
-        let OPlan::Contract { redeem, .. } = &mut b.plans[1] else { panic!("a contract") };
-        *redeem = code;
-        w.refused(name, &b, 1);
+    // And a row that lets an unended option out by a withdrawal is WRONG, whoever wrote it.
+    let mut early = s.tk.clone();
+    early.rows = x.trace(&[P10, P10], T0, 1, (0, 0), None);
+    assert!(!os::row_right(&x.bound_by(KIND_WITHDRAW, 1, T0, &c), KIND_WITHDRAW, T0, &early, &c, 0));
+}
+
+/// Which merges end a ticket, compared: a merge gives each side the time and the birth of the position whose time for it
+/// is later, the first on a tie. So on both forms a ticket lives where its position's time is the later, and is dead,
+/// never closing anything, where the other's is.
+#[test]
+fn sp2_a_merge_and_a_ticket_on_both_forms() {
+    let w = world();
+    for (mine, theirs, lives) in [(6_500, 6_000, true), (6_000, 6_500, false)] {
+        // Two futures positions, by the futures' model.
+        let ((_, x1), (_, mut x2)) = (futures(&w, 10 * SC, P10, mine), futures(&w, 3 * SC, P10, theirs));
+        x2.birth = [[3; 8], [4; 8]];
+        let n = ExitNote { hu: ticket_h_183(&x1, 1, 1, 0, 0).expect("h"), key: xk(&w.p), side: 1, lo: 9 * KAS, hi: 0, after: 0, expiry: 0, fee: 10_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
+        let one = Bilateral::merge(&Shown { x: &x1, held: x1.pot(), landed: 6_000 }, &Shown { x: &x2, held: x2.pot(), landed: 6_000 }, 8_000, By::Nobody).expect("the futures merged");
+        assert_eq!(n.on_183(&one).is_some(), lives, "futures: my time {mine}, theirs {theirs}");
+        // The futures position and a call whose sides' times are the other's.
+        let (f1, _) = futures(&w, 10 * SC, P10, mine);
+        let mut o = call(&w, 11 * KAS, 10 * SC);
+        (o.s.x.a_cooldown, o.s.x.b_cooldown) = (theirs, theirs);
+        let pos = merged(&w, &f1, false, &o, true, "merged by nobody");
+        assert_eq!(n.on_option(&pos.s).is_some(), lives, "options: my time {mine}, theirs {theirs}");
+    }
+}
+
+/// SP-4. A part of an option that ended: its units are worth something at the day's price and count in no notional. Of
+/// more units than the notional is worth, the bond's base was scaled below nothing, which the state script takes no more:
+/// either side's key left a position no key could close or liquidate. Refused where it is stated; and of fewer units, the
+/// asks and the base were scaled for units that carried nothing: WRONG at the option's row.
+#[test]
+fn sp4_no_part_cuts_an_ended_option() {
+    let w = world();
+    let (f1, _) = futures(&w, 3 * SC, P10, 6_500);
+    let pos = merged(&w, &f1, false, &call(&w, 11 * KAS, 10 * SC), true, "the call merged");
+    let (x, d, held) = (&pos.s, w.day(), pos.value as i64);
+    for side in [1, 2] {
+        let key = x.key_of(side).expect("a side");
+        let bound = x.bound_by(KIND_WITHDRAW, side, d, &key);
+        for (u, stated) in [(2 * SC, true), (5 * SC, false), (9 * SC, false)] {
+            assert!(x.take(side, 0, &[P10, P10], d, held, (2, u), None).is_err(), "the tool states none");
+            let tk = PosWithdraw::of_cut(side, 0, x.trace(&[P10, P10], d, 0, (2, u), None), 2, SC, u);
+            let hd = risk_head(&bound, KIND_WITHDRAW, d, &tk.said()).expect("a head");
+            let (outs, after) = withdraw_end(&bound, KIND_WITHDRAW, d, &tk, &key, held, &hd, None).expect("the end alone finds nothing wrong");
+            assert_eq!(after.base >= 0, stated, "{u}: the base it writes {}", after.base);
+            let st = Statement { position: bound.hash(), dispute_period: 600, max_delay: 100, kind: KIND_WITHDRAW, t0: d, arg: tk.arg(), outs, bond: x.bond_of(side), stater_key: key, held };
+            let f = w.coin(d as u64);
+            let b = ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOption"), &st, &tk.said(), w.payer(&f)).expect("built");
+            if !stated {
+                w.refused("SP-4: a base below nothing", &b, 1);
+                continue;
+            }
+            let sg = w.ok("a part within the notional is stated", &b);
+            let q = disputed(&w, &sg, &st, 3);
+            let f = w.coin(d as u64);
+            let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.f), w.payer(&f), None).expect("the row");
+            assert!(!v);
+            w.ok("and WRONG at the option's row", &b);
+        }
     }
 }
 
 // ---------------------------------------------------------------- the companions
 
-/// The companion `name` alone on `args`: whether it takes them.
+/// The companion `name` on `args`, beside an input that names it as an end does: whether it takes them.
 fn takes(name: &str, args: &[Arg]) -> bool {
+    takes_beside(name, args, &[(true, [0, 0, 0])])
+}
+/// The companion `name` at input 0 on `args`, beside inputs whose signature scripts begin with these places, each under
+/// the library's id or under none: whether it takes them. No other input's script is run.
+fn takes_beside(name: &str, args: &[Arg], beside: &[(bool, [i64; 3])]) -> bool {
     let code = tb::code_of(name).expect("a script").to_vec();
     let spk = kaspa_txscript::pay_to_script_hash_script(&code);
     let lib = Hash::from_bytes([0x6c; 32]);
@@ -499,15 +623,64 @@ fn takes(name: &str, args: &[Arg]) -> bool {
     let vals: Vec<ArtifactValue> = args.iter().map(|a| if let Arg::V(v) = a { v.clone() } else { panic!("no signature") }).collect();
     let mut sig = silverscript_abi::encode_contract_entry_sig_script(abi, abi.contracts.keys().next().expect("one contract"), "risk", &vals).expect("encoded");
     sig.extend(kpf_protocol::tx::push_data(&code));
-    let out = TransactionOutput { value: 9 * KAS as u64 + 200_000, script_public_key: spk.clone(), covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: lib }) };
-    let tx = Transaction::new(1, vec![TransactionInput::new_with_compute_budget(op(7), sig, 0, 0)], vec![out], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
-    kpf_protocol::verify::run_inputs(&tx, &[UtxoEntry::new(9 * KAS as u64, spk, LANDED, false, Some(lib))], kpf_protocol::verify::Meter::Unlimited)[0].is_ok()
+    let out = |spk: &kaspa_consensus_core::tx::ScriptPublicKey, i: u16| TransactionOutput { value: 9 * KAS as u64 + 200_000, script_public_key: spk.clone(), covenant: Some(CovenantBinding { authorizing_input: i, covenant_id: lib }) };
+    let (mut ins, mut outs, mut entries) = (vec![TransactionInput::new_with_compute_budget(op(7), sig, 0, 0)], vec![out(&spk, 0)], vec![UtxoEntry::new(9 * KAS as u64, spk, LANDED, false, Some(lib))]);
+    let any = kaspa_txscript::pay_to_script_hash_script(b"another script");
+    for (i, (of_lib, at)) in beside.iter().enumerate() {
+        let sig = kpf_protocol::tx::push_data(&at.iter().flat_map(|x| sm8(*x)).collect::<Vec<u8>>());
+        ins.push(TransactionInput::new_with_compute_budget(op(8 + i as u32), sig, 0, 0));
+        entries.push(UtxoEntry::new(9 * KAS as u64, any.clone(), LANDED, false, of_lib.then_some(lib)));
+        if *of_lib {
+            outs.push(out(&any, i as u16 + 1));
+        }
+    }
+    let tx = Transaction::new(1, ins, outs, 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+    kpf_protocol::verify::run_inputs(&tx, &entries, kpf_protocol::verify::Meter::Unlimited)[0].is_ok()
 }
 
 fn rng(mut seed: u64) -> impl FnMut(i64) -> i64 {
     move |m| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((seed >> 33) as i64) % m
+    }
+}
+
+/// SP-3. Anybody spent a companion's one copy with a position it made up, a block at a time, and a right liquidation
+/// waited for it until its dispute lapsed. Each of the eight runs only beside one other input of the library that names
+/// it at its second place, as the ends do: alone, beside a script that names something else, beside an input that is not
+/// the library's, or among three, its copy is not spent.
+#[test]
+fn sp3_a_companion_runs_beside_its_answer() {
+    let w = world();
+    let mut next = rng(77);
+    for source in ["KpfBiRiskOption", "KpfBiRiskOptionLegs"] {
+        let n = if source == "KpfBiRiskOption" { 1 } else { 2 };
+        let (x, a) = random_position(&w, n, &mut next);
+        for part in kpf_protocol::split::parts_of(source) {
+            let kind = if part.ends_with("Search") || part.ends_with("All") { KIND_LIQUIDATE } else { KIND_WITHDRAW };
+            let u = if part.ends_with("Cut") { 1 } else { 0 };
+            let sc = x.legs[0].scale;
+            let tk = PosWithdraw::of_cut(1, 0, x.trace(&a, T0, 0, (1, u), None), 1, sc, u);
+            let said = tk.said();
+            let hd = risk_head(&x, kind, T0, &said).expect("a head");
+            let mut args = ob::risk_args(&x, kind, T0, &said, &hd);
+            if part.ends_with("Search") {
+                let Some(p) = os::search_proof(&x, kind, T0, &said) else { panic!("{part}: a position with no proof") };
+                *args.last_mut().expect("the proof") = bv(p);
+            } else {
+                *args.last_mut().expect("the proof") = bv(vec![]);
+            }
+            assert!(takes_beside(part, &args, &[(true, [1, 0, 0])]), "{part}: beside a script that names it");
+            for (what, beside) in [
+                ("alone, the attack", vec![]),
+                ("beside a script that names another place", vec![(true, [1, 1, 1])]),
+                ("named at the first place alone", vec![(true, [0, 1, 1])]),
+                ("beside an input that is not the library's", vec![(false, [1, 0, 0])]),
+                ("among three", vec![(true, [1, 0, 0]), (true, [1, 0, 0])]),
+            ] {
+                assert!(!takes_beside(part, &args, &beside), "{part} {what}: ACCEPTED");
+            }
+        }
     }
 }
 
@@ -785,4 +958,3 @@ fn sp_a_mark_of_options_with_two_items() {
         assert_eq!(sg.tx.outputs[0].value as i64, held, "the position holds what it held");
     }
 }
-

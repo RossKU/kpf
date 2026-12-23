@@ -963,7 +963,9 @@ places name the order, the reserve and the take's copy; the copy it runs in is i
 - **Holding every match back.** Anyone may stop every match of a side behind by spending every copy of one script every
   20 DAA: with two copies, 3,600 spends an hour, about 94 KAS an hour by its own matches (each an order rested and a
   reserve quiet), and it gains nobody anything: every match waits with every other, and no end may land while it lasts.
-  By `KpfLibCopy` each spend writes a copy more that must be spent too, so it cannot be kept up. The loop alarms where
+  By `KpfLibCopy` each spend writes a copy more that must be spent too, so it cannot be kept up. By the match's `stand`
+  (since the firm end is its own script) a copy is spent only once it stood 40 DAA (review SP-1, decision 276 of
+  `docs/DESIGN-SPLIT.md`), which leaves every match 20. The loop alarms where
   the node lists one copy of such a script.
 - **The genesis.** Two outputs more, 24 KAS at 12 KAS a copy.
 

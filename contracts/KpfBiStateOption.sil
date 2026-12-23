@@ -8,13 +8,15 @@ pragma silverscript ^0.1.0;
 // greater of the two notionals. The payment of a part or a step to the side
 // that does not state is no more than its margin on the cut: its end holds it
 // exactly. A ticket names a leg of 111 or 138 bytes, and on an option leg it
-// has no level and its time is at or after the leg's day.
+// has no level and its time is at or after the leg's day. On a position of
+// several legs a ticket parts its leg or takes it out whole, and only on one
+// of one leg does it close.
 //
 // Entries:
 //   state(who, ageb, slotLen, moving, kind, t0, said, outs, stater, base,
 //         form, xn, s)
 //       As KpfBiState's, the fixed part built from the base and the form.
-//       The leg said at 16..24 is 0 or 1.
+//       The leg said at 16..24 is 0 or 1, or the ticket's leg that leaves.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -184,7 +186,8 @@ contract KpfBiStateOption(int CASE, int init_version) {
         // What is stated. The side, the amount and the leg left out, 8 bytes
         // each, then 92 bytes of a leg's market and a cut, then rows of 112
         // bytes, six at the most. The side is 1 or 2. The leg left out is 0
-        // or 1: nothing here writes the called mark.
+        // or 1, or of a ticket's withdrawal the ticket's leg: nothing here
+        // writes the called mark.
         require(said.length >= 116);
         require((said.length - 116) % 112 == 0);
         require(said.length <= SAID_MAX);
@@ -196,7 +199,7 @@ contract KpfBiStateOption(int CASE, int init_version) {
         require(side == 1 || side == 2);
         int skip = iAt(said, 16);
         require(skip >= 0);
-        require(skip <= 1);
+        if (CASE != TICKET) { require(skip <= 1); }
 
         // The stater. A withdrawal and a close are the side's own, and a
         // liquidation is the other side's. Its time has come. `wAt` is where
@@ -237,18 +240,30 @@ contract KpfBiStateOption(int CASE, int init_version) {
                 require(iAt(xb, 16) >= iAt(lk, 112));
             }
 
-            // The trigger, as KpfBiState's.
+            // The trigger, as KpfBiState's. A level that keeps units asks a
+            // part of leg k that leaves it those. A level that keeps nothing
+            // and the time ask leg k out, or a close where the position has
+            // one leg: no leg the ticket does not name is closed by it. The
+            // amount of a part and of a leg out is the fee.
             int q = iAt(form, G_AT) / 2;
             int a = iAt(said, 4 + 112 * kx) * BPS;
             int kp = 0;
             if (kind == 2) {
-                require(iAt(said, 100) == kx);
-                kp = iAt(lk, 85) - iAt(said, 108);
-                require(kp > 0);
                 require(iAt(said, 8) == iAt(xb, 32));
+                if (skip != 0) {
+                    require(skip == kx);
+                    require(iAt(mv, 157) % 1000 >= 2);
+                } else {
+                    require(iAt(said, 100) == kx);
+                    kp = iAt(lk, 85) - iAt(said, 108);
+                    require(kp > 0);
+                }
+            } else {
+                require(skip <= 1);
+                require(iAt(mv, 157) % 1000 == 1);
             }
             int ok = 0;
-            if (kind == 4 && iAt(xb, 16) > 0 && t0 >= iAt(xb, 16)) { ok = 1; }
+            if (kp == 0 && iAt(xb, 16) > 0 && t0 >= iAt(xb, 16)) { ok = 1; }
             if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q) && iAt(xb, 48) == kp) { ok = 1; }
             if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && iAt(xb, 56) == kp) { ok = 1; }
             require(ok == 1);
@@ -318,7 +333,20 @@ contract KpfBiStateOption(int CASE, int init_version) {
         // scaled as the counter margins. The payment to the side that does not
         // state, `f`, is read from the last entry and is no more than its
         // margin on the cut: its end holds it exactly.
+        // Of a leg out, u is the leg's units, said as side B's, or nothing
+        // where it is an option, whose day has come: it counts in no notional,
+        // and it leaves with nothing scaled. The end holds the units said to
+        // the leg.
         int u = iAt(said, 108);
+        int lo = 0;
+        if (CASE == TICKET) {
+            if (kind == 2 && skip != 0) {
+                lo = skip;
+                if (u < 0) { u = 0 - u; }
+                require(u != 0);
+                if (xn.length == 234) { u = 0; }
+            }
+        }
         int step = 0;
         int whole = 0;
         if (CASE == WITHDRAWAL) {
@@ -334,7 +362,7 @@ contract KpfBiStateOption(int CASE, int init_version) {
         if (CASE == TICKET) { whole = kind / 4; }
         if (whole == 0) {
             require(said.length >= 228);
-            require(skip == 0);
+            require(skip == lo);
             byte[] row = said.slice(said.length - 112, said.length);
             int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
             int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);
@@ -364,7 +392,8 @@ contract KpfBiStateOption(int CASE, int init_version) {
             if (u == 0) {
                 require(nl == 0);
             } else {
-                int kc = iAt(said, 100);
+                int kc = lo;
+                if (lo == 0) { kc = iAt(said, 100); }
                 require(kc >= 1);
                 require(116 + 112 * kc <= said.length);
                 int sc = iAt(said, 91);
@@ -378,8 +407,9 @@ contract KpfBiStateOption(int CASE, int init_version) {
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(row, 16);
                 if (iAt(row, 24) > n) { n = iAt(row, 24); }
-                require(w * BPS >= n * iAt(form, G_AT) || step == 1);
-                require(w >= SETTLE_LEAST || step == 1);
+                require(w <= n);
+                require(w * BPS >= n * iAt(form, G_AT) || step + lo != 0);
+                require(w >= SETTLE_LEAST || step + lo != 0);
                 int k = n / 2147483648 + 1;
                 int nk = n / k;
                 int mk = (n - w + k - 1) / k;
@@ -396,6 +426,7 @@ contract KpfBiStateOption(int CASE, int init_version) {
                 }
             }
             byte[] aft = bound;
+            if (lo != 0) { aft = bound.slice(0, 157) + byte[]((iAt(bound, 157) - 1) as byte[8]) + bound.slice(165, 183); }
             if (step == 1) {
                 int t7 = t0 + maxDelay + disputePeriod + 1;
                 aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 183);

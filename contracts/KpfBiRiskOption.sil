@@ -554,6 +554,15 @@ contract KpfBiRiskOption(int CASE, int init_version) {
         require(OpOutputCovenantId(self) == lib);
         require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+
+        // Beside its answer. The one other input of the library's id is a
+        // script that names this copy at its second place, as an end that
+        // reads the head does. So nobody spends this copy but beside a
+        // disputed statement.
+        require(OpCovInputCount(lib) == 2);
+        int o = OpCovInputIdx(lib, 0) + OpCovInputIdx(lib, 1) - self;
+        require(OpTxInputScriptSigSubstr(o, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(o, 9, 17) == byte[](self as byte[8]));
     }
 
     // The copy lets go of what gathered in it, as every script of the library.

@@ -341,7 +341,7 @@ writing: 440.9 at 1,001).
 | Kind | Before D | At or after D |
 |---|---|---|
 | 2, a withdrawal (every leg entered again at its row's price, the gain moved between the margins), of an amount or of none | yes; of no amount, a mark or the holder's change of its line (in the holder's own only) | yes; ended options leave by it (the chain passes them by, their payoff in the gain, the count less them) |
-| 2, a part that cuts an option leg | WRONG at its row: an exercise before the day | yes, at D's price |
+| 2, a part that cuts an option leg | WRONG at its row: an exercise before the day | WRONG at its row: it counts in no notional, and the cut would scale the asks and the base by it (review SP-4, decision 279 of `docs/DESIGN-SPLIT.md`) |
 | 2, a part that cuts a futures leg | yes; the side tested as it stays (R of what stays: N65) | yes |
 | 3, a step (the other side's key; the side below its line) | yes: the least u that restores, R after the cut; options cut close at their worth exercised, and the holder loses their time value (told at the match) | futures legs only |
 | 3, a whole liquidation | only where no step of any leg restores (below) | the same |
@@ -1171,8 +1171,9 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
 18. **A whole liquidation of several legs is answered wrong** (not built: no O1 position has several legs).
 19. **The day's rules are the row's** (2.7): before D a close is wrong at the option's row unless `said`'s 16..24 carries
     the called mark (1,000 more; only O3's state will write it, and `KpfBiStateOption` refuses 16..24 above 1), and a
-    part that cuts the option is wrong; at or after D a step that cuts it is wrong. A ticket that names an option leg
-    has no level and its time at or after the leg's day (the state holds both).
+    part that cuts the option is wrong; at or after D a step or a part that cuts it is wrong. A ticket that names an
+    option leg has no level and its time at or after the leg's day (the state holds both), and takes that leg out alone
+    of a position of several (decision 277 of `docs/DESIGN-SPLIT.md`).
 20. **An option's price at or after its day** is read from the day note under the leg's committee's id, spent by `read`
     and written again at its own index in the answer's transaction, its state rebuilt from the leg (`NOTE_PRE`,
     `NOTE_SUF`, constants of the answer compiled from the day note's script). Whose favour a higher price is: side A's

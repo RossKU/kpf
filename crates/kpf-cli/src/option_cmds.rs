@@ -88,7 +88,7 @@ series a book of its own; a position of both margins with one option leg, its ri
                    (--t0 DAA | --next-grid) [--line worthless|exercised]   a withdrawal of an option position: every leg
                    entered again at its price (an option ended at --t0 at its day note's), the gain moved; the floor the
                    greatest of R, W and the ask; the holder's own writes its line; --units a part of leg K (1 by default;
-                   of an option, from its day). With the writer behind its reserve (O3b): the holder's mark, its gain
+                   of a futures leg, never of an option). With the writer behind its reserve (O3b): the holder's mark, its gain
                    moved out of the reserve and the leg entered again at --price, --amount out of its margin (nothing by
                    default); --reserve R.json shows the reserve (needed where the gain asks more than the bond's other
                    parts); `statement apply --reserve R.json` applies it with the reserve (KpfBiApplyWithdrawOptionBehind)
@@ -96,6 +96,14 @@ series a book of its own; a position of both margins with one option leg, its ri
                    futures position or another of options, of the same two keys and terms, made one (KpfBiMergeOption):
                    the legs side by side, five at the most; the margins and the bases summed, the counter margins summed
                    or with --both each the greater; a futures leg of another committee than the options' refused
+  position exit    --position P.json --side a|b [--leg K] (--stop KAS | --take KAS | --after DAA | --anyone)
+                   [--stop-keep U] [--take-keep U] [--fee KAS] [--ticket-coins KAS] --anchor A.json --registry R-tx.json
+                   a ticket of a leg of an option position of both margins, as of a futures one: a level that keeps
+                   nothing, and the time, take that leg out (close a position of one leg) and no other; one that keeps
+                   units parts it. On an option's leg no level, and a time at its day or after. A stop placed on a
+                   futures position before a merge is one here, by its file. --execute --ticket T.json (--price KAS |
+                   --day-note N.json) --t0 DAA [--stater KEY]: anyone; --cancel --ticket T.json: its key. By hand: no
+                   loop executes one
   position drop    --position FILE --leg K --day-note N.json [--script FILE] [--dir DIR]   (O2) an option ended and
                    entered again at its day note's price leaves a position of two legs or more, by anyone (its payoff is
                    in the margins: the loop settles it by a withdrawal of no amount at its day, then drops it). With a
@@ -178,6 +186,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         return match cmd {
             "position withdraw" if a.has("line") => Some(withdraw_cmd(a)),
             "position close" if a.has("day-note") => Some(state_cmd(a, KIND_CLOSE)),
+            "position exit" if a.has("day-note") => Some(crate::option_exit::exit_cmd(a)),
             "position liquidate" if a.has("day-note") => Some(state_cmd(a, KIND_LIQUIDATE)),
             "statement answer" if a.has("day-note") => Some(answer_cmd(a)),
             _ => None,
@@ -196,8 +205,9 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
             "position close" if a.has("both") => Err("REFUSED: a close by both of an option position is not built at the command line in O1 (`KpfBiCloseBoth` takes it, docs/DESIGN-OPTIONS.md 3.2; the tool's close by both reads a futures position's file)".into()),
             "position close" => state_cmd(a, KIND_CLOSE),
             "position liquidate" => state_cmd(a, KIND_LIQUIDATE),
+            "position exit" => crate::option_exit::exit_cmd(a),
             // (Live run 54, its second finding: a side behind its reserve adds to the reserve, which is built.)
-            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over, offer and exit by the built scripts){}", if cmd == "position deposit" { "; a side behind its own reserve adds to the reserve: `reserve deposit --reserve R.json --amount KAS`" } else { "" })),
+            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over and offer by the built scripts){}", if cmd == "position deposit" { "; a side behind its own reserve adds to the reserve: `reserve deposit --reserve R.json --amount KAS`" } else { "" })),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_option_file(a, "statement") {
@@ -222,7 +232,7 @@ fn opts(a: &Args, extra: &[&str]) -> R<Network> {
     }
 }
 
-fn word(side: i64) -> &'static str {
+pub(crate) fn word(side: i64) -> &'static str {
     if side == SIDE_A {
         "A"
     } else {
@@ -260,6 +270,8 @@ pub(crate) enum OMade {
     Obj(usize, OptionObj),
     Order(usize, BilateralOrder, Series),
     Script(usize, &'static str),
+    /// A ticket written again beside a statement through it: its file as `position exit` writes one.
+    Note(usize, kpf_protocol::bilateral::BilateralOffer),
     /// An object of the 249 form's family (step O3a): a series' order naming a reserve (with its series), or the note
     /// an end writes to the holder's reserve, written as `reserve apply-note` and `order cancel` read them.
     Either(usize, kpf_protocol::either::EitherObj, Option<Series>),
@@ -346,6 +358,10 @@ pub(crate) fn made_files(tx: &kaspa_consensus_core::tx::Transaction, made: &[OMa
     let mut files = vec![];
     for m in made {
         let (i, name, v) = match m {
+            OMade::Note(i, n) => {
+                files.extend(crate::bilateral_cmds::bilateral_files(tx, &[crate::bilateral_cmds::Made2::Obj(*i, BilateralObj::Offer(*n), None)], lib, net)?);
+                continue;
+            }
             OMade::Obj(i, o) => {
                 let mut v = file_of(tx.id(), None, tx, *i, pinned::kit().object(lib, &o.hash()), net);
                 v["kind"] = Value::from(o.kind());
@@ -1165,7 +1181,7 @@ pub(crate) fn next_grid(a: &Args) -> R<()> {
     crate::run_one(&b)
 }
 
-fn position_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilateral)> {
+pub(crate) fn position_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilateral)> {
     let l = oload(a.need("position")?, node, net)?;
     let OptionObj::Position(p) = l.obj.clone() else { return Err(format!("--position is an {}, not an option position", l.obj.kind())) };
     Ok((l, p))
@@ -1174,7 +1190,7 @@ fn position_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilate
 /// The prices of a statement of `t0`, a price a leg (decision 60 of docs/DESIGN-OPTIONS.md): an option ended at `t0`
 /// at the day note's price of `--day-note` (of its market, committee and day), every other leg at `--price`. Legs of one
 /// market: a position of legs of several markets is stated by the loop, a price a market from each market's feed.
-fn leg_prices(a: &Args, p: &OptionBilateral, t0: i64, node: &mut N, net: Network) -> R<Vec<i64>> {
+pub(crate) fn leg_prices(a: &Args, p: &OptionBilateral, t0: i64, node: &mut N, net: Network) -> R<Vec<i64>> {
     let first = p.legs.first().ok_or("the position has no leg")?;
     if p.legs.iter().any(|l| l.market != first.market || l.committee != first.committee) {
         return Err("REFUSED: the position holds legs of several markets: a price a market is not given at the command line (the loop states such a position from each market's feed)".into());

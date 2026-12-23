@@ -3,14 +3,14 @@
   "contracts": {
     "KpfBiAnswerCloseOptionBehind": {
       "artifact": "KpfBiAnswerCloseOptionBehind.json",
-      "artifact_sha256": "350a432beb5d3219f34bbfe18e099f8616342c0bd932a8bdc873e3961b376fcf",
+      "artifact_sha256": "23a6706de94a7362e4b2887d9fc3cc460b8ececf0316c6f4804977d14c67ed24",
       "script_len": 1831,
       "source": "contracts/KpfBiAnswerCloseOptionBehind.sil",
       "source_sha256": "05a3040c4ed991e107534a47b83db59f9f7cab0a404123f2a9cd1524dcf12780"
     },
     "KpfBiAnswerWithdrawOptionBehind": {
       "artifact": "KpfBiAnswerWithdrawOptionBehind.json",
-      "artifact_sha256": "fb187b8466c0affff51c151905ff2a6f026ee68d4202b295b755cbde274a3783",
+      "artifact_sha256": "45888e33f69ec09a2c3ce8598e6eff117587b3d445db06490bb1da7348c9e841",
       "script_len": 2484,
       "source": "contracts/KpfBiAnswerWithdrawOptionBehind.sil",
       "source_sha256": "b7de58c8057da3150dec6b5cec166351cec8eab8e600eff798906459843cf8a6"

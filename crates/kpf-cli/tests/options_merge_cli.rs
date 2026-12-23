@@ -3,7 +3,8 @@
 //! 11 (x 0.5) and is long 10 futures at 10 against Q; `position merge` makes the two one position of options (P side A,
 //! long and writing the call); P withdraws at 10 all above its floor W (19.25 KAS of 25), disputed at point 0 by Q and
 //! answered RIGHT by the end of several legs beside its companion. Refused: a futures position of a committee that writes
-//! no day tables beside the options (decision 57); a part of a leg the position does not hold.
+//! no day tables beside the options (decision 57); a part of a leg the position does not hold. And the tickets of such a
+//! position: a stop placed on the futures before the merge takes its leg out after it, one on the call at its day.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -53,7 +54,7 @@ fn a_covered_call_merged_and_withdrawn() {
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
-    let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6", "--no-copies"]);
+    let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "8", "--no-copies"]);
     assert!(said.contains("132 scripts") && said.contains("KpfBiRiskOptionLegs"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
@@ -83,6 +84,10 @@ fn a_covered_call_merged_and_withdrawn() {
     let fshort = obj(&d, "bilateral-order", 30_310);
     let (d, _) = built(&funder, &["order", "match", "--long", &flong, "--short", &fshort, "--script", &script("KpfOrderMatch"), "--daa", "30350"]);
     let fut = obj(&d, "bilateral-position", 30_400);
+    // P's stop at 9.6 on the futures, a ticket as on any futures position.
+    let (d, said) = built(&p, &["position", "exit", "--position", &fut, "--side", "a", "--stop", "9.6", "--anchor", &anchors[6], "--registry", &registry, "--script", &script("KpfOfferPlaceBilateral")]);
+    assert!(said.contains("STOP (the low level) at 9.6 KAS"), "{said}");
+    let stop = obj(&d, "offered-side", 30_450);
     // The merge, by nobody: one position of options of two legs, P side A.
     let (d, said) = built(&funder, &["position", "merge", "--position", &fut, "--with", &opt, "--script", &script("KpfBiMergeOption")]);
     assert!(said.contains("one position of options of 2 legs") && said.contains("futures of 10 units, side A long at 10 KAS") && said.contains("a call of 10 units at K 11 KAS held by side B") && said.contains("A 25 KAS, B 10.2 KAS") && said.contains("summed") && said.contains("signed by nobody"), "{said}");
@@ -98,6 +103,43 @@ fn a_covered_call_merged_and_withdrawn() {
     let disputed = obj(&d, "disputed option statement", 31_020);
     let (_, said) = built(&funder, &["statement", "answer", "--statement", &disputed, "--script", &script("KpfBiAnswerWithdrawOptionLegs"), "--risk-script", &script("KpfBiRiskOptionLegs")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");
+    // P's stop lives on what the merge made (decisions 277 and 278 of docs/DESIGN-SPLIT.md): an Executor takes the
+    // futures leg out through it at 9.5 and the call stays; disputed at point 0, RIGHT; applied, C paid the fee; the
+    // ticket, written again, fires on nothing then, and P cancels it.
+    let ticket = |who: &str, args: &[&str]| { let mut v = vec!["position", "exit"]; v.extend(args); built(who, &v) };
+    let f = h.p("fund-t.json");
+    std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0xa3_0011u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
+    let no = |who: &str, args: &[&str]| { let mut v = vec!["position", "exit"]; v.extend(args); v.extend(["--funder", who, "--funding", &f]); h.fail(&v) };
+    assert!(no(&funder, &["--execute", "--position", &one, "--ticket", &stop, "--price", "9.6", "--t0", "31000", "--script", &state]).contains("no level of the ticket fires"));
+    let (d, said) = ticket(&funder, &["--execute", "--position", &one, "--ticket", &stop, "--price", "9.5", "--t0", "31000", "--script", &state]);
+    assert!(said.contains("side A through its ticket at 9.5 KAS (leg 1)") && said.contains("leg 1 out whole, the other 1 leg(s) going on") && said.contains("a key of neither side"), "{said}");
+    let stmt = obj(&d, "option statement", 31_010);
+    let again = obj(&d, "offered-side", 31_010);
+    let (dd, _) = built(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &q, "--script", &script("KpfStmtDisputePoint")]);
+    let disputed = obj(&dd, "disputed option statement", 31_020);
+    let (_, said) = built(&funder, &["statement", "answer", "--statement", &disputed, "--script", &script("KpfBiAnswerWithdrawOptionLegs"), "--risk-script", &script("KpfBiRiskOptionLegs")]);
+    assert!(said.contains("the point 0 is RIGHT"), "{said}");
+    let (dd, _) = built(&funder, &["statement", "apply", "--statement", &stmt, "--script", &script("KpfStmtApply")]);
+    let stays = obj(&dd, "option position", 32_000);
+    let shown = h.ok(&["show", "--object", &stays]);
+    assert!(shown.contains("leg: a call of 10 units at K 11 KAS") && !shown.contains("leg: futures"), "{shown}");
+    assert!(no(&funder, &["--execute", "--position", &stays, "--ticket", &again, "--price", "9.5", "--t0", "33000", "--script", &state]).contains("the ticket is dead on this position"));
+    let (_, said) = ticket(&p, &["--cancel", "--position", &stays, "--ticket", &again, "--script", &script("KpfOfferPlaceBilateral")]);
+    assert!(said.contains("dead on this position") && said.contains("1 KAS back to you"), "{said}");
+    // A ticket on the call's leg: no level, no time before its day; at its day its holder's is placed, by its leg.
+    let offers = script("KpfOfferPlaceBilateral");
+    let flags: Vec<String> = ["--registry", registry.as_str(), "--anchor", anchors[7].as_str(), "--script", offers.as_str()].iter().map(|x| x.to_string()).collect();
+    let with = |v: &[&str]| -> Vec<String> { v.iter().map(|x| x.to_string()).chain(flags.clone()).collect() };
+    let ds = day.to_string();
+    for (args, why) in [(with(&["--position", &one, "--side", "b", "--leg", "2", "--take", "12"]), "its ticket has no level"), (with(&["--position", &one, "--side", "b", "--leg", "2", "--after", "31000"]), "is an option of the day")] {
+        assert!(no(&q, &args.iter().map(String::as_str).collect::<Vec<_>>()).contains(why), "{why}");
+    }
+    let v = with(&["--position", &one, "--side", "b", "--leg", "2", "--after", &ds]);
+    let (d, said) = ticket(&q, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains(&format!("from DAA {ds}, at the market: takes leg 2 out whole, the other 1 leg(s) going on")), "{said}");
+    let at_day = obj(&d, "offered-side", 31_100);
+    let (_, said) = ticket(&funder, &["--execute", "--position", &one, "--ticket", &at_day, "--price", "10.4", "--t0", &ds, "--script", &state]);
+    assert!(said.contains("side B through its ticket at 10.4 KAS (leg 2)") && said.contains("leg 2 out whole"), "{said}");
     // A part of a leg the position does not hold: refused.
     let f = h.p("fund-x.json");
     std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0xa3_0001u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();

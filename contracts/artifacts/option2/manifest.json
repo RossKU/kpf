@@ -3,17 +3,17 @@
   "contracts": {
     "KpfBiAnswerCloseOptionLegs": {
       "artifact": "KpfBiAnswerCloseOptionLegs.json",
-      "artifact_sha256": "f9122f731b1ec63f9108207db823f89d8d773a27641733597d5cf34637123038",
+      "artifact_sha256": "2d264f772f89e31f61a51a0a1dd6ccc071976e68962cf0e948729bd5ba1df7fe",
       "script_len": 1907,
       "source": "contracts/KpfBiAnswerCloseOptionLegs.sil",
       "source_sha256": "91f873c756451afb5e73f9235953859273ae9ca3c3be9f2ce6685bb7944df216"
     },
     "KpfBiAnswerWithdrawOptionLegs": {
       "artifact": "KpfBiAnswerWithdrawOptionLegs.json",
-      "artifact_sha256": "8aa4aa28d57962856133def0ff8d130e21030681eff3c00bd2e81dd41c377917",
-      "script_len": 2463,
+      "artifact_sha256": "74df2c4d5c814d98f17a7a164034c23e1274cc10dc3cf434f19891e817aaceed",
+      "script_len": 2593,
       "source": "contracts/KpfBiAnswerWithdrawOption.sil",
-      "source_sha256": "8b664522b80e45a324d51183cf2e76810376aa68449a74b4c00d0e2080b2fc2e"
+      "source_sha256": "67b0aaa67f67f30f9c702a886da46e0701f92b710b7ef6d596c1231bd0e1e610"
     }
   },
   "format": "kpf-artifacts/option2-1",

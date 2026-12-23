@@ -806,6 +806,8 @@ fn row_why(on: &OptionBilateral, st: &Statement, tk: &PosWithdraw, i: usize) -> 
         format!("its row {} closes the option before its day DAA {}: an exercise before the day (docs/DESIGN-OPTIONS.md 2.7, S3)", i + 1, l.day)
     } else if l.is_option() && !l.ended(st.t0) && st.kind == KIND_WITHDRAW && cut {
         format!("its row {} cuts the option before its day DAA {}: a part of it is an exercise before the day (docs/DESIGN-OPTIONS.md 2.7)", i + 1, l.day)
+    } else if l.is_option() && st.kind == KIND_WITHDRAW && cut {
+        format!("its row {} cuts an option that ended: it counts in no notional, and the cut would scale the asks and the base by it (decision 279 of docs/DESIGN-SPLIT.md)", i + 1)
     } else if l.is_option() && l.ended(st.t0) && st.kind == KIND_LIQUIDATE && cut {
         format!("its row {} steps an option at or after its day DAA {}: futures legs alone are stepped then (docs/DESIGN-OPTIONS.md 2.7)", i + 1, l.day)
     } else {

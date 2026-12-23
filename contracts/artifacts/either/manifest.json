@@ -115,10 +115,10 @@
     },
     "KpfOrderMatchBehind": {
       "artifact": "KpfOrderMatchBehind.json",
-      "artifact_sha256": "c98a1f96df2805c4a86731602c29e2025babe68657d3aef2991e44d887e5491f",
-      "script_len": 2811,
+      "artifact_sha256": "eb7be7b01f204bfd0961b525cc5f633831ecbc9a3dcf9fd25dc2f2e0d80c058e",
+      "script_len": 2830,
       "source": "contracts/KpfOrderMatchBehind.sil",
-      "source_sha256": "24965eb0369bc12072e6858854a403229faf9100a66b9ab94b59228249e5a308"
+      "source_sha256": "7f3e14287b9f05b99c5f9c073c743832a70d33efd9a492bd9d0f5a449b0b3717"
     },
     "KpfResCallPayBilateral": {
       "artifact": "KpfResCallPayBilateral.json",

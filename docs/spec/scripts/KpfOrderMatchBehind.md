@@ -84,7 +84,8 @@ sees that spend land. And an order behind a reserve is firm: its owner's cancel 
 expiry run beside a copy of this script, a copy of the take and its reserve, each `QUIET` twice unspent, so that
 whoever spends every copy of what a take runs, to hold the takes back, holds this end back too, and once it stops every
 take may land `QUIET` before the end may (`docs/RESEARCH-RESERVE-EXPOSURE.md`, its last section, "As built, the
-corrections of review IR10").
+corrections of review IR10"). `stand`, the entry that end runs beside, asks the same 40 DAA of the copy it spends: spent at
+any age, it kept a copy from ever standing 20 for its fee alone (review SP-1, `docs/DESIGN-SPLIT.md`, decision 276).
 
 Entries:
 

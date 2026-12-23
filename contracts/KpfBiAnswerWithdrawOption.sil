@@ -10,8 +10,9 @@ pragma silverscript ^0.1.0;
 // below its line at the liquidation's rate. It may take nothing out. A part
 // or a step scales the counter margins and the base by the greater of the
 // two notionals. The payment to the side that does not state is its margin
-// on the cut, no more than its due less its line after the cut. A step's u is
-// the least that restores the side after its fee.
+// on the cut, no more than its due less its line after the cut. A leg out,
+// stated through a ticket alone, is a part whose cut is the whole leg. A step's
+// u is the least that restores the side after its fee.
 //
 // Entries:
 //   answer(who, ageb, slotLen, base, terms, root, moving, kind, t0, said,
@@ -222,12 +223,12 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         }
         int gain = int(byte[8](row.slice(8, 16)));
 
-        // The legs. The trace has a row a leg and leaves no leg out, its
-        // chain is the position's (a trace of no row has none), no notional
-        // is below zero, and the rows' prices keep one price a market and one
-        // a market and a day.
+        // The legs. The trace has a row a leg, its chain is the position's (a
+        // trace of no row has none), no notional is below zero, and the rows'
+        // prices keep one price a market and one a market and a day. A leg is
+        // named only to leave, one of two or more.
         int ok = 1;
-        if (skip != 0) { ok = 0; }
+        if (skip < 0 || skip > n || (skip != 0 && n < 2)) { ok = 0; }
         if (row.slice(48, 80) != rt) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
@@ -256,9 +257,18 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         // key, no more than its due less its line after the cut, where it is
         // a payment and the position keeps a note's least. The cut is read
         // only of a trace found right so far (`ok` is 0 or 1).
-        int u = int(byte[8](said.slice(108, 116)));
-        if (skip != 0) { u = 0; }
-        u = u * ok;
+        // A leg out names its leg k at 16..24, and its units are B's in that
+        // leg, below nothing where A is long. Its piece is the whole leg. An
+        // option that ended counts in no notional and in no line: its piece
+        // is nothing, and it leaves with nothing scaled.
+        int u = int(byte[8](said.slice(108, 116))) * ok;
+        if (ok == 1 && skip != 0) {
+            if (u < 0) { u = 0 - u; }
+            if (u == 0) { ok = 0; }
+            int wb = 0;
+            if (skip > 1) { wb = int(byte[8](said.slice(112 * skip - 92, 112 * skip - 84))); }
+            if (int(byte[8](said.slice(112 * skip + 20, 112 * skip + 28))) == wb) { u = 0; }
+        }
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int bs = base;
@@ -267,7 +277,8 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         int wv = 0;
         int oside = 3 - side;
         if (u != 0) {
-            int kc = int(byte[8](said.slice(100, 108)));
+            int kc = skip;
+            if (skip == 0) { kc = int(byte[8](said.slice(100, 108))); }
             require(kc >= 1);
             int x = int(byte[8](said.slice(4 + 112 * kc, 12 + 112 * kc)));
             int sc = int(byte[8](said.slice(91, 99)));
@@ -316,10 +327,11 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         if (floor > due) { floor = due; }
 
         // The withdrawal. The stater is the side's key, or another key's
-        // through the side's ticket, which states a part alone. The amount is
-        // a payment, or nothing. No margin is below zero once it is out.
+        // through the side's ticket, which states a part or a leg out alone.
+        // The amount is a payment, or nothing. No margin is below zero once it
+        // is out.
         if (key != byte[](stater)) {
-            if (u == 0) { ok = 0; }
+            if (u == 0 && skip == 0) { ok = 0; }
         }
         if (amount < PAY_MIN && kind == 2) {
             if (amount != 0) { ok = 0; }
@@ -349,10 +361,11 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
 
         // The outputs, as KpfBiAnswerWithdraw's: the position with the entries
         // at the prices stated, the base and the counter margins scaled, the
-        // stater's time among it, holding the amount and `f` less; the amount
-        // to the stater; `f` to the other side's key, with a step's fee.
+        // stater's time among it, the count one less where a leg leaves,
+        // holding the amount and `f` less; the amount to the stater; `f` to the
+        // other side's key, with a step's fee.
         if (ok == 1) {
-            byte[] tail = mv.slice(138, 183);
+            byte[] tail = mv.slice(138, 157) + byte[]((int(byte[8](mv.slice(157, 165))) - (skip + 5) / 6) as byte[8]) + mv.slice(165, 183);
             int pl = 41;
             if (amount == 0) { pl = 0; }
             if (kind == 3) {
