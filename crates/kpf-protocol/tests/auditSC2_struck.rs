@@ -813,7 +813,7 @@ fn a_charge_of_an_emptied_exit_settles_and_costs_its_author_the_record_alone() {
 // ---------------------------------------------------------------- SC2-6: the price of holding an exit
 
 /// SC2-6. The papers priced an exit held past its release at 11 KAS an hour (a charge an hour, lapsed); they say 1.3 now
-/// (`docs/DESIGN-PQ.md` 3.7, `docs/THREAT_MODEL.md`), and this is where the number is from. A griefer that
+/// (`docs/DESIGN-PQ.md` 3.7, `docs/THREAT_MODEL-WHOLE.md` CJ22), and this is where the number is from. A griefer that
 /// contests its own charge and answers it itself holds it for a round a lead: with the testnet's judge (stakes of 100
 /// KAS, rounds of 12 hours, a tenth of the losers burned) one charge holds an exit of 12 KAS a day for 31 KAS, 1.3 an
 /// hour. The owner cannot shorten it: only the trailing side may join.

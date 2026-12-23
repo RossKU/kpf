@@ -413,7 +413,8 @@ No script reads any of it.
    statement was against, not to `back` **[R1]**.
 3. **A forged record**: refused by the covenant id (the leg's committee) and the pinned template. **A bought record**:
    it costs what a member joined with, nine tenths burned (eight, of a stake of 10 KAS), the least stake at the least,
-   and then 1 KAS for each further market of that membership; none of a time before the join **[R4; decision 335]**. **A
+   and then 1 KAS for each further market of that membership; none of a time before the epoch that begins next at the
+   join, as the committee was last rolled (a roll at the boundary: decision 351) **[R4; decision 335]**. **A
    real record read as something else** (STAKE S8): `KpfCharge.settle` names the committee by an input of its id whose
    signature script has a `slash`'s or a `clear`'s length and tag (`KpfCharge.sil` 254-261); `KpfStruck`'s entries take
    lengths and tags no `slash` or `clear` has (decision 207), and every reader of the committee's id (`KpfFeePay`, which
@@ -1408,11 +1409,10 @@ committee's slash 110, its exit's 57, the charge's contest 58, of 244.
 
 **What stays open, and what it costs**: a judge the liars outweigh; a member that joined with more than any aged judge
 stake (`market risk` warns); a record a standing member buys for its least stake (CJ19); an exit held past its release
-at 11 KAS an hour; an ex-member's lie about a day signed in the last two epochs before its exit's release. The 90 KAS an
+at 1.3 KAS an hour (11 as first said here: review SC2-6); an ex-member's lie about a day signed in the last two epochs before its exit's release. The 90 KAS an
 hour that held a slash off is gone.
 
-**Not built, still**: the loop raises no NO stake where a charge is answered on YES (it alarms, `charge answer` by
-hand); the loop's settle of an exit whose transaction the node no longer gives (by hand, `--exit FILE`); decision 310.
+**Not built, still** (the loops' answers were first here: built since, decision 349): the loop's settle of an exit whose transaction the node no longer gives (by hand, `--exit FILE`); decision 310.
 
 ## Review SC2: the record on the verdict (23 December 2026; one reviewer, at the engine; SC2-1 to SC2-8)
 
@@ -1420,6 +1420,9 @@ Of `main` at `98e36d89`. The reviewer wrote none of it and read the scripts befo
 Tests: `crates/kpf-protocol/tests/auditSC2_struck.rs` (10, at the engine) and `crates/kpf-cli/tests/auditSC2_loop_cli.rs`
 (4, the loop as a command on a served node, which runs no scripts). Each finding's test shows it as it is today, and
 fails once it is closed.
+
+**Closed since, all eight and the one suspected: "As built, after review SC2" below.** The tests named here run the same
+attacks and hold what closes them, under other names.
 
 **Verdict.** In the scripts no order of acts leaves a refuted charge without its record, or a signature that counts
 without a stake to charge before that stake's release. **Between a lie and its record stands the tool, and there four
@@ -1470,3 +1473,110 @@ second place of the least stake loses that one to the loop, and its large one on
 **Not covered**: a judge the liars outweigh; the library's answers and applies; the day note's readers and an option
 position settled on SC2-4's note; `KpfStake` by itself beyond what a charge asks of it; the plain and the day families;
 the command line beyond the loop's jobs charge and decide; testnet-10.
+
+## As built, after review SC2 (24 December 2026)
+
+Built from `main` with the library of 132. Two scripts of the struck committee family changed, so its four templates did;
+no committee of it is on chain. The library, the epoch and day tables, the record, `KpfStake`, and the plain and the day
+family are as they were, byte for byte. **Not run on testnet-10.** Each finding was run by its own test before anything
+was changed; all eight held.
+
+| | What closes it | Decision | Test |
+|---|---|---|---|
+| SC2-1 | the contest asks 0.5 KAS in the dispute; the builders write no dispute or pool of less, of any family | 341 | `a_contest_of_dust_is_refused`, `an_honest_member_answers_whoever_contests`, `an_ordinary_dispute_of_dust_is_answered_decided_and_paid`; the loop: `the_loop_delivers_the_verdict_of_a_contest_of_dust` |
+| SC2-2 | a mark ends where its act was dropped, and the act is sent again | 343 | `a_charge_the_committees_next_spend_drops_is_sent_again`, `a_contest_the_node_drops_is_sent_again`, `a_loop_that_goes_on_sends_the_dropped_charges_again_on_its_coin` |
+| SC2-3 | the committee, the market and the stake in the mark's name | 344 | `a_lie_on_two_markets_at_one_time_is_charged_on_both` |
+| SC2-4 | every loop retires every day table it knows; the sentence corrected | 345 | `a_day_table_retired_at_its_time_is_nobodys_word_after`, `every_loop_retires_a_day_table_it_knows_whoever_rolled_it` |
+| SC2-5 | an exit is charged at what its member joined with | 342 | `a_record_on_anothers_emptied_exit_asks_what_the_member_joined_with`, `a_charge_of_an_emptied_exit_settles_and_costs_its_author_the_record_alone` |
+| SC2-6 | the number corrected (1.3 KAS an hour) | | `an_exit_is_held_past_its_release_at_the_price_said` |
+| SC2-7 | the sentences corrected; the member's loop rolls at the boundary | 351 | `a_join_after_the_roll_buys_nothing_of_the_time_before_it` |
+| SC2-8 | a lie ends at a record that holds it, or at its day | 346 | `a_lie_outlives_a_charge_of_it_that_was_upheld` |
+| suspected | every place of a lying key charged | 348 | `a_lying_key_is_charged_in_every_place_it_holds` |
+| not built until now | the loops answer | 349 | `the_loop_raises_a_charge_answered_on_yes_until_its_cap`, `a_members_loop_answers_the_charge_of_a_true_price`, `a_members_loop_answers_nothing_its_feed_does_not_agree_with` |
+
+The tests of the scripts are in `crates/kpf-protocol/tests/auditSC2_struck.rs` (12), of the loops in
+`crates/kpf-cli/tests/auditSC2_loop_cli.rs` (11; the loop as a command on a served node, which runs no scripts, each
+transaction run by the tool in the engine before it is sent).
+
+| Script (m) | Bytes, before | Bytes |
+|---|---|---|
+| `KpfChargeStruck` | 1,859 | 1,870 |
+| `KpfExitStruck` | 3,567 | 3,548 |
+| `KpfCommitteeStruck`, `KpfChargeSeal` | 15,172; 210 | the same lengths, other templates in them |
+
+| Transaction (m, bonds of 5 KAS) | Bytes, before | Bytes | Compute mass, before | Compute mass | Storage mass |
+|---|---|---|---|---|---|
+| a charge of a member | 17,491 | 17,502 | 23,561 | 23,572 | 48,742, the same |
+| a charge of an exit | 5,885 | 5,877 | 10,055 | 10,047 | 87,923, the same |
+| the contest | 12,286 | 12,297 | 18,956 | 18,967 | 89,191, the same |
+| the verdict | 12,106 | 12,117 | 16,506 | 16,517 | 87,765, the same |
+| the slash of a member | 21,474 | 21,466 | 27,674 | 27,666 | 83,153, the same |
+
+### Decisions 341 to 351
+
+341. **A dispute holds 0.5 KAS at the least.** `KpfChargeStruck.contest` asks it. `KpfStake.open` binds no value and
+     stands on chain with other families' stakes, so for the disputes of those the builders bound it: `deposit`, `decide`,
+     `charge_decide` and `pool_settle` write what the dispute or the pool held, or 0.5 KAS, the sender's; what is added is
+     burned at the pool's close. A pool whose base is dust is closed with a coin of the closer's (`pool_close_funded`).
+342. **An exit is charged at `base`, whatever is left of it.** A refuted charge of an exit of 1 KAS settles as before: it
+     takes nothing, writes its record, pays the author its bond, and the judge stake comes back whole. The author is short
+     of the record's 1 KAS, as it was before this change. What a victim brings against a liar that emptied itself is what
+     it would have brought before the liar did.
+343. **A mark says which transaction it is of, and ends where that one was dropped.** The node is asked first whether it
+     still waits, then what stands. A charge landed where an output stands under its id, or where the committee's own steps
+     show it (kept with what the loop knows of the committee), and is never sent again; else it is sent again, the judge
+     stake held for it free. A contest was dropped where its charge still stands pending; its judge stake stays held for
+     that charge. A forfeit is asked the same. Dropped a second time is an alarm. A dropped send also gives back its coin
+     and takes back its change, in a process that goes on.
+344. **The mark of a charge names the committee, the market, the key, the time and the stake** (`born`), each by sixteen
+     digits: eight can be ground.
+345. **Every loop retires each day table it knows once its thirty days are over**, whoever rolled it: a member's loop each
+     round, a participant's (jobs `decide` or `days`) in its first round and every twentieth. The tables are read from the
+     rolls on chain and kept with the committee's record until they stand no more. About 0.01 KAS a table, the retirer's;
+     the table's KAS goes to its roller.
+346. **A lie's mark ends where a record of the committee's, a minute deep, holds the lie, or at its day.** While it stands
+     the loop charges the lie's other signers as judge stake comes free, and states no priced statement on that market.
+347. **An open charge is found by its seal**, which stands under the committee's id until the charge is settled: a reader
+     of the committee knows every charge open on a key, whoever filed it, against a place or an exit.
+348. **Every place of a lying key is charged**, the heaviest first; its exits too, where no record holds the lie.
+349. **The loops answer.** A member's loop (`member run --answer --judge-stake FILE --feed-log FILE`) answers on YES a
+     contested charge on its key and market where its own feed, read again, agrees with the price the key signed (within
+     the committee's spread and the loop's margin of 16 basis points); it then delivers the verdict, settles, and has its
+     stake paid back. It never delivers a verdict against its member. The loop that brought a charge raises NO where it
+     was answered on YES and its own feed still says that the price was a lie. Neither joins a side it does not take the
+     lead with. **The cap**: `--answer-max KAS`, 500 where it is not said: judge stake put into answers in the last thirty
+     days that did not come back; a member's is counted beside its key's file, for every loop of that file. An alarm where
+     the cap, the stake or the feed stops it, with the command by hand. **Never two**: each answer spends the dispute's
+     one output, so of two loops of one key one lands and the other finds its side leading; one that waits and takes the
+     lead is left to land; another's that waits and does not is replaced, within `--fee-max`.
+350. **A pool forfeits what lost before it pays what won**: a winner's share comes out of the losers' receipts, and after
+     an answer the loop's payment was refused until somebody forfeited them.
+351. **A member's loop wakes at the end of the epoch** and rolls then, not up to five seconds after. No script can know
+     that the present is before a time, so the gap between an epoch's begin and its roll cannot be closed there.
+
+### The same trick on every other output, checked by reading
+
+What an adversary writes and a later act must write again, with the least the scripts ask of it:
+
+| Output | Least | |
+|---|---|---|
+| the dispute of a charge of the struck family | 0.5 KAS | 341 |
+| the dispute of a plain or a day charge, or of any other claim of `KpfStake.open` | none | bounded by the builders (341) |
+| the pool | what the dispute held; between two payments less, down to nothing | bounded by the builders (341) |
+| a receipt; a free or a leaving stake | what the stake held, 10 KAS at the least | holds |
+| a charge, contested or decided | its bond, 1 KAS at the least | holds |
+| a seal; a record and its copy | 1 KAS | holds |
+| an exit | what is left, 1 KAS at the least | holds |
+| the committee | its members' stakes and the 1 KAS of its genesis, which nothing takes | holds |
+| an epoch table, a day table, a day note | 1 KAS, and never less than it held | holds |
+| a statement, disputed or not, frozen or not | the position (0.2 KAS at the least) and the bond (0.2 at the least) | holds |
+| an order behind a reserve, a reserve | 1 KAS | holds |
+| an order in the position | its margin, any amount above nothing | its owner's own: a match of it is refused by whoever would send it, and nobody else waits on it |
+| an exit note, an offer | 0.2 KAS and its gift | holds |
+| a price note; a library's copy | 1 KAS; what it held | holds |
+
+**What stays open.** A judge the liars outweigh, and a member that joined with more than any aged judge stake (now of its
+exit too). A record a standing member buys (CJ19), and one bought on another's exit where nobody answers in a round: the
+buyer now risks what that member joined with, and the member's own loop answers where it still runs with aged judge stake.
+A day table no loop knows. An answer is only as good as the feed the loop reads: a loop whose feed is wrong spends up to
+its cap on the wrong side. A charge of a plain or a day committee is not answered by a loop: it has no seal to find it by.

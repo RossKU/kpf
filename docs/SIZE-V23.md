@@ -236,6 +236,9 @@ takes a leg of 111 bytes (decision 230: the same 1,989 bytes, another template).
 | an upheld charge cleared; a lapsed one of an exit | | 17,876; 6,263 | 22,266; 9,063 | 2,030; 41,193 |
 | a member leaves; an exit withdrawn | | 19,112; 3,947 | 24,912; 5,667 | 4,075; 756 |
 
+After review SC2 (24 December 2026) `KpfExitStruck` is 3,548 bytes and `KpfChargeStruck` 1,870, and these transactions
+are 8 bytes shorter to 11 longer: `docs/DESIGN-STAKE-CAP.md`, "As built, after review SC2".
+
 ## After: one script a call, and the compiler again (23 December 2026)
 
 `docs/DESIGN-SPLIT.md` (decisions 266 to 275) took up the two largest cuts left: a script with several entries or cases

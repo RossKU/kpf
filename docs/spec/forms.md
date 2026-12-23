@@ -1098,7 +1098,7 @@ release.
 **A charge's seal** (`KpfChargeSeal`), under the committee's covenant id: `SEAL_PRE (1 byte) + push(the charge's covenant
 id) + push8(born) + SEAL_SUF (167 bytes)`, holding 1 KAS. Written by a `charge` beside the charge (the second output of the
 committee's id), spent beside the charge's `settle` alone. A charge (`KpfChargeStruck`) has `KpfCharge`'s state of 284
-bytes; its `atStake` is the stake's `base`, or what is left of an exit where that is less.
+bytes; its `atStake` is the stake's `base`, of an exit too, whatever is left there.
 
 **A frozen statement's file** (the tool's, `BilateralObj::Frozen`, tag 41): the key F goes back to (32 bytes), F (8),
 and the statement object it holds (a statement of either live form, standing again).
