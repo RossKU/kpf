@@ -20,7 +20,7 @@ use silverscript_abi::{encode_contract_entry_sig_script, ArtifactValue, SilAbiAr
 use crate::artifacts::contract_name;
 use crate::bond::{BindArgs, Bond, Claim, Ctx};
 use crate::error::{invalid, Error, Result};
-use crate::judge::{Js, NO, STATUS_RESOLVED, UNIT, YES};
+use crate::judge::{Js, DISPUTE_LEAST, NO, STATUS_RESOLVED, UNIT, YES};
 use crate::oracle::*;
 use crate::oracle_artifacts as pinned;
 use crate::payoff::q;
@@ -1236,7 +1236,7 @@ pub fn deposit(dispute: &OLive<Js>, side: i64, stakes: &[OLive<Js>], funder: &[K
         units += s.value as i64 / UNIT;
     }
     let n = d0.deposited(side, sum, units, dispute.daa as i64).map_err(refusal)?;
-    d.obj(OObj::Stake(n.clone()), dispute.value, Some((0, id)), "dispute");
+    d.obj(OObj::Stake(n.clone()), dispute.value.max(DISPUTE_LEAST), Some((0, id)), "dispute");
     for s in stakes {
         d.obj(OObj::Stake(Js::receipt(s.s.owner, d0.m, side, s.value as i64, d0.round, d0.anchor)), s.value, Some((0, id)), "receipt");
     }
@@ -1267,7 +1267,7 @@ pub fn decide(dispute: &OLive<Js>, contested: &OLive<OPending>, funder: &[KeyUtx
     d.lock(resolve_from(dispute));
     d.contract(dispute, OWhich::Stake, k.stake.redeem(&d0.state_bytes()), "resolve", vec![b8(1)], "dispute", 0);
     d.contract(contested, OWhich::Pending, contested.s.redeem(k), "decide", vec![b8(0)], "contested part", 0);
-    d.obj(OObj::Stake(pool.clone()), dispute.value, Some((0, id)), "pool");
+    d.obj(OObj::Stake(pool.clone()), dispute.value.max(DISPUTE_LEAST), Some((0, id)), "pool");
     d.obj(OObj::Pending(w2.clone()), contested.value, Some((1, id)), "decided part");
     d.fund(funder, change_to);
     Ok((d.finish()?, w2, pool))
@@ -1693,7 +1693,7 @@ pub fn pool_settle(pool: &OLive<Js>, receipts: &[OLive<Js>], funder: &[KeyUtxo],
     if pv < 0 {
         return invalid("the pool cannot pay these winners before the losers are forfeited");
     }
-    d.outs[0].value = pv as u64;
+    d.outs[0].value = (pv as u64).max(DISPUTE_LEAST);
     d.outs[0].spk = OObj::Stake(p2.clone()).spk();
     d.outs[0].obj = Some(OObj::Stake(p2.clone()));
     let c = match change {
@@ -1702,6 +1702,27 @@ pub fn pool_settle(pool: &OLive<Js>, receipts: &[OLive<Js>], funder: &[KeyUtxo],
     };
     d.change = Some(c);
     Ok((d.finish()?, p2))
+}
+
+/// [`pool_close`], of a pool whose base is too little to pay the fee and be an output (a contest's dispute of dust:
+/// decision 341 of docs/DESIGN-STAKE-CAP.md): `funder`'s coins pay the fee, the base goes with their change.
+pub fn pool_close_funded(pool: &OLive<Js>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    if pool.s.base >= DISPUTE_LEAST as i64 {
+        return pool_close(pool, change_to, rate);
+    }
+    let b = pool.value as i64 - pool.s.base;
+    if b < crate::judge::BURN_DUST {
+        return invalid("the pool holds no more than a base too small to pay its close: it is left as it is");
+    }
+    let mut d = ODraft::new(rate, FeeMode::Relay);
+    // (The burn stands at the pool's mirrored output, past the inputs.)
+    let at = 1 + funder.len();
+    d.contract(pool, OWhich::Stake, pinned::kit().stake.redeem(&pool.s.state_bytes()), "close", vec![b8(at as i64)], "pool", 0);
+    d.fund(funder, change_to);
+    if funder.is_empty() || d.last_script((b as u64).max(VIABLE_OUTPUT_MIN), crate::lock::burn_spk(), "burn", change_to) != at {
+        return invalid("a pool of so small a base is closed with a coin of the funder's for the fee (--funder KEY)");
+    }
+    d.finish()
 }
 
 /// `KpfStake.close` of a settled pool (anyone): its base back to `change_to` (absorbing the fee), the rest burned.

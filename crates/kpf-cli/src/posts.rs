@@ -708,6 +708,12 @@ pub(crate) struct Member<'a> {
     /// `--day-notes` (docs/DESIGN-OPTIONS.md 2.8, 6 and 8.2, 5; step O1): it writes the day note of its market's day by
     /// spending that day's table once the posts reach the quorum.
     pub notes: bool,
+    /// Decision 349 of docs/DESIGN-STAKE-CAP.md: what defends the member's key where a charge of it is contested.
+    pub defender: crate::bwatch::Defender,
+    /// When the epoch rolled last ends, at ten DAA a second: the next round is no later (decision 351 of
+    /// docs/DESIGN-STAKE-CAP.md, review SC2-7: between an epoch's begin and its roll a stranger's join is of the time
+    /// before it, so the loop rolls at the boundary).
+    pub epoch_ends: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 /// How far back a member's loop with `--post-days` posts a day of its market it has not posted (ten minutes; it keeps
@@ -892,6 +898,15 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     // (The committee followed on chain, whatever files the member began with: review IR13, IR13-2.)
     let followed = mb.follow(node, now);
     roll_duty(mb, node, now, &followed);
+    mb.epoch_ends.set(followed.c.as_ref().map(|c| c.s.from + c.s.p.epoch - now as i64).filter(|left| *left > 0).map(|left| std::time::Instant::now() + std::time::Duration::from_millis(left as u64 * 100)));
+    if followed.standing {
+        // (The charges on this member's key and market: answered, decided and settled, paid by its coins.)
+        let coins = mb.coins(node.as_mut().ok_or("no node")?, &HashSet::new())?;
+        let left = mb.defender.round(node, coins, &followed, now as i64);
+        if mb.submit() {
+            mb.change.borrow_mut().extend(left);
+        }
+    }
     let tables = mb.tables_with(&followed);
     let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;
     let since = now.saturating_sub(KEEP_DAA);
@@ -1238,7 +1253,7 @@ fn member_forfeit(mb: &Member, node: &mut crate::tcmds::N, x: &Record, y: &Recor
     let committee = mb.m.committee_id;
     let (pa, pb) = proof_files(&mb.dir, &committee, x, y)?;
     let mark = mb.dir.join(format!("forfeit-{}-{}.sent", &to_hex(&x.sp.key)[..8], x.sp.t0));
-    if mark.exists() {
+    if forfeit_marked(&mark, node, now as i64, &x.sp.key, followed, &mut |l| println!("ALARM: {l}")) {
         return Ok(());
     }
     println!("TWO PRICES: the key {} posted {} and {} KAS for DAA {}: proof against it ({}, {})", to_hex(&x.sp.key), crate::args::fmt_kas(x.sp.price as i128), crate::args::fmt_kas(y.sp.price as i128), x.sp.t0, pa.display(), pb.display());
@@ -1256,9 +1271,94 @@ fn member_forfeit(mb: &Member, node: &mut crate::tcmds::N, x: &Record, y: &Recor
     let Some(b) = forfeit_built(&a, node, mb.net, &committee, x, y, &coin, mb.key, mb.rate(), now as i64, followed)? else {
         return Err("no member of the committee's file holds the key".into());
     };
-    mb.send(node, "member forfeit: a key that posted two prices for one time", &b)?;
-    let _ = std::fs::write(&mark, format!("{now}\n"));
+    let sg = mb.send(node, "member forfeit: a key that posted two prices for one time", &b)?;
+    mark_sent(&mark, mb.submit().then(|| sg.tx.id().to_string()), now as i64, json!({}));
     Ok(())
+}
+
+/// How long after a send the loop asks whether the node still holds it waiting (five seconds): a transaction just
+/// accepted is no longer waiting, and is listed a moment later.
+pub(crate) const DROP_GRACE: i64 = 50;
+
+/// What a mark of an act sent once (a charge, a contest, a forfeit: a file of the loop's folder) says of it now
+/// (decision 343 of docs/DESIGN-STAKE-CAP.md, review SC2-2: a mark was written at the send and never ended, so an act
+/// that any other spend of its input dropped from the node was never sent again).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// Not sent, or dropped and marked so.
+    None,
+    /// Sent: it waits at the node, or whether it does is not known, or it is known to have landed.
+    Sent,
+    /// Sent, and the node holds it waiting no more: it landed, or it was dropped. What it wrote says which.
+    Left,
+}
+
+/// The mark `p` at `now`.
+pub(crate) fn mark_at(p: &Path, node: &mut crate::tcmds::N, now: i64) -> Mark {
+    if !p.exists() {
+        return Mark::None;
+    }
+    // (A mark with no transaction named: written by hand, by a dry run, or for an act there is no need of.)
+    let Ok(v) = read_json(&p.display().to_string()) else { return Mark::Sent };
+    if v["dropped"].as_bool() == Some(true) {
+        return Mark::None;
+    }
+    let (Some(txid), Some(at)) = (v["txid"].as_str(), v["daa"].as_i64()) else { return Mark::Sent };
+    if v["landed"].as_bool() == Some(true) || now < at + DROP_GRACE {
+        return Mark::Sent;
+    }
+    match node.as_mut().map(|n| n.waiting(txid)) {
+        Some(Ok(false)) => Mark::Left,
+        _ => Mark::Sent,
+    }
+}
+
+/// The mark `p` written for the act sent in the transaction `txid` at `now` (none for a dry run, whose mark is not asked
+/// of the node), with `more` of its own; the times it was dropped before kept.
+pub(crate) fn mark_sent(p: &Path, txid: Option<String>, now: i64, more: Value) {
+    let drops = read_json(&p.display().to_string()).ok().and_then(|v| v["drops"].as_i64()).unwrap_or(0);
+    let mut v = json!({ "daa": now, "drops": drops });
+    if let Some(t) = txid {
+        v["txid"] = json!(t);
+    }
+    for (k, x) in more.as_object().into_iter().flatten() {
+        v[k] = x.clone();
+    }
+    let _ = write_json(p, &v);
+}
+
+/// The act of the mark `p` was dropped: it is sent again. How often it was by now.
+pub(crate) fn mark_dropped(p: &Path) -> i64 {
+    let Ok(mut v) = read_json(&p.display().to_string()) else { return 0 };
+    let drops = v["drops"].as_i64().unwrap_or(0) + 1;
+    v["drops"] = json!(drops);
+    v["dropped"] = json!(true);
+    let _ = write_json(p, &v);
+    drops
+}
+
+/// Whether the forfeit of the key `key` marked in `p` is not to be sent (again): it was sent and waits or landed, or the
+/// committee is not followed. A forfeit the node dropped while the key still holds what a forfeit takes is sent again,
+/// said; `alarm` where it was dropped before.
+pub(crate) fn forfeit_marked(p: &Path, node: &mut crate::tcmds::N, now: i64, key: &[u8; 32], followed: Option<&crate::cfollow::Followed>, alarm: &mut dyn FnMut(String)) -> bool {
+    match mark_at(p, node, now) {
+        Mark::None => return false,
+        Mark::Sent => return true,
+        Mark::Left => {}
+    }
+    let Some(f) = followed.filter(|f| f.standing) else { return true };
+    let holds = f.c.as_ref().is_some_and(|c| c.s.members.iter().any(|m| m.taken() && m.key == *key)) || f.exits.iter().any(|x| x.s.key == *key && x.s.forfeit().is_ok());
+    if !holds {
+        return true;
+    }
+    let drops = mark_dropped(p);
+    let line = format!("the forfeit of the key {} left the node and took nothing (another spend of the committee's output landed first): dropped {drops} time(s), sent again (decision 343 of docs/DESIGN-STAKE-CAP.md)", &to_hex(key)[..16]);
+    if drops > 1 {
+        alarm(line);
+    } else {
+        println!("{line}");
+    }
+    false
 }
 
 /// A line of a reader's journal of what it saw (`disputed.jsonl`, `posts-seen.jsonl`), once.
@@ -1382,32 +1482,21 @@ fn rolled_landings(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
 }
 
 /// The tables the member's rolls wrote, retired once their time came (`KpfEpochTable.retire`: anyone, a whole window after
-/// its end; what a table holds goes to the key its roll named, this member's: review IR13, IR13-6).
+/// its end; what a table holds goes to the key its roll named, this member's: review IR13, IR13-6); and every day table
+/// of the committee the loop knows, whoever rolled it, once its thirty days are over (decision 345 of
+/// docs/DESIGN-STAKE-CAP.md: `retire_days`).
 fn retire_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
     let lines: Vec<Value> = std::fs::read_to_string(mb.rolled_path()).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     let committee = mb.m.committee_id;
+    let mut mine: Vec<kpf_protocol::committee::DayTable> = vec![];
     for l in lines {
         if l["retireFrom"].as_i64().is_none_or(|r| r > now as i64) {
             continue;
         }
         let decoded = l["table"].as_str().and_then(|h| kpf_protocol::error::from_hex(h).ok()).and_then(|r| CObj::decode(&r).ok());
-        // (A day table of its roll: retired thirty days after its day, as an epoch table is after its window.)
+        // (A day table of its roll: retired with every other the loop knows, below.)
         if let Some(CObj::DayTable(dt)) = decoded {
-            let Some(n) = node.as_mut() else { return };
-            let at = p2sh_address(&CObj::DayTable(dt).redeem(), mb.net);
-            let Ok(list) = n.utxos(std::slice::from_ref(&at)) else { continue };
-            let busy = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
-            let Some(u) = list.into_iter().find(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(committee) && !busy.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))) else { continue };
-            let live = OLive { s: dt, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa };
-            let r = mb.coins(n, &HashSet::new()).and_then(|c| {
-                let coin = c.into_iter().next().ok_or("no coin of the member's key")?;
-                let b = kpf_protocol::committee_build::day_retire(&live, std::slice::from_ref(&coin), &mb.key, mb.rate()).map_err(crate::cmds::e)?;
-                println!("retire: the day table of DAA {} of this member's roll, thirty days after its day: its {} KAS back to the member's key", dt.day, crate::args::fmt_kas(live.value as i128));
-                mb.send(node, "day retire (a member's loop)", &b).map(|_| ())
-            });
-            if let Err(x) = r {
-                println!("NOT RETIRED: {x}");
-            }
+            mine.push(dt);
             continue;
         }
         let Some(t) = decoded.and_then(|c| match c {
@@ -1436,6 +1525,28 @@ fn retire_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
             }
         }
     }
+    let Some(n) = node.as_mut() else { return };
+    let due = match crate::cfollow::days_due(n, mb.net, &mb.dir, &committee, &mine, now) {
+        Ok(v) => v,
+        Err(x) => return println!("NOT RETIRED: the day tables whose thirty days are over were not looked for: {x}"),
+    };
+    for d in due {
+        let r = (|| -> R<()> {
+            let n = node.as_mut().ok_or("no node")?;
+            let coin = mb.coins(n, &HashSet::new())?.into_iter().next().ok_or("no coin of the member's key")?;
+            let b = kpf_protocol::committee_build::day_retire(&d, std::slice::from_ref(&coin), &mb.key, mb.rate()).map_err(crate::cmds::e)?;
+            println!("{}", day_retired_said(&d, mb.net));
+            mb.send(node, "day retire (a member's loop)", &b).map(|_| ())
+        })();
+        if let Err(x) = r {
+            println!("NOT RETIRED: {x}");
+        }
+    }
+}
+
+/// What a loop says of the day table `d` it retires (decision 345 of docs/DESIGN-STAKE-CAP.md).
+pub(crate) fn day_retired_said(d: &OLive<kpf_protocol::committee::DayTable>, net: Network) -> String {
+    format!("retire: the day table of DAA {}, its thirty days over: its {} KAS to the key its roll named, {}; its members' word on that day ends with it (decision 345 of docs/DESIGN-STAKE-CAP.md)", d.s.day, crate::args::fmt_kas(d.value as i128), p2pk_address(&d.s.pay, net))
 }
 
 // ---------------------------------------------------------------- the commands

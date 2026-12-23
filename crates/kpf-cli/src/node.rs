@@ -1010,6 +1010,31 @@ impl<T: Transport> Node<T> {
         Ok(out)
     }
 
+    /// The transaction waiting at the node that spends `op`, an output at `address`, as its list of waiting transactions
+    /// shows it; `None` where none does, or where it is not shown in the form read here.
+    pub fn waiting_spender(&mut self, address: &str, op: &kaspa_consensus_core::tx::TransactionOutpoint) -> Result<Option<Transaction>, String> {
+        let p = self.t.call("getMempoolEntriesByAddresses", json!({ "addresses": [address], "includeOrphanPool": false, "filterTransactionPool": false }))?;
+        let none = vec![];
+        for e in p.get("entries").and_then(Value::as_array).unwrap_or(&none) {
+            for s in e.get("sending").and_then(Value::as_array).unwrap_or(&none) {
+                let Some(t) = s.get("transaction") else { continue };
+                // (What this answer leaves out is filled in, as `chain_tx` does.)
+                let mut t = t.clone();
+                for (k, d) in [("version", 1), ("lockTime", 0), ("gas", 0), ("storageMass", 0)] {
+                    if t.get(k).is_none_or(Value::is_null) {
+                        t[k] = json!(d);
+                    }
+                }
+                if let Ok(tx) = kpf_protocol::tx::tx_from_rpc_json(&t) {
+                    if tx.inputs.iter().any(|i| i.previous_outpoint == *op) {
+                        return Ok(Some(tx));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Whether the node holds the transaction `id` waiting (`getMempoolEntry`, the orphans with it); its refusal
     /// "not found" is a no.
     pub fn waiting(&mut self, id: &str) -> Result<bool, String> {

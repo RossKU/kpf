@@ -223,19 +223,15 @@ contract KpfExitStruck(
         require(int(t0b) >= int(byte[8](terms.slice(0, 8))));
         require(int(t0b) <= until);
 
-        // The charge. Its stake is what the member joined with, or what is
-        // left where that is less.
-        int stake = int(byte[8](terms.slice(16, 24)));
-        if (amount < stake) {
-            stake = amount;
-        }
+        // The charge. Its stake is what the member joined with, whatever is
+        // left of it, so a contest here brings what one of the member did.
         require(k >= 0);
         byte[32] cid = fresh(k);
         require(blake3(byte[](cPre.length as byte[8]) + cPre + byte[](cSuf.length as byte[8]) + cSuf) == CHARGE_TPL);
         byte[] rs = ownRs();
         require(tx.outputs[k].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(cPre + i9(1) + i9(0) + byte[](0x20) + byte[](rid)
             + rs.slice(1, 34) + byte[](0x20) + byte[](payKey) + byte[](0x20) + byte[](market) + byte[](0x08) + byte[](t0b)
-            + byte[](0x08) + byte[](pb) + i9(stake) + rs.slice(JUDGE_AT, STATE_END) + cSuf)));
+            + byte[](0x08) + byte[](pb) + byte[](0x08) + terms.slice(16, 24) + rs.slice(JUDGE_AT, STATE_END) + cSuf)));
         require(tx.outputs[k].value >= chargeBond);
 
         // The seal, and one charge more open on the stake.

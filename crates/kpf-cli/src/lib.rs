@@ -240,7 +240,14 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    signature of a disputed price of its market (read from the position's legs, held to the statement's
                    own transaction; a hint alone only where those are not read), once a time (several in one post),
                    at most --post-max KAS a day (1); never a price it did not sign at the time; where no epoch table
-                   covers the present it rolls the committee, and retires the tables its rolls wrote. With
+                   covers the present it rolls the committee, and retires the tables its rolls wrote, and every
+                   day table of the committee it knows, whoever rolled it, thirty days after its day. With
+                   [--judge-stake FILE...] [--judge-key KEY...] --feed-log FILE [--answer-max KAS] a contested charge on
+                   this member's key and market is answered on YES while the feed's log agrees with the price the key
+                   signed: with aged judge stake (of this key's, or of a --judge-key's) that takes the lead, or none; at
+                   most --answer-max KAS (500) of it that has not come back in thirty days, an alarm where that or the
+                   stake stops it; the verdict delivered where YES leads, the charge settled, the stake paid back
+                   (docs/DESIGN-STAKE-CAP.md, decision 349). With
                    --token-market HEX: the market it signs and answers is a token's (named by its token, of the
                    committee of --market; `position deposit-token` says it), its feed the token's log
                    (--price-file DIR/price.txt of `tools/feed/kob_token.py`): a disputed token price is posted as any.

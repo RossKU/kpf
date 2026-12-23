@@ -99,6 +99,10 @@ mod noprice;
 
 #[path = "bwatch_hold.rs"]
 mod hold;
+// (The loops answer charges: docs/DESIGN-STAKE-CAP.md, decision 349.)
+#[path = "bwatch_answer.rs"]
+mod answer;
+pub(crate) use answer::Defender;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
 pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
@@ -467,6 +471,8 @@ struct Watch {
     /// lists (what a loop that listens watches for it).
     sync: RefCell<Option<Args>>,
     sync_addrs: RefCell<BTreeSet<String>>,
+    /// The answers of charges (`answer::answer_due`).
+    ans: answer::Answers,
     rt: Runtime,
 }
 
@@ -572,7 +578,7 @@ struct Runtime {
 impl Watch {
     /// A configuration of the folder alone (what is read before the loop's own).
     fn bare(a: &Args, net: Network, dir: &Path, delegate: bool) -> Watch {
-        Watch { a: a.clone(), net, dir: dir.to_path_buf(), me: vec![], delegate, jobs: vec![], bond_max: std::cell::Cell::new(0), bond_said: false, margin_bps: 0, feeds: vec![], funder: [0; 32], keys: KeySet::new(), executor: None, resumed: None, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() }
+        Watch { a: a.clone(), net, dir: dir.to_path_buf(), me: vec![], delegate, jobs: vec![], bond_max: std::cell::Cell::new(0), bond_said: false, margin_bps: 0, feeds: vec![], funder: [0; 32], keys: KeySet::new(), executor: None, resumed: None, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), ans: answer::Answers::default(), rt: Runtime::default() }
     }
 }
 
@@ -727,7 +733,8 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         a.set("out-dir", &dir.display().to_string());
     }
     let a = &a;
-    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max: std::cell::Cell::new(bond_max), bond_said: a.has("bond-max"), margin_bps, feeds, funder: f.key, keys, executor, resumed, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(sync), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
+    let ans = answer::Answers::of(a, dir.join("answers.jsonl"))?;
+    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max: std::cell::Cell::new(bond_max), bond_said: a.has("bond-max"), margin_bps, feeds, funder: f.key, keys, executor, resumed, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(sync), sync_addrs: RefCell::new(BTreeSet::new()), ans, rt: Runtime::default() };
     let rounds = if a.has("rounds") {
         int_or(a, "rounds", 0)?
     } else if node.is_none() {
@@ -2122,7 +2129,8 @@ fn posted_from(n: &mut crate::node::Node<crate::node::WsTransport>, net: Network
 /// the same after it). The two signed prices are written into the folder
 /// (`proof-KEY-T0-a.json`, `-b.json`, as `price sign` writes one); the forfeit is sent where the
 /// loop holds the committee's file (`--committee FILE`) and the key is a member's, or an unbonding stake's file
-/// (`--exit FILE`) of that key; once, a mark in the folder saying it was sent.
+/// (`--exit FILE`) of that key; once, a mark in the folder saying it was sent, which ends where the node dropped it
+/// (`posts::forfeit_marked`).
 #[allow(clippy::too_many_arguments)]
 fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, followed: Option<&crate::cfollow::Followed>) {
     for (a, b) in kpf_protocol::post::twice(committee, records) {
@@ -2134,7 +2142,7 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
             }
         };
         let mark = w.dir.join(format!("forfeit-{}-{}.sent", &to_hex(&a.sp.key)[..8], a.sp.t0));
-        if mark.exists() {
+        if crate::posts::forfeit_marked(&mark, node, now, &a.sp.key, followed, &mut |l| alarms.push(l)) {
             continue;
         }
         println!("TWO PRICES: the key {} posted {} and {} KAS for the market {} at DAA {}: proof against it ({}, {})", to_hex(&a.sp.key), fmt_kas(a.sp.price as i128), fmt_kas(b.sp.price as i128), &to_hex(&a.market)[..16], a.sp.t0, pa.display(), pb.display());
@@ -2145,24 +2153,22 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
             let _ = std::fs::write(&mark, format!("{now}\n"));
             continue;
         }
-        let r = (|| -> R<bool> {
+        let r = (|| -> R<Option<TransactionId>> {
             let coin = coin_of(w, pool)?;
             let rate = crate::ocmds::rate(&w.a)?;
             let built = match crate::posts::forfeit_built(&w.a, node, w.net, committee, &a, &b, &coin, w.funder, rate, now, followed)? {
                 Some(x) => x,
-                None => return Ok(false),
+                None => return Ok(None),
             };
             let sg = built.sign(&w.keys).map_err(e)?;
             crate::ocmds::finish_signed(&send_args(w), "member forfeit: a key that posted two prices for one time", &sg, w.net, node, w.a.has("submit"))?;
             w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
             w.rt.change.borrow_mut().extend(change_of(w, &sg));
-            Ok(true)
+            Ok(Some(sg.tx.id()))
         })();
         match r {
-            Ok(true) => {
-                let _ = std::fs::write(&mark, format!("{}\n", now));
-            }
-            Ok(false) => alarms.push(format!("the key {} posted two prices for DAA {}: the proof is {} and {}; give the loop the committee's newest file (--committee FILE) or the stake's (--exit FILE) and it sends the forfeit, or by hand: `kpf member forfeit --committee R.json --signed-price {} --signed-price {} --funder KEY --node URL --submit`", &to_hex(&a.sp.key)[..16], a.sp.t0, pa.display(), pb.display(), pa.display(), pb.display())),
+            Ok(Some(id)) => crate::posts::mark_sent(&mark, (node.is_some() && w.a.has("submit")).then(|| id.to_string()), now, json!({})),
+            Ok(None) => alarms.push(format!("the key {} posted two prices for DAA {}: the proof is {} and {}; give the loop the committee's newest file (--committee FILE) or the stake's (--exit FILE) and it sends the forfeit, or by hand: `kpf member forfeit --committee R.json --signed-price {} --signed-price {} --funder KEY --node URL --submit`", &to_hex(&a.sp.key)[..16], a.sp.t0, pa.display(), pb.display(), pa.display(), pb.display())),
             Err(x) => alarms.push(format!("the forfeit of the key {} (two prices for DAA {}) was not sent: {x}", &to_hex(&a.sp.key)[..16], a.sp.t0)),
         }
     }
@@ -6919,7 +6925,7 @@ mod tests {
         let dir = tmp("t35-2");
         let log = dir.join("feed.log");
         std::fs::write(&log, format!("{}\n", json!({"tick": T0, "t": 1_700_000_000_000u64, "p": 10}))).expect("a log");
-        let w = Watch { a: Args::parse(&["executor".to_string()]).expect("args"), net: Network::Testnet10, dir: dir.clone(), me: vec![xk(&b)], delegate: true, jobs: vec!["keep", "watch"], bond_max: std::cell::Cell::new(100 * KAS), bond_said: true, margin_bps: MARGIN_BPS_LEAST, feeds: vec![(Some(market.id()), log.display().to_string())], funder: xk(&f), keys: KeySet::new(), executor: None, resumed: None, one_market: std::cell::Cell::new(true), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
+        let w = Watch { a: Args::parse(&["executor".to_string()]).expect("args"), net: Network::Testnet10, dir: dir.clone(), me: vec![xk(&b)], delegate: true, jobs: vec!["keep", "watch"], bond_max: std::cell::Cell::new(100 * KAS), bond_said: true, margin_bps: MARGIN_BPS_LEAST, feeds: vec![(Some(market.id()), log.display().to_string())], funder: xk(&f), keys: KeySet::new(), executor: None, resumed: None, one_market: std::cell::Cell::new(true), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), ans: Default::default(), rt: Runtime::default() };
         let tk = PosWithdraw::read(&said).expect("its words");
         let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
         assert_eq!(pt, 2, "{why}");

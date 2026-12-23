@@ -11,7 +11,9 @@
 //!
 //! Of the struck family (docs/DESIGN-PQ.md 3.7, decision 339) the exits and the records are read too: the exit a leave,
 //! an outbid, a forfeit or a slash writes, what a later charge, forfeit or settle makes of an exit ([`exit_step`]), and
-//! the committee's record of a refuted price, whoever sent the slash that wrote it.
+//! the committee's record of a refuted price, whoever sent the slash that wrote it. So are the charge a `charge` of the
+//! committee or of an exit writes and its seal ([`Filed`]), and the day tables of a roll, whoever sent either (decisions
+//! 345 and 347 of docs/DESIGN-STAKE-CAP.md).
 
 use kaspa_consensus_core::tx::Transaction;
 
@@ -37,6 +39,19 @@ pub struct Step {
     pub exit: Option<(Exit, u32)>,
     /// The committee's record it wrote (a slash of the struck family), and its output.
     pub record: Option<(crate::hold::Struck, u32)>,
+    /// For a roll: the day tables it wrote (with the key its roller named), each with its output.
+    pub days: Vec<(DayTable, u32)>,
+    /// The charge it wrote (a charge of the struck family).
+    pub filed: Option<Filed>,
+}
+
+/// A charge of the struck family as the transaction that filed it shows it, with its seal and their outputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Filed {
+    pub charge: Charge,
+    pub at: u32,
+    pub seal: Seal,
+    pub seal_at: u32,
 }
 
 /// One step of an exit of the struck family, as the transaction that took it shows it.
@@ -47,6 +62,7 @@ pub struct ExitStep {
     /// The exit after it and its output; `None` for a withdrawal.
     pub after: Option<(Exit, u32)>,
     pub record: Option<(crate::hold::Struck, u32)>,
+    pub filed: Option<Filed>,
 }
 
 /// A script number of at most 8 bytes (as `thin_read` reads one).
@@ -89,6 +105,20 @@ fn at(tx: &Transaction, ours: &[u32], o: &CObj) -> Option<u32> {
     ours.iter().copied().find(|&k| tx.outputs[k as usize].script_public_key == spk)
 }
 
+/// The charge that `tx`, a `charge` with the arguments `arg` of a stake of the struck family of the committee `id` (its
+/// key, its terms, its charge's parameters), wrote at its output `k`, with the seal beside it: each held to its output.
+fn filed(tx: &Transaction, id: &[u8; 32], ours: &[u32], k: usize, arg: &dyn Fn(&str) -> Option<Vec<u8>>, key: [u8; 32], t: StakeTerms, p: ChargeParams) -> Option<Filed> {
+    let b32 = |n: &str| arg(n).and_then(|b| <[u8; 32]>::try_from(b).ok());
+    let b8 = |n: &str| arg(n).and_then(|b| b.get(..8).map(crate::state::int8));
+    let charge = Charge::new(*id, key, b32("payKey")?, b32("market")?, b8("t0b")?, b8("pb")?, t.base, p);
+    let o = tx.outputs.get(k)?;
+    if o.script_public_key != CObj::Charge(charge).spk() {
+        return None;
+    }
+    let seal = Seal { charge: o.covenant?.covenant_id.as_bytes(), born: t.born };
+    Some(Filed { charge, at: k as u32, seal, seal_at: at(tx, ours, &CObj::Seal(seal))? })
+}
+
 /// The charge the input `c` of `tx` shows.
 fn charge_at(tx: &Transaction, c: usize) -> Option<Charge> {
     match CObj::decode(crate::thin_read::pushes(&tx.inputs.get(c)?.signature_script)?.last()?).ok()? {
@@ -111,10 +141,16 @@ pub fn exit_step(tx: &Transaction, id: &[u8; 32]) -> Option<ExitStep> {
         }
         let (entry, _) = pinned::struck_exit_base().contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
         let mut record = None;
+        let mut charge = None;
         let after = match entry.as_str() {
             "withdraw" => None,
             "forfeit" => Some(before.forfeit_rest().ok()??),
-            "charge" => Some(before.charged(&NO_HOLD).ok()?),
+            "charge" => {
+                let (_, e) = pinned::struck_exit_base().contracts.values().next()?.entries.iter().find(|(n, _)| n.as_str() == "charge")?;
+                let arg = |n: &str| e.params.iter().position(|q| q.name == n).and_then(|j| p.get(j).cloned());
+                charge = filed(tx, id, &ours, arg("k").as_deref().and_then(num)? as usize, &arg, before.key, before.terms(), before.charge);
+                Some(before.charged(&NO_HOLD).ok()?)
+            }
             "clear" => Some(before.clear_struck().ok()?),
             "slash" => {
                 let ch = charge_at(tx, crate::state::int8(p.first()?.get(..8)?) as usize)?;
@@ -127,7 +163,7 @@ pub fn exit_step(tx: &Transaction, id: &[u8; 32]) -> Option<ExitStep> {
             Some(x) => Some((x, at(tx, &ours, &CObj::Exit(x))?)),
             None => None,
         };
-        Some(ExitStep { before, entry: entry.to_string(), after, record: record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k))) })
+        Some(ExitStep { before, entry: entry.to_string(), after, record: record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k))), filed: charge })
     })
 }
 
@@ -147,7 +183,7 @@ pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<S
         let int = |n: &str| arg(n).and_then(num);
         let key = |n: &str| arg(n).and_then(|b| <[u8; 32]>::try_from(b).ok());
         let struck = before.p.struck();
-        let (mut exit, mut record) = (None, None);
+        let (mut exit, mut record, mut charge, mut days) = (None, None, None, vec![]);
         let (after, table) = match entry.as_str() {
             "join" => {
                 let at = if struck { landed.get(n).copied().flatten()? as i64 } else { 0 };
@@ -169,7 +205,12 @@ pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<S
             "charge" => {
                 let k = int("k")? as usize;
                 let cid = tx.outputs.get(k)?.covenant?.covenant_id.as_bytes();
-                (before.charged(int("i")? as usize, &cid).ok()?, None)
+                let i = int("i")? as usize;
+                let after = before.charged(i, &cid).ok()?;
+                if struck {
+                    charge = filed(tx, id, &ours, k, &|n| arg(n).map(<[u8]>::to_vec), before.members[i].key, before.terms(i), before.p.charge);
+                }
+                (after, None)
             }
             "slash" if struck => {
                 let i = crate::state::int8(arg("ib")?.get(..8)?) as usize;
@@ -212,7 +253,9 @@ pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<S
             "roll" => {
                 let m = int("m")?;
                 let (r, t) = before.roll(m, before.from + m * before.p.epoch, i64::MAX).ok()?;
-                (r, Some(EpochTable { pay: key("payKey")?, ..t }))
+                let pay = key("payKey")?;
+                days = before.day_tables(m).into_iter().map(|d| DayTable { pay, ..d }).filter_map(|d| at(tx, &ours, &CObj::DayTable(d)).map(|k| (d, k))).collect();
+                (r, Some(EpochTable { pay, ..t }))
             }
             _ => return None,
         };
@@ -223,7 +266,7 @@ pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<S
         });
         let exit = exit.and_then(|x| at(tx, &ours, &CObj::Exit(x)).map(|k| (x, k)));
         let record = record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k)));
-        Some(Step { before, entry, after, index, value: tx.outputs[index as usize].value, table, exit, record })
+        Some(Step { before, entry, after, index, value: tx.outputs[index as usize].value, table, exit, record, days, filed: charge })
     })
 }
 
@@ -368,6 +411,7 @@ mod tests {
         assert_eq!((s.entry.as_str(), s.after, s.index), ("roll", r, 0));
         assert!(s.after.p.days());
         assert_eq!(s.table.expect("its table").0, t);
+        assert_eq!(s.days, vec![(days[0], 5)], "its day table, naming the roller, after four epoch tables");
         let c2 = OLive { s: r, daa: 36_100, ..c };
         let (b, r2, _) = cb::join(&c2, 3, [9; 32], 10 * KAS, &[coin(2, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
         let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes(), &[]).expect("a join is read");

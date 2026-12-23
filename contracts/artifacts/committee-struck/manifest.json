@@ -3,47 +3,47 @@
   "contracts": {
     "KpfChargeSeal": {
       "artifact": "KpfChargeSeal.json",
-      "artifact_sha256": "418be4a2e373997c6aa7ba7172a61bc2fcd276a6a32fd8f3330e1a1563d2d7e9",
+      "artifact_sha256": "976b793efd270dd42252ce181ccab67b0827b0ccd891ebb7fce64b2798604460",
       "prefix_len": 1,
       "script_len": 210,
       "source": "contracts/committee/KpfChargeSeal.sil",
       "source_sha256": "f82972beb5221055df62a808701013488540f1190f6b1bac259ae062ef7f30f7",
       "state_len": 42,
       "suffix_len": 167,
-      "template_hash": "62af28142f651a5bb373335962ac7f740dc679fcc6f33939bb8bf39351f788ab"
+      "template_hash": "c955288965487fae4dd4009c26cbf88da54876ebe19affd2808cb9f56af21114"
     },
     "KpfChargeStruck": {
       "artifact": "KpfChargeStruck.json",
-      "artifact_sha256": "455148275fa11dc6f3305faec0c12915ba8cc8624ebefb9f79e1977f8e99d436",
+      "artifact_sha256": "49b246033917f18dc40a8049d908caa6713ae9fb9c7f8740e0bf103336beabda",
       "prefix_len": 1,
-      "script_len": 1859,
+      "script_len": 1870,
       "source": "contracts/committee/KpfChargeStruck.sil",
-      "source_sha256": "ff94ba978027bd0d0630eff1b056e57e95e7438ddbe09dec5e10e14200067f11",
+      "source_sha256": "ba938cd93bc4c50a5cd74efbc3372f0afc9721a868fbe6d9df582ba2430bb50d",
       "state_len": 284,
-      "suffix_len": 1574,
-      "template_hash": "35d7a8455d4ecf64a8b7190a64eb845b5c8ef5a71cb209b0cf590c3c40ac8e92"
+      "suffix_len": 1585,
+      "template_hash": "d86590d02f709c33404004d365f5292a587e4222c0ce795e7661452398378365"
     },
     "KpfCommitteeStruck": {
       "artifact": "KpfCommitteeStruck.json",
-      "artifact_sha256": "0a68b51433729aac7840ea4bcaa4c261c54d0a23619d78dcfc11e0737605bdaa",
+      "artifact_sha256": "e7742b832e1314f58682c3d6be1be8bfb4564cb8a9a794417b548eced8965a50",
       "prefix_len": 1,
       "script_len": 15172,
       "source": "contracts/committee/KpfCommitteeStruck.sil",
       "source_sha256": "d8d7364020546105c3b11d74cfc245a4e3064ca23de76e64404cf30bd54d6e1f",
       "state_len": 1307,
       "suffix_len": 13864,
-      "template_hash": "cb89f76f48c49eacbf6c2d11f8e3d6c601c786a0980b7002ec540f0e5abcf00e"
+      "template_hash": "ffd337be500adfb1652e0b7aed52faa1e47f4def8a8bd79c732a2ed074bfe9c9"
     },
     "KpfExitStruck": {
       "artifact": "KpfExitStruck.json",
-      "artifact_sha256": "678d2e76a7e41b5144a0a9fc0cbbb6f18fe690e4f44d6dc93c365a3820d4f35e",
+      "artifact_sha256": "ec9af533357a2359fd32aab92fd0a860973f57a45b119d47b53729b507c3ce49",
       "prefix_len": 1,
-      "script_len": 3567,
+      "script_len": 3548,
       "source": "contracts/committee/KpfExitStruck.sil",
-      "source_sha256": "1df91fb82330fa6c90c3e76f53e86aa98e40b85c18f9ef478102e707e2fc05e3",
+      "source_sha256": "af87928a26574e1e45a64aff198d1a3b5bcc52ac21a9cdc8c6fd89fd3ea66820",
       "state_len": 200,
-      "suffix_len": 3366,
-      "template_hash": "877793ab8e63f43cae77cbc163d19bd6c0473ee94d9184fb8dfa03799c961c3a"
+      "suffix_len": 3347,
+      "template_hash": "bc60492ad25812f532aea073f42983b2f46c7662159b3fda3f8b48b724b7d9fd"
     }
   },
   "day_table": "b28eef60ee6dd9e1b9699ebd881eaf3dc82de8ef49594a7bb955911e199fc62d",
@@ -52,14 +52,14 @@
   "lengths": {
     "committee": 15172,
     "committee_clear_sig": 15207,
-    "committee_slash_sig": 18578,
-    "exit": 3567,
-    "exit_sig": 3593
+    "committee_slash_sig": 18559,
+    "exit": 3548,
+    "exit_sig": 3574
   },
   "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
   "seal": {
     "pre": "6b",
-    "suf": "6c760459994f09876375527982589d7552797600a26976b39f6976b99e6976cf537987695279d0519c695279d2009c6951021c01930226069378c978945279785279547993bc5379bf78aa02000001aa7e01207e7c7e01877e87695158cd7800517f7e02260658cd7e7851021c019355797f7ed92035d7a8455d4ecf64a8b7190a64eb845b5c8ef5a71cb209b0cf590c3c40ac8e928769547900a2697575757575757551676a68"
+    "suf": "6c760459994f09876375527982589d7552797600a26976b39f6976b99e6976cf537987695279d0519c695279d2009c6951021c01930231069378c978945279785279547993bc5379bf78aa02000001aa7e01207e7c7e01877e87695158cd7800517f7e02310658cd7e7851021c019355797f7ed920d86590d02f709c33404004d365f5292a587e4222c0ce795e76614523983783658769547900a2697575757575757551676a68"
   },
   "struck": {
     "pre": "6b",

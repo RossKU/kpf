@@ -18,6 +18,7 @@ use crate::cmarket::*;
 use crate::committee::*;
 use crate::committee_artifacts as pinned;
 use crate::error::{invalid, Error, Result};
+use crate::judge::DISPUTE_LEAST;
 use crate::oracle::{maker_of, Makers, VIABLE_OUTPUT_MIN};
 use crate::oracle_build::{bv, iv, ODraft, OBuilt, OLive, OObj, OWhich};
 use crate::payoff::{owed, q};
@@ -749,8 +750,9 @@ pub fn charge_contest(ch: &OLive<Charge>, opener: &OLive<crate::judge::Js>, base
     d.contract(opener, OWhich::Stake, ok.stake.redeem(&opener.s.state_bytes()), "open", vec![crate::oracle_build::b8(0), crate::oracle_build::b8(0), crate::oracle_build::b8(2), Arg::Sig(opener.s.owner)], "opener's stake", 0);
     d.obj(OObj::C(CObj::Charge(c2)), ch.value, Some((0, id)), "contested charge");
     d.obj(OObj::Stake(receipt), opener.value, Some((0, id)), "receipt");
-    // (A base below 0.5 KAS makes the dispute's output most of a block's storage mass: review C5, C5-N3.)
-    d.obj(OObj::Stake(dsp.clone()), base.max(50_000_000), Some((0, id)), "dispute");
+    // (A base below 0.5 KAS makes the dispute's output most of a block's storage mass: review C5, C5-N3. The struck
+    // family's contest refuses one: decision 341 of docs/DESIGN-STAKE-CAP.md.)
+    d.obj(OObj::Stake(dsp.clone()), base.max(DISPUTE_LEAST), Some((0, id)), "dispute");
     d.fund(funder, change_to);
     Ok((d.finish()?, c2, dsp))
 }
@@ -773,7 +775,7 @@ pub fn charge_decide(dispute: &OLive<crate::judge::Js>, ch: &OLive<Charge>, fund
     d.lock(crate::oracle_build::resolve_from(dispute));
     d.contract(dispute, OWhich::Stake, ok.stake.redeem(&d0.state_bytes()), "resolve", vec![crate::oracle_build::b8(1)], "dispute", 0);
     d.contract(ch, OWhich::C(CWhich::charge(&ch.s)), CObj::Charge(ch.s).redeem(), "decide", vec![crate::oracle_build::b8(0)], "contested charge", 0);
-    d.obj(OObj::Stake(pool.clone()), dispute.value, Some((0, id)), "pool");
+    d.obj(OObj::Stake(pool.clone()), dispute.value.max(DISPUTE_LEAST), Some((0, id)), "pool");
     d.obj(OObj::C(CObj::Charge(c2)), ch.value, Some((1, id)), "decided charge");
     d.fund(funder, change_to);
     Ok((d.finish()?, c2, pool))
