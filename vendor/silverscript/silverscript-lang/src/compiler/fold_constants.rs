@@ -14,12 +14,13 @@
 //! whose value is such a constant and that nothing assigns is read as that
 //! constant (a loop's index among them) and holds no place on the stack; one
 //! assigned over before anything reads it takes the second value; and a sum
-//! with nothing, or a product with one, is the other number.
+//! with nothing, or a product with one, of a number the VM computed is that
+//! number.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::visit::{AstVisitorMut, NameKind, walk_expr_mut};
-use crate::ast::{BinaryOp, ContractAst, Expr, ExprKind, Statement, TypeBase, UnaryOp};
+use crate::ast::{BinaryOp, ContractAst, Expr, ExprKind, Statement, TypeBase, UnaryOp, UnarySuffixKind};
 use crate::span::Span;
 
 pub(super) fn fold_constant_arithmetic<'i>(contract: &ContractAst<'i>, constants: &HashMap<String, Expr<'i>>) -> ContractAst<'i> {
@@ -191,18 +192,31 @@ fn reads(expr: &Expr<'_>, of: &str) -> bool {
 }
 
 /// What arithmetic with a constant that changes nothing leaves: `x + 0`,
-/// `x - 0`, `x * 1`, and nothing of a name times nothing.
+/// `x - 0` and `x * 1` are x where x is a number the VM computed. A name or a
+/// cast may hold more than eight bytes, which the arithmetic refuses, or a
+/// number in a longer form, which it writes in its shortest.
 fn same_number<'i>(op: BinaryOp, left: &Expr<'i>, right: &Expr<'i>) -> Option<Expr<'i>> {
     let is = |expr: &Expr<'i>, n: i64| matches!(expr.kind, ExprKind::Int(v) if v == n);
-    let named = |expr: &Expr<'i>| matches!(expr.kind, ExprKind::Identifier(_));
-    match op {
-        BinaryOp::Add if is(right, 0) => Some(left.clone()),
-        BinaryOp::Add if is(left, 0) => Some(right.clone()),
-        BinaryOp::Sub if is(right, 0) => Some(left.clone()),
-        BinaryOp::Mul if is(right, 1) => Some(left.clone()),
-        BinaryOp::Mul if is(left, 1) => Some(right.clone()),
-        BinaryOp::Mul if (is(left, 0) && named(right)) || (is(right, 0) && named(left)) => Some(Expr::new(ExprKind::Int(0), left.span)),
-        _ => None,
+    let of = match op {
+        BinaryOp::Add | BinaryOp::Sub if is(right, 0) => left,
+        BinaryOp::Add if is(left, 0) => right,
+        BinaryOp::Mul if is(right, 1) => left,
+        BinaryOp::Mul if is(left, 1) => right,
+        _ => return None,
+    };
+    computed(of).then(|| of.clone())
+}
+
+/// Whether an expression leaves a number the VM computed: of up to eight
+/// bytes, in its shortest form.
+fn computed(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::Int(_) | ExprKind::UnarySuffix { kind: UnarySuffixKind::Length, .. } => true,
+        ExprKind::Unary { op, .. } => matches!(op, UnaryOp::Neg),
+        ExprKind::Binary { op, .. } => {
+            matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod)
+        }
+        _ => false,
     }
 }
 
