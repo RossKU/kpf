@@ -180,7 +180,9 @@ pub fn apply_part(outs: &[u8]) -> &'static str {
 /// The part of the companion a statement is answered beside: `proof` where one shows its `found`.
 pub fn risk_part(source: &'static str, kind: i64, said: &[u8], proof: bool) -> &'static str {
     let at = |i: usize| said.get(i..i + 8).map(|b| i64::from_le_bytes(b.try_into().expect("eight bytes"))).unwrap_or(0);
-    let cut = kind != 4 && at(16) == 0 && at(108) != 0;
+    // (A withdrawal that names a leg takes it out whole, which the companion of several legs reads as a cut.)
+    let out = kind == 2 && source == "KpfBiRiskOptionLegs";
+    let cut = kind != 4 && (at(16) == 0 || out) && at(108) != 0;
     of_case(source, if cut { 2 } else if kind != 3 { 1 } else if proof { 3 } else { 4 }).unwrap_or(source)
 }
 

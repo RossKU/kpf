@@ -20,7 +20,8 @@ pragma silverscript ^0.1.0;
 //       and `tb` place the takes among the inputs of this library's id, read
 //       where that side is behind.
 //   stand(nothing)
-//       The copy goes on as it is, shown beside KpfOrderEndBehind.
+//       The copy goes on as it is, shown beside KpfOrderEndBehind. It stood
+//       QUIET twice unspent.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -483,12 +484,15 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     }
 
     // The copy stands beside the firm end of an order (KpfOrderEndBehind),
-    // which shows that it stood unspent. Anyone spends it so, and it goes on
-    // with its script, its id and the fee, as after any operation. Its
-    // signature script begins with a number, so it names no object.
+    // which asks that it stood unspent QUIET twice. Anyone spends it so, and
+    // only once it stood as long: after each spend a match has QUIET in which
+    // it may land before the next. It goes on with its script, its id and the
+    // fee, as after any operation. Its signature script begins with a number,
+    // so it names no object.
     entry stand(int nothing) {
         require(version == 1);
         require(nothing == 0);
+        require(tx.daa >= OpTxInputDaaScore(this.activeInputIndex) + QUIET + QUIET);
         goesOn();
     }
 

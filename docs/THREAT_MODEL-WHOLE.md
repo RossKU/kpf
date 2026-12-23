@@ -174,6 +174,8 @@ not built).
 | TW22 | A reserve behind bilateral positions moves jump risk onto counterparties | a user running the tool of form 1 | at a 10 % jump counterparties paid 65 % (separate margins 99.6 %) | PAPER P1 high | the book shows the counter margin | model `research_reserve_behind.rs` (changed by the reviewer, no file) |
 | TW23 | The reserve's cure loses a race to `KpfStmtApply` | a liquidator | the cure | PAPER P2 high | only "pays what the pot did not" | |
 | TW24 | The loop's real round (0 to 35 s) misses its target; honest winners wait hours to days; one pot beats one reserve | | | PAPER P3, P4, P5 high | the trigger from the round; the founder decides the wait | |
+| TW25 | A part of an ended option of more units than the other legs' notional writes a bond's base below nothing: no statement of either side is taken on the position again | either side's key | both sides' coins, until both sign a close | PREVENTED (`KpfBiStateOption`, `KpfBiAnswerRowOption`; review SP-4, decision 279 of `docs/DESIGN-SPLIT.md`); OPEN in a library written before | | engine `sp4_...` (`auditSP_split.rs`) |
+| TW26 | A stop placed on one leg closes every leg after a merge nobody signs | anyone | the legs its owner did not name; the fee | PREVENTED (review SP-2, decision 277: the leg out alone). A merge into a position of a later time still ends the ticket, on futures and options alike | the loop places a futures one again | engine `sp2_...` |
 
 ### 3.3 The book and orders
 
@@ -237,6 +239,8 @@ not built).
 | LR8 | Objects of an old library are stranded by a new one | | users' positions | OPEN-DESIGN (HARD 7: no object of the 75 carried over) | owners close, users leave first | |
 | LR9 | The reserve-backed and the bilateral families share one library of 85 and its pool | | not a lie (anchors apart) but one pool and copies | OPEN-DESIGN (STEP2 1.4) | a library of its own (REST 6.2) | node LIVE-34 |
 | LR10 | A look-alike object file handed to a user | anyone | the user's coins | DETECTED by the tool (files held to the node; `registry sync` holds states to outputs: T21 "Read") | | read |
+| LR11 | Every copy of the match of a side behind kept young, so that no take lands on a stale order | a reserve's owner; anyone | the takers' edge while it lasts; no coin | DETERRED (a `stand` only at 40 DAA leaves each match 20: review SP-1, decision 276 of `docs/DESIGN-SPLIT.md`); by one's own matches 0.021 KAS a spend; by the reserve's own output, its owner's additions, OPEN-BUILT (IR9-1) | `library copy` | engine `sp1_...` |
+| LR12 | The one copy of an option answer's companion spent each block until a right liquidation's dispute lapses | the side liquidated; anyone | a liquidation a minute later | PREVENTED (a companion runs beside its answer alone: review SP-3, decision 280). The same of `KpfPriceCite` and a price's answer is OPEN-BUILT | `library copy --copy KpfPriceCite` | engine `sp3_...` |
 
 ### 3.6 The tools and the keys
 

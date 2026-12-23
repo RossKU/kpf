@@ -36,6 +36,7 @@ mod posts;
 pub mod sending;
 pub mod series_cmds;
 pub mod option_cmds;
+mod option_exit;
 pub mod nprice_cmds;
 mod cfollow;
 mod hold_cmds;

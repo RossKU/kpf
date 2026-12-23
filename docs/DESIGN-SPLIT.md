@@ -292,3 +292,73 @@ latency, the race of SP-3, whether a transaction of 219,000 transient mass passe
 loops beyond the reading of an option's statement; how they choose among copies under SP-1. Scripts the split changed
 only in the three shorter phrases were compared, not reviewed again. The proof on several markets and on five legs is
 the authors' test, not this one.
+
+## The corrections of review SP (24 December 2026; decisions 276 to 280)
+
+Each finding was run first and held as written. SP-2's fix is another than the review's, and closing it showed a fourth
+finding, SP-4, higher than the three. The library is a new one. Nothing was run on a node.
+
+| | What closes it | Test (`auditSP_split.rs`) |
+|---|---|---|
+| **SP-1** | `stand` asks its copy to have stood 40 DAA (276) | `sp1_a_stand_leaves_the_matches_their_window` |
+| **SP-2** | a ticket on a position of several legs takes its own leg out, or parts it; it closes only a position of one leg (277), and has its builder and its command (278) | `sp2_a_ticket_on_a_position_of_options`, `sp2_a_ticket_of_an_option_leg`, `sp2_a_merge_and_a_ticket_on_both_forms`; `options_merge_cli.rs` |
+| **SP-3** | a companion runs only beside the answer that names it (280); no more copies are written | `sp3_a_companion_runs_beside_its_answer` |
+| **SP-4** | no part cuts an ended option (279) | `sp4_no_part_cuts_an_ended_option` |
+
+**SP-4, high, in every library that holds `KpfBiStateOption`.** On a position of options with another leg, either side's
+key could state, from the option's day, a part of the ended option. The option counts in no notional then, but its cut
+units were worth their notional, by which the asks and the base of every bond were scaled. With more of them than the
+notional of the legs that stay, the base came out below nothing (15 KAS to -10, or to -30: m), the end finding nothing
+wrong, and `KpfBiStateOption` asks a base of nothing or more: **no close, no liquidation and no withdrawal of either
+side is taken from then on**, and the coins of both wait for a close both sign. Its price was a bond, returned. With
+fewer units both asks fell for units that carried nothing. Run at the engine on the library before, applied, and both
+sides' closes of what stayed refused.
+
+276. **`stand` asks 40 DAA, twice the quiet**, as the firm end beside it asks of the same copy, so the end waits for
+     nothing more. No other act of a copy is changed: a match asks its 20, `KpfLibCopy` copies a script at any age, and
+     the tool and the loop run `stand` only in the firm end, whose lock time they set past 40 already.
+277. **A ticket is of its leg on a position of options too**, as decision 2.3 of `docs/DESIGN-LEG-OUT.md` has it of
+     futures: of several legs, a level that keeps nothing and the ticket's time take the ticket's leg out whole, its fee
+     the amount; the position closes only where that leg is its one leg. The review's fix, a refusal alone, would leave a
+     stop that keeps nothing dead for as long as somebody's merge stands. The leg out is a withdrawal that names its leg
+     at 16..24, as on futures: `KpfBiStateOption` states it through a ticket alone, `KpfBiAnswerWithdrawOption` answers it,
+     the companion of several legs reads it as a cut of all the leg's units, and the row answers already passed a leg
+     that leaves by. An option's leg leaves so from its day, where its ticket's time is: it counts in no notional, so
+     nothing is scaled for it and nothing paid to the other side beside. Out before its day it is WRONG at its row.
+278. **`position exit` of an option position** places a ticket, executes one (anyone, `--execute --ticket`) and cancels
+     one, for both margins in the position. A ticket placed on a futures position is executed by its own file after a
+     merge with options. The loop places, renews and executes none on such a position.
+279. **No part cuts an option.** At its row a part that cuts one is WRONG after its day as before it, and
+     `KpfBiStateOption` refuses any cut worth more than the notional of the last row, so that nobody need dispute the one
+     that writes a base below nothing.
+280. **A companion runs beside its answer.** It asks that the library has two inputs in the transaction and that the other
+     names it at its second place, as the ends do. This rather than copies: 29 bytes in each script where three copies
+     more of eight are 312 KAS a library; and a spend then costs a statement of the spender's own, its bond, a dispute and an
+     answer, where with four copies it would cost four cheap spends a block.
+
+**What stalling the matches still costs.** Whoever stands both copies as often as it may holds each match back 20 DAA of
+every 40: SP1COST KAS the open minute, and no take is lost by it. Three other ways to keep a take waiting stand as
+they did:
+
+- **Matches of one's own** on every copy, each at 20 DAA: 0.021 KAS a spend and an order rested a minute behind a quiet
+  reserve for each, some 75 KAS an hour for two copies (c), in a race with every honest match at the same DAA.
+- **The reserve's own output**, which its owner spends at any age (`KpfBackedDeposit`, 0.2 KAS or more each time;
+  `KpfResWithdrawOwner` takes them back while the reserve owes nothing): the owner alone holds the takers of its own order
+  off, for the fees. It is review IR9-1's, known and not closed: the order is not ended by it, and the end leaves the
+  takers 20 DAA. SP-1's loss "the owner waits for its price to come back" is so narrowed to the reserve, not gone.
+- `KpfLibCopy` spends a copy at any age and writes one more, 13 KAS put away, which must be held too: it cannot be kept
+  up. `KpfFeeSweep` moves 0.2 KAS or more, given away.
+
+**The other scripts, looked at for the same (by reading).** The three quiets are of the match's copy, the take's and the
+reserve; the take's copy is spent by a take, beside a match that asks its age, or by its `release`. Spent beside nothing
+were the companions (closed) and **`KpfPriceCite`**, two copies in a genesis: anybody may cite any note of the chain, for
+its fee, and an answer of a price waits for a copy. It is as old as the citation, serves every form, and is used alone by
+`price cite`; it was not changed. `library copy --copy KpfPriceCite` makes it dearer, and the line of 280 would close it
+at the cost of new addresses in the eight answers that name it.
+
+**A merge can still end a ticket**, of options exactly as of futures: a side takes the time and the birth of the position
+whose time is later, so a ticket on the other is dead (`sp2_a_merge_and_a_ticket_on_both_forms`). It never closes anything
+then, and its coins go back to its owner; but a stop is lost by a merge nobody of that side signed. On futures the loop
+places it again at the market's levels; on options nobody does.
+
+**Bytes** (m), script by script: SPBYTES

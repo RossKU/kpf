@@ -48,7 +48,7 @@ its source, and refuses what another part takes:
 | `KpfBiState` | `KpfBiStateWithdraw` (kind 2, nothing cut), `KpfBiStateClose` (a close, or a liquidation of the whole), `KpfBiStateCut` (a part, a step, a leg out); through a ticket `KpfBiStateTicketClose` (kind 4), `KpfBiStateTicketCut` (kind 2) |
 | `KpfBiStateBehind` | `KpfBiStateMarkBehind` (a mark, a part, a step), `KpfBiStateCloseBehind`; through a ticket `KpfBiStateTicketMarkBehind`, `KpfBiStateTicketCloseBehind` |
 | `KpfBiStateLegsBehind` | `KpfBiStateMarkLegsBehind`, `KpfBiStateCloseLegsBehind`; through a ticket `KpfBiStateTicketLegsBehind` |
-| `KpfBiStateOption` | `KpfBiStateWithdrawOption` (kind 2, or a step), `KpfBiStateCloseOption`; through a ticket `KpfBiStateTicketOption` |
+| `KpfBiStateOption` | `KpfBiStateWithdrawOption` (kind 2, or a step), `KpfBiStateCloseOption`; through a ticket `KpfBiStateTicketOption` (a part, a leg out, a close of one leg) |
 | `KpfBiStateOptionBehind` | the holder behind: `KpfBiStateChangeHeldOption` (the writer's withdrawal, a step), `KpfBiStateCloseHeldOption`; the writer behind: `KpfBiStateMarkWrittenOption`, `KpfBiStateCloseWrittenOption` |
 | `KpfBiStateNoPrice`, `KpfBiStateNoPriceBehind` | of one leg `KpfBiStateNoPriceOne`, `KpfBiStateNoPriceOneBehind`; of several `KpfBiStateNoPriceLegs`, `KpfBiStateNoPriceLegsBehind` |
 | `KpfResApplyLeftBilateral` | `KpfResApplyLeftOneLeg`, `KpfResApplyLeftNoLeg` (a note of no leg: a claim, coins brought) |
@@ -852,20 +852,28 @@ opens it.
 its second chain, and only a leg of line 2 is dropped, decision 216 of `docs/DESIGN-STAKE-CAP.md`).
 
 **A statement on it** (`KpfBiStateOption`) is `KpfBiState`'s, shown `moving`, `base` and the `form` of 122 bytes (the
-fixed part rebuilt with the mark and the base): `said` as a bilateral statement's (16..24 at most 1), rows of 112 bytes.
+fixed part rebuilt with the mark and the base): `said` as a bilateral statement's (16..24 at most 1, but of a ticket's
+leg out, which names the ticket's leg there), rows of 112 bytes.
 An option row's sums: A's gain by its worth exercised at the row's price less at its entry (A's where A holds it); unended,
 its worth to its writer's notional and its worth exercised to what its holder keeps whole; ended (`t0` at or after D),
 neither. Its second chain is the leg at the price as its entry, a cut's units fewer, its tail (111..138) as it is but the
 line, which the holder's own withdrawal may write 0 or 1. The bond counts the base (2.4, 5). A withdrawal's, a part's and
 a step's outputs are a bilateral statement's, but N the greater notional of the last row, the base scaled as the counter
 margins, the amount nothing with no cut taken, and the payment to the side that does not state read from the last entry,
-no more than the proportional.
+no more than the proportional. A cut is worth no more than N, and none is of an option's leg by a part (WRONG at its row).
+
+**A ticket on it** (`KpfBiStateTicketOption`; docs/DESIGN-SPLIT.md, decision 277) is a futures position's: its `h` binds the
+same bytes of leg k, of 111 or 138. On a position of two legs or more a level that keeps nothing, and the time, take leg k
+out: kind 2, 16..24 the leg k, 24..108 its head and 108..116 side B's units in it, the amount the fee, the count one less.
+A close (kind 4) through it is taken only where the count is one. On an option's leg there is no level and the time is at D
+or after; that leg counts in no notional, so its leaving scales no margin, ask or base and pays the other side nothing.
 
 **The companion's head** (`KpfBiRiskOption`, at the second place of an end's `who`): `push(h)` and ten pushes of 8 bytes,
 123 bytes, `h = blake2b(push(position) + push8(kind) + push8(t0) + push(blake2b(said)))`: s's line at the liquidation's
 rate and at the line's, o's the same, W of s, of a cut s's line after u and u - 1 and o's after u, `found` (a cut restores
 s, of a whole liquidation of one leg) and `fine` (the row's price above nothing); s the side said. It takes a position of
-one leg, or none with no row.
+one leg, or none with no row. A companion runs only where the library has two inputs, the other naming it at its second
+place (docs/DESIGN-SPLIT.md, decision 280).
 
 **The proof of `found`** (docs/DESIGN-SPLIT.md, 5), the last argument of the companion that checks one (`...Search`);
 empty for the others. Where a cut restores s: 32 bytes, four numbers: of one leg the corner (0 to 2, 3 the cut of one
@@ -900,7 +908,8 @@ beside `KpfBiRiskOption`, whatever rows it says (decision 72 of `docs/DESIGN-OPT
 reads the last row only where its chain is the root (zeros otherwise), and `KpfBiAnswerWithdrawOption` the cut only of a
 trace found right so far (`u` times `ok`); a companion reads a row only where the trace has a row a leg and that row
 carries its leg's chain (else its price is nothing and `fine` 0), the last row's gain and notionals only where it
-carries the root, and a cut (16..24 nothing, 100..116) only of a withdrawal or a liquidation, never of a close. So a
+carries the root, and a cut (16..24 nothing, 100..116; or of a withdrawal that names a leg, all that leg's units) only of
+a withdrawal or a liquidation, never of a close. So a
 trace not the position's, or of another count, is WRONG at point 0. `KpfBiStateOption` holds the scale said of a part
 or a step to 1 to `SCALE_MAX` and its cut above nothing.
 

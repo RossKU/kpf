@@ -544,7 +544,7 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
     let n = tk.rows.len();
     let root = on.legs_root();
     let row = tk.rows.last().copied().filter(|r| r.g == root).unwrap_or(Row::ZERO);
-    let mut ok = skip == 0 && row.g == root && row.wa >= 0 && row.wb >= 0 && rem(x.count, MARK)? == n as i64 && hd.fine == 1;
+    let mut ok = skip >= 0 && skip <= n as i64 && (skip == 0 || n >= 2) && row.g == root && row.wa >= 0 && row.wb >= 0 && rem(x.count, MARK)? == n as i64 && hd.fine == 1;
     let pot = add(x.a_margin, x.b_margin)?;
     let mut am = add(x.a_margin, row.gain)?;
     let mut bm = sub(pot, am)?;
@@ -556,15 +556,26 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
         ok = false;
     }
     let nw = row.wa.max(row.wb);
-    let mut u = rd(&said, 108)?;
-    if skip != 0 {
-        u = 0;
+    let mut u = mul(rd(&said, 108)?, ok as i64)?;
+    if ok && skip != 0 {
+        // (A leg out: its units side B's, below nothing where A is long; an option that ended, which the rows count in no
+        // notional, leaves with nothing scaled.)
+        if u < 0 {
+            u = sub(0, u)?;
+        }
+        if u == 0 {
+            ok = false;
+        }
+        let k = skip as usize;
+        let before = if k > 1 { tk.rows[k - 2].wa } else { 0 };
+        if tk.rows[k - 1].wa == before {
+            u = 0;
+        }
     }
-    u = mul(u, ok as i64)?;
     let (mut ca, mut cb, mut bs, mut f, mut wu, mut wv) = (x.a_counter_margin, x.b_counter_margin, on.base, 0, 0, 0);
     let oside = sub(3, side)?;
     if u != 0 {
-        let kc = rd(&said, 100)?;
+        let kc = if skip != 0 { skip } else { rd(&said, 100)? };
         if kc < 1 {
             return None;
         }
@@ -619,7 +630,7 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
     if floor > due {
         floor = due;
     }
-    if key != *stater_key && u == 0 {
+    if key != *stater_key && u == 0 && skip == 0 {
         ok = false;
     }
     if amount < PAY_MIN && kind == KIND_WITHDRAW && amount != 0 {
@@ -655,7 +666,7 @@ fn withdraw_made(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, sta
     }
     let mut made = WithdrawMade { ok, due2: vec![], am, bm, ca, cb, bs, t7: None, u, root: row.h };
     if ok {
-        let mut tail = mv[138..183].to_vec();
+        let mut tail = [mv[138..157].to_vec(), sm8(sub(rd(&mv, 157)?, (skip != 0) as i64)?).to_vec(), mv[165..183].to_vec()].concat();
         let mut pl = 41;
         if amount == 0 {
             pl = 0;
@@ -719,6 +730,7 @@ pub fn withdraw_end(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, 
     after.x.b_counter_margin = m.cb;
     after.base = m.bs;
     after.legs = legs_after(on, tk, t0, line)?;
+    after.x.count = on.x.count - (tk.skip != 0) as i64;
     let _ = m.u;
     if after.legs_root() != m.root {
         return None;
@@ -952,8 +964,8 @@ pub fn line_written(on: &OptionBilateral, kind: i64, tk: &PosWithdraw, stater_ke
 }
 
 /// The legs a withdrawal or a step at `t0` leaves (its last row's second chain): entered again at their rows' prices, a
-/// cut leg u fewer, the holder's options' line `line` where given, an ended option of a position of both margins
-/// `ENTERED` (decision 216). `None` where a row is missing or the cut passes 64 bits.
+/// cut leg u fewer, a leg the statement takes out gone, the holder's options' line `line` where given, an ended option of
+/// a position of both margins `ENTERED` (decision 216). `None` where a row is missing or the cut passes 64 bits.
 fn legs_after(on: &OptionBilateral, tk: &PosWithdraw, t0: i64, line: Option<(i64, i64)>) -> Option<Vec<Leg>> {
     let mut legs = on.legs.clone();
     for (i, l) in legs.iter_mut().enumerate() {
@@ -968,6 +980,13 @@ fn legs_after(on: &OptionBilateral, tk: &PosWithdraw, t0: i64, line: Option<(i64
                 l.line = ln;
             }
         }
+    }
+    if tk.skip != 0 {
+        let k = usize::try_from(tk.skip).ok()?;
+        if k > legs.len() {
+            return None;
+        }
+        legs.remove(k - 1);
     }
     Some(legs)
 }
@@ -1045,8 +1064,11 @@ pub fn row_judged(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, st
     if skip == 0 && rd(&said, 100)? == i as i64 {
         u = rd(&said, 108)?;
     }
+    if kind == KIND_WITHDRAW && u != 0 {
+        ok = false;
+    }
     if !ended {
-        if (kind == KIND_CLOSE && called == 0) || (kind == KIND_WITHDRAW && u != 0) {
+        if (kind == KIND_CLOSE && called == 0) || (kind == KIND_WITHDRAW && i as i64 == skip) {
             ok = false;
         }
     } else if kind == KIND_LIQUIDATE && u != 0 {
@@ -1238,7 +1260,7 @@ impl OptionBilateral {
     }
 
     /// A withdrawal (kind 2) of `amount` by `side` at the prices `a` of `t0`, optionally cutting leg `k` by `u` (a part:
-    /// of an option, from its day), and, where `side` holds an option and states with its own key, writing its line
+    /// of a futures leg, never of an option), and, where `side` holds an option and states with its own key, writing its line
     /// `line`. Refused where its end would answer it wrong.
     #[allow(clippy::too_many_arguments)]
     pub fn take(&self, side: i64, amount: i64, a: &[i64], t0: i64, held: i64, cut: (i64, i64), line: Option<i64>) -> Result<Stated> {
@@ -1269,7 +1291,7 @@ impl OptionBilateral {
         if cut.1 != 0 {
             let w = tk.cut_worth();
             let nw = tk.rows.last().map(|r| r.wa.max(r.wb)).unwrap_or(0);
-            if w.checked_mul(BPS).is_none_or(|x| x < nw.saturating_mul(self.x.t.g_bps)) || w < PART_LEAST {
+            if w.checked_mul(BPS).is_none_or(|x| x < nw.saturating_mul(self.x.t.g_bps)) || w < PART_LEAST || w > nw {
                 return no("a part cuts at least the tolerance's share of the greater notional and a piece worth 0.2 KAS (review IR19-3)");
             }
         }
@@ -1277,8 +1299,8 @@ impl OptionBilateral {
         let Some((outs, after)) = withdraw_end(&bound, KIND_WITHDRAW, t0, &tk, &key, held, &hd, ln) else {
             return no(format!("its end would answer it wrong: the side keeps its floor (its line {} at the line's rate, what it wrote {}, the ask) and neither side may be below its line", hd.lsn, hd.ws));
         };
-        if !(0..=1).all(|i| i >= tk.rows.len() || row_right(&bound, KIND_WITHDRAW, t0, &tk, &key, i)) {
-            return no("a row would be wrong: a part of an option before its day is an exercise before the day (docs/DESIGN-OPTIONS.md 2.7)");
+        if !(0..tk.rows.len()).all(|i| row_right(&bound, KIND_WITHDRAW, t0, &tk, &key, i)) {
+            return no("a row would be wrong: no part cuts an option, before its day (an exercise before the day: docs/DESIGN-OPTIONS.md 2.7) or after (it counts in no notional: decision 279 of docs/DESIGN-SPLIT.md)");
         }
         let st = self.statement_of(KIND_WITHDRAW, &tk, outs, t0, held, key);
         Ok(Stated { st, tk, after: Some(after), line: ln })
@@ -1355,6 +1377,64 @@ impl OptionBilateral {
     /// A close (kind 4) by `side`'s key.
     pub fn close(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<Stated> {
         self.end(KIND_CLOSE, side, a, t0, held)
+    }
+
+    /// What a ticket of `side` states at the prices `a` of `t0`, by `stater_key` (any key), through the side's exit note
+    /// `n`, its k the leg's place here (`ExitNote::on_option`): a level that keeps units parts leg k (a futures leg) down
+    /// to them; a level that keeps nothing, and the note's time, take leg k out whole, or close a position of one leg. So
+    /// no leg the ticket does not name leaves by it, whatever merges made of its position (decision 277 of
+    /// docs/DESIGN-SPLIT.md). A part's and a leg out's amount is the fee, a close's fee its last entry. Refused where the
+    /// state script refuses it or an answer would find it wrong.
+    pub fn by_ticket(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote) -> Result<Stated> {
+        if a.len() != self.legs.len() {
+            return no("a price a leg");
+        }
+        if n.side != side || n.on_option(self).map(|m| m.k) != Some(n.k) {
+            return no("the ticket is not of this side of this position: the side stated on its own, handed over or merged into a position of a later time, or its leg is gone");
+        }
+        let k = n.k as usize;
+        let l = self.legs[k - 1];
+        let g = self.x.t.g_bps;
+        if l.is_option() && (n.lo != 0 || n.hi != 0 || n.after < l.day) {
+            return no("a ticket on an option's leg has no level, and its time is at the option's day or after");
+        }
+        let whole = n.close_fires(a[k - 1], t0, g);
+        let part = if whole { None } else { n.part_keep(a[k - 1], g) };
+        if !whole && part.is_none() {
+            return no("no level of the ticket fires at its leg's price, nor has its time come");
+        }
+        let kind = if whole && self.legs.len() == 1 { KIND_CLOSE } else { KIND_WITHDRAW };
+        let bound = self.bound_by(kind, side, t0, &stater_key);
+        let tk = if let Some(keep) = part {
+            if keep >= l.size {
+                return no("the fired level keeps as many units as the leg has, or more: it cuts nothing (a level fires once)");
+            }
+            let u = l.size - keep;
+            PosWithdraw::of_cut(side, n.fee, self.trace(a, t0, 0, (n.k, u), None), n.k, l.scale, u)
+        } else {
+            PosWithdraw { side, amount: if kind == KIND_CLOSE { 0 } else { n.fee }, rows: self.trace(a, t0, n.k, (0, 0), None), skip: n.k, leave: Some(leave_of(&l)) }
+        };
+        if part.is_some() {
+            let w = tk.cut_worth();
+            let nw = tk.rows.last().map(|r| r.wa.max(r.wb)).unwrap_or(0);
+            if w.checked_mul(BPS).is_none_or(|x| x < nw.saturating_mul(g)) || w < PART_LEAST {
+                return no("a part cuts at least the tolerance's share of the greater notional and a piece worth 0.2 KAS (review IR19-3)");
+            }
+        }
+        if !(0..tk.rows.len()).all(|i| row_right(&bound, kind, t0, &tk, &stater_key, i)) {
+            return no("a row would be wrong: a close of an option before its day is an exercise before the day (docs/DESIGN-OPTIONS.md 2.7)");
+        }
+        let hd = risk_head(&bound, kind, t0, &tk.said()).ok_or_else(|| Error::Invalid("no companion takes the position: one leg, or two to five (decision 58 of docs/DESIGN-OPTIONS.md)".into()))?;
+        let wrong = || Error::Invalid("its end would answer it wrong: the side keeps its floor on what stays, the fee out of it, and neither side may be below its line".into());
+        let (outs, after) = if kind == KIND_CLOSE {
+            let e = close_end(&bound, kind, &tk, &stater_key, held, &hd).ok_or_else(wrong)?;
+            (close_outs(&bound, side, e, &stater_key, Some(n.fee)).ok_or_else(|| Error::Invalid("the side's due cannot pay the ticket's fee and stay a payment (0.1 KAS)".into()))?, None)
+        } else {
+            let (o, p) = withdraw_end(&bound, kind, t0, &tk, &stater_key, held, &hd, None).ok_or_else(wrong)?;
+            (o, Some(p))
+        };
+        let st = self.statement_of(kind, &tk, outs, t0, held, stater_key);
+        Ok(Stated { st, tk, after, line: None })
     }
 
     /// A whole liquidation (kind 3) of `side` by the other side's key.

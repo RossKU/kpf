@@ -139,6 +139,39 @@ pub fn option_state_shown(lib: &[u8; 32], position: &OLive<OptionBilateral>, scr
     d.finish()
 }
 
+/// `KpfBiStateOption.state` through the side's exit note `note` (`KpfBiStateTicketOption`): `option_state` with the note
+/// at input 2, named at places 1 and 2, shown by `xn` with the chain before its leg and the leg, and written again as it
+/// was at output 2; the stater signs. Its fee pays every mass the mempool ranks it by (`FeeMode::Priority`), as
+/// `bilateral_build::bilateral_state_exit`'s. Nothing is checked here.
+pub fn option_state_exit(lib: &[u8; 32], position: &OLive<OptionBilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
+    if blake2b(said) != st.arg {
+        return invalid("what is shown as stated is not what the statement's argument is the hash of");
+    }
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Priority);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "option position", 0)?;
+    let mut args = head(0);
+    args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    args.extend([bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), iv(a.base), bv(a.form()), bv(note.s.xn_option(a)), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateOption", "state", args)?;
+    slot_in(&mut d, lib, note, &note.s.hash(), 1, 1, "the side's exit note", 0)?;
+    d.lock(st.t0 as u64);
+    d.payload = option_legs_payload(a);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "option statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(note.value, hash_spk(lib, &note.s.hash()), Some((0, id)), "the side's exit note, again", None);
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// A ticket of an option position executed (`OptionBilateral::by_ticket`): the close, the part or the leg out of the
+/// note's side at the prices `a` of `t0`, stated by `stater` (any key).
+#[allow(clippy::too_many_arguments)]
+pub fn option_ticket(lib: &[u8; 32], position: &OLive<OptionBilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, crate::option_stmt::Stated)> {
+    let s = position.s.by_ticket(note.s.side, a, t0, position.value as i64, stater, &note.s)?;
+    Ok((option_state_exit(lib, position, note, script, &s.st, &s.tk.said(), p)?, s))
+}
+
 /// A statement the tool made (`OptionBilateral::take`, `end`, `step`), stated.
 pub fn option_stated(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, s: &crate::option_stmt::Stated, p: Payer) -> Result<OBuilt> {
     option_state(lib, position, script, &s.st, &s.tk.said(), p)

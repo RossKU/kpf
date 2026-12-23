@@ -684,8 +684,8 @@ fn merge_companion_is_the_model() {
     assert!(checked == 2_400 && run >= 5 && found > 50);
 }
 
-/// The companion `name` run alone on `args` (its copy spent and written again under the library's id): whether it takes
-/// them.
+/// The companion `name` run on `args` beside an input of the library that names it, as its end does (its copy spent and
+/// written again under the library's id; the other input's script is not run): whether it takes them.
 fn companion_takes(name: &str, args: &[kpf_protocol::tx::Arg]) -> bool {
     use kaspa_consensus_core::tx::{CovenantBinding, Transaction, TransactionInput, TransactionOutput, UtxoEntry};
     let code = tb::code_of(name).expect("a script of the library").to_vec();
@@ -695,16 +695,18 @@ fn companion_takes(name: &str, args: &[kpf_protocol::tx::Arg]) -> bool {
     let vals: Vec<silverscript_abi::ArtifactValue> = args.iter().map(|a| if let kpf_protocol::tx::Arg::V(v) = a { v.clone() } else { panic!("a companion takes no signature") }).collect();
     let mut sig = silverscript_abi::encode_contract_entry_sig_script(abi, abi.contracts.keys().next().expect("one contract"), "risk", &vals).expect("encoded");
     sig.extend(kpf_protocol::tx::push_data(&code));
+    let out = |i: u16| TransactionOutput { value: 9 * KAS as u64 + 200_000, script_public_key: spk.clone(), covenant: Some(CovenantBinding { authorizing_input: i, covenant_id: lib }) };
     let tx = Transaction::new(
         1,
-        vec![TransactionInput::new_with_compute_budget(op(7), sig, 0, 0)],
-        vec![TransactionOutput { value: 9 * KAS as u64 + 200_000, script_public_key: spk.clone(), covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: lib }) }],
+        vec![TransactionInput::new_with_compute_budget(op(7), sig, 0, 0), TransactionInput::new_with_compute_budget(op(8), kpf_protocol::tx::push_data(&[0; 24]), 0, 0)],
+        vec![out(0), out(1)],
         0,
         kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE,
         0,
         vec![],
     );
-    kpf_protocol::verify::run_inputs(&tx, &[UtxoEntry::new(9 * KAS as u64, spk, LANDED, false, Some(lib))], kpf_protocol::verify::Meter::Unlimited)[0].is_ok()
+    let entry = UtxoEntry::new(9 * KAS as u64, spk.clone(), LANDED, false, Some(lib));
+    kpf_protocol::verify::run_inputs(&tx, &[entry.clone(), entry], kpf_protocol::verify::Meter::Unlimited)[0].is_ok()
 }
 
 /// The search shown (docs/DESIGN-SPLIT.md, 5) is the search tried: on random whole liquidations of positions of one to

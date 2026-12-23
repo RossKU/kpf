@@ -33,6 +33,7 @@ use crate::committee::blake2b;
 use crate::cross::{SIDE_A, SIDE_B};
 use crate::either::Either;
 use crate::error::{Error, Result};
+use crate::options::OptionBilateral;
 use crate::oracle_build::{OBuilt, ODraft, OPartial};
 use crate::state::{sm8, BPS, LONG};
 use crate::tx::{FeeMode, KeyUtxo};
@@ -118,6 +119,18 @@ pub fn ticket_h_249(e: &Either, side: i64, k: i64, keep_lo: i64, keep_hi: i64) -
     Ok(blake2b(&[e.x.terms(), i9(t), p33(&e.sid_of(side)), side_birth(&e.x.moving(), side), id, sm8(keep_lo).to_vec(), sm8(keep_hi).to_vec()].concat()))
 }
 
+/// The ticket's `h` on a position of options of both margins, as `KpfBiStateOption` builds it: `ticket_h_183` of that
+/// form, leg k's identity the same bytes of its 111 or 138. A ticket placed on a futures position is so one of the
+/// position of options a merge makes of it, where the merge keeps the side's time and birth.
+pub fn ticket_h_option(x: &OptionBilateral, side: i64, k: i64, keep_lo: i64, keep_hi: i64) -> Result<[u8; 32]> {
+    if x.behind() {
+        return no("a position of options with a side behind its reserve takes no ticket (KpfBiStateOptionBehind)");
+    }
+    let t = x.x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    let l = x.legs.get((k as usize).wrapping_sub(1)).ok_or_else(|| Error::Invalid("the ticket names no leg of the position".into()))?.bytes();
+    Ok(blake2b(&[x.terms(), i9(t), side_birth(&x.moving(), side), l[..84].to_vec(), l[93..102].to_vec(), sm8(keep_lo).to_vec(), sm8(keep_hi).to_vec()].concat()))
+}
+
 /// The `h` of a ticket of the whole on the first leg (k 1, both keeps nothing) of a position of 183 bytes.
 pub fn hu_183(x: &Bilateral, side: i64) -> Result<[u8; 32]> {
     ticket_h_183(x, side, 1, 0, 0)
@@ -199,6 +212,24 @@ impl ExitNote {
     /// `xn_183` of a position of 249 bytes.
     pub fn xn_249(&self, e: &Either) -> Vec<u8> {
         self.xn_183(&e.x)
+    }
+
+    /// `xn_183` of a position of options: leg k's 111 or 138 bytes.
+    pub fn xn_option(&self, x: &OptionBilateral) -> Vec<u8> {
+        let k = (self.k.max(1) as usize).min(x.legs.len().max(1));
+        match x.legs.get(k - 1) {
+            Some(l) => [self.xn().to_vec(), x.chain_before(k - 1).to_vec(), l.bytes()].concat(),
+            None => self.xn().to_vec(),
+        }
+    }
+
+    /// The note on the position of options `x`, as `on_183`.
+    pub fn on_option(&self, x: &OptionBilateral) -> Option<ExitNote> {
+        if x.key_of(self.side) != Some(self.key) {
+            return None;
+        }
+        let fits = |k: i64| ticket_h_option(x, self.side, k, self.keep_lo, self.keep_hi).is_ok_and(|h| h == self.hu);
+        std::iter::once(self.k).chain(1..=x.legs.len() as i64).find(|k| fits(*k)).map(|k| ExitNote { k, ..*self })
     }
 
     /// The note an exit's statement showed (`xn`, its first 64 bytes) of the side `side` of a position whose ticket

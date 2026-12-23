@@ -249,11 +249,14 @@ contract KpfBiAnswerRowOption(int init_version) {
             }
 
             // The day's rules. Before D, a close is wrong at the row but where
-            // it carries the called mark, and a part that cuts the option is
-            // wrong. At or after D, no step cuts it.
+            // it carries the called mark, and so is a withdrawal that takes
+            // the option out. At or after D, no step cuts it. No part ever
+            // does: an option that ended counts in no notional, so there is
+            // no piece to scale the position by.
+            if (kind == 2 && u != 0) { ok = 0; }
             if (ended == 0) {
                 if (kind == 4 && called == 0) { ok = 0; }
-                if (kind == 2 && u != 0) { ok = 0; }
+                if (kind == 2 && i == skip) { ok = 0; }
             } else {
                 if (kind == 3 && u != 0) { ok = 0; }
             }
