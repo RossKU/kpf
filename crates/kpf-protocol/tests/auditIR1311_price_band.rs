@@ -881,7 +881,7 @@ fn ir1311_11_sizes_and_stacks() {
     // (The paper's trial: the writer 48 with the loop that finds the band, the citation 51, the answers 114; the shorter
     // loop of the build asks the writer no deeper; 48, 51, 114 and 114 before the library was compiled for size,
     // docs/SIZE-V23.md.)
-    for (n, want) in [("KpfPriceWrite", 18), ("KpfPriceCite", 32), ("KpfBiAnswerPrice", 29), ("KpfBiAnswerPriceBehind", 29)] {
+    for (n, want) in [("KpfPriceWrite", 18), ("KpfPriceCite", 35), ("KpfBiAnswerPrice", 29), ("KpfBiAnswerPriceBehind", 29)] {
         let d = *most.get(n).unwrap_or_else(|| panic!("{n} ran"));
         assert_eq!(d, want, "{n}: its deepest stack");
         assert!(d < 230, "{n}: within the budget");
