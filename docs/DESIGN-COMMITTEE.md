@@ -373,6 +373,10 @@ C5, C5-F4: this is the one statement; the commands print it).
 | slash | `KpfRoster.slash(c, i, a, later)` / `KpfExit.slash` with `KpfCharge.settle` | the charge at input c is among the stake's holds and is refuted: the stake loses `min(stake, NO)`, where NO is the total the judge's NO side had at risk when the round closed (if less than 1 KAS would be left: all of it when this is the stake's last hold, all but 1 KAS while it has others); `min(atStake, NO) / 10` of that and the charge's bond to `payKey`, the rest burned. A stake that keeps something keeps its other holds |
 | clear | `KpfRoster.clear(c, i, a, later)` / `KpfExit.clear` with `KpfCharge.settle` | upheld: the hold ends and the bond is the charged key's. Lapsed, or pending for `chargeDaa`: the hold ends and the bond is burned |
 
+(This table is of `KpfCommittee` and `KpfCommitteeDay`. On the committee of `committee create --struck` a charge has a
+seal in the place of the holds, a contest brings at least what the member joined with, and every refuted charge ends the
+membership, writes the committee's record and leaves an exit that can still be charged: `docs/DESIGN-PQ.md` 3.7.)
+
 What the design answers:
 
 - **A charge does not suspend the member.** Anyone could otherwise silence a committee for the bonds. It holds the stake:

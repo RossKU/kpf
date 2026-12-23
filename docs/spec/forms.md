@@ -1039,11 +1039,23 @@ trace and its leg with the chain before it, and the record's window; its `thaw` 
 
 **A record** (`KpfStruck`), under a committee's covenant id: its script `STRUCK_PRE (1 byte) + push(market) +
 push8(first) + push8(end) + STRUCK_SUF (173 bytes)`, holding 1 KAS; `read` writes it again at its own index, `copy`
-twice. It is written by the slash that empties a member of a committee of `KpfCommitteeStruck` (as the second
-output of the committee's id) or by the slash that takes its exit whole (`KpfExitStruck`, the one output of the id), 1
-KAS of what the slash burns; `first` is the charged price's time or `end` less thirty days where that is later, `end`
-the decided charge's landing (and the committee's epoch, for a member); none where the window is empty
-(`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool", decisions 227 to 230).
+twice. Every slash of a committee of `KpfCommitteeStruck` writes one, a member's as the third output of the committee's
+id, its exit's (`KpfExitStruck`) as the second, out of the coin of the charge's seal. `first` is the charged price's
+time and `end` the last time a table lists the member, `from + epochDaa - 1` of the committee at the slash or the
+exit's `until` (`docs/DESIGN-PQ.md` 3.7, decisions 332, 336 and 337).
+
+**A member's stake** of that committee: 32 bytes in the committee's state, one push of 480 for the fifteen places,
+`first (8) + born (8) + base (8) + open (8)`: the first time its signature counts at, the DAA score of the committee's
+output its join spent, what it joined with, its charges not settled. Zero for an empty place.
+
+**Its exit** (`KpfExitStruck`): `push(key) + push8(amount) + push8(release) + push8(until) + push(the stake's 32 bytes) +
+push(the judge block, 87) + push8(chargeBond) + push8(chargeDaa)`, 200 bytes. It goes on, 1 KAS at the least, until its
+release.
+
+**A charge's seal** (`KpfChargeSeal`), under the committee's covenant id: `SEAL_PRE (1 byte) + push(the charge's covenant
+id) + push8(born) + SEAL_SUF (167 bytes)`, holding 1 KAS. Written by a `charge` beside the charge (the second output of the
+committee's id), spent beside the charge's `settle` alone. A charge (`KpfChargeStruck`) has `KpfCharge`'s state of 284
+bytes; its `atStake` is the stake's `base`, or what is left of an exit where that is less.
 
 **A frozen statement's file** (the tool's, `BilateralObj::Frozen`, tag 41): the key F goes back to (32 bytes), F (8),
 and the statement object it holds (a statement of either live form, standing again).

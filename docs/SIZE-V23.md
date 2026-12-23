@@ -212,6 +212,30 @@ takes a leg of 111 bytes (decision 230: the same 1,989 bytes, another template).
 | the void of a lie on P183, the record read | 4,093 | 7,743 | 51,754 |
 | the void of a lie on P249-1, the record read | 4,159 | 7,809 | 55,194 |
 
+### The record on the verdict (23 December 2026)
+
+`docs/DESIGN-STAKE-CAP.md`, "As built, the record on the verdict": the struck committee family again
+(`artifacts/committee-struck/`), in the place of the one above; no script of a library or of another committee moved.
+
+| Script | Bytes, before | Bytes | Deepest stack (of 244) |
+|---|---|---|---|
+| `KpfCommitteeStruck` | 17,647 | 15,172 | 110 (its slash) |
+| `KpfExitStruck` | 4,964 | 3,567 | 57 (its slash) |
+| `KpfChargeStruck` (`KpfCharge` compiled for the family before) | 1,819 | 1,859 | 58 (its contest) |
+| `KpfChargeSeal` (new) | | 210 | |
+
+| Transaction (at the engine, `auditSC_struck.rs`, bonds of 5 KAS) | Bytes, before | Bytes | Compute mass | Storage mass |
+|---|---|---|---|---|
+| a roll (four epoch tables of 1 KAS) | 24,969 | 22,494 | 28,204 | 160,742 |
+| a charge of a member, its seal with it | 19,838 | 17,491 | 23,561 | 48,742 |
+| a charge of an exit (of 1 KAS, what a liar left) | | 5,885 | 10,055 | 87,923 |
+| the contest | | 12,286 | 18,956 | 89,191 |
+| the slash of a member: its exit and the record | 20,454 | 21,474 | 27,674 | 83,153 |
+| the slash of an exit: the record | 7,684 | 6,402 | 9,932 | 82,058 |
+| a forfeit, its exit with it | | 19,289 | 26,459 | 41,376 |
+| an upheld charge cleared; a lapsed one of an exit | | 17,876; 6,263 | 22,266; 9,063 | 2,030; 41,193 |
+| a member leaves; an exit withdrawn | | 19,112; 3,947 | 24,912; 5,667 | 4,075; 756 |
+
 ## What is next, by size
 
 - A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds

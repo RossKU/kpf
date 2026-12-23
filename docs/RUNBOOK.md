@@ -310,20 +310,23 @@ reserve that your key faces and that is worth more than the tolerance and `--mar
 frozen at once with F of its bond (judged at your feed alone, never at the committee's price it stood on:
 docs/DESIGN-STAKE-CAP.md, decision 254); the members that signed it charged, the heaviest first, each only where a free
 judge stake the loop holds is left to contest it (`--judge-stake FILE`, or a stake its pools paid back into DIR), aged
-as the committee's judge asks (a week at the testnet's) and at least that member's stake, the others said (a charge
-nobody contests burns its bond: decision 252); each contested with its stake a minute after it lands; the verdict
+as the committee's judge asks (a week at the testnet's) and at least what that member joined with, the others said (a
+charge nobody contests burns its bond: decision 252); a liar that left, was outbid, forfeited itself or was slashed is
+charged in its exit, which the loop reads from the chain, where no record holds the lie yet, and a charge the liar
+contested first is followed, decided and settled all the same (docs/DESIGN-PQ.md 3.7, decision 339); each contested with its stake a minute after it lands; the verdict
 decided after its round and settled a minute after it lands, a charge nobody contested settled once its window passed, a
 settle no block takes replaced a minute after it was sent; after the verdict the pool pays your receipts back as free
 stakes, aged again from then, and the paid pool is closed, its base back (decision 251; by hand `kpf charge settle-pool
---pool P.json --receipt R.json`, then `--pool` alone); a frozen statement voided beside a record of the folder, or thawed
-thirty days after; of futures, of an option or of a token, either form: decision 265, and `statement freeze`,
+--pool P.json --receipt R.json`, then `--pool` alone); a frozen statement voided beside a record of the folder, or one
+another's slash wrote, read from the chain in the loop's first round and every twentieth after, or thawed thirty days
+after; of futures, of an option or of a token, either form: decision 265, and `statement freeze`,
 `void-struck` and `thaw` take the files of all three). The charges and settles of one round go one on another, so do
 its voids beside one record; what a transaction waiting at the node spends is left to it and said in a plain line
 (decision 253), by every job: an object a send of the loop's own spends, waiting or landed and not read yet, is built on by none until that send lands and the
 chain is read, and the object the loop's own landed send spent is read from that send's files (decisions 255 and 256); a
 verdict or a settle is built once its lock time has passed at the node's score (decision 257). A key that signed a lie
-and holds no member is said once: where a record of the folder holds the lie's time, a plain line (nothing more to take);
-else an alarm (decision 258). `market risk
+and holds no member is said once: where a record holds the lie's time, a plain line (one record voids the lie); else its
+exit is charged, or where the loop knows none an alarm (decision 258). `market risk
 --judge-stake` counts a free stake alone and says a contest's receipt apart, as the loop's first round says each
 `--judge-stake` file it cannot contest with (decision 250). A delegate's loop runs `keep`, `watch`, `exits` and the hold's
 five.
@@ -431,12 +434,18 @@ or kill them past their time; so its disputes past the last time to dispute.
    D.json --charge C.json --side yes --stake ST.json --key OWNER --committee R.json --member I`; then
    `charge decide` and `charge settle`; then the pool pays the receipts that won back as free stakes (`charge
    settle-pool --pool P.json --receipt R.json`, anyone). An unanswered contest is a verdict against you (C5-F1). On a committee of
-   `committee create --struck` a slash that empties you writes the committee's record of it (1 KAS of the burn), which
-   gives back every frozen statement of that market from the charged time to the last time your signature counts, the
-   end of the epoch tables of the committee's last roll before the slash (an exit's: the verdict's landing)
-   (`docs/DESIGN-STAKE-CAP.md`, "As built, the committee's side and the tool" and decision 261). A committee of
-   `committee create --struck` made before 21 December 2026 (the record to the verdict and an epoch) is operated by a
-   tool of its own bytes (a build of `f907c5b6` or before), as an older library is (decision 225).
+   `committee create --struck` every refuted charge ends your membership, takes your stake but for 1 KAS (no more than
+   the contest had at risk), and writes the committee's record of the price, which gives back every frozen statement of
+   that market from the charged time to the last time your signature counts, the end of the epoch tables of the
+   committee's last roll (`docs/DESIGN-PQ.md` 3.7). What is left waits in your exit for thirty days and two epochs, and
+   can be charged there for any price you signed as a member. A contest of a charge of you brings at least what you
+   joined with (`committee show` says it, and since when your signature counts); `member top-up` takes a place to twice
+   that at the most, and a second place, or leaving and joining again, adds more. Several charges are settled in any
+   order: `charge settle` finds each one's seal at the node (`--seal FILE` without one).
+   **A committee of `committee create --struck` made before 23 December 2026 is of other scripts** (its record is had
+   only by a slash that empties a member, which a liar escapes: `docs/DESIGN-PQ.md` 2.3). It is operated by a tool of its
+   own bytes (a build of `d11f9b8c`, or of `f907c5b6` for one made before 21 December), as an older library is (decision
+   225). Make a new one, with its judge stakes and its markets; nothing is moved over.
 6. **Leaving**: `kpf member leave --committee R.json --member I --key MEMBER` (released after the epoch and the
    unbonding time, 2 h: `DESIGN-COMMITTEE.md` 6), then `kpf member withdraw --exit E.json`. A held unbonding stake is not withdrawn.
 7. **The fees**: none are paid. The library of the live forms has no fee pool (the oracle fee of an operation stays in the
@@ -540,6 +549,6 @@ Each: how it is noticed, the clock, the act, what is lost if late.
   orders (`order cancel`), offered sides (`offer cancel`) and tickets (`position exit --cancel`). A reserve: no command
   changes a reserve's owner (none found in the HELP); `reserve withdraw` takes what it holds free at once, to the owner's
   key, so do it before the thief and move the coins with `key send`. A member's key: `member leave` at once; the thief
-  can sign two prices and have nine tenths of the stake burned (`member forfeit`). Retire the old key file.
+  can sign two prices and have nine tenths of the stake burned (`member forfeit`), in the exit too. Retire the old key file.
 - **Lost**: whatever the key moves before you do: coins at once; a reserve's coins by a race of withdraws; a member's
   stake by a forfeit.

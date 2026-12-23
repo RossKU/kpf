@@ -500,10 +500,10 @@ and the text did not close it.
 
 **Considered and not taken** (340). *A tree of the open charges* (a slot each, any order): 65,536 slots cost a liar
 655,360 KAS an hour to fill (c), but add about 5 kB to the committee's script (e) and ask every loop the tree's leaves;
-the seal does it for good at less. *A bar of the least member stake*, whatever the member holds: an honest side needs far less
-judge stake, but whoever contests first then sets a liar's whole loss at the least stake. *No top-ups at all*: closes A2
-with less script, and takes from a member the only way to raise its stake in place; that is a change of what members are
-offered. *A record only within a day of its price*: bounds a bought record, and loses a lie found late.
+the seal does it for good at less. *A bar of the least member stake*, whatever the member holds: an honest side needs
+far less judge stake, but whoever contests first then sets a liar's whole loss at the least stake. *No top-ups at all*:
+closes A2 with less script, and takes from a member the only way to raise its stake in place; that is a change of what
+members are offered. *A record only within a day of its price*: bounds a bought record, and loses a lie found late.
 
 ## 4. A freeze of ECC: what ends with no signature by anyone
 
