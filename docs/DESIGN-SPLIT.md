@@ -361,6 +361,8 @@ whose time is later, so a ticket on the other is dead (`sp2_a_merge_and_a_ticket
 then, and its coins go back to its owner; but a stop is lost by a merge nobody of that side signed. On futures the loop
 places it again at the market's levels; on options nobody does.
 
+**Tests.** The whole workspace after the last change of code: 226 suites 1873 passed 0 failed 0 ignored.
+
 **Bytes** (m). The library's 132 scripts are 336,775 bytes (335,964), still 13 KAS a copy in one genesis, 2,691 KAS in all.
 
 | Script | Before | After |
