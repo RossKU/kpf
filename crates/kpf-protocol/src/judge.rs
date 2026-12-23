@@ -220,6 +220,28 @@ impl Js {
         Js { spk_hash, side: NO, no: v, no_u: v / UNIT, anchor, start: -1, ..Js::blank([0; 32], STATUS_DISPUTE, m) }
     }
 
+    /// The dispute after stakes of `sum` sompi and `units` units joined `side`, the trailing one (`KpfStake.deposit`);
+    /// `landed`: where the dispute's own output landed.
+    pub fn deposited(&self, side: i64, sum: i64, units: i64, landed: i64) -> Result<Js, Refusal> {
+        let mut n = self.clone();
+        let (mine, lead) = if side == YES { (self.yes + sum, self.no) } else { (self.no + sum, self.yes) };
+        if side == YES {
+            n.yes += sum;
+            n.yes_u += units;
+        } else {
+            n.no += sum;
+            n.no_u += units;
+        }
+        if mine >= self.m.p.need(lead)? {
+            n.side = side;
+            n.round += 1;
+            n.start = -1;
+        } else if self.start == -1 {
+            n.start = landed;
+        }
+        Ok(n)
+    }
+
     fn fields(&self) -> Vec<F> {
         let mut f = vec![F::B(self.owner), F::I(self.status)];
         f.extend(self.m.fields());

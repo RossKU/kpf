@@ -640,10 +640,11 @@ pub(crate) fn committee_live(path: &str, node: &mut crate::tcmds::N, net: Networ
 
 /// The forfeit of the key that signed the two records (one market, one time, two prices): of the member of the committee
 /// followed on chain (`followed`, review IR13, IR13-2) or of a committee file of `--committee` that holds the key, else of
-/// an unbonding stake of `--exit` of that key; paid by `coin`. `None`: no committee or file of either holds that key.
+/// an unbonding stake of that key, followed on chain (of the struck family) or of `--exit`; paid by `coin`. `None`: no
+/// committee or file of either holds that key.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn forfeit_built(a: &crate::args::Args, node: &mut crate::tcmds::N, net: Network, committee: &[u8; 32], ra: &Record, rb: &Record, coin: &kpf_protocol::tx::KeyUtxo, funder: [u8; 32], rate: u64, now: i64, followed: Option<&OLive<kpf_protocol::committee::Committee>>) -> R<Option<kpf_protocol::oracle_build::OBuilt>> {
-    let files: Vec<R<OLive<kpf_protocol::committee::Committee>>> = followed.cloned().map(Ok).into_iter().chain(a.all("committee").into_iter().map(|f| committee_live(f, node, net, now))).collect();
+pub(crate) fn forfeit_built(a: &crate::args::Args, node: &mut crate::tcmds::N, net: Network, committee: &[u8; 32], ra: &Record, rb: &Record, coin: &kpf_protocol::tx::KeyUtxo, funder: [u8; 32], rate: u64, now: i64, followed: Option<&crate::cfollow::Followed>) -> R<Option<kpf_protocol::oracle_build::OBuilt>> {
+    let files: Vec<R<OLive<kpf_protocol::committee::Committee>>> = followed.and_then(|f| f.c.clone()).map(Ok).into_iter().chain(a.all("committee").into_iter().map(|f| committee_live(f, node, net, now))).collect();
     for c in files {
         let Ok(c) = c else { continue };
         if c.id.map(|h| h.as_bytes()) != Some(*committee) {
@@ -654,10 +655,15 @@ pub(crate) fn forfeit_built(a: &crate::args::Args, node: &mut crate::tcmds::N, n
         println!("member {i} of the committee {} holds the key: its stake is forfeited, a tenth to the funder", &to_hex(committee)[..16]);
         return Ok(Some(b));
     }
-    for f in a.all("exit") {
-        let mut b = crate::args::Args::default();
-        b.set("exit", f);
-        let Ok(x) = crate::ccmds::exit_of(&b, "exit", node, net) else { continue };
+    let known = followed.into_iter().flat_map(|f| f.exits.iter().filter(|x| x.s.forfeit().is_ok()).map(|x| (format!("{}:{}", x.op.transaction_id, x.op.index), x.clone())));
+    let files: Vec<(String, OLive<kpf_protocol::committee::Exit>)> = known
+        .chain(a.all("exit").into_iter().filter_map(|f| {
+            let mut b = crate::args::Args::default();
+            b.set("exit", f);
+            Some((f.to_string(), crate::ccmds::exit_of(&b, "exit", node, net).ok()?))
+        }))
+        .collect();
+    for (f, x) in files {
         if x.s.key != ra.sp.key || x.id.map(|h| h.as_bytes()) != Some(*committee) {
             continue;
         }
@@ -1075,7 +1081,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             // (Item 4: two prices of one key read here too: their proof written, and the forfeit sent where the loop
             // holds the committee's file.)
             for (x, y) in kpf_protocol::post::twice(&committee, &records) {
-                if let Err(e) = member_forfeit(mb, node, &x, &y, now, followed.c.as_ref()) {
+                if let Err(e) = member_forfeit(mb, node, &x, &y, now, Some(&followed)) {
                     println!("the forfeit of the key {} (two prices for DAA {}) was not sent: {e}", &to_hex(&x.sp.key)[..16], x.sp.t0);
                 }
             }
@@ -1227,7 +1233,7 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, tables: &[OLive<Epoch
 
 /// Two prices of one key read by a member's loop: their proof into its folder, and the forfeit sent where it holds the
 /// committee's file, once (a mark in the folder), paid by its key.
-fn member_forfeit(mb: &Member, node: &mut crate::tcmds::N, x: &Record, y: &Record, now: u64, followed: Option<&OLive<kpf_protocol::committee::Committee>>) -> R<()> {
+fn member_forfeit(mb: &Member, node: &mut crate::tcmds::N, x: &Record, y: &Record, now: u64, followed: Option<&crate::cfollow::Followed>) -> R<()> {
     let committee = mb.m.committee_id;
     let (pa, pb) = proof_files(&mb.dir, &committee, x, y)?;
     let mark = mb.dir.join(format!("forfeit-{}-{}.sent", &to_hex(&x.sp.key)[..8], x.sp.t0));
@@ -1236,7 +1242,7 @@ fn member_forfeit(mb: &Member, node: &mut crate::tcmds::N, x: &Record, y: &Recor
     }
     println!("TWO PRICES: the key {} posted {} and {} KAS for DAA {}: proof against it ({}, {})", to_hex(&x.sp.key), crate::args::fmt_kas(x.sp.price as i128), crate::args::fmt_kas(y.sp.price as i128), x.sp.t0, pa.display(), pb.display());
     let path = mb.committee.borrow().clone();
-    if path.is_none() && followed.is_none() {
+    if path.is_none() && !followed.is_some_and(|f| f.c.is_some()) {
         println!("the committee is not known to the member's loop (give it --committee FILE) and it sends the forfeit; by hand: `kpf member forfeit --committee R.json --signed-price {} --signed-price {} --funder KEY --node URL --submit`", pa.display(), pb.display());
         return Ok(());
     }

@@ -1,36 +1,40 @@
 pragma silverscript ^0.1.0;
 
-// KpfExitStruck is KpfExit of a committee whose slash that empties a stake
-// writes the committee's record of it (KpfStruck, KpfCommitteeStruck). It is
-// written by KpfCommitteeStruck (leave, join over a taken member) under the
-// committee's id and holds the stake itself until `release`, the end of the
-// member's last epoch and the exit time.
+// KpfExitStruck is what is left of a stake of KpfCommitteeStruck once its
+// membership ended: the whole stake where the member left or was outbid, or
+// what a forfeit or a refuted charge left of it. It is written under the
+// committee's id, signs in no later table, and can be charged until `release`
+// for every time its member's signature counted at. It is never taken whole:
+// 1 KAS stays, so that a lie found later still finds a stake.
 //
 // Entries:
-//   withdraw(), forfeit(market, t0, p1, s1, p2, s2),
-//   charge(market, t0, p, s, payKey, k, cPre, cSuf), clear(c, 0, a, later)
-//       As KpfExit's.
-//   slash(c, 0, a, later)
-//       As KpfExit's. Where it takes the whole amount and burns 1 KAS or
-//       more, the record is the one output of the id, holding 1 KAS of what
-//       it burns: STRUCK_PRE, the market, the window from the charged
-//       price's time to the decided charge's landing (the key signs no more)
-//       and STRUCK_SUF. The window is thirty days at the most.
+//   withdraw()
+//       Anyone, from `release` on and with no charge open. Pays the key.
+//   forfeit(market, t0, p1, s1, p2, s2)
+//       Two prices of one time. 1 KAS stays, or a tenth where charges are
+//       open. The rest is burned but for the sender's part of the tenth.
+//   charge(market, t0, p, s, payKey, k, cPre, cSuf)
+//       As KpfCommitteeStruck's, of a time from the stake's first to `until`.
+//   slash(cb, hb), clear(cb, hb)
+//       The charge at input cb with its seal at input hb, as
+//       KpfCommitteeStruck's. The record's window ends at `until`.
 //
-// State: the key, the amount, the release, the holds (one hash: zero for
-// none, blake2b(holds || id) for each charge added), the judge block and the
-// charge parameters. Design: docs/DESIGN-STAKE-CAP.md, 5.3, and
-// docs/DESIGN-COMMITTEE.md, 2 and 5a.
+// State: the key, the amount, the release, `until` (the last time a table
+// lists the member), the stake's terms (KpfCommitteeStruck.termsOf), the judge
+// block and the charge parameters. Design: docs/DESIGN-PQ.md, 3.7.
 contract KpfExitStruck(
     byte[32] CHARGE_TPL,
     int CHARGE_PRE,
     int CHARGE_SUF,
     byte[1] STRUCK_PRE,
     byte[173] STRUCK_SUF,
+    byte[1] SEAL_PRE,
+    byte[167] SEAL_SUF,
     pubkey init_ownerKey,
     int init_amount,
     int init_release,
-    byte[32] init_hold,
+    int init_until,
+    byte[32] init_terms,
     byte[87] init_judge,
     int init_chargeBond,
     int init_chargeDaa
@@ -38,8 +42,9 @@ contract KpfExitStruck(
     pubkey ownerKey = init_ownerKey;
     int amount = init_amount;
     int release = init_release;
-    byte[32] hold = init_hold;           // * the charges this stake is held for
-    byte[87] judge = init_judge;         // the committee's judge block and charge parameters, as the committee's
+    int until = init_until;
+    byte[32] terms = init_terms;
+    byte[87] judge = init_judge;
     int chargeBond = init_chargeBond;
     int chargeDaa = init_chargeDaa;
 
@@ -51,15 +56,14 @@ contract KpfExitStruck(
     int constant BURN_DUST = 2000000;
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
     int constant MAX_OUTPUTS = 8;
-    int constant DEPTH = 8;
-    // Redeem offsets: the payload of the amount [35..43), of the holds
-    // [53..85), the judge block and the charge parameters [85..192).
+    // Offsets in the redeem script: the payload of the amount, of the terms,
+    // and the judge block with the charge parameters.
     int constant AMOUNT_AT = 35;
-    int constant HOLD_AT = 53;
-    int constant JUDGE_AT = 85;
-    int constant STATE_END = 192;
-    // KpfCharge: its state length, the statuses, and offsets within its state
-    // (redeem offset - 1).
+    int constant TERMS_AT = 62;
+    int constant JUDGE_AT = 94;
+    int constant STATE_END = 201;
+    // KpfChargeStruck: its state length, its statuses, and offsets in its
+    // state (the push of the charged market, and the push of its price's time).
     int constant CHARGE_STATE_LEN = 284;
     int constant CHARGE_NO_AT = 10;
     int constant CHARGE_ATSTAKE_AT = 169;
@@ -69,13 +73,10 @@ contract KpfExitStruck(
     int constant CHARGE_LAPSED = 5;
     int constant CHARGE_STAKEKEY_AT = 52;
     int constant CHARGE_PAYKEY_AT = 85;
-    // Where the push of the charged market and the charged price's time are in
-    // the charge's state, what a record holds and the longest window it names
-    // (thirty days, the judge's longest age).
     int constant CHARGE_MARKET_AT = 117;
-    int constant CHARGE_T0_AT = 151;
+    int constant CHARGE_T0_AT = 150;
+    // What a seal and a record hold.
     int constant RECORD_VALUE = 100000000;
-    int constant W_MAX = 25920000;
 
     function ownRs() : byte[] {
         int self = this.activeInputIndex;
@@ -92,7 +93,7 @@ contract KpfExitStruck(
         return byte[32](z8 + z8 + z8 + z8);
     }
 
-    // As KpfPair.tplState.
+    // The state of input idx, held to the template tpl around it.
     function tplState(int idx, int pre, int stLen, int suf, byte[32] tpl) : byte[] {
         int sz = pre + stLen + suf;
         int base = OpTxInputScriptSigLen(idx) - sz;
@@ -102,7 +103,7 @@ contract KpfExitStruck(
         return rs.slice(pre, pre + stLen);
     }
 
-    // As KpfPairO.fresh: the output `out` starts a new lineage.
+    // The output `out` starts a new lineage.
     function fresh(int out) : byte[32] {
         byte[32] id = OpOutputCovenantId(out);
         require(id != zero32());
@@ -116,76 +117,7 @@ contract KpfExitStruck(
         return id;
     }
 
-    // The holds h with the ids of `later` added in order (a zero id is none).
-    function fold(byte[32] h, byte[256] later) : byte[32] {
-        byte[32] x = h;
-        for (j, 0, DEPTH, DEPTH) {
-            byte[] id = later.slice(32 * j, 32 * j + 32);
-            if (id != byte[](zero32())) {
-                x = blake2b(byte[](x) + id);
-            }
-        }
-        return x;
-    }
-
-    // This exit's continuation with the holds h: the one output of the id,
-    // holding at least what it held.
-    function cont(byte[32] h) {
-        int self = this.activeInputIndex;
-        byte[32] rid = OpInputCovenantId(self);
-        require(OpCovOutputCount(rid) == 1);
-        byte[] rs = ownRs();
-        int o = OpCovOutputIdx(rid, 0);
-        require(tx.outputs[o].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, HOLD_AT) + byte[](h)
-            + rs.slice(HOLD_AT + 32, this.bytecodeSize))));
-        require(tx.outputs[o].value >= tx.inputs[self].value);
-    }
-
-    // What a refuted charge takes of a stake w: at most the
-    // NO total of its verdict. When less than 1 KAS would be left: all of w if
-    // this is the stake's last hold, and all but 1 KAS while it has others
-    // (`rest`).
-    // DESIGN: a slash that took a stake whole left its other
-    // charges nothing to settle against (their bonds locked for ever), and a
-    // member arranged that by charging and contesting itself with a stake of
-    // its own size. 1 KAS stays under the other holds, and the last charge
-    // takes it.
-    function takeOf(int w, byte[] st, byte[32] rest) : int {
-        int no = int(byte[8](st.slice(CHARGE_NO_AT, CHARGE_NO_AT + 8)));
-        require(no > 0);
-        int s = w;
-        if (no < w) {
-            s = no;
-        }
-        if (w - s < KAS) {
-            s = w;
-            if (rest != zero32()) {
-                s = w - KAS;
-                if (s < 0) {
-                    s = 0;
-                }
-            }
-        }
-        return s;
-    }
-
-    // The author's share of a slash that takes s: a tenth of the lesser of the
-    // stake as it was charged and the NO total, and no more than s.
-    function rewardOf(int s, byte[] st) : int {
-        int no = int(byte[8](st.slice(CHARGE_NO_AT, CHARGE_NO_AT + 8)));
-        int cap = int(byte[8](st.slice(CHARGE_ATSTAKE_AT, CHARGE_ATSTAKE_AT + 8)));
-        require(cap > 0);
-        if (no < cap) {
-            cap = no;
-        }
-        int r = cap / REWARD_DIV;
-        if (r > s) {
-            r = s;
-        }
-        return r;
-    }
-
-    // `v` at the burn script, at this input's mirror index.
+    // The value v at the burn script, at this input's mirror index.
     function burnAt(int v) {
         if (v >= BURN_DUST) {
             int j = tx.outputs.length - 1 - this.activeInputIndex;
@@ -195,29 +127,44 @@ contract KpfExitStruck(
         }
     }
 
-    // What a held stake w keeps when it is shown two prices:
-    // a tenth, at least 1 KAS.
-    function keptOf(int w) : int {
-        int rem = w / REWARD_DIV;
-        if (rem < KAS) {
-            rem = KAS;
-        }
-        require(w > rem);
-        return rem;
+    function openOf() : int {
+        return int(byte[8](terms.slice(24, 32)));
     }
 
-    // This exit's continuation holding `amt` with the holds h: the one output
-    // of the id, worth what it was less what left it.
-    function contWith(int amt, byte[32] h, int left) {
+    // The script of the seal of the charge cid of this stake.
+    function sealOf(byte[32] cid) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](SEAL_PRE) + byte[](0x20) + byte[](cid) + byte[](0x08) + terms.slice(8, 16) + byte[](SEAL_SUF)));
+    }
+
+    // This exit goes on as the first output of its id with the amount amt and
+    // `n` charges open, holding what it held less what left it.
+    function cont(int amt, int n, int left) {
         int self = this.activeInputIndex;
-        byte[32] rid = OpInputCovenantId(self);
-        require(OpCovOutputCount(rid) == 1);
         byte[] rs = ownRs();
-        int o = OpCovOutputIdx(rid, 0);
+        int o = OpCovOutputIdx(OpInputCovenantId(self), 0);
         require(tx.outputs[o].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, AMOUNT_AT) + byte[](amt as byte[8])
-            + rs.slice(AMOUNT_AT + 8, HOLD_AT) + byte[](h) + rs.slice(HOLD_AT + 32, this.bytecodeSize))));
+            + rs.slice(AMOUNT_AT + 8, TERMS_AT + 24) + byte[](n as byte[8]) + rs.slice(TERMS_AT + 32, this.bytecodeSize))));
         require(tx.outputs[o].value >= tx.inputs[self].value - left);
         require(tx.outputs[o].value >= amt);
+    }
+
+    // The charge at input c and its seal at input h, the one other input of
+    // the id, both of this stake. Returns the charge's state.
+    function sealed(int c, int h) : byte[] {
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
+        require(OpCovInputCount(rid) == 2);
+        require(c >= 0);
+        require(c < tx.inputs.length);
+        require(c != self);
+        require(h >= 0);
+        require(h < tx.inputs.length);
+        require(h != self);
+        byte[32] cid = OpInputCovenantId(c);
+        require(cid != zero32());
+        require(OpInputCovenantId(h) == rid);
+        require(tx.inputs[h].scriptPubKey == sealOf(cid));
+        return tplState(c, CHARGE_PRE, CHARGE_STATE_LEN, CHARGE_SUF, CHARGE_TPL);
     }
 
     entry withdraw() {
@@ -229,117 +176,118 @@ contract KpfExitStruck(
         require(release < LOCK_TIME_THRESHOLD);
         require(tx.daa >= release);
         require(amount > 0);
-        require(hold == zero32());
+        require(openOf() == 0);
         require(tx.outputs[self].scriptPubKey == byte[](new ScriptPubKeyP2PK(ownerKey)));
         require(tx.outputs[self].value >= amount);
     }
 
-    // Forfeit: this stake's key signed two prices for one time while it held a
-    // member (or after: a signature is a signature). The exit time is what
-    // leaves this proof time to arrive. Charges it is held for are left behind.
     entry forfeit(byte[32] market, byte[8] t0b, byte[8] p1b, datasig s1, byte[8] p2b, datasig s2) {
         int self = this.activeInputIndex;
         byte[32] rid = OpInputCovenantId(self);
         require(OpCovInputCount(rid) == 1);
-        require(amount > 0);
+        require(OpCovOutputCount(rid) == 1);
+        require(amount > KAS);
         require(int(p1b) != int(p2b));
         byte[] head = byte[](0x6b70662d7469636b2d31) + byte[](rid) + byte[](market) + byte[](t0b);
         require(checkMsgSig(s1, blake2b(head + byte[](p1b)), ownerKey));
         require(checkMsgSig(s2, blake2b(head + byte[](p2b)), ownerKey));
-        if (hold == zero32()) {
-            require(OpCovOutputCount(rid) == 0);
-            burnAt(amount - amount / REWARD_DIV);
-        } else {
-            // As KpfCommittee.forfeit: a held stake keeps a
-            // tenth under its holds and nobody is paid.
-            int rem = keptOf(amount);
-            contWith(rem, hold, amount - rem);
-            burnAt(amount - rem);
+
+        // What stays. A tenth, 1 KAS at the least, is not burned. Where
+        // charges are open it stays under them and nobody is paid. Else 1 KAS
+        // of it stays and the rest is the sender's.
+        int tenth = amount / REWARD_DIV;
+        if (tenth < KAS) {
+            tenth = KAS;
         }
+        int left = KAS;
+        if (openOf() > 0) {
+            left = tenth;
+        }
+        cont(left, openOf(), amount - left);
+        burnAt(amount - tenth);
     }
 
     entry charge(byte[32] market, byte[8] t0b, byte[8] pb, datasig s, byte[32] payKey, int k, byte[] cPre, byte[] cSuf) {
         int self = this.activeInputIndex;
         byte[32] rid = OpInputCovenantId(self);
         require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 2);
         require(amount > 0);
         require(chargeBond >= KAS);
         require(chargeBond <= BOND_MAX);
         require(chargeDaa > 0);
         require(chargeDaa < CSV_LIMIT);
         require(checkMsgSig(s, blake2b(byte[](0x6b70662d7469636b2d31) + byte[](rid) + byte[](market) + byte[](t0b) + byte[](pb)), ownerKey));
+
+        // The time. It is one the member's signature counted at.
+        require(int(t0b) >= int(byte[8](terms.slice(0, 8))));
+        require(int(t0b) <= until);
+
+        // The charge. Its stake is what the member joined with, or what is
+        // left where that is less.
+        int stake = int(byte[8](terms.slice(16, 24)));
+        if (amount < stake) {
+            stake = amount;
+        }
         require(k >= 0);
         byte[32] cid = fresh(k);
         require(blake3(byte[](cPre.length as byte[8]) + cPre + byte[](cSuf.length as byte[8]) + cSuf) == CHARGE_TPL);
         byte[] rs = ownRs();
         require(tx.outputs[k].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(cPre + i9(1) + i9(0) + byte[](0x20) + byte[](rid)
             + rs.slice(1, 34) + byte[](0x20) + byte[](payKey) + byte[](0x20) + byte[](market) + byte[](0x08) + byte[](t0b)
-            + byte[](0x08) + byte[](pb) + i9(amount) + rs.slice(JUDGE_AT, STATE_END) + cSuf)));
+            + byte[](0x08) + byte[](pb) + i9(stake) + rs.slice(JUDGE_AT, STATE_END) + cSuf)));
         require(tx.outputs[k].value >= chargeBond);
-        cont(blake2b(byte[](hold) + byte[](cid)));
+
+        // The seal, and one charge more open on the stake.
+        int o = OpCovOutputIdx(rid, 1);
+        require(tx.outputs[o].scriptPubKey == sealOf(cid));
+        require(tx.outputs[o].value >= RECORD_VALUE);
+        cont(amount, openOf() + 1, 0);
     }
 
-    // The charge at input c, shown to be among the holds: its state, and the
-    // holds without it.
-    function held(int c, byte[32] a, byte[256] later) : (byte[], byte[32]) {
-        require(c >= 0);
-        require(c < tx.inputs.length);
-        require(c != this.activeInputIndex);
-        byte[32] cid = OpInputCovenantId(c);
-        require(cid != zero32());
-        byte[] st = tplState(c, CHARGE_PRE, CHARGE_STATE_LEN, CHARGE_SUF, CHARGE_TPL);
-        require(fold(blake2b(byte[](a) + byte[](cid)), later) == hold);
-        return (st, fold(a, later));
-    }
-
-    entry slash(byte[8] cb, byte[8] ib, byte[32] a, byte[256] later) {
-        int self = this.activeInputIndex;
-        byte[32] rid = OpInputCovenantId(self);
-        require(OpCovInputCount(rid) == 1);
-        require(int(ib) == 0);
-        require(amount > 0);
+    entry slash(byte[8] cb, byte[8] hb) {
+        byte[32] rid = OpInputCovenantId(this.activeInputIndex);
+        require(OpCovOutputCount(rid) == 2);
         int c = int(cb);
-        (byte[] st, byte[32] rest) = held(c, a, later);
+        byte[] st = sealed(c, int(hb));
         require(st.slice(0, 9) == i9(CHARGE_REFUTED));
-        int s = takeOf(amount, st, rest);
-        int reward = rewardOf(s, st);
-        int burned = s - reward;
-        if (s == amount) {
-            // The window: the charged price's time to the decided charge's
-            // landing, cut to W_MAX.
-            int tEnd = OpTxInputDaaScore(c);
-            int tFirst = int(byte[8](st.slice(CHARGE_T0_AT, CHARGE_T0_AT + 8)));
-            if (tEnd - W_MAX > tFirst) {
-                tFirst = tEnd - W_MAX;
-            }
 
-            // The record, where the whole amount is taken and the burn holds
-            // it. A window that is empty writes none.
-            if (burned >= RECORD_VALUE && tFirst <= tEnd) {
-                require(OpCovOutputCount(rid) == 1);
-                int o = OpCovOutputIdx(rid, 0);
-                require(tx.outputs[o].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](STRUCK_PRE)
-                    + st.slice(CHARGE_MARKET_AT, CHARGE_MARKET_AT + 33) + i9(tFirst) + i9(tEnd) + byte[](STRUCK_SUF))));
-                require(tx.outputs[o].value >= RECORD_VALUE);
-                burned = burned - RECORD_VALUE;
-            } else {
-                require(OpCovOutputCount(rid) == 0);
-            }
-        } else {
-            contWith(amount - s, rest, s);
+        // What it takes. No more than the verdict's NO side had at risk, and
+        // all but 1 KAS at the most.
+        int s = amount - KAS;
+        int no = int(byte[8](st.slice(CHARGE_NO_AT, CHARGE_NO_AT + 8)));
+        if (no < s) {
+            s = no;
+        }
+
+        // The author. Its bond, the seal's coin the record keeps, and a tenth
+        // of the stake charged, as far as what is taken holds them.
+        int back = KAS;
+        if (s < KAS) {
+            back = s;
+        }
+        int reward = int(byte[8](st.slice(CHARGE_ATSTAKE_AT, CHARGE_ATSTAKE_AT + 8))) / REWARD_DIV;
+        if (reward > s - back) {
+            reward = s - back;
         }
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(st.slice(CHARGE_PAYKEY_AT, CHARGE_PAYKEY_AT + 32)))));
-        require(tx.outputs[c].value >= tx.inputs[c].value + reward);
-        burnAt(burned);
+        require(tx.outputs[c].value >= tx.inputs[c].value + back + reward);
+        cont(amount - s, openOf() - 1, s);
+
+        // The record. The charged price's time to the last time a table lists
+        // the member.
+        int o = OpCovOutputIdx(rid, 1);
+        require(tx.outputs[o].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](STRUCK_PRE) + st.slice(CHARGE_MARKET_AT, CHARGE_MARKET_AT + 33)
+            + st.slice(CHARGE_T0_AT, CHARGE_T0_AT + 9) + i9(until) + byte[](STRUCK_SUF))));
+        require(tx.outputs[o].value >= RECORD_VALUE);
+        burnAt(s - back - reward);
     }
 
-    entry clear(byte[8] cb, byte[8] ib, byte[32] a, byte[256] later) {
-        int self = this.activeInputIndex;
-        byte[32] rid = OpInputCovenantId(self);
-        require(OpCovInputCount(rid) == 1);
-        require(int(ib) == 0);
+    entry clear(byte[8] cb, byte[8] hb) {
+        require(OpCovOutputCount(OpInputCovenantId(this.activeInputIndex)) == 1);
         int c = int(cb);
-        (byte[] st, byte[32] rest) = held(c, a, later);
+        int h = int(hb);
+        byte[] st = sealed(c, h);
         if (st.slice(0, 9) == i9(CHARGE_UPHELD)) {
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(st.slice(CHARGE_STAKEKEY_AT, CHARGE_STAKEKEY_AT + 32)))));
         } else {
@@ -355,7 +303,9 @@ contract KpfExitStruck(
             }
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
         }
-        require(tx.outputs[c].value >= tx.inputs[c].value);
-        cont(rest);
+
+        // The seal's coin goes where the bond goes.
+        require(tx.outputs[c].value >= tx.inputs[c].value + tx.inputs[h].value);
+        cont(amount, openOf() - 1, 0);
     }
 }

@@ -1192,22 +1192,7 @@ pub fn deposit(dispute: &OLive<Js>, side: i64, stakes: &[OLive<Js>], funder: &[K
         sum += s.value as i64;
         units += s.value as i64 / UNIT;
     }
-    let mut n = d0.clone();
-    let (mine, lead) = if side == YES { (d0.yes + sum, d0.no) } else { (d0.no + sum, d0.yes) };
-    if side == YES {
-        n.yes += sum;
-        n.yes_u += units;
-    } else {
-        n.no += sum;
-        n.no_u += units;
-    }
-    if mine >= d0.m.p.need(lead).map_err(refusal)? {
-        n.side = side;
-        n.round += 1;
-        n.start = -1;
-    } else if d0.start == -1 {
-        n.start = dispute.daa as i64;
-    }
+    let n = d0.deposited(side, sum, units, dispute.daa as i64).map_err(refusal)?;
     d.obj(OObj::Stake(n.clone()), dispute.value, Some((0, id)), "dispute");
     for s in stakes {
         d.obj(OObj::Stake(Js::receipt(s.s.owner, d0.m, side, s.value as i64, d0.round, d0.anchor)), s.value, Some((0, id)), "receipt");

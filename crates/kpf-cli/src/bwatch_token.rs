@@ -476,6 +476,13 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry],
                 f: &en.l.f,
                 lib: en.l.lib,
                 fr: en.l.obj.frozen()?,
+                legs: match &en.l.obj {
+                    TokenObj::Frozen { of, .. } => match of.as_ref() {
+                        TokenObj::Statement { on, .. } => on.x.legs.iter().map(|l| (l.committee, l.market)).chain([(on.tl.committee, on.tl.market)]).collect(),
+                        _ => vec![],
+                    },
+                    _ => vec![],
+                },
                 record: Box::new(move |recs| crate::hold_cmds::token_record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
                 void: Box::new(move |node, s, rec, shown, landed, coin| {
                     let (b, made) = crate::hold_cmds::token_void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;

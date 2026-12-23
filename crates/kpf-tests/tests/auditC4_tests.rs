@@ -163,7 +163,7 @@ fn c4_holds_a_slash_moves_the_slashed_stake_and_nothing_else() {
     refused("the burn not at the mirror index", &member_forfeit_tx(&l, 1, proof(&k1), |o| o.swap(1, 2)), 0);
     refused("the committee a sompi short", &member_forfeit_tx(&l, 1, proof(&k1), |o| o[0].value -= 1), 0);
     refused("another member emptied", &member_forfeit_tx(&l, 1, proof(&k1), |o| o[0].script_public_key = committee_spk(&l.s.forfeit(0).unwrap().0)), 0);
-    refused("a second output of the id", &member_forfeit_tx(&l, 1, proof(&k1), |o| o.insert(1, out(KAS1 as u64, exit_spk(&Exit { key: x(&k1), amount: KAS1, release: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge }), bind(0, RID)))), 0);
+    refused("a second output of the id", &member_forfeit_tx(&l, 1, proof(&k1), |o| o.insert(1, out(KAS1 as u64, exit_spk(&Exit { key: x(&k1), amount: KAS1, release: 0, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge }), bind(0, RID)))), 0);
 
     // Two committees of two ids slashed in one transaction: each burn at its own mirror index; one burn output for both
     // is refused.

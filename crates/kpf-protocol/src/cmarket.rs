@@ -955,7 +955,7 @@ pub const ATTEST_OFFSETS: [usize; 8] = [0, 33, 42, 51, 60, 182, 1145, 1150];
 /// The sample states the pinned artifacts are compiled with (a template does not depend on its state).
 pub mod samples {
     use super::*;
-    use crate::committee::{Charge, Exit, Committee, CommitteeParams, EpochTable, EMPTY_TABLE};
+    use crate::committee::{Charge, Exit, Committee, CommitteeParams, EpochTable, Family, Seal, EMPTY_TABLE};
 
     pub fn committee_params() -> CommitteeParams {
         CommitteeParams::testnet()
@@ -972,6 +972,20 @@ pub mod samples {
     }
     pub fn committee() -> Committee {
         Committee::empty(committee_params(), 0)
+    }
+    /// The same of the struck family (`KpfCommitteeStruck`, its exit, its charge and the seal of one).
+    pub fn committee_struck() -> Committee {
+        let p = committee_params();
+        Committee::empty(CommitteeParams { charge: Family::Struck.of(p.charge), ..p }, 0)
+    }
+    pub fn exit_struck() -> Exit {
+        Exit::of([7; 32], 1, 0, &committee_struck().p)
+    }
+    pub fn charge_struck() -> Charge {
+        Charge { p: committee_struck().p.charge, ..charge() }
+    }
+    pub fn seal() -> Seal {
+        Seal { charge: [1; 32], born: 0 }
     }
     pub fn market() -> CMarket {
         CMarket::testnet([0x52; 32], [0xfe; 32])

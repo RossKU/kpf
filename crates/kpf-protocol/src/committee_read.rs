@@ -8,12 +8,17 @@
 //! output that continues it under the committee's id. A roll gives the epoch table it writes too, with the key its
 //! roller named. So a reader that follows the committee's id from any transaction of it (a roll, a top-up, a join, a
 //! leave, a forfeit, a charge, a slash or a clear) knows its state and its tables, whatever files it was given.
+//!
+//! Of the struck family (docs/DESIGN-PQ.md 3.7, decision 339) the exits and the records are read too: the exit a leave,
+//! an outbid, a forfeit or a slash writes, what a later charge, forfeit or settle makes of an exit ([`exit_step`]), and
+//! the committee's record of a refuted price, whoever sent the slash that wrote it.
 
 use kaspa_consensus_core::tx::Transaction;
 
 use crate::committee::*;
 use crate::committee_artifacts as pinned;
 use crate::committee_build::CObj;
+use crate::oracle_build::OObj;
 
 /// One step of a committee's lineage, as the transaction that took it shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +33,20 @@ pub struct Step {
     pub value: u64,
     /// For a roll: the epoch table it wrote (with the key its roller named) and the outputs that hold it.
     pub table: Option<(EpochTable, Vec<u32>)>,
+    /// The exit it wrote, and its output.
+    pub exit: Option<(Exit, u32)>,
+    /// The committee's record it wrote (a slash of the struck family), and its output.
+    pub record: Option<(crate::hold::Struck, u32)>,
+}
+
+/// One step of an exit of the struck family, as the transaction that took it shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExitStep {
+    pub before: Exit,
+    pub entry: String,
+    /// The exit after it and its output; `None` for a withdrawal.
+    pub after: Option<(Exit, u32)>,
+    pub record: Option<(crate::hold::Struck, u32)>,
 }
 
 /// A script number of at most 8 bytes (as `thin_read` reads one).
@@ -59,29 +78,108 @@ pub fn call(sig: &[u8]) -> Option<(Committee, String, Vec<(String, Vec<u8>)>)> {
     (e.params.len() == p.len()).then(|| (c, entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
 }
 
+/// The outputs of `tx` under the id `id`.
+fn under(tx: &Transaction, id: &[u8; 32]) -> Vec<u32> {
+    (0..tx.outputs.len() as u32).filter(|&k| tx.outputs[k as usize].covenant.is_some_and(|c| c.covenant_id.as_bytes() == *id)).collect()
+}
+
+/// The output of `tx` among `ours` whose script is `o`'s.
+fn at(tx: &Transaction, ours: &[u32], o: &CObj) -> Option<u32> {
+    let spk = o.spk();
+    ours.iter().copied().find(|&k| tx.outputs[k as usize].script_public_key == spk)
+}
+
+/// The charge the input `c` of `tx` shows.
+fn charge_at(tx: &Transaction, c: usize) -> Option<Charge> {
+    match CObj::decode(crate::thin_read::pushes(&tx.inputs.get(c)?.signature_script)?.last()?).ok()? {
+        CObj::Charge(ch) => Some(ch),
+        _ => None,
+    }
+}
+
+/// The step that `tx` takes of an exit of the struck family of the committee of id `id`, if it spends one and the exit it
+/// writes is one the model replays to the script of an output of the id.
+pub fn exit_step(tx: &Transaction, id: &[u8; 32]) -> Option<ExitStep> {
+    let ours = under(tx, id);
+    tx.inputs.iter().find_map(|inp| {
+        let mut p = crate::thin_read::pushes(&inp.signature_script)?;
+        let redeem = p.pop()?;
+        let tag = p.pop()?;
+        let CObj::Exit(before) = CObj::decode(&redeem).ok()? else { return None };
+        if !before.charge.struck {
+            return None;
+        }
+        let (entry, _) = pinned::struck_exit_base().contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
+        let mut record = None;
+        let after = match entry.as_str() {
+            "withdraw" => None,
+            "forfeit" => Some(before.forfeit_rest().ok()??),
+            "charge" => Some(before.charged(&NO_HOLD).ok()?),
+            "clear" => Some(before.clear_struck().ok()?),
+            "slash" => {
+                let ch = charge_at(tx, crate::state::int8(p.first()?.get(..8)?) as usize)?;
+                record = Some(crate::hold::Struck { committee: *id, market: ch.market, first: ch.t0, end: before.until });
+                Some(before.slash_struck(&ch).ok()?.0)
+            }
+            _ => return None,
+        };
+        let after = match after {
+            Some(x) => Some((x, at(tx, &ours, &CObj::Exit(x))?)),
+            None => None,
+        };
+        Some(ExitStep { before, entry: entry.to_string(), after, record: record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k))) })
+    })
+}
+
 /// The step that `tx` takes of the committee of id `id`, if it spends it and the committee it writes is one the model
-/// replays to the script of an output of the id. `None`: no such step (another transaction, or one the model cannot
-/// replay, which a reader then says it could not follow).
-pub fn step(tx: &Transaction, id: &[u8; 32]) -> Option<Step> {
-    let ours: Vec<u32> = (0..tx.outputs.len() as u32).filter(|&k| tx.outputs[k as usize].covenant.is_some_and(|c| c.covenant_id.as_bytes() == *id)).collect();
+/// replays to the script of an output of the id; `landed`: where each input's output landed, as the node gives it (a join
+/// of the struck family names the landing of the committee's output it spends: `None` or empty, and it is not read).
+/// `None`: no such step (another transaction, or one the model cannot replay, which a reader then says it could not
+/// follow).
+pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<Step> {
+    let ours = under(tx, id);
     if ours.is_empty() {
         return None;
     }
-    tx.inputs.iter().find_map(|inp| {
+    tx.inputs.iter().enumerate().find_map(|(n, inp)| {
         let (before, entry, args) = call(&inp.signature_script)?;
         let arg = |n: &str| args.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_slice());
         let int = |n: &str| arg(n).and_then(num);
         let key = |n: &str| arg(n).and_then(|b| <[u8; 32]>::try_from(b).ok());
+        let struck = before.p.struck();
+        let (mut exit, mut record) = (None, None);
         let (after, table) = match entry.as_str() {
-            "join" => (before.join(int("i")? as usize, key("key")?, int("amount")?).ok()?.0, None),
+            "join" => {
+                let at = if struck { landed.get(n).copied().flatten()? as i64 } else { 0 };
+                let (r, x, _) = before.join_at(int("i")? as usize, key("key")?, int("amount")?, at).ok()?;
+                exit = x;
+                (r, None)
+            }
             "topUp" => (before.top_up(int("i")? as usize, int("amount")?).ok()?, None),
-            "leave" => (before.leave(int("i")? as usize).ok()?.0, None),
-            "forfeit" => (before.forfeit(int("i")? as usize).ok()?.0, None),
+            "leave" => {
+                let (r, x) = before.leave(int("i")? as usize).ok()?;
+                exit = Some(x);
+                (r, None)
+            }
+            "forfeit" => {
+                let i = int("i")? as usize;
+                exit = if struck { Some(before.forfeit_exit(i).ok()?) } else { None };
+                (before.forfeit(i).ok()?.0, None)
+            }
             "charge" => {
                 let k = int("k")? as usize;
                 let cid = tx.outputs.get(k)?.covenant?.covenant_id.as_bytes();
                 (before.charged(int("i")? as usize, &cid).ok()?, None)
             }
+            "slash" if struck => {
+                let i = crate::state::int8(arg("ib")?.get(..8)?) as usize;
+                let ch = charge_at(tx, crate::state::int8(arg("cb")?.get(..8)?) as usize)?;
+                let (r, x, _) = before.slash_struck(i, &ch).ok()?;
+                exit = Some(x);
+                record = Some(crate::hold::Struck { committee: *id, market: ch.market, first: ch.t0, end: before.until() });
+                (r, None)
+            }
+            "clear" if struck => (before.clear_struck(crate::state::int8(arg("ib")?.get(..8)?) as usize).ok()?, None),
             "slash" | "clear" => {
                 let i = crate::state::int8(arg("ib")?.get(..8)?) as usize;
                 let a = key("a")?;
@@ -98,11 +196,7 @@ pub fn step(tx: &Transaction, id: &[u8; 32]) -> Option<Step> {
                 if entry == "clear" {
                     r.holds[i] = rest;
                 } else {
-                    let c = crate::state::int8(arg("cb")?.get(..8)?) as usize;
-                    let ch = match CObj::decode(crate::thin_read::pushes(&tx.inputs.get(c)?.signature_script)?.last()?).ok()? {
-                        CObj::Charge(ch) => ch,
-                        _ => return None,
-                    };
+                    let ch = charge_at(tx, crate::state::int8(arg("cb")?.get(..8)?) as usize)?;
                     let w = before.members[i].weight;
                     let (s, _) = ch.takes(w, rest != NO_HOLD).ok()?;
                     if s == w {
@@ -122,14 +216,91 @@ pub fn step(tx: &Transaction, id: &[u8; 32]) -> Option<Step> {
             }
             _ => return None,
         };
-        let spk = CObj::Committee(after).spk();
-        let index = *ours.iter().find(|&&k| tx.outputs[k as usize].script_public_key == spk)?;
+        let index = at(tx, &ours, &CObj::Committee(after))?;
         let table = table.map(|t| {
             let tspk = CObj::EpochTable(t).spk();
             (t, ours.iter().copied().filter(|&k| tx.outputs[k as usize].script_public_key == tspk).collect::<Vec<u32>>())
         });
-        Some(Step { before, entry, after, index, value: tx.outputs[index as usize].value, table })
+        let exit = exit.and_then(|x| at(tx, &ours, &CObj::Exit(x)).map(|k| (x, k)));
+        let record = record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k)));
+        Some(Step { before, entry, after, index, value: tx.outputs[index as usize].value, table, exit, record })
     })
+}
+
+/// What a transaction made of a charge and of its dispute, whoever sent it (decision 339 of docs/DESIGN-PQ.md): a contest
+/// (the contested charge, the opener's receipt, the dispute), a deposit (the dispute, the receipts) or a verdict (the
+/// decided charge, the pool), each with its output, held to that output's script. `landed` and `amounts`: where each
+/// input's output landed and what it held, as the node gives them. Empty where it made none, or the node does not say.
+pub fn charge_step(tx: &Transaction, landed: &[Option<u64>], amounts: &[Option<u64>]) -> Vec<(u32, OObj)> {
+    use crate::judge::{Js, NO, STATUS_DISPUTE, STATUS_FREE, STATUS_RESOLVED, UNIT, YES};
+    let shown: Vec<(Vec<Vec<u8>>, Option<OObj>)> = tx
+        .inputs
+        .iter()
+        .map(|i| {
+            let p = crate::thin_read::pushes(&i.signature_script).unwrap_or_default();
+            let o = p.last().and_then(|r| OObj::decode(r).ok());
+            (p, o)
+        })
+        .collect();
+    let at = |v: &[Option<u64>], k: usize| v.get(k).copied().flatten().map(|x| x as i64);
+    let arg = |k: usize, n: usize| shown.get(k).and_then(|(p, _)| p.get(n)).and_then(|b| b.get(..8)).map(crate::state::int8).filter(|v| *v >= 0).map(|v| v as usize);
+    let stake = |k: usize| match shown.get(k) {
+        Some((_, Some(OObj::Stake(s)))) => Some(s.clone()),
+        _ => None,
+    };
+    let made = |j: usize, o: &OObj| -> Option<Vec<(usize, OObj)>> {
+        match o {
+            OObj::C(CObj::Charge(ch)) if ch.status == CHARGE_PENDING => {
+                let (u, d, born) = (arg(j, 0)?, arg(j, 1)?, at(landed, j)?);
+                let (s, v) = (stake(u).filter(|s| s.status == STATUS_FREE)?, at(amounts, u)?);
+                let c = CObj::Charge(ch.contested(born).ok()?);
+                let spk = c.spk();
+                let h = [&spk.version().to_be_bytes()[..], spk.script()].concat();
+                Some(vec![(j, OObj::C(c)), (u, OObj::Stake(Js::receipt(s.owner, s.m, NO, v, 0, born))), (d, OObj::Stake(Js::opened(s.m, *blake3::hash(&h).as_bytes(), born, v)))])
+            }
+            OObj::C(CObj::Charge(ch)) if ch.status == CHARGE_CONTESTED => {
+                let d = arg(j, 0)?;
+                let d0 = stake(d).filter(|s| s.status == STATUS_DISPUTE)?;
+                let start = if d0.start == -1 { at(landed, d)? } else { d0.start };
+                let (wl, ll) = if d0.side == YES { (d0.yes_u, d0.no) } else { (d0.no_u, d0.yes) };
+                let c = ch.decided(d0.side == YES, at(landed, j)?, d0.no).ok()?;
+                Some(vec![(j, OObj::C(CObj::Charge(c))), (d, OObj::Stake(Js { status: STATUS_RESOLVED, start, w_left: wl, l_left: ll, base: at(amounts, d)?, ..d0 }))])
+            }
+            OObj::Stake(d0) if d0.status == STATUS_DISPUTE => {
+                let (side, first, k) = (arg(j, 0)? as i64, arg(j, 1)?, arg(j, 2)?);
+                let (mut sum, mut units, mut v) = (0, 0, vec![]);
+                for i in first..first.checked_add(k)?.min(tx.inputs.len()) {
+                    let a = at(amounts, i)?;
+                    sum += a;
+                    units += a / UNIT;
+                    v.push((i, OObj::Stake(Js::receipt(stake(i)?.owner, d0.m, side, a, d0.round, d0.anchor))));
+                }
+                v.push((j, OObj::Stake(d0.deposited(side, sum, units, at(landed, j)?).ok()?)));
+                Some(v)
+            }
+            _ => None,
+        }
+    };
+    let mut v: Vec<(u32, OObj)> = shown.iter().enumerate().filter_map(|(j, (_, o))| made(j, o.as_ref()?)).flatten().map(|(k, o)| (k as u32, o)).collect();
+    v.retain(|(k, o)| tx.outputs.get(*k as usize).is_some_and(|x| x.script_public_key == crate::tx::p2sh_spk(&o.redeem())));
+    v
+}
+
+/// The records of the committee of id `id` that `tx` wrote again (a void beside one, or its copy: `KpfStruck.read` and
+/// `copy`), each with its output.
+pub fn records_again(tx: &Transaction, id: &[u8; 32]) -> Vec<(crate::hold::Struck, u32)> {
+    let ours = under(tx, id);
+    let mut v = vec![];
+    for i in &tx.inputs {
+        let Some(r) = crate::thin_read::pushes(&i.signature_script).and_then(|p| crate::hold::Struck::of_script(p.last()?)) else { continue };
+        let spk = r.spk();
+        for k in ours.iter().copied().filter(|k| tx.outputs[*k as usize].script_public_key == spk) {
+            if !v.iter().any(|(_, x)| *x == k) {
+                v.push((crate::hold::Struck { committee: *id, ..r }, k));
+            }
+        }
+    }
+    v
 }
 
 #[cfg(test)]
@@ -159,7 +330,7 @@ mod tests {
         ks.add_keypair(kp);
         // A roll: the committee it writes and its table, naming the roller.
         let (b, r, t) = cb::roll(&c, 1, &[coin(1, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
-        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes()).expect("a roll is read");
+        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes(), &[]).expect("a roll is read");
         assert_eq!((s.entry.as_str(), s.before, s.after, s.index), ("roll", c.s, r, 0));
         let (st, outs) = s.table.expect("its table");
         assert_eq!((st, outs.len()), (t, 4));
@@ -168,11 +339,11 @@ mod tests {
         let c2 = OLive { s: r, daa: 9_000, ..c };
         let (b, r2) = cb::top_up(&c2, 2, KAS, &[coin(2, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
         let tx = b.sign(&ks).unwrap().tx;
-        let s = step(&tx, &id.as_bytes()).expect("a top-up is read");
+        let s = step(&tx, &id.as_bytes(), &[]).expect("a top-up is read");
         assert_eq!((s.entry.as_str(), s.after, s.after.members[2].weight), ("topUp", r2, 16 * KAS));
         assert!(s.after.changed() && s.table.is_none());
         // Another committee's id, or no committee spent: none.
-        assert!(step(&tx, &[1; 32]).is_none());
+        assert!(step(&tx, &[1; 32], &[]).is_none());
     }
 
     /// A committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8) is read back from its own script: its roll, which
@@ -193,13 +364,13 @@ mod tests {
         ks.add_keypair(kp);
         let (b, r, t, days) = cb::roll_days(&c, 1, &[coin(1, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
         assert_eq!(days.len(), 1);
-        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes()).expect("the day committee's roll is read");
+        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes(), &[]).expect("the day committee's roll is read");
         assert_eq!((s.entry.as_str(), s.after, s.index), ("roll", r, 0));
         assert!(s.after.p.days());
         assert_eq!(s.table.expect("its table").0, t);
         let c2 = OLive { s: r, daa: 36_100, ..c };
         let (b, r2, _) = cb::join(&c2, 3, [9; 32], 10 * KAS, &[coin(2, payer)], &payer, crate::tx::MIN_FEE_RATE).unwrap();
-        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes()).expect("a join is read");
+        let s = step(&b.sign(&ks).unwrap().tx, &id.as_bytes(), &[]).expect("a join is read");
         assert_eq!((s.entry.as_str(), s.after), ("join", r2));
     }
 }

@@ -99,7 +99,7 @@ fn c5_holds_a_epoch_table_or_an_exit_dressed_as_a_slash_passes_the_charge_and_fa
 
     // An exit of the committee withdraws beside the charge, dressed the same way (to the committee's length: at the exit's
     // own length the five bytes at 310 are its real tag).
-    let e = Exit { key: x(&member_kp(2)), amount: 15 * KAS, release: 6_500, hold: NO_HOLD, charge: rparams().charge };
+    let e = Exit { key: x(&member_kp(2)), amount: 15 * KAS, release: 6_500, until: 0, hold: NO_HOLD, charge: rparams().charge };
     let le = Live { op: outpoint(3), value: (15 * KAS) as u64, daa: 0, id: Some(RID), s: e };
     let outs = vec![out(e.amount as u64, p2pk_spk(&member_kp(2)), None), change(1)];
     let plain = build_ext(&[exit_in(&le, "withdraw", vec![]), charge_in(&ch, 0), exec_in(60)], outs, 6_500, &[]);
@@ -156,7 +156,7 @@ fn c5_holds_the_layouts_the_templates_read_in_each_other() {
     assert_eq!(&rs[688..1168], l.s.holds.concat().as_slice());
     assert_eq!(&rs[1168..1275], p.as_slice());
     // An exit: the hold's payload [53, 85), the same 107 bytes [85, 192).
-    let e = Exit { key: x(&member_kp(1)), amount: 22 * KAS, release: 7_500, hold: l.s.holds[1], charge: rparams().charge };
+    let e = Exit { key: x(&member_kp(1)), amount: 22 * KAS, release: 7_500, until: 0, hold: l.s.holds[1], charge: rparams().charge };
     let es = CObj::Exit(e).redeem();
     assert_eq!((&es[53..85], &es[85..192]), (&l.s.holds[1][..], p.as_slice()));
     // A charge: 284 bytes of state from 1; the status [0, 9), the NO total's payload at 10, the charged key's at 52,

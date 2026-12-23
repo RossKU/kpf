@@ -60,6 +60,15 @@ pub(crate) fn to_empty_of(c: &Committee, lying: &[i64]) -> (usize, i64) {
     (lying.len(), stake)
 }
 
+/// What a contest of a charge of each member brings at the least (docs/DESIGN-PQ.md 3.7, decision 334): what it joined
+/// with, of a committee of the struck family; of the others the member's stake, for a slash that empties it. The least
+/// first.
+fn bars(c: &Committee) -> Vec<i64> {
+    let mut v: Vec<i64> = (0..c.members.len()).filter(|i| c.members[*i].taken()).map(|i| if c.p.struck() { c.terms(i).base } else { c.members[i].weight }).collect();
+    v.sort_unstable();
+    v
+}
+
 /// `market risk --market M.json --committee R.json [--dir DIR] [--judge-stake FILE...] [--feed-log FILE] [--daa N |
 /// --node URL]`.
 pub fn risk_cmd(a: &Args) -> R<()> {
@@ -137,6 +146,21 @@ pub fn risk_cmd(a: &Args) -> R<()> {
         let (e, stake) = to_empty(&c, liars);
         println!("  {liars} liar(s): {e} to empty, {} KAS of their stake; a lie is held only where the honest side brings at least that, aged {aged_as} before the charge, and more than 0.8 of what the liars bring", fmt_kas(stake as i128));
     }
+    if c.p.struck() {
+        // (Decisions 332 to 334 of docs/DESIGN-PQ.md: every refuted charge writes its record, whatever the liar did with
+        // its stake, and a contest of it brings what the member joined with in one judge stake.)
+        let b = bars(&c);
+        let all = &b[..k.min(b.len())];
+        if let (Some(low), Some(high)) = (all.first(), b.last()) {
+            println!("  one refuted charge of any liar voids the lie's frozen statements: a contest of it is one judge stake of at least what that member joined with, {} to {} KAS here", fmt_kas(*low as i128), fmt_kas(*high as i128));
+            if a.has("judge-stake") && largest.0 < *high {
+                let n = b.iter().filter(|x| **x > largest.0).count();
+                println!("  WARNING: {n} of the {} member(s) joined with more than the largest aged judge stake given ({} KAS): no charge of them can be contested with it, and a lie signed by such members alone is paid thirty days later", b.len(), fmt_kas(largest.0 as i128));
+            }
+        }
+        let least = c.p.min_member_stake;
+        println!("  a record can be bought: a member that joined with the least stake, {} KAS, signs a false price of a time of its membership and charges itself, for about {} KAS burned; it voids every honest statement of the times since then that somebody froze (CJ17)", fmt_kas(least as i128), fmt_kas((least - least / 10 - kpf_protocol::committee::KAS).max(0) as i128));
+    }
     // The gross.
     let mut pots: i128 = 0;
     let mut notional: i128 = 0;
@@ -165,7 +189,7 @@ pub fn risk_cmd(a: &Args) -> R<()> {
     // The band.
     band(a, &m, &id, now);
     // The hold.
-    println!("the hold: a statement disputed and answered RIGHT waits a dispute period; a frozen one waits a verdict or thirty days; a record of an emptied member gives every frozen statement of its market and span back (`statement freeze`, `statement void-struck`; the loop's jobs freeze, charge, decide and void)");
+    println!("the hold: a statement disputed and answered RIGHT waits a dispute period; a frozen one waits a verdict or thirty days; a record of a refuted price gives every frozen statement of its market and span back (`statement freeze`, `statement void-struck`; the loop's jobs freeze, charge, decide and void)");
     if let Some(dir) = a.get("dir") {
         // (Decision 243, live run 56: a record's file is written at its send; one that never stood (its slash taken by
         // the node and by no block) and one a void spent were listed. A record is listed where the node lists it, or
@@ -184,7 +208,7 @@ pub fn risk_cmd(a: &Args) -> R<()> {
             }
         }
         if records.is_empty() {
-            println!("  no record of an emptied member of this committee stands in {dir}");
+            println!("  no record of a refuted price of this committee stands in {dir}");
         }
         for (p, r) in records {
             println!("  a record: the market {}, DAA {} to {} ({p})", &to_hex(&r.s.market)[..16], r.s.first, r.s.end);
@@ -197,7 +221,7 @@ pub fn risk_cmd(a: &Args) -> R<()> {
         println!("  NOTE: this committee's slash writes no record (it is not `committee create --struck`): a frozen statement of its markets can only thaw, and its lie is applied thirty days later");
     }
     // The exit time.
-    println!("the exit time: a member's stake stays chargeable {} DAA ({:.1} days) after its last epoch{}", c.p.exit, c.p.exit as f64 / 864_000.0, if c.p.days() { " (a committee that writes day tables: thirty days and two epochs)" } else { "" });
+    println!("the exit time: a member's stake{} stays chargeable {} DAA ({:.1} days) after its last epoch{}", if c.p.struck() { ", or the 1 KAS a slash or a forfeit leaves of it," } else { "" }, c.p.exit, c.p.exit as f64 / 864_000.0, if c.p.days() { " (a committee that writes day tables: thirty days and two epochs)" } else { "" });
     Ok(())
 }
 

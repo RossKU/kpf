@@ -8,6 +8,12 @@
 //! | epoch table | the table, `total, from, until`, `pay` (the key its retire pays), `quorumBps, spreadBps` | 681 |
 //! | unbonding stake | `ownerKey, amount, release`, the hold, the judge block, `chargeBond, chargeDaa` | 191 |
 //! | charge | `status, clock, committeeId, stakeKey, payKey, market, t0, price, atStake`, the judge block, `chargeBond, chargeDaa` | 284 |
+//! | unbonding stake of the struck family | `ownerKey, amount, release, until`, the stake's terms, the judge block, `chargeBond, chargeDaa` | 200 |
+//! | seal of a charge (the struck family) | the charge's id, `born` | 42 |
+//!
+//! The struck family (`KpfCommitteeStruck`, docs/DESIGN-PQ.md 3.7, decisions 330 to 340) keeps in the 32 bytes of a
+//! member's holds its stake's terms ([`StakeTerms`]): since when its signature counts, what tells it from every other
+//! stake, what it joined with and how many charges are open on it.
 //!
 //! The table is one 600-byte push (`0x4d 0x58 0x02` + 15 x (x-only key 32, weight as an 8-byte script number)).
 //! Fifteen members: a node admits at most 15 signature operations in an input's script and counts an epoch table's data
@@ -25,10 +31,15 @@ pub const TABLE_LEN: usize = 600;
 pub const COMMITTEE_STATE_LEN: usize = 1307;
 pub const EPOCH_TABLE_STATE_LEN: usize = 681;
 pub const EXIT_STATE_LEN: usize = 191;
+/// An unbonding stake of the struck family (`KpfExitStruck`): `until` more.
+pub const EXIT_STRUCK_STATE_LEN: usize = 200;
+/// A charge's seal (`KpfChargeSeal`): the charge's id and the stake's `born`.
+pub const SEAL_STATE_LEN: usize = 42;
 pub const CHARGE_STATE_LEN: usize = 284;
 /// How many charges made after a charge its witness can name (`DEPTH`).
 pub const HOLD_DEPTH: usize = 8;
-/// The holds of the members: one hash a member, zero for none.
+/// The holds of the members: one hash a member, zero for none; in the struck family the stake's terms ([`StakeTerms`]),
+/// zero for an empty place.
 pub type Holds = [[u8; 32]; MEMBERS];
 pub const NO_HOLD: [u8; 32] = [0; 32];
 pub const NO_HOLDS: Holds = [NO_HOLD; MEMBERS];
@@ -221,16 +232,16 @@ pub struct ChargeParams {
     /// Of a committee that writes day tables (`KpfCommitteeDay`, docs/DESIGN-OPTIONS.md 2.8): its objects run that
     /// family's templates (`committee_artifacts::day_kit`). No byte of a state says it: the template does.
     pub days: bool,
-    /// Of a committee whose slash that empties a member writes the committee's record of it (`KpfCommitteeStruck`,
-    /// docs/DESIGN-STAKE-CAP.md 5.3 and decisions 226 to 228): a committee that writes day tables too (`days`), its
-    /// objects running that family's templates (`committee_artifacts::struck_kit`).
+    /// Of a committee whose slash writes the committee's record of a refuted price (`KpfCommitteeStruck`,
+    /// docs/DESIGN-STAKE-CAP.md 5.3, docs/DESIGN-PQ.md 3.7): a committee that writes day tables too (`days`), its objects
+    /// running that family's templates (`committee_artifacts::struck_kit`).
     pub struck: bool,
 }
 
 impl ChargeParams {
     /// `checkCharge` (the judge block's own bounds are the judge's: [`ChargeParams::judge_ok`]).
     pub fn check(&self) -> std::result::Result<(), Refusal> {
-        chk(!self.struck || self.days, "a committee that writes the record of an emptied member writes day tables too")?;
+        chk(!self.struck || self.days, "a committee that writes the record of a refuted price writes day tables too")?;
         chk(self.bond >= KAS && self.bond <= MEMBER_MAX, "chargeBond out of range")?;
         chk(self.daa > 0 && self.daa < CSV_LIMIT, "chargeDaa out of range")
     }
@@ -239,7 +250,7 @@ impl ChargeParams {
         self.judge.p.check().is_ok()
     }
     /// The family of these parameters' committee: the plain one, the one that writes day tables, or the one whose slash
-    /// writes the record of an emptied member.
+    /// writes the record of a refuted price.
     pub fn family(&self) -> Family {
         if self.struck {
             Family::Struck
@@ -286,7 +297,7 @@ pub enum Family {
     Plain,
     /// `KpfCommitteeDay`, which writes day tables (`contracts/artifacts/committee-day/`).
     Day,
-    /// `KpfCommitteeStruck`, a day committee whose slash that empties a member writes the committee's record of it
+    /// `KpfCommitteeStruck`, a day committee whose every slash writes the committee's record of the refuted price
     /// (`contracts/artifacts/committee-struck/`).
     Struck,
 }
@@ -298,15 +309,95 @@ impl Family {
     }
 }
 
-/// The shortest exit time of a committee whose slash writes the record of an emptied member: a day (decision 207 of
+/// The shortest exit time of a committee whose slash writes the committee's record: a day (decision 207 of
 /// docs/DESIGN-STAKE-CAP.md), checked by its roll.
 pub const STRUCK_EXIT_MIN: i64 = 864_000;
 
-/// Whether a slash of a stake `w` that takes `s`, `reward` of it to the charge's author, writes the committee's record
-/// of an emptied member over the window [`first`, `end`] (`KpfCommitteeStruck.slash`, `KpfExitStruck.slash`): the
-/// stake emptied, at least the record's value burned, a window that is not empty.
-pub fn writes_record(w: i64, s: i64, reward: i64, first: i64, end: i64) -> bool {
-    s == w && s - reward >= crate::hold::RECORD_VALUE && first <= end
+/// What the struck family keeps of a stake (`KpfCommitteeStruck.termsOf`, `KpfExitStruck.terms`; docs/DESIGN-PQ.md 3.7):
+/// 32 bytes, in the place of the holds of the other families.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StakeTerms {
+    /// The first time its signature counts at: the epoch after the one it joined in, or that one where the committee was
+    /// never rolled (decision 335).
+    pub first: i64,
+    /// The DAA score of the committee's output its join spent, which no other stake of the committee has (331).
+    pub born: i64,
+    /// What it joined with: what a contest of a charge of it brings at the least (334).
+    pub base: i64,
+    /// Its charges not settled yet (330).
+    pub open: i64,
+}
+
+impl StakeTerms {
+    pub fn bytes(&self) -> [u8; 32] {
+        let mut b = [0u8; 32];
+        for (k, v) in [self.first, self.born, self.base, self.open].into_iter().enumerate() {
+            b[8 * k..8 * k + 8].copy_from_slice(&sm8(v));
+        }
+        b
+    }
+    pub fn of(b: &[u8; 32]) -> StakeTerms {
+        let at = |k: usize| crate::state::int8(&b[8 * k..8 * k + 8]);
+        StakeTerms { first: at(0), born: at(1), base: at(2), open: at(3) }
+    }
+    fn with_open(&self, open: i64) -> std::result::Result<StakeTerms, Refusal> {
+        chk(open >= 0, "no charge is open on the stake")?;
+        Ok(StakeTerms { open, ..*self })
+    }
+}
+
+/// The committee's seal of a charge (`KpfChargeSeal`, decision 330): an output under the committee's id, written beside
+/// the charge, that names its id and the stake charged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seal {
+    pub charge: [u8; 32],
+    pub born: i64,
+}
+
+impl Seal {
+    pub fn state_bytes(&self) -> Vec<u8> {
+        encode(&[F::B(self.charge), F::I(self.born)])
+    }
+    /// Constructor arguments: the charge's template, then the state.
+    pub fn ctor(&self, charge_tpl: [u8; 32], pre: i64, suf: i64) -> Vec<ArtifactValue> {
+        let mut a = vec![ArtifactValue::Bytes(charge_tpl.to_vec())];
+        a.extend(to_args(&[F::I(pre), F::I(suf), F::B(self.charge), F::I(self.born)]));
+        a
+    }
+    pub fn decode_state(b: &[u8]) -> Result<Seal> {
+        let mut c = Cursor { b, at: 0 };
+        let s = Seal { charge: c.b32()?, born: c.int()? };
+        c.done()?;
+        Ok(s)
+    }
+}
+
+/// What a refuted charge of the struck family takes of a stake and where it goes (`KpfCommitteeStruck.slash`,
+/// `KpfExitStruck.slash`; decisions 332 and 333).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taken {
+    /// What leaves the stake: no more than the verdict's NO side had at risk, and all but 1 KAS at the most.
+    pub taken: i64,
+    /// Of it, the author's coin that the record keeps, back to it.
+    pub back: i64,
+    /// Of it, the author's tenth of the stake charged.
+    pub reward: i64,
+    pub burned: i64,
+}
+
+/// The same of a stake `w` charged at `at_stake`, by a verdict of the NO total `no`.
+pub fn taken_of(w: i64, at_stake: i64, no: i64) -> Taken {
+    let taken = (w - KAS).min(no);
+    let back = taken.min(KAS);
+    let reward = (at_stake / REWARD_DIV).min(taken - back);
+    Taken { taken, back, reward, burned: taken - back - reward }
+}
+
+/// What a forfeit of the struck family leaves of a stake `w` with `open` charges and what it burns (338): the tenth, 1
+/// KAS at the least, is not burned; it stays under open charges, else 1 KAS of it does and the rest is the sender's.
+pub fn forfeit_struck(w: i64, open: i64) -> (i64, i64) {
+    let tenth = (w / REWARD_DIV).max(KAS);
+    (if open > 0 { tenth } else { KAS }, w - tenth)
 }
 
 /// The build constants of `KpfCommittee` and `KpfExit`.
@@ -344,7 +435,27 @@ pub struct ChargeConsts {
     pub exit_clear: [u8; 4],
 }
 
-/// A charge that a key signed a false price (`KpfCharge`).
+/// The build constants of `KpfChargeStruck`: the judge's as [`ChargeConsts`], and the lengths of the committee's and of
+/// its exit's scripts, of the whole signature scripts of their `slash` and `clear`, and their tags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StruckChargeConsts {
+    pub judge_tpl: [u8; 32],
+    pub judge_pre: i64,
+    pub judge_suf: i64,
+    pub open_tag: [u8; 4],
+    pub resolve_tag: [u8; 4],
+    pub committee_len: i64,
+    pub committee_slash_sig: i64,
+    pub committee_clear_sig: i64,
+    pub exit_len: i64,
+    pub exit_sig: i64,
+    pub committee_slash: [u8; 4],
+    pub committee_clear: [u8; 4],
+    pub exit_slash: [u8; 4],
+    pub exit_clear: [u8; 4],
+}
+
+/// A charge that a key signed a false price (`KpfCharge`, or `KpfChargeStruck` of the struck family).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Charge {
     pub status: i64,
@@ -385,6 +496,18 @@ impl Charge {
         a.extend(self.p.args());
         a
     }
+    /// Constructor arguments of `KpfChargeStruck`.
+    pub fn ctor_struck(&self, k: &StruckChargeConsts) -> Vec<ArtifactValue> {
+        let by = |t: &[u8]| ArtifactValue::Bytes(t.to_vec());
+        let mut a = vec![by(&k.judge_tpl)];
+        a.extend(to_args(&[F::I(k.judge_pre), F::I(k.judge_suf)]));
+        a.extend([by(&k.open_tag), by(&k.resolve_tag)]);
+        a.extend(to_args(&[F::I(k.committee_len), F::I(k.committee_slash_sig), F::I(k.committee_clear_sig), F::I(k.exit_len), F::I(k.exit_sig)]));
+        a.extend([by(&k.committee_slash), by(&k.committee_clear), by(&k.exit_slash), by(&k.exit_clear)]);
+        a.extend(to_args(&self.fields()));
+        a.extend(self.p.args());
+        a
+    }
     pub fn decode_state(b: &[u8]) -> Result<Charge> {
         let mut c = Cursor { b, at: 0 };
         let w = Charge {
@@ -403,6 +526,7 @@ impl Charge {
         Ok(w)
     }
     /// `KpfCharge.contest`, of a charge accepted at `born`.
+    /// (Of the struck family with at least the stake charged: [`Charge::contest_least`].)
     pub fn contested(&self, born: i64) -> std::result::Result<Charge, Refusal> {
         chk(self.status == CHARGE_PENDING, "only a pending charge is contested")?;
         self.p.check()?;
@@ -420,6 +544,21 @@ impl Charge {
             CHARGE_REFUTED
         };
         Ok(Charge { status: v, clock: no_total, ..*self })
+    }
+    /// What a judge stake that contests this charge holds at the least: the stake charged in the struck family (334),
+    /// nothing beyond the judge's own least in the others.
+    pub fn contest_least(&self) -> i64 {
+        if self.p.struck {
+            self.at_stake
+        } else {
+            0
+        }
+    }
+    /// What this refuted charge of the struck family takes of a stake `w` (332, 333).
+    pub fn takes_struck(&self, w: i64) -> std::result::Result<Taken, Refusal> {
+        chk(self.status == CHARGE_REFUTED, "only a refuted charge slashes")?;
+        chk(w >= KAS, "nothing to slash")?;
+        Ok(taken_of(w, self.at_stake, self.clock))
     }
     /// What this refuted charge takes of a stake `w` that has `others` (other holds) or not, and its author's share
     /// of that.
@@ -474,7 +613,7 @@ impl CommitteeParams {
         chk(self.epoch_tables >= 1 && self.epoch_tables <= MAX_EPOCH_TABLES, "epoch tables out of range")?;
         chk(self.epoch_table_value >= EPOCH_TABLE_MIN && self.epoch_table_value <= EPOCH_TABLE_MAX, "epochTableValue out of range")?;
         chk(!self.days() || self.epoch <= crate::options::HOUR_DAA, "a committee that writes day tables has epochs of an hour at the most")?;
-        chk(!self.struck() || self.exit >= STRUCK_EXIT_MIN, "a committee whose slash writes the record of an emptied member has an exit time of a day at the least")?;
+        chk(!self.struck() || self.exit >= STRUCK_EXIT_MIN, "a committee whose slash writes the record of a refuted price has an exit time of a day at the least")?;
         self.charge.check()
     }
 
@@ -528,13 +667,15 @@ pub struct Committee {
     pub last: [u8; 32],
 }
 
-/// The stake of a member on its way out (`KpfExit`).
+/// The stake of a member on its way out (`KpfExit`; `KpfExitStruck` of the struck family).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exit {
     pub key: [u8; 32],
     pub amount: i64,
     pub release: i64,
-    /// The charges this stake is held for (zero: none).
+    /// The struck family's: the last time a table lists the member (decision 336). Zero in the others.
+    pub until: i64,
+    /// The charges this stake is held for (zero: none); the struck family's: its terms ([`Exit::terms`]).
     pub hold: [u8; 32],
     /// The committee's judge block and charge parameters.
     pub charge: ChargeParams,
@@ -543,10 +684,39 @@ pub struct Exit {
 impl Exit {
     /// A stake on its way out that is held for nothing, under the committee parameters `p`.
     pub fn of(key: [u8; 32], amount: i64, release: i64, p: &CommitteeParams) -> Exit {
-        Exit { key, amount, release, hold: NO_HOLD, charge: p.charge }
+        Exit { key, amount, release, until: 0, hold: NO_HOLD, charge: p.charge }
     }
     fn fields(&self) -> Vec<F> {
-        vec![F::B(self.key), F::I(self.amount), F::I(self.release), F::B(self.hold)]
+        let mut f = vec![F::B(self.key), F::I(self.amount), F::I(self.release)];
+        if self.charge.struck {
+            f.push(F::I(self.until));
+        }
+        f.push(F::B(self.hold));
+        f
+    }
+    /// The struck family's: the stake's terms.
+    pub fn terms(&self) -> StakeTerms {
+        StakeTerms::of(&self.hold)
+    }
+    /// Whether a charge is open on it: it is not withdrawn until each is settled.
+    pub fn held(&self) -> bool {
+        if self.charge.struck {
+            self.terms().open > 0
+        } else {
+            self.hold != NO_HOLD
+        }
+    }
+    /// What a charge of a price of the time `t0` records of the stake (`atStake`), or why the exit takes none: in the
+    /// struck family the time is one its signature counted at (335) and the stake what it joined with, or what is left
+    /// (334).
+    pub fn charged_at(&self, t0: i64) -> std::result::Result<i64, Refusal> {
+        if !self.charge.struck {
+            return Ok(self.amount);
+        }
+        let t = self.terms();
+        chk(t0 >= t.first, "the time is before the stake's first: its signature counted at none before")?;
+        chk(t0 <= self.until, "the time is after the last table that lists the stake")?;
+        Ok(t.base.min(self.amount))
     }
     pub fn state_bytes(&self) -> Vec<u8> {
         let mut b = encode(&self.fields());
@@ -560,34 +730,62 @@ impl Exit {
         a.extend(self.charge.args());
         a
     }
-    /// Constructor arguments of `KpfExitStruck`: the record's script before and after its state after the charge's
-    /// constants.
-    pub fn ctor_struck(&self, k: &RConsts, struck: (&[u8], &[u8])) -> Vec<ArtifactValue> {
+    /// Constructor arguments of `KpfExitStruck`: the record's script and the seal's, each before and after its state,
+    /// after the charge's constants.
+    pub fn ctor_struck(&self, k: &RConsts, struck: (&[u8], &[u8]), seal: (&[u8], &[u8])) -> Vec<ArtifactValue> {
         let mut a = self.ctor(k);
-        a.splice(3..3, [ArtifactValue::Bytes(struck.0.to_vec()), ArtifactValue::Bytes(struck.1.to_vec())]);
+        a.splice(3..3, [struck.0, struck.1, seal.0, seal.1].map(|b| ArtifactValue::Bytes(b.to_vec())));
         a
     }
     pub fn decode_state(b: &[u8]) -> Result<Exit> {
         let mut c = Cursor { b, at: 0 };
-        let e = Exit { key: c.b32()?, amount: c.int()?, release: c.int()?, hold: c.b32()?, charge: ChargeParams::read(&mut c)? };
+        let e = Exit { key: c.b32()?, amount: c.int()?, release: c.int()?, until: 0, hold: c.b32()?, charge: ChargeParams::read(&mut c)? };
         c.done()?;
         Ok(e)
     }
-    /// `KpfExit.charge`: this stake held for the charge `cid` too.
+    /// The state of a `KpfExitStruck`.
+    pub fn decode_struck_state(b: &[u8]) -> Result<Exit> {
+        let mut c = Cursor { b, at: 0 };
+        let e = Exit { key: c.b32()?, amount: c.int()?, release: c.int()?, until: c.int()?, hold: c.b32()?, charge: Family::Struck.of(ChargeParams::read(&mut c)?) };
+        c.done()?;
+        Ok(e)
+    }
+    /// `KpfExit.charge`: this stake held for the charge `cid` too; of the struck family, one charge more open on it.
     pub fn charged(&self, cid: &[u8; 32]) -> std::result::Result<Exit, Refusal> {
         chk(self.amount > 0, "nothing to charge")?;
         self.charge.check()?;
+        if self.charge.struck {
+            return Ok(Exit { hold: self.terms().with_open(self.terms().open + 1)?.bytes(), ..*self });
+        }
         Ok(Exit { hold: hold_add(&self.hold, cid), ..*self })
+    }
+    /// `KpfExitStruck.slash`: what the refuted charge `ch`, shown by its seal, takes, and the exit after it, which keeps
+    /// 1 KAS at the least and goes on.
+    pub fn slash_struck(&self, ch: &Charge) -> std::result::Result<(Exit, Taken), Refusal> {
+        chk(self.charge.struck, "an exit of another family")?;
+        let t = ch.takes_struck(self.amount)?;
+        Ok((Exit { amount: self.amount - t.taken, hold: self.terms().with_open(self.terms().open - 1)?.bytes(), ..*self }, t))
+    }
+    /// `KpfExitStruck.clear`: a charge of it settled that was not refuted.
+    pub fn clear_struck(&self) -> std::result::Result<Exit, Refusal> {
+        chk(self.charge.struck, "an exit of another family")?;
+        Ok(Exit { hold: self.terms().with_open(self.terms().open - 1)?.bytes(), ..*self })
     }
     /// `KpfExit.slash`: the refuted charge `ch` (of id `cid`) is among the holds. What is left of the exit (`None`:
     /// nothing), what leaves it, and the author's share of that.
     pub fn slash(&self, ch: &Charge, cid: &[u8; 32], a: &[u8; 32], later: &Later) -> std::result::Result<(Option<Exit>, i64, i64), Refusal> {
+        chk(!self.charge.struck, "a charge of the struck family is settled by its seal")?;
         let rest = hold_without(&self.hold, cid, a, later)?;
         let (s, reward) = ch.takes(self.amount, rest != NO_HOLD)?;
         Ok(((s < self.amount).then_some(Exit { amount: self.amount - s, hold: rest, ..*self }), s, reward))
     }
     /// What `KpfExit.forfeit` leaves of a held unbonding stake (`None`: it has no hold and nothing is left).
+    /// Of the struck family 1 KAS at the least stays in every case (338).
     pub fn forfeit_rest(&self) -> std::result::Result<Option<Exit>, Refusal> {
+        if self.charge.struck {
+            chk(self.amount > KAS, "1 KAS of it is left, which stays until its release")?;
+            return Ok(Some(Exit { amount: forfeit_struck(self.amount, self.terms().open).0, ..*self }));
+        }
         if self.hold == NO_HOLD {
             return Ok(None);
         }
@@ -595,6 +793,7 @@ impl Exit {
     }
     /// `KpfExit.clear`: the hold for the charge `cid` ends.
     pub fn clear(&self, cid: &[u8; 32], a: &[u8; 32], later: &Later) -> std::result::Result<Exit, Refusal> {
+        chk(!self.charge.struck, "a charge of the struck family is settled by its seal")?;
         Ok(Exit { hold: hold_without(&self.hold, cid, a, later)?, ..*self })
     }
     /// `KpfExit.forfeit`: what must be burned of this stake once its key is shown to have signed two prices for one
@@ -602,6 +801,10 @@ impl Exit {
     /// a tenth under its holds ([`Exit::forfeit_rest`]) and the sender gets nothing.
     pub fn forfeit(&self) -> std::result::Result<i64, Refusal> {
         chk(self.amount > 0, "nothing to forfeit")?;
+        if self.charge.struck {
+            self.forfeit_rest()?;
+            return Ok(forfeit_struck(self.amount, self.terms().open).1);
+        }
         Ok(match self.forfeit_rest()? {
             Some(x) => self.amount - x.amount,
             None => burn_of(self.amount),
@@ -612,7 +815,7 @@ impl Exit {
         chk(self.release >= 0 && self.release < LOCK_TIME_THRESHOLD, "release out of range")?;
         chk(lock >= self.release, "not released yet")?;
         chk(self.amount > 0, "nothing to withdraw")?;
-        chk(self.hold == NO_HOLD, "the stake is held for a charge")?;
+        chk(!self.held(), "the stake is held for a charge")?;
         Ok(self.amount)
     }
 }
@@ -646,12 +849,54 @@ impl Committee {
         self.ctor_of(k, Some(day_table_tpl))
     }
 
-    /// Constructor arguments of `KpfCommitteeStruck`: those of `KpfCommitteeDay`, the record's script before and after
-    /// its state after the charge's constants.
-    pub fn ctor_struck(&self, k: &RConsts, day_table_tpl: [u8; 32], struck: (&[u8], &[u8])) -> Vec<ArtifactValue> {
+    /// Constructor arguments of `KpfCommitteeStruck`: those of `KpfCommitteeDay`, the record's script and the seal's, each
+    /// before and after its state, after the charge's constants.
+    pub fn ctor_struck(&self, k: &RConsts, day_table_tpl: [u8; 32], struck: (&[u8], &[u8]), seal: (&[u8], &[u8])) -> Vec<ArtifactValue> {
         let mut a = self.ctor_of(k, Some(day_table_tpl));
-        a.splice(6..6, [ArtifactValue::Bytes(struck.0.to_vec()), ArtifactValue::Bytes(struck.1.to_vec())]);
+        a.splice(6..6, [struck.0, struck.1, seal.0, seal.1].map(|b| ArtifactValue::Bytes(b.to_vec())));
         a
+    }
+
+    /// The struck family's: the terms of member `i`'s stake.
+    pub fn terms(&self, i: usize) -> StakeTerms {
+        StakeTerms::of(&self.holds[i])
+    }
+
+    /// Whether a charge is open on member `i`'s stake.
+    pub fn held(&self, i: usize) -> bool {
+        if self.p.struck() {
+            self.terms(i).open > 0
+        } else {
+            self.holds[i] != NO_HOLD
+        }
+    }
+
+    /// The last time the signature of a member counts at: the end of the tables of the last roll.
+    pub fn until(&self) -> i64 {
+        self.from + self.p.epoch - 1
+    }
+
+    /// The first time the signature of a stake that joins now counts at (decision 335).
+    pub fn first_of_join(&self) -> i64 {
+        if self.last == [0; 32] {
+            self.from
+        } else {
+            self.from + self.p.epoch
+        }
+    }
+
+    /// What a charge of member `i` for a price of the time `t0` records of its stake (`atStake`), or why the committee
+    /// takes none: in the struck family the time is one its signature counts at (335) and the stake what it joined with
+    /// (334).
+    pub fn charged_at(&self, i: usize, t0: i64) -> std::result::Result<i64, Refusal> {
+        chk(i < MEMBERS, "no such member")?;
+        if !self.p.struck() {
+            return Ok(self.members[i].weight);
+        }
+        let t = self.terms(i);
+        chk(t0 >= t.first, "the time is before the member's first: its signature counted at none before")?;
+        chk(t0 <= self.until(), "the time is after the tables of the last roll: no signature counts there yet")?;
+        Ok(t.base)
     }
 
     fn ctor_of(&self, k: &RConsts, day_table_tpl: Option<[u8; 32]>) -> Vec<ArtifactValue> {
@@ -707,7 +952,7 @@ impl Committee {
     fn exit_of(&self, i: usize) -> std::result::Result<Exit, Refusal> {
         let rel = self.release();
         chk(rel >= 0 && rel < LOCK_TIME_THRESHOLD, "release out of range")?;
-        Ok(Exit { key: self.members[i].key, amount: self.members[i].weight, release: rel, hold: self.holds[i], charge: self.p.charge })
+        Ok(Exit { key: self.members[i].key, amount: self.members[i].weight, release: rel, until: if self.p.struck() { self.until() } else { 0 }, hold: self.holds[i], charge: self.p.charge })
     }
 
     /// The least a newcomer must bid for member i: `minMemberStake` for an empty member, a twentieth more than the holder's
@@ -725,6 +970,13 @@ impl Committee {
 
     /// `KpfCommittee.join`: the committee after it, the exit of an outbid holder, and the change of the committee's value.
     pub fn join(&self, i: usize, key: [u8; 32], amount: i64) -> std::result::Result<(Committee, Option<Exit>, i64), Refusal> {
+        chk(!self.p.struck(), "a join of the struck family names the landing of the committee's output it spends")?;
+        self.join_at(i, key, amount, 0)
+    }
+
+    /// The same, spending a committee's output accepted at the DAA score `landed`: what tells the new stake from every
+    /// other in the struck family (decision 331).
+    pub fn join_at(&self, i: usize, key: [u8; 32], amount: i64, landed: i64) -> std::result::Result<(Committee, Option<Exit>, i64), Refusal> {
         chk(i < MEMBERS, "no such member")?;
         chk(amount >= self.p.min_member_stake, "below minMemberStake")?;
         chk(amount <= MEMBER_MAX, "above the member limit")?;
@@ -740,7 +992,7 @@ impl Committee {
         }
         let mut r = *self;
         r.members[i] = Member { key, weight: amount };
-        r.holds[i] = NO_HOLD;
+        r.holds[i] = if self.p.struck() { StakeTerms { first: self.first_of_join(), born: landed, base: amount, open: 0 }.bytes() } else { NO_HOLD };
         Ok((r, exit, delta))
     }
 
@@ -751,6 +1003,7 @@ impl Committee {
         let w = self.members[i].weight;
         chk(w > 0, "the member is empty")?;
         chk(amount <= MEMBER_MAX - w, "above the member limit")?;
+        chk(!self.p.struck() || w + amount <= 2 * self.terms(i).base, "above twice what the member joined with (a second place, or a new join, adds more)")?;
         let mut r = *self;
         r.members[i].weight = w + amount;
         Ok(r)
@@ -774,6 +1027,11 @@ impl Committee {
         let w = self.members[i].weight;
         chk(w > 0, "the member is empty")?;
         let mut r = *self;
+        if self.p.struck() {
+            r.members[i] = Member::EMPTY;
+            r.holds[i] = NO_HOLD;
+            return Ok((r, w, forfeit_struck(w, self.terms(i).open).1));
+        }
         if self.holds[i] != NO_HOLD {
             // Review C5 (C5-F2): a held member keeps a tenth under its holds; all that leaves is burned.
             let rem = kept_of(w)?;
@@ -784,13 +1042,42 @@ impl Committee {
         Ok((r, w, burn_of(w)))
     }
 
-    /// `KpfCommittee.charge`: member i's stake held for the charge `cid` too.
+    /// The struck family's: the exit a forfeit of member `i` leaves (338).
+    pub fn forfeit_exit(&self, i: usize) -> std::result::Result<Exit, Refusal> {
+        chk(self.p.struck(), "a committee of another family")?;
+        let x = self.exit_of(i)?;
+        Ok(Exit { amount: forfeit_struck(x.amount, x.terms().open).0, ..x })
+    }
+
+    /// `KpfCommitteeStruck.slash`: the refuted charge `ch` of member `i`, shown by its seal. The membership ends: the
+    /// committee without it, the exit of what is left with its other charges, and what was taken (332, 333).
+    pub fn slash_struck(&self, i: usize, ch: &Charge) -> std::result::Result<(Committee, Exit, Taken), Refusal> {
+        chk(i < MEMBERS, "no such member")?;
+        chk(self.p.struck(), "a committee of another family")?;
+        let x = self.exit_of(i)?;
+        let t = ch.takes_struck(x.amount)?;
+        let mut r = *self;
+        r.members[i] = Member::EMPTY;
+        r.holds[i] = NO_HOLD;
+        Ok((r, Exit { amount: x.amount - t.taken, hold: x.terms().with_open(x.terms().open - 1)?.bytes(), ..x }, t))
+    }
+
+    /// `KpfCommitteeStruck.clear`: a charge of member `i` settled that was not refuted.
+    pub fn clear_struck(&self, i: usize) -> std::result::Result<Committee, Refusal> {
+        chk(i < MEMBERS, "no such member")?;
+        chk(self.p.struck(), "a committee of another family")?;
+        let mut r = *self;
+        r.holds[i] = self.terms(i).with_open(self.terms(i).open - 1)?.bytes();
+        Ok(r)
+    }
+
+    /// `KpfCommittee.charge`: member i's stake held for the charge `cid` too; of the struck family, one charge more open.
     pub fn charged(&self, i: usize, cid: &[u8; 32]) -> std::result::Result<Committee, Refusal> {
         self.p.charge.check()?;
         chk(i < MEMBERS, "no such member")?;
         chk(self.members[i].weight > 0, "the member is empty")?;
         let mut r = *self;
-        r.holds[i] = hold_add(&self.holds[i], cid);
+        r.holds[i] = if self.p.struck() { self.terms(i).with_open(self.terms(i).open + 1)?.bytes() } else { hold_add(&self.holds[i], cid) };
         Ok(r)
     }
 
@@ -799,6 +1086,7 @@ impl Committee {
     /// its other holds.
     pub fn slash(&self, i: usize, ch: &Charge, cid: &[u8; 32], a: &[u8; 32], later: &Later) -> std::result::Result<(Committee, i64, i64), Refusal> {
         chk(i < MEMBERS, "no such member")?;
+        chk(!self.p.struck(), "a charge of the struck family is settled by its seal")?;
         let rest = hold_without(&self.holds[i], cid, a, later)?;
         let w = self.members[i].weight;
         chk(w > 0, "the member is empty")?;
@@ -817,6 +1105,7 @@ impl Committee {
     /// `KpfCommittee.clear`: the hold of member i for the charge `cid` ends.
     pub fn clear(&self, i: usize, cid: &[u8; 32], a: &[u8; 32], later: &Later) -> std::result::Result<Committee, Refusal> {
         chk(i < MEMBERS, "no such member")?;
+        chk(!self.p.struck(), "a charge of the struck family is settled by its seal")?;
         let mut r = *self;
         r.holds[i] = hold_without(&self.holds[i], cid, a, later)?;
         Ok(r)

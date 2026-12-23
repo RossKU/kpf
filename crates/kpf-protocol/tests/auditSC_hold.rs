@@ -367,8 +367,6 @@ fn decision_265_an_option_statement_frozen_as_its_object() {
 /// A record's own entries: `read` writes it again at its own index; `copy` writes it twice, alone of the id.
 #[test]
 fn the_record_is_read_and_copied() {
-    let s = Struck::of_slash(CID, [0xc0; 32], 1_000, 200_000, 3_000);
-    assert_eq!((s.first, s.end), (1_000, 203_000), "the window: the charged time to the decided charge's landing and an epoch");
-    let late = Struck::of_slash(CID, [0xc0; 32], 1_000, 30_000_000, 3_000);
-    assert_eq!(late.first, late.end - W_MAX, "cut to W_MAX");
+    let s = Struck { committee: CID, market: [0xc0; 32], first: 1_000, end: 203_000 };
+    assert_eq!(Struck::of_script(&s.script()), Some(Struck { committee: [0; 32], ..s }), "read back from its script, its committee the id it is under");
 }

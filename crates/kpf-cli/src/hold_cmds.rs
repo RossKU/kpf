@@ -1,8 +1,8 @@
 //! The hold of a statement that stands again, at the command line (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5, 10.3; "As
 //! built", decisions 227 to 235): `statement freeze`, `statement void-struck` and `statement thaw` of a statement on a
 //! position of either live form (183 bytes, or 249 with a side behind its reserve), of futures, of an option or of a
-//! token (decision 265: the option and token families' own files, `HeldFile`), and the folder's records of an emptied
-//! member (`KpfStruck`), which the loop reads too (`bwatch_hold.rs`, and the option and token loops).
+//! token (decision 265: the option and token families' own files, `HeldFile`), and the folder's records of a refuted
+//! price (`KpfStruck`), which the loop reads too (`bwatch_hold.rs`, and the option and token loops).
 
 use std::path::Path;
 
@@ -235,7 +235,7 @@ pub(crate) fn bound_position(of: &BilateralObj) -> Option<BilateralObj> {
     }
 }
 
-/// A record of an emptied member read from its file (`charge settle` writes it, a void writes it again): its
+/// A record of a refuted price read from its file (`charge settle` writes it, a void writes it again): its
 /// committee the covenant id it is under. `None`: not a record's file.
 pub(crate) fn record_at(path: &str) -> Option<OLive<Struck>> {
     let f = ObjFile::load(path).ok()?;
@@ -320,13 +320,13 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     let f = if a.has("f") { crate::args::kas(a.need("f")?)? } else { st.bond };
     let daa = l.f().known_daa()?;
     let (b, made) = l.freeze(&script, back, f, daa, Payer { funds: &fu, change_to: fk, rate: rate(a)? })?;
-    println!("frozen: {} of DAA {} by {}, with F {} KAS back to {} at a void; a record of an emptied member of its leg's committee and market whose window holds its time voids it (the position back, the stater's bond to the stater, the kept bond to the side it was against, F back), else anyone thaws it {W_MAX} DAA (thirty days) after the freeze, F to the stater (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5)", kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), fmt_kas(f as i128), p2pk_address(&back, net));
+    println!("frozen: {} of DAA {} by {}, with F {} KAS back to {} at a void; a record of a refuted price of its leg's committee and market whose window holds its time voids it (the position back, the stater's bond to the stater, the kept bond to the side it was against, F back), else anyone thaws it {W_MAX} DAA (thirty days) after the freeze, F to the stater (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5)", kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), fmt_kas(f as i128), p2pk_address(&back, net));
     let sg = b.sign(&keys).map_err(e)?;
     held_sent(a, "statement freeze", &sg, net, &mut node, &lib, made)
 }
 
-/// `statement void-struck --statement F.json --record R.json`: anyone voids a frozen statement beside a record of an
-/// emptied member of a leg's committee and market whose window holds its time.
+/// `statement void-struck --statement F.json --record R.json`: anyone voids a frozen statement beside a record of a
+/// refuted price of a leg's committee and market whose window holds its time.
 pub fn void_struck_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "record", "script"])?;
     let mut node = connect(a)?;
@@ -334,7 +334,7 @@ pub fn void_struck_cmd(a: &Args) -> R<()> {
     let l = HeldFile::load(path, &mut node, net)?;
     let fr = l.frozen().ok_or_else(|| format!("{path} is an {}, not a frozen statement (`statement freeze`)", l.kind()))?;
     let rp = a.need("record")?;
-    let mut rec = record_at(rp).ok_or_else(|| format!("{rp} is not the file of a record of an emptied member (`charge settle` writes it)"))?;
+    let mut rec = record_at(rp).ok_or_else(|| format!("{rp} is not the file of a record of a refuted price (`charge settle` writes it)"))?;
     let mut f = ObjFile::load(rp)?;
     if let Some(n) = node.as_mut() {
         crate::cmds::refresh(n, &mut f, net).map_err(|x| format!("{rp}: {x}: the record was spent (each void writes it again: give the newest file)"))?;
@@ -370,7 +370,7 @@ pub fn thaw_cmd(a: &Args) -> R<()> {
     if a.has("daa") || node.is_some() {
         let now = crate::ocmds::now(a, &mut node)? as i64;
         if now < from {
-            return Err(format!("REFUSED: a frozen statement thaws from DAA {from}, {W_MAX} DAA (thirty days) after its freeze landed; now {now}. A record of an emptied member voids it before (`statement void-struck`)"));
+            return Err(format!("REFUSED: a frozen statement thaws from DAA {from}, {W_MAX} DAA (thirty days) after its freeze landed; now {now}. A record of a refuted price voids it before (`statement void-struck`)"));
         }
     }
     let lib = l.lib();

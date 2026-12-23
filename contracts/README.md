@@ -330,17 +330,19 @@ dismissed) is applied a dispute period after it stood again and is not disputed 
 with a bond F, a record of an emptied member of the committee voids it, and with none it thaws after thirty days. An
 answer RIGHT pays whoever answered 0.1 KAS and keeps the rest of the disputer's bond, shared at the apply or given at a
 void. Pinned in `artifacts/hold/` with the record's script; the library of the live forms holds `KpfStmtHold` after the
-four of the silence (91, 9 KAS a copy). The record is the committee's (`committee/KpfStruck.sil`), written by the slash
-that empties a member of the committee of `committee create --struck` ("As built, the committee's side and the tool"):
-`KpfCommitteeStruck`, its `KpfExitStruck` and its own `KpfCharge` (the committee family's source, compiled again with
-their lengths and tags), pinned in `artifacts/committee-struck/`; its day tables and notes are the day family's.
+four of the silence (91, 9 KAS a copy). The record is the committee's (`committee/KpfStruck.sil`), written by every slash
+of the committee of `committee create --struck` (`docs/DESIGN-PQ.md` 3.7): `KpfCommitteeStruck`, its `KpfExitStruck`, its
+`KpfChargeStruck` and the seal of a charge, `KpfChargeSeal`, pinned in `artifacts/committee-struck/`; its day tables and
+notes are the day family's.
 
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfStmtHold.sil` | 1,989 | KpfStmtHold holds a statement that stands again until the committee's judge can speak: freeze with F, void beside a record of an emptied member, thaw after thirty days. |
 | `committee/KpfStruck.sil` | 225 | KpfStruck is the committee's record that a member's price of a market was false from a time until a later one; read and copied as a day note. |
-| `committee/KpfCommitteeStruck.sil` | 17,646 | KpfCommitteeStruck is KpfCommitteeDay whose slash that empties a member writes the committee's record of it under its id; its exit a day at the least. |
-| `committee/KpfExitStruck.sil` | 4,964 | KpfExitStruck is KpfExit of that committee: its slash that takes the whole amount writes the record as the one output of the id. |
+| `committee/KpfCommitteeStruck.sil` | 15,172 | KpfCommitteeStruck is a committee that writes day tables, and a record of every refuted price; a refuted charge ends the membership, whatever other charges are open. |
+| `committee/KpfExitStruck.sil` | 3,567 | KpfExitStruck is what is left of a stake of it once the membership ended, 1 KAS at the least, chargeable until its release. |
+| `committee/KpfChargeStruck.sil` | 1,859 | KpfChargeStruck is a charge of it: KpfCharge whose contest brings at least the stake charged. |
+| `committee/KpfChargeSeal.sil` | 210 | KpfChargeSeal is the committee's seal of a charge: the proof that the committee wrote it, and the record's coin. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

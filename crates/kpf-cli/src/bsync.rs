@@ -1085,7 +1085,7 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         }
     }
     // (The hold, docs/DESIGN-STAKE-CAP.md 5.2: each frozen statement of the folder, its time, F, and when it thaws; and
-    // the records of an emptied member the folder keeps.)
+    // the records of a refuted price the folder keeps.)
     let mut frozen = vec![];
     for (p, l) in &f.items {
         let Some(fr) = l.obj.frozen() else { continue };

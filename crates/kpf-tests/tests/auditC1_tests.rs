@@ -663,7 +663,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let lt = epoch_epoch_table();
     let a = att(&lt.s, 6_500, FEED);
-    let ex = Live { op: outpoint(3), value: 12 * KAS1 as u64, daa: 0, id: Some(RID), s: Exit { key: x(&member_kp(3)), amount: 12 * KAS1, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge } };
+    let ex = Live { op: outpoint(3), value: 12 * KAS1 as u64, daa: 0, id: Some(RID), s: Exit { key: x(&member_kp(3)), amount: 12 * KAS1, release: 6_500, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge } };
     let owner = key_spk(&ex.s.key);
     let attest_args = || a.args().into_iter().map(Arg::V).collect::<Vec<_>>();
     let both_fail = |what: &str, t: &T, i: usize, j: usize| {
@@ -848,7 +848,7 @@ fn c1_holds_two_inputs_never_share_a_payout_output() {
         assert!(!accepted(&build_ext(&ins(), o, 15_000, &[])), "output {j} one sompi short");
     }
     // An exit's payout and a pair's payout to the same key at the exit's index: each input has its own index.
-    let ex = Live { op: outpoint(3), value: 1_000 * KAS1 as u64, daa: 0, id: Some(RID), s: Exit { key: a.s.long_key, amount: 1_000 * KAS1, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge } };
+    let ex = Live { op: outpoint(3), value: 1_000 * KAS1 as u64, daa: 0, id: Some(RID), s: Exit { key: a.s.long_key, amount: 1_000 * KAS1, release: 6_500, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge } };
     let outs = vec![out(al as u64, key_spk(&a.s.long_key), None), change(1), out(as_ as u64, key_spk(&k77), None)];
     let t = build_ext(&[pair_in(&a, "lapseSettle", vec![]), exit_in(&ex, "withdraw", vec![])], outs, 15_000, &[]);
     let v = run(&t.0, &t.1).expect("bindings");
