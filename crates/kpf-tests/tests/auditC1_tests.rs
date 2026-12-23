@@ -751,7 +751,7 @@ fn c1_holds_stake_leaves_the_committee_only_as_the_exit_of_its_own_member() {
     }), 0);
     // A leave: the committee keeps everything but the member's weight.
     refused("a leave that takes one sompi more", &leave_tx(&r, 1, &member_kp(1), |o| o[0].value -= 1), 0);
-    refused("a leave that pays the exit to another key", &leave_tx(&r, 1, &member_kp(1), |o| o[1].script_public_key = exit_spk(&Exit { key, amount: 22 * KAS1, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge })), 0);
+    refused("a leave that pays the exit to another key", &leave_tx(&r, 1, &member_kp(1), |o| o[1].script_public_key = exit_spk(&Exit { key, amount: 22 * KAS1, release: 6_500, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge })), 0);
     // A roll moves no stake: the committee keeps its value, the roller funds the epoch tables.
     refused("a roll that pays an epoch table from the committee", &roll_tx(&r, 1, 6_000, |o| o[0].value -= KAS1 as u64), 0);
     refused("an epoch table one sompi short", &roll_tx(&r, 1, 6_000, |o| o[2].value -= 1), 0);

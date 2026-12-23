@@ -21,7 +21,8 @@ Conventions. Each row names its source: a document and section or line ("ARCH" i
 "HARD" `DESIGN-STATEMENT-HARDENING.md`, "LIMITS" `DESIGN-COMMITTEE-LIMITS.md`, "REST" `DESIGN-BILATERAL-REST.md`,
 "SERV" `DESIGN-SHARD-SERVICES.md`, "RESERVE" `DESIGN-RESERVE-BEHIND-PAIRS.md`, "STEP1"/"STEP2"
 `DESIGN-BILATERAL-STEP1.md`/`-STEP2.md`, "COMM" `DESIGN-COMMITTEE.md`, "BIL" `DESIGN-BILATERAL.md`, "SILENCE"
-`DESIGN-SILENCE.md`, read for the rows TW15 and CJ4 on 20 December 2026), a finding
+`DESIGN-SILENCE.md`, read for the rows TW15 and CJ4 on 20 December 2026, "STAKE-CAP" `DESIGN-STAKE-CAP.md`, "PQ"
+`DESIGN-PQ.md`, for the rows CJ18 to CJ20 on 23 December 2026), a finding
 number, a script and line, a test's function name, or a live run (`LIVE-n.md`). "Unverified" marks what this
 writer did not check against a script or a run. Where documents disagree, section 7 says so and nothing is chosen.
 
