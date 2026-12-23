@@ -101,6 +101,7 @@ pub mod option_artifacts;
 pub mod option_behind;
 pub mod option_legs;
 pub mod option_build;
+pub mod side;
 pub mod token_build;
 pub mod options;
 pub mod option_search;
