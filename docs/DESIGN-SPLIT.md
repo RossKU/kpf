@@ -178,7 +178,9 @@ A withdrawal, a cut and a close at the day run no search at all, and are parts o
 270. **The end of a holder's order of a series** (no reserve shown, no wait) is `KpfOrderEndHeldOption`, of the shared
      entries.
 271. **A mark's give-back is one script for the three forms** (`KpfBiGiveBackBehind`): it reads nothing of the legs,
-     so it takes the fixed part's hash and the hash of what was said.
+     so it takes the fixed part's hash and the hash of what was said. The option's script asked two things more of the
+     statement (kind 2, one entry): every mark `KpfBiStateMarkWrittenOption` states has both, and no other script
+     states one on a position of options.
 272. **The companions check a proof** (section 5), and the option ends hold the addresses of the companions' parts
      that may stand beside them.
 273. **The apply of a vault's note** is apart from the apply that pays keys alone; the branch of kinds 8 and 13 (which

@@ -854,7 +854,8 @@ fn the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use() {
     // (So is the merge, compiled with what its sender keeps.)
     // (So are the note's writer and the citation, compiled with the note's script, and what reads a citation, with
     // the citation's address.)
-    for n in pinned::SCRIPTS.iter().filter(|n| !n.ends_with("Prove") && !n.ends_with("Refute") && !["KpfTMerge", "KpfTNovate", "KpfTJoin", "KpfTFold", "KpfTLeave", "KpfFeePay", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfResWriteExpiry", "KpfPriceCite", "KpfStmtAnswerWithdrawTwoLegs", "KpfResAnswerPrice", "KpfStmtAnswerPrice"].contains(*n)) {
+    // (And the parts of the shared sources compiled into several scripts.)
+    for n in pinned::SCRIPTS.iter().filter(|n| kpf_protocol::split::part(n).is_none()).filter(|n| !n.ends_with("Prove") && !n.ends_with("Refute") && !["KpfTMerge", "KpfTNovate", "KpfTJoin", "KpfTFold", "KpfTLeave", "KpfFeePay", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfResWriteExpiry", "KpfPriceCite", "KpfStmtAnswerWithdrawTwoLegs", "KpfResAnswerPrice", "KpfStmtAnswerPrice"].contains(*n)) {
         // (The shared scripts are compiled as the library of the live forms is: docs/SIZE-V23.md, decision 140.)
         let compiled = if pinned::SHARED.contains(n) { compile_lib(&format!("{n}.sil"), &[ArtifactValue::Int(1)]) } else { thin(n) };
         assert_eq!(pinned::kit().script(n).unwrap(), &bytecode(&compiled)[..], "{n}");
