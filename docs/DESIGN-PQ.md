@@ -443,9 +443,9 @@ In the next committee family, with Schnorr keys as with leaves:
    charges hold the stake, goes into a `KpfExitStruck` with its holds, chargeable for the exit's time and signing
    nothing. The sender's tenth is less that KAS, so an offender that sends its own proof gets back no more than today. A
    slash that takes a whole member under other holds moves the last KAS and those holds the same way.
-4. **`charge` refuses a time before the member's own.** With leaves, `first` says it (3.4). In the family before the fork
-   the tables must stay byte for byte what the present library pins (`KpfPriceWrite`), so the time of each `join` stands
-   in the committee's own state, 8 bytes a member, and in the exit, and no table shows it.
+4. **`charge` refuses a time before the member's own.** With leaves, `first` says it (3.4). In the family before the
+   fork the tables must stay byte for byte what the present library pins (`KpfPriceWrite`), so the time of each `join`
+   stands in the committee's own state, 8 bytes a member, and in the exit, and no table shows it.
 
 What a record then costs: a whole member, at a time it was one. One emptied member can carry several records, of several
 markets, where as built it carries one: a buyer pays the least stake for eight. It voids only frozen statements, which
@@ -587,13 +587,14 @@ committee can neither be shut nor outlived. Whether markets of a committee of le
 **Now, with no fork:**
 
 1. **309**, alone, first: these are holes of today. Tests at the engine that show each of 2.3's on `KpfCommitteeStruck`,
-   `KpfExitStruck` and `KpfCharge` as built, then the fix in the next committee family, with 310. Its epoch and day tables stay as they are, so today's library
-   reads its prices. Until then the tool can narrow two of them: one charge a member at a time across loops, by what the
-   chain shows; its own charge contested at once.
-2. **300 to 302, 312, 313, 319, 320** with the next genesis of a library, not one of its own, and with it
-   a committee family whose tables write the note of 320 (1's, with other tables): every script with a signature or a payout changes, 40 and 51 of them, each by a few bytes; the builders, the
-   codecs of keys, the registry's readers and the Indexer read a script's hash where they read a key. The layouts keep
-   their bytes. The hashed Schnorr key is the tool's owner.
+   `KpfExitStruck` and `KpfCharge` as built, then the fix in the next committee family, with 310. Its epoch and day
+   tables stay as they are, so today's library reads its prices. Until then the tool can narrow two of them: one charge
+   a member at a time across loops, by what the chain shows; its own charge contested at once.
+2. **300 to 302, 312, 313, 319, 320** with the next genesis of a library, not one of its own, and with it a committee
+   family whose tables write the note of 320 (1's, with other tables): every script with a signature or a payout
+   changes, 40 and 51 of them, each by a few bytes; the builders, the codecs of keys, the registry's readers and the
+   Indexer read a script's hash where they read a key. The layouts keep their bytes. The hashed Schnorr key is the
+   tool's owner.
 3. The paper texts of 4.5; the tool's word at an order.
 
 **After `OpWotsC` is merged, on the branch's engine** (no network): the slot tree's signer and script; the attest, the
