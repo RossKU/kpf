@@ -92,7 +92,9 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
    - `fold_constants.rs`: comparisons of integer constants, `!`, `true && e` and `false || e` settled at compile time; an
      `if` on a constant keeps the branch it takes, so a script compiled with a constant of its constructor holds only
      what it runs (`false && e` stays: the VM computes `e` and fails where it fails); a local integer of a constant value
-     that nothing assigns is read as that constant and holds no place on the stack.
+     that nothing assigns is read as that constant and holds no place on the stack; a value assigned over before
+     anything reads it is never made; `x + 0`, `x * 1` and nothing times a name are the number they are; `require(true)`
+     asks nothing. Settled four times over, as a branch settled away may have held a local's one assignment.
    - `for.rs`: a loop from a constant to a value read at entry has each iteration's index known: iteration `t` is held to
      the end by its own number, and no counter is kept. Its range is still required within the loop's most.
    - `short_forms.rs` (new): `int x = 0; if (c) { x = 1; }` is the number of `c`; `if (x < e) { x = e; }` is `MAX`, with
@@ -100,8 +102,11 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
      its constant head and the hash after it.
    - `compile/statement.rs`: a block moves out what the blocks around it read last in it; a variable whose first value
      nothing reads is bound where it is first assigned; the parameters' sizes are checked in one round of the stack, each
-     brought to the top once, where that is shorter; the length of a `byte[]` is no longer held to a multiple of one.
-   - `compile/peephole.rs`: two bounds of one item in one `WITHIN`; `0 NUMEQUAL` as `NOT`, `0 NUMNOTEQUAL` as
+     brought to the top once, where that is shorter; the length of a `byte[]` is no longer held to a multiple of one, and
+     an integer parameter that every path through the entry reads as a number is not first held to eight bytes, as the VM
+     reads no longer number (`a_parameter_of_nine_bytes_is_refused`).
+   - `compile/peephole.rs`: two bounds of one item in one `WITHIN`, and none before a `WITHIN` that holds as much; a pushed
+     number times one as that number; `0 NUMEQUAL` as `NOT`, `0 NUMNOTEQUAL` as
      `0NOTEQUAL`, `NUMEQUAL NOT` as `NUMNOTEQUAL`, `0 x SUB` as `x NEGATE`, `c NOT IF` as `c NOTIF`, `SWAP NIP` as `DROP`.
    - Tests: `size_tests.rs` (`what_a_constant_settles_accepts_the_same`, `short_forms_accept_the_same`, each against a
      reference in Rust and the plain compile) and `compile/peephole.rs`.

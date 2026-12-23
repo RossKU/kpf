@@ -292,6 +292,11 @@ contract Settled(int MODE, int init_v) {
             if (q % 2 == MODE) { r = r + pick(q, a, e); }
         }
         int k = MOST - 1;
+        int lone = 0;
+        if (MODE == 9) { lone = a; }
+        int late = 0;
+        if (MODE != 9) { late = b; }
+        r = r + lone * a + (late + 0) * 1 - lone + 0 * b - b;
         if (!(k > 3) && a != 0) { r = r + k; }
         require(r == expect);
     }
@@ -415,6 +420,54 @@ fn short_forms_accept_the_same() {
             let args = [a, b, c, expect].map(ArtifactValue::Int);
             assert_eq!(accepts(&plain, "Short", &args), want, "plain {a} {b} {c}");
             assert_eq!(accepts(&small, "Short", &args), want, "optimized {a} {b} {c}");
+        }
+    }
+}
+
+/// A number of nine bytes given for an integer parameter is refused, where the entry reads it on every path (its size is
+/// not held first), where it reads it on one path and where it reads it on none.
+#[test]
+fn a_parameter_of_nine_bytes_is_refused() {
+    let src = r#"pragma silverscript ^0.1.0;
+contract Wide(int init_v) {
+    int v = init_v;
+    entry run(int a, int b, int c, byte[] d) {
+        require(a % 2 == 1);
+        if (a > 5) { require(b > 0); }
+        require(d.length >= 0);
+    }
+}
+"#;
+    let artifacts = [compile(src, false), compile(src, true)];
+    let le = |n: i64, len: usize| {
+        let mut v = n.to_le_bytes().to_vec();
+        v.resize(len, 0);
+        v
+    };
+    for (a, b, c, want) in [
+        (le(3, 8), le(1, 8), le(1, 8), true),
+        (le(3, 1), le(0, 8), le(1, 8), true),
+        (le(7, 8), le(0, 8), le(1, 8), false),
+        (le(3, 9), le(1, 8), le(1, 8), false),
+        (le(3, 8), le(1, 9), le(1, 8), false),
+        (le(3, 8), le(1, 8), le(1, 9), false),
+        (le(7, 8), le(1, 9), le(1, 8), false),
+    ] {
+        for artifact in &artifacts {
+            // The entry's own signature script, its three numbers replaced by pushes of any length.
+            let args = [ArtifactValue::Int(1), ArtifactValue::Int(1), ArtifactValue::Int(1), ArtifactValue::Bytes(vec![9; 3])];
+            let whole = encode_contract_entry_sig_script(artifact, "Wide", "run", &args).expect("encode");
+            let mut script: Vec<u8> = vec![];
+            for n in [&a, &b, &c] {
+                script.push(n.len() as u8);
+                script.extend_from_slice(n);
+            }
+            script.extend_from_slice(&whole[3..]);
+            script.extend(code(artifact));
+            let reused = SigHashReusedValuesUnsync::new();
+            let cache = Cache::new(16);
+            let mut engine = TxScriptEngine::<PopulatedTransaction, SigHashReusedValuesUnsync>::from_script(&script, &reused, &cache, EngineFlags::default());
+            assert_eq!(engine.execute().is_ok(), want, "{a:?} {b:?} {c:?}");
         }
     }
 }

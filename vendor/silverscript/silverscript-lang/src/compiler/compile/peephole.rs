@@ -249,6 +249,12 @@ fn fuse_pairs(instrs: Vec<Instr>) -> (Vec<Instr>, bool) {
                 continue;
             }
         }
+        // A pushed number times one is that number.
+        if instr.opcode == OpMul && out.last().and_then(Instr::small_number) == Some(1) && out.len() >= 2 && number(&out[out.len() - 2]).is_some() {
+            out.pop();
+            changed = true;
+            continue;
+        }
         // Two pushes joined are one push of the joined bytes, where that fits
         // one push. (The constant parts of an address: 0x0000, OP_BLAKE2B,
         // 0x20 and the hash, OP_EQUAL.)
@@ -329,11 +335,34 @@ fn bound(instrs: &[Instr], at: usize) -> Option<(Option<i64>, Option<i64>)> {
 }
 
 /// Two bounds of one item, one after the other, as one WITHIN. The first reads
-/// a copy of the item, the second a copy or the item itself.
+/// a copy of the item, the second a copy or the item itself. A bound of a copy
+/// followed by a WITHIN of the same item that holds as much is left out.
 fn fuse_bounds(instrs: Vec<Instr>) -> Vec<Instr> {
     let mut out = Vec::with_capacity(instrs.len());
     let mut i = 0;
     while i < instrs.len() {
+        let implied = (|| {
+            let (depth, stays, n) = access(&instrs, i)?;
+            let first = bound(&instrs, i + n)?;
+            let at = i + n + 3;
+            let n2 = match access(&instrs, at) {
+                Some((d, _, n2)) if d == depth => n2,
+                _ if depth == 0 => 0,
+                _ => return None,
+            };
+            let (low, high) = (number(instrs.get(at + n2)?)?, number(instrs.get(at + n2 + 1)?)?);
+            let within = instrs.get(at + n2 + 2)?.opcode == OpWithin && instrs.get(at + n2 + 3)?.opcode == OpVerify;
+            let holds = match first {
+                (Some(least), None) => low >= least,
+                (None, Some(most)) => high <= most,
+                _ => false,
+            };
+            (stays && within && holds).then_some(at)
+        })();
+        if let Some(at) = implied {
+            i = at;
+            continue;
+        }
         let fused = (|| {
             let (depth, stays, n) = access(&instrs, i)?;
             let first = bound(&instrs, i + n)?;
@@ -572,6 +601,21 @@ mod tests {
             let two = [OpOver, Op0, OpGreaterThanOrEqual, OpVerify, OpDup, Op8, OpLessThan, OpVerify];
             assert_eq!(same_on(&[x, 3], &two).len(), two.len());
         }
+    }
+
+    #[test]
+    fn a_bound_a_within_holds_is_left_out() {
+        for x in -2..12 {
+            let kept = [OpDup, Op0, OpGreaterThanOrEqual, OpVerify, OpDup, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x], &kept), vec![OpDup, Op0, Op9, OpWithin, OpVerify]);
+            let last = [Op2, OpPick, Op10, OpLessThan, OpVerify, Op2, OpRoll, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x, 1, 2], &last), vec![OpRot, Op0, Op9, OpWithin, OpVerify]);
+            // One that holds more stays.
+            let more = [OpDup, Op3, OpGreaterThanOrEqual, OpVerify, OpDup, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x], &more).len(), more.len());
+        }
+        assert_eq!(same_on(&[], &[0x01, 0x40, Op1, OpMul]), vec![0x01, 0x40]);
+        assert_eq!(same_on(&[5], &[Op1, OpMul]).len(), 2);
     }
 
     #[test]

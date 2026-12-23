@@ -12,7 +12,9 @@
 //! constant of its constructor holds the statements it runs and no others, and
 //! an iteration of an unrolled loop holds what its index asks. A local integer
 //! whose value is such a constant and that nothing assigns is read as that
-//! constant (a loop's index among them) and holds no place on the stack.
+//! constant (a loop's index among them) and holds no place on the stack; one
+//! assigned over before anything reads it takes the second value; and a sum
+//! with nothing, or a product with one, is the other number.
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,9 +33,12 @@ pub(super) fn fold_constant_arithmetic<'i>(contract: &ContractAst<'i>, constants
         for statement in function.body.iter_mut() {
             bound.visit_statement(statement);
         }
-        let mut folder = Folder { constants, bound: &bound.names, locals: HashMap::new() };
-        let body = std::mem::take(&mut function.body);
-        function.body = folder.block(body);
+        // (A branch settled away may have held the one assignment of a local.)
+        for _ in 0..4 {
+            let mut folder = Folder { constants, bound: &bound.names, locals: HashMap::new() };
+            let body = std::mem::take(&mut function.body);
+            function.body = folder.block(body);
+        }
     }
     contract
 }
@@ -136,6 +141,23 @@ impl<'i> Folder<'_, 'i> {
                 }
                 _ => {
                     self.visit_statement(&mut statement);
+                    // A value assigned over at once, unread, is the first.
+                    if let Statement::VariableDefinition { name, expr: Some(first), .. } = &mut statement
+                        && matches!(first.kind, ExprKind::Int(_))
+                        && let Some(Statement::Assign { name: again, expr, .. }) = rest.front()
+                        && again == name
+                        && !reads(expr, name)
+                    {
+                        *first = expr.clone();
+                        rest.pop_front();
+                        self.visit_expr(first);
+                    }
+                    // A requirement that holds asks nothing.
+                    if let Statement::Require { expr, .. } = &statement
+                        && matches!(expr.kind, ExprKind::Bool(true))
+                    {
+                        continue;
+                    }
                     if let Statement::VariableDefinition { type_ref, name, expr: Some(expr), .. } = &statement {
                         self.locals.remove(name);
                         if matches!(type_ref.base, TypeBase::Int)
@@ -153,6 +175,34 @@ impl<'i> Folder<'_, 'i> {
         }
         self.locals = outer;
         out
+    }
+}
+
+fn reads(expr: &Expr<'_>, of: &str) -> bool {
+    struct Reads<'a>(&'a str, bool);
+    impl<'i> AstVisitorMut<'i> for Reads<'_> {
+        fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: Span<'i>) {
+            self.1 |= matches!(kind, NameKind::IdentifierExpr) && name == self.0;
+        }
+    }
+    let mut found = Reads(of, false);
+    found.visit_expr(&mut expr.clone());
+    found.1
+}
+
+/// What arithmetic with a constant that changes nothing leaves: `x + 0`,
+/// `x - 0`, `x * 1`, and nothing of a name times nothing.
+fn same_number<'i>(op: BinaryOp, left: &Expr<'i>, right: &Expr<'i>) -> Option<Expr<'i>> {
+    let is = |expr: &Expr<'i>, n: i64| matches!(expr.kind, ExprKind::Int(v) if v == n);
+    let named = |expr: &Expr<'i>| matches!(expr.kind, ExprKind::Identifier(_));
+    match op {
+        BinaryOp::Add if is(right, 0) => Some(left.clone()),
+        BinaryOp::Add if is(left, 0) => Some(right.clone()),
+        BinaryOp::Sub if is(right, 0) => Some(left.clone()),
+        BinaryOp::Mul if is(right, 1) => Some(left.clone()),
+        BinaryOp::Mul if is(left, 1) => Some(right.clone()),
+        BinaryOp::Mul if (is(left, 0) && named(right)) || (is(right, 0) && named(left)) => Some(Expr::new(ExprKind::Int(0), left.span)),
+        _ => None,
     }
 }
 
@@ -205,6 +255,10 @@ impl<'i> AstVisitorMut<'i> for Folder<'_, 'i> {
             } else if let Some(value) = compared(*op, a, b) {
                 *expr = Expr::new(ExprKind::Bool(value), expr.span);
             }
+            return;
+        }
+        if let Some(of) = same_number(*op, left, right) {
+            *expr = of;
             return;
         }
         // `and` with true and `or` with false are the other side, which is

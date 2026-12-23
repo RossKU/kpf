@@ -46,12 +46,16 @@ pub(super) fn compile_entrypoint_function<'i>(
     }
     let mut builder = script_builder();
     let small = optimize_size && !debug_recorder.is_active();
-    compile_param_size_validations(function, constants, struct_array_param_groups, &stack_bindings, &mut builder, small, false)?;
+    let numbers = if small { read_as_numbers(function) } else { HashSet::new() };
+    let checks = |builder: &mut ScriptBuilder, cycle: bool| {
+        compile_param_size_validations(function, constants, struct_array_param_groups, &stack_bindings, builder, small, &numbers, cycle)
+    };
+    checks(&mut builder, false)?;
     if small && struct_array_param_groups.is_empty() {
         // KPF: every binding brought to the top once, the deepest first, and
         // each parameter checked there, in place of a copy checked and dropped.
         let mut cycled = script_builder();
-        compile_param_size_validations(function, constants, struct_array_param_groups, &stack_bindings, &mut cycled, true, true)?;
+        checks(&mut cycled, true)?;
         if super::peephole::optimize(cycled.script()).len() < super::peephole::optimize(builder.script()).len() {
             builder = cycled;
         }
@@ -124,6 +128,75 @@ pub(super) fn compile_entrypoint_function<'i>(
     Ok((function.name.clone(), bytecode))
 }
 
+/// KPF: the integer parameters every path through the entry reads as a number:
+/// an operand of arithmetic or of a comparison, an index, a bound of a slice or
+/// what is written as bytes of a fixed length. The VM takes no number of more
+/// than eight bytes, so such a parameter of more fails the entry there, and its
+/// size is not held first. A name assigned or defined again is left out.
+fn read_as_numbers(function: &FunctionAst<'_>) -> HashSet<String> {
+    use crate::ast::visit::{AstVisitorMut, NameKind, walk_expr_mut};
+    struct Numbers(HashSet<String>);
+    impl Numbers {
+        fn operand(&mut self, expr: &Expr<'_>) {
+            if let ExprKind::Identifier(name) = &expr.kind {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    impl<'i> AstVisitorMut<'i> for Numbers {
+        fn visit_expr(&mut self, expr: &mut Expr<'i>) {
+            match &expr.kind {
+                ExprKind::Ternary { .. } => return,
+                ExprKind::Binary { op, left, right }
+                    if !matches!(op, BinaryOp::Or | BinaryOp::And | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::BitAnd) =>
+                {
+                    self.operand(left);
+                    self.operand(right);
+                }
+                ExprKind::Call { name, args, .. } if as_cast_type(name).is_some_and(|to| to.is_array()) || name.starts_with("Op") => {
+                    args.iter().for_each(|arg| self.operand(arg));
+                }
+                ExprKind::Slice { start, end, .. } => {
+                    self.operand(start);
+                    self.operand(end);
+                }
+                ExprKind::IndexedIntrospection { index, .. } => self.operand(index),
+                _ => {}
+            }
+            walk_expr_mut(self, expr);
+        }
+    }
+    fn unconditional(statements: &[Statement<'_>], numbers: &mut Numbers) {
+        for stmt in statements {
+            match stmt {
+                Statement::VariableDefinition { expr: Some(expr), .. }
+                | Statement::Require { expr, .. }
+                | Statement::Assign { expr, .. }
+                | Statement::If { condition: expr, .. } => numbers.visit_expr(&mut expr.clone()),
+                Statement::Block { body, .. } => unconditional(body, numbers),
+                _ => {}
+            }
+        }
+    }
+    struct Written(HashSet<String>);
+    impl<'i> AstVisitorMut<'i> for Written {
+        fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: span::Span<'i>) {
+            if matches!(kind, NameKind::AssignmentTarget | NameKind::LocalBinding | NameKind::LoopBinding | NameKind::StateBinding) {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    let mut numbers = Numbers(HashSet::new());
+    unconditional(&function.body, &mut numbers);
+    let mut written = Written(HashSet::new());
+    for stmt in &function.body {
+        written.visit_statement(&mut stmt.clone());
+    }
+    let ints = function.params.iter().filter(|param| param.type_ref.is_int_like());
+    ints.map(|param| param.name.clone()).filter(|name| numbers.0.contains(name) && !written.0.contains(name)).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compile_param_size_validations<'i>(
     function: &FunctionAst<'i>,
     constants: &HashMap<String, Expr<'i>>,
@@ -131,6 +204,7 @@ fn compile_param_size_validations<'i>(
     stack_bindings: &StackBindings,
     builder: &mut ScriptBuilder,
     optimize_size: bool,
+    numbers: &HashSet<String>,
     cycle: bool,
 ) -> Result<(), CompilerError> {
     let grouped_leaf_names = struct_array_param_groups.iter().flatten().map(String::as_str).collect::<HashSet<_>>();
@@ -158,6 +232,10 @@ fn compile_param_size_validations<'i>(
         };
         let is_dynamic_array = param.type_ref.is_dynamic_array();
         if exact_size.is_none() && !is_dynamic_array && !param.type_ref.is_int_like() && !param.type_ref.is_bool() {
+            continue;
+        }
+        // KPF: what every path reads as a number is held to eight bytes there.
+        if numbers.contains(&param.name) && param.type_ref.is_int_like() {
             continue;
         }
         // KPF: any number of bytes is a whole number of elements of one byte.
