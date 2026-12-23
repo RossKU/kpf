@@ -420,3 +420,6 @@ So a script an answer, an apply or a match needs is spent either beside its own 
 object. `library copy --copy KpfPriceWrite` is its remedy. Beside the library, the committee's **day note** is spent by
 anybody alone (`read` writes it again), and an answer of an ended option's price, and a drop, wait on it: its own `copy`
 writes one more for 1 KAS put away, by anybody.
+
+**Tests**, after the last change of code of 281 and 282: 227 suites 1876 passed 0 failed 5 ignored
+(the ignored are the five of `docs/REVIEW-COMPILER-6.md`).
