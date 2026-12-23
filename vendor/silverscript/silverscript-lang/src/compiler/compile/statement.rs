@@ -147,6 +147,10 @@ fn read_as_numbers(function: &FunctionAst<'_>) -> HashSet<String> {
         fn visit_expr(&mut self, expr: &mut Expr<'i>) {
             match &expr.kind {
                 ExprKind::Ternary { .. } => return,
+                // The length of an array written out is a constant: what
+                // stands in it is not computed.
+                ExprKind::UnarySuffix { source, .. } if matches!(source.kind, ExprKind::Array { .. }) => return,
+                ExprKind::Call { name, args, .. } if name == "length" && matches!(args.as_slice(), [Expr { kind: ExprKind::Array { .. }, .. }]) => return,
                 ExprKind::Binary { op, left, right }
                     if !matches!(op, BinaryOp::Or | BinaryOp::And | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::BitAnd) =>
                 {
