@@ -5,7 +5,8 @@
 //! Each test runs the attack of a finding and holds what closes it (decisions 341 to 351 there; a test that fails here
 //! says that a finding is open again):
 //! - SC2-1: `the_loop_delivers_the_verdict_of_a_contest_of_dust`.
-//! - SC2-2: `a_charge_the_committees_next_spend_drops_is_sent_again`, `a_contest_the_node_drops_is_sent_again`.
+//! - SC2-2: `a_charge_the_committees_next_spend_drops_is_sent_again`, `a_contest_the_node_drops_is_sent_again`,
+//!   `a_loop_that_goes_on_sends_the_dropped_charges_again_on_its_coin`.
 //! - SC2-3: `a_lie_on_two_markets_at_one_time_is_charged_on_both`.
 //! - SC2-4: `every_loop_retires_a_day_table_it_knows_whoever_rolled_it`.
 //! - SC2-8: `a_lie_outlives_a_charge_of_it_that_was_upheld`.
@@ -645,6 +646,40 @@ fn a_charge_the_committees_next_spend_drops_is_sent_again() {
     let out = w.round(&node, 33_860) + &w.round(&node, 33_920);
     assert!(charges(&node, k, &w.dir).is_empty(), "a charge that landed is sent once: {out}");
     assert_eq!(node.submits_from(k).len(), 3, "each contested: {out}");
+}
+
+/// SC2-2 in one process of several rounds. The funder holds one coin, so the second and the third charge spend the change
+/// of the one before. All three are dropped: their changes stand nowhere, and the coin is the funder's again. The next
+/// round builds on the coin, not on a change that is no more (which a node refuses as an orphan).
+#[test]
+fn a_loop_that_goes_on_sends_the_dropped_charges_again_on_its_coin() {
+    let mut w = liars("sc2-goes-on", 3);
+    let node = w.node();
+    let (m0, genesis, rolled) = (w.b.members[0].clone(), w.b.genesis.clone(), w.rolled.clone());
+    let (d, _) = w.b.h.build(&m0, &["member", "top-up", "--committee", &rolled, "--genesis", &genesis, "--member", "0", "--amount", "1"]);
+    let top = tx_in(&d);
+    let mut v: Vec<&str> = vec!["executor", "run", "--dir", &w.dir, "--keys", &w.b.funder, "--node", &node.url, "--funder", &w.b.funder, "--out-dir", &w.dir, "--submit", "--rounds", "6", "--loop", "1", "--jobs", "charge,decide", "--committee", &w.rolled, "--epoch-table", &w.table, "--feed-log", &w.feed];
+    for s in &w.stakes {
+        v.extend(["--judge-stake", s.as_str()]);
+    }
+    let child = Command::new(env!("CARGO_BIN_EXE_kpf")).args(&v).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while node.waiting().len() < 3 && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let k = {
+        let mut st = node.st.lock().unwrap();
+        assert_eq!(st.waiting.len(), 3, "three charges");
+        st.waiting.clear();
+        st.block(33_650, vec![top]);
+        st.daa = 33_660;
+        st.submits.len()
+    };
+    let o = child.wait_with_output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    let taken = node.submits_from(k).into_iter().filter(|(_, _, r)| r.is_none()).count();
+    assert_eq!((taken, node.waiting().len()), (3, 3), "sent again, once: {out}");
+    assert!(!alarms(&out).iter().any(|l| l.contains("orphan")), "{out}");
 }
 
 /// SC2-2 of a contest. The loop's contest leaves the node and its charge stands: it is sent again, with the same judge

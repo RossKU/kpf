@@ -275,6 +275,12 @@ fn filed(w: &W, stake_of: &Staked, signer: &Keypair, market: &[u8; 32], t0: i64,
     let (b, c, cid) = cb::charge(stake_of, market, &sp, xk(pay), &f, &xk(&w.f), MIN_FEE_RATE).expect("the charge");
     let sg = w.ok("a charge", &b);
     let seal = stake_of.seal(cid.as_bytes()).expect("the struck family's charge has a seal");
+    // (Read back from the transaction alone, as a loop finds a charge on its key: decision 347.)
+    let read = match stake_of {
+        Staked::Member(..) => kpf_protocol::committee_read::step(&sg.tx, &CID, &[]).expect("the step read").filed,
+        Staked::Exit(_) => kpf_protocol::committee_read::exit_step(&sg.tx, &CID).expect("the exit's step read").filed,
+    };
+    assert_eq!(read, Some(kpf_protocol::committee_read::Filed { charge: c, at: 1, seal, seal_at: 2 }));
     assert_eq!((sg.tx.outputs[2].script_public_key.clone(), sg.tx.outputs[2].covenant.map(|x| x.covenant_id)), (CObj::Seal(seal).spk(), Some(Hash::from_bytes(CID))), "the seal, under the committee's id");
     Filed { ch: nth(&sg, 1, c, CHARGED), seal: nth(&sg, 2, seal, CHARGED), sg }
 }

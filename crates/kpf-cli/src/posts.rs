@@ -902,7 +902,11 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     if followed.standing {
         // (The charges on this member's key and market: answered, decided and settled, paid by its coins.)
         let coins = mb.coins(node.as_mut().ok_or("no node")?, &HashSet::new())?;
-        let left = mb.defender.round(node, coins, &followed, now as i64);
+        let (left, orphan) = mb.defender.round(node, coins, &followed, now as i64);
+        if orphan {
+            // (A kept change the node no longer has: `Member::orphaned`.)
+            mb.change.borrow_mut().clear();
+        }
         if mb.submit() {
             mb.change.borrow_mut().extend(left);
         }
@@ -1347,7 +1351,7 @@ pub(crate) fn forfeit_marked(p: &Path, node: &mut crate::tcmds::N, now: i64, key
         Mark::Left => {}
     }
     let Some(f) = followed.filter(|f| f.standing) else { return true };
-    let holds = f.c.as_ref().is_some_and(|c| c.s.members.iter().any(|m| m.taken() && m.key == *key)) || f.exits.iter().any(|x| x.s.key == *key && x.s.forfeit().is_ok());
+    let holds = f.c.as_ref().is_some_and(|c| c.s.members.iter().any(|m| m.taken() && m.key == *key)) || f.exits.iter().any(|x| x.s.key == *key && !x.s.held() && x.s.forfeit().is_ok());
     if !holds {
         return true;
     }

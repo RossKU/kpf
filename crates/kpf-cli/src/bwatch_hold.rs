@@ -454,10 +454,17 @@ fn records_read(w: &Watch, node: &mut N, held: &[Held], recs: &[(String, OLive<k
     wrote
 }
 
-/// The file of the object `o` standing at `op` in the loop's folder, named as the commands name what they write.
+/// The file of the object `o` standing at `op` in the loop's folder, named as the commands name what they write; by its
+/// transaction's whole id where that name is another output's (eight digits of an id can be ground by whoever makes the
+/// transaction, and what the file hides the loop would not know).
 pub(super) fn object_path(w: &Watch, op: &TransactionOutpoint, o: &OObj) -> PathBuf {
-    let tag: String = op.transaction_id.to_string().chars().take(8).collect();
-    w.dir.join(format!("{tag}-out{}-{}.json", op.index, o.kind().replace(' ', "-")))
+    let id = op.transaction_id.to_string();
+    let named = |tag: &str| w.dir.join(format!("{tag}-out{}-{}.json", op.index, o.kind().replace(' ', "-")));
+    let p = named(&id[..8]);
+    match crate::files::ObjFile::load(&p.display().to_string()) {
+        Ok(f) if f.op != *op => named(&id),
+        _ => p,
+    }
 }
 
 /// A statement that stands again on a position of the loop's keys, the other side's, judged WRONG (`why`) by its family's
@@ -612,12 +619,18 @@ pub(super) fn sent_c(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64,
             crate::ocmds::finish_signed(&sa, &format!("{title} (a replacement)"), &sg2, w.net, node, w.a.has("submit"))?;
             // (The change of the one replaced is no more.)
             w.rt.change.borrow_mut().retain(|c| c.outpoint.transaction_id.to_string() != id);
+            w.rt.sent.borrow_mut().retain(|t| t.id().to_string() != id);
             sg2
         }
     };
     kept_c(w, node, &sg, now);
     w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
     w.rt.change.borrow_mut().extend(change_of(w, &sg));
+    // (Kept as every send of the loop's is: one the node drops gives back its coin and takes back its change, which no
+    // later send is built on: `reconcile`, decision 343 of docs/DESIGN-STAKE-CAP.md.)
+    if node.is_some() && w.a.has("submit") {
+        w.rt.sent.borrow_mut().push(sg.tx.clone());
+    }
     Ok(sg)
 }
 

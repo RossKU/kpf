@@ -115,7 +115,13 @@ pub(super) fn came_back(w: &Watch, node: &mut N, now: i64) -> bool {
                 continue;
             }
             read += 1;
-            let Ok(Some(t)) = n.accepted_at(u.daa, &u.op.transaction_id) else { continue };
+            let got = n.accepted_at(u.daa, &u.op.transaction_id);
+            // (One the node gives no more, or never will, is not asked again: BACK_MAX of them would hide the rest.)
+            if matches!(got, Ok(None)) && now > u.daa as i64 + LANDED_DEPTH {
+                w.rt.charges_told.borrow_mut().insert(key);
+                continue;
+            }
+            let Ok(Some(t)) = got else { continue };
             w.rt.charges_told.borrow_mut().insert(key);
             // (A winner's stake is written at the index of its receipt: `KpfStake.settle`.)
             let Some(receipt) = t.tx.inputs.get(u.op.index as usize).map(|i| op_said(&i.previous_outpoint)) else { continue };
@@ -305,6 +311,7 @@ fn answer_sent(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64, retry
                 kept_c(w, node, &sg, now);
                 w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
                 w.rt.change.borrow_mut().extend(change_of(w, &sg));
+                w.rt.sent.borrow_mut().push(sg.tx.clone());
                 return Ok(sg);
             }
             Err(y) => last = y,
@@ -335,12 +342,13 @@ impl Defender {
 
     /// One round, the committee followed as `f`: the open charges on the key and market written into the folder, those
     /// somebody moved followed, answered, decided and settled, the pool's receipts paid. `coins`: the member's, free. The
-    /// change its sends left.
-    pub(crate) fn round(&self, node: &mut N, mut coins: Vec<KeyUtxo>, f: &crate::cfollow::Followed, now: i64) -> Vec<KeyUtxo> {
+    /// change its sends left, and whether a send was refused as an orphan.
+    pub(crate) fn round(&self, node: &mut N, mut coins: Vec<KeyUtxo>, f: &crate::cfollow::Followed, now: i64) -> (Vec<KeyUtxo>, bool) {
         let w = &self.0;
         w.rt.round.set(w.rt.round.get() + 1);
         w.rt.spent.borrow_mut().clear();
         w.rt.change.borrow_mut().clear();
+        w.rt.sent.borrow_mut().clear();
         if let Some(c) = &f.c {
             w.ans.spread.set(c.s.p.spread_bps);
         }
@@ -368,10 +376,11 @@ impl Defender {
             decides(w, node, &mut coins, &objs, now, &mut alarms, &mut retry);
             pools(w, node, &mut coins, &objs, now, &mut alarms, &mut retry);
         }
+        let orphan = alarms.iter().any(|x: &String| x.contains("orphan"));
         for x in alarms {
             println!("ALARM: {x}");
         }
         let spent = w.rt.spent.borrow();
-        w.rt.change.borrow().iter().filter(|c| !spent.contains(&c.outpoint)).cloned().collect()
+        (w.rt.change.borrow().iter().filter(|c| !spent.contains(&c.outpoint)).cloned().collect(), orphan)
     }
 }

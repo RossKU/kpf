@@ -245,7 +245,7 @@ fn ir14_6_the_creator_is_told_and_the_loop_alarms() {
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
     let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
-    assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateTicketClose (1), KpfBiStateTicketCut (1)") && out.contains("KpfBiStateMarkBehind (1)") && out.contains("KpfOfferPlaceOne (1)") && out.contains("review IR14-6"), "{out}");
+    assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateWithdraw (1), KpfBiStateTicketClose (1)") && out.contains("KpfBiStateMarkBehind (1)") && out.contains("KpfOfferPlaceOne (1)") && out.contains("review IR14-6"), "{out}");
 }
 
 /// IR14-7 corrected.
