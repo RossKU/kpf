@@ -21,6 +21,12 @@
 //! - `s8_no_reader_of_the_committees_id_takes_the_record` (10.4 (7)): `KpfCharge.settle` beside the record in place of
 //!   the committee, the committee's roll and an exit's withdrawal beside a record, and a price note written from the
 //!   record in place of an epoch table: refused. The record's copy.
+//! - docs/DESIGN-PQ.md 2.3, the ways past the record on the scripts as built, each run: `a_liar_that_forfeits_itself_...`
+//!   and `a_charged_liar_that_forfeits_itself_...` (the first way), `two_refuted_charges_...` (the second),
+//!   `a_charge_of_the_liars_own_...` (the third, and nine charges that keep a slash from being shown),
+//!   `a_liar_that_contests_first_...` (the fourth), `a_record_of_a_time_before_the_join_is_bought` (its price); and three
+//!   found while its fix was attacked: `a_member_emptied_before_the_lie_...`, `a_stake_topped_up_after_the_lie_...`,
+//!   `a_window_cut_to_thirty_days_misses_a_lie_of_an_old_day`.
 //! - `the_struck_family_is_pinned`: the manifest and `SHA256SUMS`, and every object decoding to its family.
 
 #![allow(dead_code)]
@@ -352,9 +358,14 @@ struct Stood {
 
 /// On P183, A closes at the lie; B disputes its price; C answers it RIGHT with the false note.
 fn lie_183(w: &W, cite: &Cited) -> Stood {
+    close_183(w, cite, LIE)
+}
+
+/// The same at `price`, the committee's note `cite`'s.
+fn close_183(w: &W, cite: &Cited, price: i64) -> Stood {
     let pos = p183(w);
     let x = &pos.s;
-    let (st, tk, _) = x.leave(SIDE_A, &[LIE], T0, pos.value as i64).expect("A's close at the lie");
+    let (st, tk, _) = x.leave(SIDE_A, &[price], T0, pos.value as i64).expect("A's close at the lie");
     let f = w.coin(&w.a);
     let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &f)).expect("a statement");
     let s = nth(&w.ok("A's close at the lie", &b), 0, st, LANDED);
@@ -697,6 +708,278 @@ fn s8_no_reader_of_the_committees_id_takes_the_record() {
     let mut forged = bc.clone();
     forged.tx.outputs[1].value = RECORD_VALUE as u64 - 1;
     w.refused_at("a copy below 1 KAS", &forged, 0);
+}
+
+// ---------------------------------------------------------------- docs/DESIGN-PQ.md 2.3: the ways past the record
+
+/// The market of a lie nobody asks about: another of the committee's.
+const OTHER: [u8; 32] = [0xc7; 32];
+
+/// The charge of `stake_of` for `price` of `market` at `t0` signed by `signer`, its author `pay`, landed at `CHARGED`.
+fn charged(w: &W, stake_of: &Staked, signer: &Keypair, market: &[u8; 32], t0: i64, price: i64, pay: &Keypair) -> (OLive<Charge>, [u8; 32], OSigned) {
+    let sp = sign_price(signer, &CID, market, t0, price);
+    let f = w.coin(&w.f);
+    let (b, c, cid) = cb::charge(stake_of, market, &sp, xk(pay), &f, &xk(&w.f), MIN_FEE_RATE).expect("the charge");
+    let sg = w.ok("a charge", &b);
+    (nth(&sg, 1, c, CHARGED), cid.as_bytes(), sg)
+}
+
+/// The charge `ch` contested with a judge stake of `no` KAS on NO, nobody answering: refuted, landed at `DECIDED`.
+fn refuted_with(w: &W, ch: &OLive<Charge>, no: i64) -> OLive<Charge> {
+    let opener = stake(w, no);
+    let f = w.coin(&w.f);
+    let (b, c2, dsp) = cb::charge_contest(ch, &opener, 50_000_000, &f, &xk(&w.f), MIN_FEE_RATE).expect("the contest");
+    let s = w.ok("a contest", &b);
+    let (contested, dispute) = (nth(&s, 0, c2, CHARGED + 50), nth(&s, 2, dsp, CHARGED + 50));
+    let f = w.coin(&w.f);
+    let (b, c3, _) = cb::charge_decide(&dispute, &contested, &f, &xk(&w.f), MIN_FEE_RATE).expect("the verdict");
+    let s = w.ok("a verdict", &b);
+    assert_eq!(c3.status, CHARGE_REFUTED, "nobody answers: NO leads");
+    nth(&s, 1, c3, DECIDED)
+}
+
+/// The settle of the decided charge `ch` against `stake_of`, its witness `a` and `later`: run.
+fn settled(w: &W, stake_of: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &Later) -> (Settled, Option<Struck>, OSigned) {
+    let f = w.coin(&w.f);
+    let (b, out, rec) = cb::charge_settle_record(stake_of, ch, a, later, DECIDED + 50, &f, &xk(&w.f), MIN_FEE_RATE).expect("the settle");
+    (out, rec, w.ok("a settle", &b))
+}
+
+/// The committee the signed transaction `sg` wrote at its output 0, as `s`.
+fn after(sg: &OSigned, s: Committee) -> OLive<Committee> {
+    nth(sg, 0, s, CHARGED)
+}
+
+/// The frozen lie of P183 thirty days on with no record: thawed, and a period later applied: what A is paid.
+fn thaws_and_pays(w: &W, fr: &OLive<Frozen>) -> i64 {
+    let f = w.coin(&w.a);
+    let b = hold::thaw_tx(&w.lib, fr, &w.script("KpfStmtHold"), w.payer(&w.f, &f)).expect("the thaw");
+    let sg = w.ok("the lie thawed", &b);
+    let again = nth(&sg, 0, fr.s.st, ANSWERED + 40 + W_MAX as u64);
+    let f = w.coin(&w.f);
+    let b = thb::stated_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("the apply");
+    paid_to(&w.ok("the lie applied", &b), &xk(&w.a)) - fr.s.st.bond - fr.s.st.bond / 4
+}
+
+/// `b`, a charge built on a committee, run on the committee `c` in its place: refused by the committee.
+fn charge_on(w: &W, what: &str, b: &OBuilt, c: &OLive<Committee>, i: usize, cid: &[u8; 32]) {
+    let mut forged = b.clone();
+    forged.tx.inputs[0].previous_outpoint = c.op;
+    forged.entries[0] = UtxoEntry::new(c.value, CObj::Committee(c.s).spk(), 0, false, c.id);
+    if let OPlan::Contract { redeem, .. } = &mut forged.plans[0] {
+        *redeem = CObj::Committee(c.s).redeem();
+    }
+    let mut r = c.s;
+    r.holds[i] = hold_add(&r.holds[i], cid);
+    forged.tx.outputs[0].script_public_key = CObj::Committee(r).spk();
+    forged.tx.outputs[0].value = c.value;
+    w.refused_at(what, &forged, 0);
+}
+
+/// The first way (2.3, 1), with no charge on it: the liar sends its own proof of two prices for one time and its entry is
+/// empty; no record is written, nobody can charge it, and the frozen lie thaws after thirty days and is paid.
+#[test]
+fn a_liar_that_forfeits_itself_leaves_no_record() {
+    let w = world();
+    let (c, table) = rolled(&w, &committee(&w, [12; 4]));
+    let cite = cited(&w, &table, &[0, 1, 2], LIE);
+    let lie = lie_183(&w, &cite);
+    let fr = freeze(&w, &lie, &w.b);
+    let m = w.market.id();
+    let mut cur = c.clone();
+    for i in 0..3 {
+        let sp = sign_price(&w.members[i], &CID, &m, T0, LIE);
+        let f = w.coin(&w.f);
+        let (bc, _, cid) = cb::charge(&Staked::Member(&cur, i), &m, &sp, xk(&w.b), &f, &xk(&w.f), MIN_FEE_RATE).expect("a charge before it");
+        let (p, q) = (sign_price(&w.members[i], &CID, &OTHER, 1, 1), sign_price(&w.members[i], &CID, &OTHER, 1, 2));
+        let f = w.coin(&w.f);
+        let (b, r) = cb::forfeit_member(&cur, i, &OTHER, &p, &q, &f, &xk(&w.f), MIN_FEE_RATE).expect("its own proof");
+        let sg = w.ok("a liar forfeits itself", &b);
+        assert_eq!(r.members[i], Member::EMPTY);
+        assert!(sg.tx.outputs.iter().filter(|o| o.covenant.map(|x| x.covenant_id) == cur.id).count() == 1, "the committee alone: no record, no exit");
+        cur = after(&sg, r);
+        charge_on(&w, "a charge of the liar gone", &bc, &cur, i, &cid.as_bytes());
+    }
+    let gain = thaws_and_pays(&w, &fr);
+    assert!(gain > 20 * KAS, "the lie is paid: A has {gain} sompi of the 40 KAS, more than its own 20");
+}
+
+/// The first way with a charge on it: a tenth stays under the charge and the reward takes it, so nothing is burned and no
+/// record is written; where NO was smaller than the stake, it forfeits again, down to 1 KAS.
+#[test]
+fn a_charged_liar_that_forfeits_itself_leaves_no_record() {
+    let w = world();
+    let m = w.market.id();
+    for (weight, times) in [(12i64, 1usize), (30, 2)] {
+        let (c, _) = rolled(&w, &committee(&w, [weight, 12, 12, 12]));
+        let (ch, cid, sg) = charged(&w, &Staked::Member(&c, 0), &w.members[0], &m, T0, LIE, &w.b);
+        let mut cur = after(&sg, c.s.charged(0, &cid).expect("held"));
+        for k in 0..times {
+            let (p, q) = (sign_price(&w.members[0], &CID, &OTHER, 1, 1), sign_price(&w.members[0], &CID, &OTHER, 1, 2));
+            let f = w.coin(&w.f);
+            let (b, r) = cb::forfeit_member(&cur, 0, &OTHER, &p, &q, &f, &xk(&w.f), MIN_FEE_RATE).expect("its own proof");
+            cur = after(&w.ok(&format!("a charged liar forfeits itself, {}", k + 1), &b), r);
+        }
+        let decided = refuted_with(&w, &ch, 20);
+        let (out, rec, _) = settled(&w, &Staked::Member(&cur, 0), &decided, &NO_HOLD, &NO_LATER);
+        let left = cur.s.members[0].weight;
+        assert_eq!(out, Settled::Slashed { stake: left, taken: left, reward: left, burned: 0 }, "the reward takes all that is left of {weight} KAS");
+        assert!(rec.is_none(), "no record");
+    }
+}
+
+/// The second way (2.3, 2): two charges of one member refuted, each by an honest victim. The first slash leaves 1 KAS
+/// under the other hold, a part; the second's reward takes that. Both victims' records are lost, and no liar helped.
+#[test]
+fn two_refuted_charges_leave_no_record() {
+    let w = world();
+    let m = w.market.id();
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    let (ch1, id1, sg) = charged(&w, &Staked::Member(&c, 0), &w.members[0], &m, T0, LIE, &w.a);
+    let c1 = after(&sg, c.s.charged(0, &id1).expect("held"));
+    let (ch2, id2, sg) = charged(&w, &Staked::Member(&c1, 0), &w.members[0], &OTHER, T0, LIE, &w.b);
+    let c2 = after(&sg, c1.s.charged(0, &id2).expect("held"));
+    let (d1, d2) = (refuted_with(&w, &ch1, 20), refuted_with(&w, &ch2, 20));
+    let (a, later) = hold_witness(&[id1, id2], &id1).expect("a witness");
+    let (out, rec, sg) = settled(&w, &Staked::Member(&c2, 0), &d1, &a, &later);
+    assert_eq!((rec, out), (None, Settled::Slashed { stake: 12 * KAS, taken: 11 * KAS, reward: 12 * KAS / 10, burned: 11 * KAS - 12 * KAS / 10 }), "the first: a part, no record");
+    let (r, _, _) = c2.s.slash(0, &d1.s, &id1, &a, &later).expect("the model");
+    let c3 = after(&sg, r);
+    let (out, rec, _) = settled(&w, &Staked::Member(&c3, 0), &d2, &NO_HOLD, &NO_LATER);
+    assert_eq!((rec, out), (None, Settled::Slashed { stake: KAS, taken: KAS, reward: KAS, burned: 0 }), "the second: its reward takes the last KAS, no record");
+}
+
+/// The third way (2.3, 3): the liar keeps a charge of its own pending; the victim's refuted charge is a part. And nine of
+/// them, made after the victim's, keep its charge from being shown among the holds at all.
+#[test]
+fn a_charge_of_the_liars_own_leaves_no_record() {
+    let w = world();
+    let m = w.market.id();
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&c, 0), &w.members[0], &m, T0, LIE, &w.b);
+    let c1 = after(&sg, c.s.charged(0, &cid).expect("held"));
+    let (_, own, sg) = charged(&w, &Staked::Member(&c1, 0), &w.members[0], &OTHER, 1, 1, &w.members[0]);
+    let c2 = after(&sg, c1.s.charged(0, &own).expect("held"));
+    let decided = refuted_with(&w, &ch, 20);
+    let (a, later) = hold_witness(&[cid, own], &cid).expect("a witness");
+    let (out, rec, _) = settled(&w, &Staked::Member(&c2, 0), &decided, &a, &later);
+    assert!(rec.is_none() && matches!(out, Settled::Slashed { taken, .. } if taken == 11 * KAS), "a part: no record");
+    // Nine of its own: the victim's charge has no witness (eight ids after it at the most), and no slash of it runs.
+    let mut ids = vec![cid];
+    let mut cur = c1;
+    let mut built = None;
+    for k in 0..9 {
+        if k == 8 {
+            let (a, later) = hold_witness(&ids, &cid).expect("eight after it: a witness");
+            let f = w.coin(&w.f);
+            built = Some(cb::charge_settle_record(&Staked::Member(&cur, 0), &decided, &a, &later, DECIDED + 50, &f, &xk(&w.f), MIN_FEE_RATE).expect("the settle").0);
+        }
+        let (_, id, sg) = charged(&w, &Staked::Member(&cur, 0), &w.members[0], &OTHER, 1, 1 + k, &w.members[0]);
+        ids.push(id);
+        cur = after(&sg, cur.s.charged(0, &id).expect("held"));
+    }
+    assert!(hold_witness(&ids, &cid).is_none(), "nine after it: no witness");
+    let mut b = built.expect("built");
+    w.ok("the settle with eight charges after it", &b);
+    b.tx.inputs[0].previous_outpoint = cur.op;
+    b.entries[0] = UtxoEntry::new(cur.value, CObj::Committee(cur.s).spk(), 0, false, cur.id);
+    if let OPlan::Contract { redeem, .. } = &mut b.plans[0] {
+        *redeem = CObj::Committee(cur.s).redeem();
+    }
+    w.refused_at("the settle with nine charges after it", &b, 0);
+}
+
+/// The fourth way (2.3, 4): the liar contests the charge first with the judge's least stake on NO; NO leads, only YES may
+/// join it, and the verdict takes that least stake: a part where the member holds more.
+#[test]
+fn a_liar_that_contests_first_leaves_no_record() {
+    let w = world();
+    let (c, _) = rolled(&w, &committee(&w, [30, 12, 12, 12]));
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&c, 0), &w.members[0], &w.market.id(), T0, LIE, &w.b);
+    let held = after(&sg, c.s.charged(0, &cid).expect("held"));
+    let decided = refuted_with(&w, &ch, 20);
+    let (out, rec, _) = settled(&w, &Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER);
+    assert!(rec.is_none() && matches!(out, Settled::Slashed { taken, .. } if taken == 20 * KAS), "a part of 30 KAS: no record");
+}
+
+/// The price of a record (2.3, P2): a stranger joins an empty place for the least stake after an honest statement was
+/// frozen, signs a false price of the statement's time, before it was a member, charges and contests itself, and the
+/// record it buys voids the honest statement.
+#[test]
+fn a_record_of_a_time_before_the_join_is_bought() {
+    let w = world();
+    let (c, table) = rolled(&w, &committee(&w, [12; 4]));
+    let cite = cited(&w, &table, &[0, 1, 2, 3], P10);
+    let honest = close_183(&w, &cite, P10);
+    let fr = freeze(&w, &honest, &w.b);
+    let stranger = kp(105);
+    let least = struck_params().min_member_stake;
+    let f = w.coin(&w.f);
+    let (b, r, _) = cb::join(&OLive { daa: 0, ..c.clone() }, 4, xk(&stranger), least, &f, &xk(&w.f), MIN_FEE_RATE).expect("the join");
+    let joined = after(&w.ok("a stranger joins for the least stake", &b), r);
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&joined, 4), &stranger, &w.market.id(), T0, LIE, &stranger);
+    let held = after(&sg, joined.s.charged(4, &cid).expect("held"));
+    let decided = refuted_with(&w, &ch, 20);
+    let (out, rec, sg) = settled(&w, &Staked::Member(&held, 4), &decided, &NO_HOLD, &NO_LATER);
+    assert!(matches!(out, Settled::Slashed { taken, reward, .. } if (taken, reward) == (least, least / 10)), "nine tenths of the least stake");
+    let rec = rec.expect("a record of a time the stranger was no member at");
+    assert!(rec.first == T0 && rec.voids(&honest.again.s, &honest.leg));
+    voided(&w, "the void of an HONEST statement beside a bought record", &honest, &fr, &nth(&sg, 2, rec, DECIDED + 60), &w.b);
+}
+
+/// Found while 3.7 was attacked: a whole slash arranged before the lie. The liar charges and contests itself on a market
+/// nobody asks about; emptied, it still signs in its epoch's tables, and nobody can charge it for the lie it signs then.
+#[test]
+fn a_member_emptied_before_the_lie_leaves_no_record_of_it() {
+    let w = world();
+    let (c, table) = rolled(&w, &committee(&w, [12; 4]));
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&c, 0), &w.members[0], &OTHER, 6_100, 1, &w.members[0]);
+    let held = after(&sg, c.s.charged(0, &cid).expect("held"));
+    let decided = refuted_with(&w, &ch, 20);
+    let sp = sign_price(&w.members[0], &CID, &w.market.id(), T0, LIE);
+    let f = w.coin(&w.f);
+    let (bc, _, id) = cb::charge(&Staked::Member(&held, 0), &w.market.id(), &sp, xk(&w.b), &f, &xk(&w.f), MIN_FEE_RATE).expect("a charge before it");
+    let (_, rec, sg) = settled(&w, &Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER);
+    let rec = rec.expect("a record of the other market");
+    let (r, _, _) = held.s.slash(0, &decided.s, &cid, &NO_HOLD, &NO_LATER).expect("the model");
+    let gone = after(&sg, r);
+    // The lie after it, by the table that still lists the member: the committee's note, and a statement stands on it.
+    let cite = cited(&w, &table, &[0, 1, 2], LIE);
+    let lie = lie_183(&w, &cite);
+    assert!(!rec.voids(&lie.again.s, &lie.leg), "the record is of another market");
+    charge_on(&w, "a charge of the member emptied", &bc, &gone, 0, &id.as_bytes());
+}
+
+/// Found while 3.7 was attacked: a stake topped up after the lie, beyond any judge stake there is. The verdict takes what
+/// NO brought, a part, and no record is written; the coins come back with the exit.
+#[test]
+fn a_stake_topped_up_after_the_lie_leaves_no_record() {
+    let w = world();
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    let f = w.coin(&w.f);
+    let (b, r) = cb::top_up(&OLive { daa: 0, ..c }, 0, 500 * KAS, &f, &xk(&w.f), MIN_FEE_RATE).expect("a top-up");
+    let topped = after(&w.ok("the liar tops its stake up", &b), r);
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&topped, 0), &w.members[0], &w.market.id(), T0, LIE, &w.b);
+    let held = after(&sg, topped.s.charged(0, &cid).expect("held"));
+    let decided = refuted_with(&w, &ch, 100);
+    let (out, rec, _) = settled(&w, &Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER);
+    assert!(rec.is_none() && matches!(out, Settled::Slashed { taken, .. } if taken == 100 * KAS), "a part: no record");
+}
+
+/// Found while 3.7 was attacked: the window cut to thirty days before its end begins after a lie told late of an old time
+/// (an option's day, whose table serves thirty days): the lie's own frozen statement is outside it.
+#[test]
+fn a_window_cut_to_thirty_days_misses_a_lie_of_an_old_day() {
+    let w = world();
+    let mut old = committee(&w, [12; 4]);
+    old.s.from = (T0 + W_MAX) / E * E + E;
+    old.s.last = table_hash(&old.s.members);
+    let (ch, cid, sg) = charged(&w, &Staked::Member(&old, 0), &w.members[0], &w.market.id(), T0, LIE, &w.b);
+    let held = after(&sg, old.s.charged(0, &cid).expect("held"));
+    let decided = refuted_with(&w, &ch, 20);
+    let (_, rec, _) = settled(&w, &Staked::Member(&held, 0), &decided, &NO_HOLD, &NO_LATER);
+    let rec = rec.expect("a record");
+    assert!(rec.first > T0 && rec.first == rec.end - W_MAX, "the record begins after the time it was written for");
 }
 
 // ---------------------------------------------------------------- the family
