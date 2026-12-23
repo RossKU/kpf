@@ -4,7 +4,7 @@
 //! length). Both must refuse, or both accept and leave the same stack.
 //!
 //! Bounded by default. `SIZE_DIFF_CONTRACTS`, `SIZE_DIFF_WITNESSES`, `SIZE_DIFF_SEED` and `SIZE_DIFF_THREADS` widen it;
-//! `SIZE_DIFF_KNOWN=1` writes the forms of the review's findings too, which differ until they are fixed.
+//! `SIZE_DIFF_KNOWN=1` writes the form of the review's finding 3 too, which differs until it is fixed.
 
 use std::fmt::Write as _;
 
@@ -83,6 +83,7 @@ enum Ty {
     Bytes,
     Bytes8,
     Byte,
+    Temporal,
 }
 
 impl Ty {
@@ -93,6 +94,7 @@ impl Ty {
             Ty::Bytes => "byte[]",
             Ty::Bytes8 => "byte[8]",
             Ty::Byte => "byte",
+            Ty::Temporal => "temporal",
         }
     }
 }
@@ -109,7 +111,8 @@ struct Gen {
     fresh: usize,
     /// Functions of one return, or of a body and a return: name, parameters, result.
     functions: Vec<(String, Vec<Ty>, Option<Ty>)>,
-    /// Whether the forms of the findings of docs/REVIEW-COMPILER-6.md are written too (`SIZE_DIFF_KNOWN=1`).
+    /// Whether finding 3 of docs/REVIEW-COMPILER-6.md is written too (`SIZE_DIFF_KNOWN=1`): a number cast from bytes of
+    /// any length, and a number's own form shown through a `temporal`, where arithmetic that changes nothing is left out.
     known: bool,
 }
 
@@ -149,6 +152,7 @@ impl Gen {
                 Ty::Bytes => (if self.p(50) { "byte[](0x0102)" } else { "byte[](0x00)" }).to_string(),
                 Ty::Bytes8 => format!("(({}) as byte[8])", self.number()),
                 Ty::Byte => (if self.p(50) { "byte(1)" } else { "byte(0)" }).to_string(),
+                Ty::Temporal => format!("temporal({})", self.number()),
             };
         }
         let d = depth - 1;
@@ -159,7 +163,7 @@ impl Gen {
             return format!("{name}({})", args.join(", "));
         }
         match ty {
-            Ty::Int => match self.rng.gen_range(0..22) {
+            Ty::Int => match self.rng.gen_range(0..23) {
                 0..=8 => {
                     let op = ["+", "+", "-", "-", "*", "/", "%"][self.rng.gen_range(0..7)];
                     format!("({} {op} {})", self.expr(scope, Ty::Int, d), self.expr(scope, Ty::Int, d))
@@ -177,6 +181,7 @@ impl Gen {
                 18 => format!("tx.outputs[{}].value", self.index(scope, d)),
                 19 => format!("tx.inputs[{} % 2].value", self.index(scope, d)),
                 20 => format!("({} ? {} : {})", self.expr(scope, Ty::Bool, d), self.expr(scope, Ty::Int, d), self.expr(scope, Ty::Int, d)),
+                21 => format!("int[2]{{{}, {}}}.length", self.expr(scope, Ty::Int, d), self.expr(scope, Ty::Int, d)),
                 _ => format!("int[3]{{{}, {}, 2}}[{}]", self.expr(scope, Ty::Int, d), self.expr(scope, Ty::Int, d), self.index(scope, d)),
             },
             Ty::Bool => match self.rng.gen_range(0..12) {
@@ -196,7 +201,7 @@ impl Gen {
             Ty::Bytes => match self.rng.gen_range(0..9) {
                 0..=2 => format!("({} + {})", self.expr(scope, Ty::Bytes, d), self.expr(scope, Ty::Bytes, d)),
                 3 | 4 => format!("byte[]({})", self.expr(scope, Ty::Bytes8, d)),
-                5 if self.known && self.p(30) => format!("byte[]({})", self.expr(scope, Ty::Bool, d)),
+                5 if self.p(30) => format!("byte[]({})", self.expr(scope, Ty::Bool, d)),
                 5 => format!("byte[]({})", self.expr(scope, Ty::Byte, d)),
                 6 => format!("({} + byte[](0x0102)).slice(0, {})", self.expr(scope, Ty::Bytes, d), self.index(scope, d)),
                 7 => format!("byte[](blake2b({}))", self.expr(scope, Ty::Bytes, d)),
@@ -209,6 +214,11 @@ impl Gen {
                     let of = self.expr(scope, Ty::Bytes, d);
                     format!("byte[8](({of} + byte[](blake2b(byte[](0x01)))).slice({at}, {at} + 8))")
                 }
+            },
+            Ty::Temporal if self.known => format!("temporal({})", self.expr(scope, Ty::Int, d)),
+            Ty::Temporal => match self.var(scope, Ty::Temporal, false) {
+                Some(v) if self.p(80) => v,
+                _ => format!("temporal({})", self.number()),
             },
             Ty::Byte => match self.rng.gen_range(0..3) {
                 0 => format!("(({} % 100) as byte)", self.expr(scope, Ty::Int, d)),
@@ -230,7 +240,7 @@ impl Gen {
     }
 
     fn any_type(&mut self) -> Ty {
-        [Ty::Int, Ty::Int, Ty::Int, Ty::Int, Ty::Bool, Ty::Bytes, Ty::Bytes8, Ty::Byte][self.rng.gen_range(0..8)]
+        [Ty::Int, Ty::Int, Ty::Int, Ty::Int, Ty::Bool, Ty::Bytes, Ty::Bytes8, Ty::Byte, Ty::Temporal][self.rng.gen_range(0..9)]
     }
 
     fn define(&mut self, scope: &mut Vec<Var>, out: &mut String, pad: &str, ty: Ty, expr: String) -> String {
@@ -251,7 +261,7 @@ impl Gen {
     fn statements(&mut self, scope: &mut Vec<Var>, out: &mut String, n: usize, nest: usize, pad: &str) {
         let inner = format!("{pad}    ");
         for _ in 0..n {
-            match self.rng.gen_range(0..38) {
+            match self.rng.gen_range(0..40) {
                 0..=4 => {
                     let ty = self.any_type();
                     let e = self.expr(scope, ty, 3);
@@ -276,7 +286,7 @@ impl Gen {
                 // A flag.
                 11 | 12 => {
                     let (first, then) = if self.p(80) { ("0", "1") } else { ("1", "0") };
-                    let byte = self.known && self.p(20);
+                    let byte = self.p(20);
                     let x = self.define(scope, out, pad, if byte { Ty::Byte } else { Ty::Int }, first.to_string());
                     if byte {
                         scope.last_mut().expect("just defined").assignable = false;
@@ -383,6 +393,14 @@ impl Gen {
                     let what = if self.p(50) { "this.ageDaa" } else { "tx.daa" };
                     let _ = writeln!(out, "{pad}require({what} >= {e} * 0);");
                 }
+                // The later and the earlier of two times.
+                37 | 38 => {
+                    if let Some(x) = self.var(scope, Ty::Temporal, true) {
+                        let e = self.expr(scope, Ty::Temporal, 1);
+                        let op = ["<", "<=", ">", ">="][self.rng.gen_range(0..4)];
+                        let _ = writeln!(out, "{pad}if ({x} {op} {e}) {{ {x} = {e}; }}");
+                    }
+                }
                 _ => {
                     let void: Vec<(String, Vec<Ty>, Option<Ty>)> = self.functions.iter().filter(|f| f.2.is_none()).cloned().collect();
                     if !void.is_empty() {
@@ -403,7 +421,7 @@ impl Gen {
                 parts.push(match v.ty {
                     Ty::Int => format!("byte[](({}) as byte[8])", v.name),
                     Ty::Bool => format!("byte[](({} as int) as byte[1])", v.name),
-                    Ty::Bytes | Ty::Bytes8 | Ty::Byte => format!("byte[](blake2b(byte[]({})))", v.name),
+                    Ty::Bytes | Ty::Bytes8 | Ty::Byte | Ty::Temporal => format!("byte[](blake2b(byte[]({})))", v.name),
                 });
             }
         }
@@ -483,7 +501,7 @@ impl Gen {
     fn witness(&mut self, ty: Ty) -> Vec<u8> {
         let hostile = self.p(15);
         match ty {
-            Ty::Int => {
+            Ty::Int | Ty::Temporal => {
                 if hostile {
                     const ODD: [&[u8]; 9] = [
                         &[0x80],
@@ -612,10 +630,10 @@ fn random_contracts_do_the_same_with_and_without_the_size_work() {
     assert!(differences.is_empty(), "{} contracts differ", differences.len());
 }
 
-/// Whether the plain and the small script of `entry run(<params>) { <body> }` accept a witness.
+/// Whether the plain and the small script of `entry run(<params>) { <body> }` accept a witness (`over` and `two` are there to call).
 fn both(params: &str, body: &str, witness: &[&[u8]]) -> (bool, bool) {
     let source = format!(
-        "pragma silverscript ^0.1.0;\ncontract Finding(int MODE, int init_field) {{\n    int field = init_field;\n    entry run({params}) {{ {body} }}\n}}\n"
+        "pragma silverscript ^0.1.0;\ncontract Finding(int MODE, int init_field) {{\n    int field = init_field;\n    function over(int n) : int {{ return 10 / n; }}\n    function two(int n) : int {{ return int[2]{{n, 2}}.length; }}\n    entry run({params}) {{ {body} }}\n}}\n"
     );
     let witness: Vec<Vec<u8>> = witness.iter().map(|w| w.to_vec()).collect();
     let verdict = |small: bool| {
@@ -625,7 +643,7 @@ fn both(params: &str, body: &str, witness: &[&[u8]]) -> (bool, bool) {
     (verdict(false), verdict(true))
 }
 
-// The findings: each asserts that the two scripts agree, which today they do not (`cargo test -- --ignored`).
+// The findings: each asserts that the two scripts agree. Finding 3's does not pass yet (`cargo test -- --ignored`).
 
 const NINE: &[u8] = &[1, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -634,15 +652,15 @@ fn agree(params: &str, body: &str, witness: &[&[u8]]) {
     assert_eq!(plain, small, "plain and small of `{body}` on {witness:02x?}");
 }
 
+/// Finding 1, fixed: it was that a byte set to 1 by an if is joined as a number, and where it is not set it is empty.
 #[test]
-#[ignore = "finding 1: a byte set to 1 by an if is joined as a number, and where it is not set it is empty"]
 fn a_flag_of_type_byte_is_a_byte() {
     agree("int a", "byte b = 0; if (a > 0) { b = 1; } require(b != byte(0));", &[&[]]);
     agree("int a", "byte b = 0; if (a > 0) { b = 1; } require(b == byte(0));", &[&[]]);
 }
 
+/// Finding 2, fixed: it was that `true && b` is b as it was given, 0x02 or 0x80, not the VM's 1 or nothing.
 #[test]
-#[ignore = "finding 2: `true && b` is b as it was given, 0x02 or 0x80, not the VM's 1 or nothing"]
 fn a_condition_with_true_is_the_vms_own() {
     agree("bool q", "bool c = MODE == 1 && q; require(byte[](c) == byte[](0x02));", &[&[2]]);
     agree("bool q", "bool c = MODE == 1 && q; require(byte[](c) == byte[](0x01));", &[&[2]]);
@@ -656,16 +674,38 @@ fn arithmetic_that_changes_nothing_still_reads_its_number() {
     agree("byte[] d", "int x = int(byte[8](d)); int y = x + 0; require(MODE == 1);", &[NINE]);
 }
 
+/// Finding 4, fixed: it was that a number in an array whose length alone is asked is taken for read, and is not.
 #[test]
-#[ignore = "finding 4: a number in an array whose length alone is asked is taken for read, and is not"]
 fn a_parameter_in_an_array_whose_length_is_asked_is_held() {
     agree("int p", "require(int[2]{p + 1, 2}.length == 2);", &[NINE]);
 }
 
+/// Finding 5, fixed: it was that MAX and MIN write a temporal again in its shortest form, and its bytes can be seen.
 #[test]
-#[ignore = "finding 5: MAX and MIN write a temporal again in its shortest form, and its bytes can be seen"]
 fn the_greater_of_two_temporals_keeps_its_bytes() {
     let body = "temporal m = t; if (m < e) { m = e; } require(byte[](m) == w);";
     agree("temporal t, temporal e, byte[] w", body, &[&[5, 0], &[1], &[5, 0]]);
     agree("temporal t, temporal e, byte[] w", body, &[&[5, 0], &[1], &[5]]);
+    // An int's form is seen through a cast to temporal.
+    for body in [
+        "int m = t; if (m < e) { m = e; } require(byte[](temporal(m)) == w);",
+        "int m = t; if (m > e + 9) { m = e + 9; } require(byte[](temporal(m)) == w);",
+        "int m = t; if (m < 0) { m = 0 - m; } require(e == 1); require(byte[](temporal(m)) == w);",
+    ] {
+        agree("int t, int e, byte[] w", body, &[&[5, 0], &[1], &[5, 0]]);
+        agree("int t, int e, byte[] w", body, &[&[5, 0], &[1], &[5]]);
+    }
+}
+
+/// Finding 6, fixed: it was that a call, or an argument of one, put in place in an array whose length alone is asked is
+/// never computed.
+#[test]
+fn a_call_in_an_array_whose_length_is_asked_is_made() {
+    for witness in [&[][..], &[2]] {
+        agree("int a", "require(int[2]{over(a), 2}.length == 2);", &[witness]);
+        agree("int a", "require(length(byte[]{over(a) as byte, byte(2)}) == 2);", &[witness]);
+        agree("int a", "require(int[2]{over(over(a)), 2}.length == 2);", &[witness]);
+        agree("int a", "require(two(10 / a) == 2);", &[witness]);
+        agree("int a", "require(two(two(10 / a)) == 2);", &[witness]);
+    }
 }

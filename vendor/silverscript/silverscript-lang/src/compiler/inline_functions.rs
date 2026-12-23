@@ -618,7 +618,12 @@ impl<'i, 'd> Inliner<'i, 'd> {
                 Ok((prelude, Expr::new(ExprKind::Array { type_ref: type_ref.clone(), values, type_span: *type_span }, span)))
             }
             ExprKind::Call { name, args, name_span } => {
-                let (mut prelude, args) = self.lower_exprs(args, scope, visited_functions)?;
+                let (mut prelude, args) = if let ("length", [source]) = (name.as_str(), args.as_slice()) {
+                    let (prelude, source) = self.lower_length_source(source, scope, visited_functions)?;
+                    (prelude, vec![source])
+                } else {
+                    self.lower_exprs(args, scope, visited_functions)?
+                };
                 if let Some(function) = self.inline_target(name) {
                     if function.returns_tuple {
                         return Err(CompilerError::Unsupported(format!(
@@ -774,10 +779,26 @@ impl<'i, 'd> Inliner<'i, 'd> {
                 Ok((Vec::new(), Expr::new(ExprKind::NumberWithUnit { value: *value, unit: unit.clone() }, span)))
             }
             ExprKind::UnarySuffix { source, kind, span: suffix_span } => {
-                let (prelude, source) = self.lower_expr(source, scope, visited_functions)?;
+                let (prelude, source) = self.lower_length_source(source, scope, visited_functions)?;
                 Ok((prelude, Expr::new(ExprKind::UnarySuffix { source: Box::new(source), kind: *kind, span: *suffix_span }, span)))
             }
         }
+    }
+
+    /// KPF: what a length is asked of. An array written out is not computed for
+    /// its length, so a call in it is not put in place there, where nothing
+    /// would evaluate it: it is bound before, as without the size rewrites.
+    fn lower_length_source(
+        &mut self,
+        source: &Expr<'i>,
+        scope: &HashMap<String, String>,
+        visited_functions: &mut HashSet<String>,
+    ) -> Result<(Vec<Statement<'i>>, Expr<'i>), CompilerError> {
+        let optimize_size = self.optimize_size;
+        self.optimize_size &= !matches!(source.kind, ExprKind::Array { .. });
+        let lowered = self.lower_expr(source, scope, visited_functions);
+        self.optimize_size = optimize_size;
+        lowered
     }
 
     fn push_lowered_statement(&mut self, lowered: &mut Vec<Statement<'i>>, statement: Statement<'i>) {
@@ -790,7 +811,20 @@ impl<'i, 'd> Inliner<'i, 'd> {
     }
 }
 
-/// KPF: how many times an expression reads `name`.
+/// KPF: whether an expression asks only the length of an array written out,
+/// whose elements are then never computed.
+fn is_length_of_written_array(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::UnarySuffix { source, kind: UnarySuffixKind::Length, .. } => matches!(source.kind, ExprKind::Array { .. }),
+        ExprKind::Call { name, args, .. } => {
+            name == "length" && matches!(args.as_slice(), [Expr { kind: ExprKind::Array { .. }, .. }])
+        }
+        _ => false,
+    }
+}
+
+/// KPF: how many times an expression reads `name`. A read that is never
+/// computed counts twice, so that an argument is not put there alone.
 struct CountUses<'a> {
     name: &'a str,
     count: usize,
@@ -800,6 +834,13 @@ impl<'i> AstVisitorMut<'i> for CountUses<'_> {
     fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: span::Span<'i>) {
         if kind == NameKind::IdentifierExpr && name == self.name {
             self.count += 1;
+        }
+    }
+    fn visit_expr(&mut self, expr: &mut Expr<'i>) {
+        let before = self.count;
+        walk_expr_mut(self, expr);
+        if is_length_of_written_array(expr) {
+            self.count += self.count - before;
         }
     }
 }

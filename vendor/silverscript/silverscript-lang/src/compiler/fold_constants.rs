@@ -206,6 +206,15 @@ fn same_number<'i>(op: BinaryOp, left: &Expr<'i>, right: &Expr<'i>) -> Option<Ex
     }
 }
 
+/// Whether an expression leaves the VM's own true or false: 1 or nothing.
+fn vms_own(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::Bool(_) => true,
+        ExprKind::Call { name, .. } => matches!(name.as_str(), "checkSig" | "checkSigEcdsa" | "checkMsgSig" | "checkMsgSigEcdsa"),
+        _ => super::short_forms::is_condition(expr),
+    }
+}
+
 /// What the VM finds of a comparison of two integers.
 fn compared(op: BinaryOp, a: i64, b: i64) -> Option<bool> {
     match op {
@@ -262,11 +271,12 @@ impl<'i> AstVisitorMut<'i> for Folder<'_, 'i> {
             return;
         }
         // `and` with true and `or` with false are the other side, which is
-        // still computed. The other two are left: the VM computes both sides
+        // still computed, where that is the VM's own true or false: a bool the
+        // witness gives may be 0x02 or 0x80, and `and` writes 1 or nothing. The other two are left: the VM computes both sides
         // and fails where either does.
         let of = match (op, &left.kind, &right.kind) {
-            (BinaryOp::And, ExprKind::Bool(true), _) | (BinaryOp::Or, ExprKind::Bool(false), _) => Some((**right).clone()),
-            (BinaryOp::And, _, ExprKind::Bool(true)) | (BinaryOp::Or, _, ExprKind::Bool(false)) => Some((**left).clone()),
+            (BinaryOp::And, ExprKind::Bool(true), _) | (BinaryOp::Or, ExprKind::Bool(false), _) if vms_own(right) => Some((**right).clone()),
+            (BinaryOp::And, _, ExprKind::Bool(true)) | (BinaryOp::Or, _, ExprKind::Bool(false)) if vms_own(left) => Some((**left).clone()),
             (BinaryOp::And, ExprKind::Bool(false), ExprKind::Bool(_)) => Some(Expr::new(ExprKind::Bool(false), expr.span)),
             (BinaryOp::Or, ExprKind::Bool(true), ExprKind::Bool(_)) => Some(Expr::new(ExprKind::Bool(true), expr.span)),
             _ => None,
