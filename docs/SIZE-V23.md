@@ -285,6 +285,11 @@ node: **the library is a new one**, and the committee's scripts are the same.
 A trade of one futures leg with both margins in the position, entry to exit (an order placed, its half of the match, the
 close stated and applied) is 8,037 bytes, from 10,634.
 
+**After review SP** (24 December 2026; `docs/DESIGN-SPLIT.md`, "The corrections of review SP"), those that moved, bytes and
+compute mass: a futures match beside the take 8,601 and 12,401; an option's 8,284 and 11,824; an option's end answered
+beside the companion 7,599 and 10,829; of an end of five legs 17,234 and 21,364; of a whole liquidation of five legs
+26,096 and 31,086. New: a leg taken out of an option position of three legs through a ticket, 5,100 bytes.
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

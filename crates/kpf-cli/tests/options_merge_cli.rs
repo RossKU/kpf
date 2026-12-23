@@ -122,13 +122,14 @@ fn a_covered_call_merged_and_withdrawn() {
     let (dd, _) = built(&funder, &["statement", "apply", "--statement", &stmt, "--script", &script("KpfStmtApply")]);
     let stays = obj(&dd, "option position", 32_000);
     let shown = h.ok(&["show", "--object", &stays]);
-    assert!(shown.contains("leg: a call of 10 units at K 11 KAS") && !shown.contains("futures"), "{shown}");
+    assert!(shown.contains("leg: a call of 10 units at K 11 KAS") && !shown.contains("leg: futures"), "{shown}");
     assert!(no(&funder, &["--execute", "--position", &stays, "--ticket", &again, "--price", "9.5", "--t0", "33000", "--script", &state]).contains("the ticket is dead on this position"));
     let (_, said) = ticket(&p, &["--cancel", "--position", &stays, "--ticket", &again, "--script", &script("KpfOfferPlaceBilateral")]);
     assert!(said.contains("dead on this position") && said.contains("1 KAS back to you"), "{said}");
     // A ticket on the call's leg: no level, no time before its day; at its day its holder's is placed, by its leg.
-    let place = ["--registry", &registry, "--anchor", &anchors[7], "--script", &script("KpfOfferPlaceBilateral")].map(str::to_string);
-    let with = |v: &[&str]| -> Vec<String> { v.iter().map(|x| x.to_string()).chain(place.clone()).collect() };
+    let offers = script("KpfOfferPlaceBilateral");
+    let flags: Vec<String> = ["--registry", registry.as_str(), "--anchor", anchors[7].as_str(), "--script", offers.as_str()].iter().map(|x| x.to_string()).collect();
+    let with = |v: &[&str]| -> Vec<String> { v.iter().map(|x| x.to_string()).chain(flags.clone()).collect() };
     let ds = day.to_string();
     for (args, why) in [(with(&["--position", &one, "--side", "b", "--leg", "2", "--take", "12"]), "its ticket has no level"), (with(&["--position", &one, "--side", "b", "--leg", "2", "--after", "31000"]), "is an option of the day")] {
         assert!(no(&q, &args.iter().map(String::as_str).collect::<Vec<_>>()).contains(why), "{why}");

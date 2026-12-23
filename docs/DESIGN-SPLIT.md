@@ -337,7 +337,7 @@ sides' closes of what stayed refused.
      answer, where with four copies it would cost four cheap spends a block.
 
 **What stalling the matches still costs.** Whoever stands both copies as often as it may holds each match back 20 DAA of
-every 40: SP1COST KAS the open minute, and no take is lost by it. Three other ways to keep a take waiting stand as
+every 40: 0.27 KAS the open minute (m; 0.54 before, for all of it), and no take is lost by it. Three other ways to keep a take waiting stand as
 they did:
 
 - **Matches of one's own** on every copy, each at 20 DAA: 0.021 KAS a spend and an order rested a minute behind a quiet
@@ -361,4 +361,18 @@ whose time is later, so a ticket on the other is dead (`sp2_a_merge_and_a_ticket
 then, and its coins go back to its owner; but a stop is lost by a merge nobody of that side signed. On futures the loop
 places it again at the market's levels; on options nobody does.
 
-**Bytes** (m), script by script: SPBYTES
+**Bytes** (m). The library's 132 scripts are 336,775 bytes (335,964), still 13 KAS a copy in one genesis, 2,691 KAS in all.
+
+| Script | Before | After |
+|---|---|---|
+| `KpfOrderMatchBehind` | 2,811 | 2,830 |
+| `KpfOrderMatchWrittenOption` | 2,767 | 2,786 |
+| `KpfBiStateTicketOption` | 2,291 | 2,425 |
+| `KpfBiStateWithdrawOption` | 1,748 | 1,749 |
+| `KpfBiAnswerRowOption` | 1,865 | 1,883 |
+| `KpfBiAnswerWithdrawOption`, `KpfBiAnswerWithdrawOptionLegs` | 2,463 | 2,593 |
+| `KpfBiRiskOption...`: `Plain`, `Cut`, `Search`, `All` | 2,377; 3,719; 4,549; 12,821 | 29 more each |
+| `KpfBiRiskOptionLegs...`: the same four | 10,741; 14,275; 20,080; 48,857 | 61 more each |
+
+The two firm ends and the three option ends that answer a close, or a mark behind a reserve, keep their length and hold
+new addresses. The deepest stack stays 79. The transactions that moved: `docs/SIZE-V23.md`, "After review SP".

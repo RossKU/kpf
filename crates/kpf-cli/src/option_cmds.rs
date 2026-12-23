@@ -186,6 +186,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         return match cmd {
             "position withdraw" if a.has("line") => Some(withdraw_cmd(a)),
             "position close" if a.has("day-note") => Some(state_cmd(a, KIND_CLOSE)),
+            "position exit" if a.has("day-note") => Some(crate::option_exit::exit_cmd(a)),
             "position liquidate" if a.has("day-note") => Some(state_cmd(a, KIND_LIQUIDATE)),
             "statement answer" if a.has("day-note") => Some(answer_cmd(a)),
             _ => None,

@@ -32,7 +32,7 @@ const FLAGS: &[&str] = &[
 /// `position exit` of an option position: a ticket placed (`--stop`, `--take`, `--after`, `--anyone`), executed
 /// (`--execute --ticket`) or cancelled (`--cancel --ticket`).
 pub(crate) fn exit_cmd(a: &Args) -> R<()> {
-    only(a, FLAGS).map_err(|x| format!("{x} (`position exit` of an option position is a ticket placed, executed or cancelled; the side's own close is `position close`)"))?;
+    only(a, FLAGS)?;
     let net = crate::cmds::network(a)?;
     if net != Network::Testnet10 {
         return Err("REFUSED: option positions are sent to testnet-10 alone".into());

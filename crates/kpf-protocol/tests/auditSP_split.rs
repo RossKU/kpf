@@ -477,7 +477,8 @@ fn sp2_a_ticket_on_a_position_of_options() {
     // One leg: the stop closes it.
     let mut lone = OptionBilateral::of_futures(&x1).expect("a futures position");
     lone.base = 5 * KAS;
-    let one = OLive { s: lone, value: f1.value, id: f1.id, op: op(w.k()), daa: LANDED };
+    lone.x.a_margin += 20 * KAS;
+    let one = OLive { value: lone.pot() as u64, s: lone, id: f1.id, op: op(w.k()), daa: LANDED };
     let f = w.coin(T0 as u64);
     let (b, s) = ob::option_ticket(&w.lib, &one, &stop, &state, &[p], T0, c, w.payer(&f)).expect("the close");
     let sg = w.ok("C closes a position of one leg through the stop", &b);

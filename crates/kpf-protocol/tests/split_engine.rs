@@ -20,7 +20,8 @@ fn abi(name: &str) -> &'static silverscript_abi::SilAbiArtifact {
 }
 
 /// A copy of `name` spent by the signature script `sig` (its script pushed after it) and written again with the fee, and,
-/// where one is given, an object spent beside it by `go(0, 0)`: whether each input passes.
+/// where one is given, an object spent beside it by `go(0, 0)`: whether each input passes. The copy stood 40 DAA, as
+/// `stand` asks (decision 276 of docs/DESIGN-SPLIT.md).
 fn spent(name: &str, sig: &[u8], object: bool) -> Vec<bool> {
     let code = tb::code_of(name).expect("a script of the library").to_vec();
     let spk = kaspa_txscript::pay_to_script_hash_script(&code);
@@ -35,7 +36,7 @@ fn spent(name: &str, sig: &[u8], object: bool) -> Vec<bool> {
         inputs.push(TransactionInput::new_with_compute_budget(op(1), [go, push_data(&redeem)].concat(), 0, 0));
         entries.push(UtxoEntry::new(5 * KAS, kaspa_txscript::pay_to_script_hash_script(&redeem), 100, false, Some(Hash::from_bytes(OID))));
     }
-    let tx = Transaction::new(1, inputs, outputs, 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+    let tx = Transaction::new(1, inputs, outputs, 140, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
     kpf_protocol::verify::run_inputs(&tx, &entries, kpf_protocol::verify::Meter::Unlimited).iter().map(|r| r.is_ok()).collect()
 }
 
