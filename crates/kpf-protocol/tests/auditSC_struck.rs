@@ -336,8 +336,9 @@ fn fallen(w: &W, what: &str, stake_of: &Staked, ch: &OLive<Charge>, seal: &OLive
     assert_eq!(exit.amount, stake - taken.taken, "{what}: the rest in the exit");
     assert!(exit.amount >= KAS, "{what}: never the last KAS");
     assert_eq!(burned(&sg), if taken.burned >= BURN_DUST { taken.burned.max(KAS / 10) } else { 0 }, "{what}: burned");
-    // (A node of v2.3.0 relays what a block takes: 500,000 grams of storage mass.)
-    assert!(sg.mass.storage <= 130_000 && sg.mass.compute <= 100_000, "{what}: {} of storage, {} of compute", sg.mass.storage, sg.mass.compute);
+    // (A node of v2.3.0 relays what a block takes: 500,000 grams of storage mass. The heaviest here is that of a burn of
+    // 0.1 KAS, 100,000 of its own.)
+    assert!(sg.mass.storage <= 200_000 && sg.mass.compute <= 100_000, "{what}: {} of storage, {} of compute", sg.mass.storage, sg.mass.compute);
     Fell { taken, exit: nth(&sg, kx, exit, DECIDED + 60), rec: nth(&sg, kr, record, DECIDED + 60), sg }
 }
 
