@@ -110,3 +110,7 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
      `0NOTEQUAL`, `NUMEQUAL NOT` as `NUMNOTEQUAL`, `0 x SUB` as `x NEGATE`, `c NOT IF` as `c NOTIF`, `SWAP NIP` as `DROP`.
    - Tests: `size_tests.rs` (`what_a_constant_settles_accepts_the_same`, `short_forms_accept_the_same`, each against a
      reference in Rust and the plain compile) and `compile/peephole.rs`.
+   - Review (docs/REVIEW-COMPILER-6.md, `tests/size_differential.rs`): no KPF script differs from its plain compile. Five
+     forms no KPF source has do, and are to be kept out of the sources until fixed: a flag of type `byte` set by an `if`,
+     a `bool` joined to a constant and then read as bytes, `x * 0` or `x + 0` of a cast of more than eight bytes, a
+     parameter in an array literal whose length alone is asked, the greater or the lesser of two `temporal`s read as bytes.
