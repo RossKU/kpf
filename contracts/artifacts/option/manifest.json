@@ -10,7 +10,7 @@
     },
     "KpfBiAnswerPriceOption": {
       "artifact": "KpfBiAnswerPriceOption.json",
-      "artifact_sha256": "f9603dcc30aaa2a15dc19ed885b79522c0b6b466ee31b235e8c2770433a5b7a2",
+      "artifact_sha256": "29bcfd4c91e30b2fc10a439a583ffde4097c91f61bd2a59caabbd83147227f9b",
       "script_len": 1761,
       "source": "contracts/KpfBiAnswerPriceOption.sil",
       "source_sha256": "b672ea1c62f561e15041c4a1bffff6d0abd814cff99b21f48d4f0582a2d0c707"

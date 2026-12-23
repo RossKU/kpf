@@ -1717,14 +1717,22 @@ impl Cited {
 
 /// A copy of `KpfPriceCite` as the next input, holding the citation `c`; the caller writes the copy's output at the same
 /// index (`cite_out`). Refused here when this thread's chain view (`verify::set_chain_view`) does not give the
-/// citation's block the commitment the citation leads to.
+/// citation's block the commitment the citation leads to. It runs beside the answer that names it (decision 281 of
+/// docs/DESIGN-SPLIT.md): the last input before the citations, at its second place, or its third for a second citation.
 pub fn cite_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, c: &Cited) -> Result<(usize, Hash)> {
     match crate::verify::chain_commitment(&c.witness.block) {
         None => return invalid("the citation's chain block is not in the chain view: its commitment is read in a node's header first"),
         Some(seen) if seen != c.commitment() => return invalid("the citation does not lead to the commitment of its chain block"),
         _ => {}
     }
-    copy_in(d, lib, script, "KpfPriceCite", "cite", c.args())
+    let at = d.inputs();
+    let l = (0..at).rev().find(|i| d.label_in(*i) != "KpfPriceCite").unwrap_or(0);
+    cite_as(d, lib, script, c, l as i64, (at - l) as i64)
+}
+
+/// `cite_in` naming the input `l` and its place `k` as given: nothing is checked here.
+fn cite_as(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, c: &Cited, l: i64, k: i64) -> Result<(usize, Hash)> {
+    copy_in(d, lib, script, "KpfPriceCite", "cite", [c.args(), vec![iv(l), iv(k)]].concat())
 }
 
 /// The copy of `KpfPriceCite` goes on, as the next output (which the caller has brought to the copy's input index).
@@ -1736,12 +1744,27 @@ pub fn cite_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash) -> Res
     Ok(())
 }
 
-/// `KpfPriceCite` alone: a transaction that holds a citation and nothing else (what a node charges for one, and whether
-/// it agrees). Input 0 and output 0 are the script's copy.
-pub fn cite(lib: &[u8; 32], script: &LibScript, c: &Cited, p: Payer) -> Result<OBuilt> {
+/// A citation in input 0 and output 0, for the engine tests of what it proves. `beside`: input 1 stands in for the answer
+/// that names it, an input under the library's id whose signature script begins as an answer's and whose own script takes
+/// anything; without it, the citation alone, which the script refuses (decision 281 of docs/DESIGN-SPLIT.md).
+pub fn cite_probe(lib: &[u8; 32], script: &LibScript, c: &Cited, beside: bool, p: Payer) -> Result<OBuilt> {
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let (at, lid) = cite_in(&mut d, lib, script, c)?;
-    cite_out(&mut d, script, at, lid)?;
+    if crate::verify::chain_commitment(&c.witness.block) != Some(c.commitment()) {
+        return invalid("the citation does not lead to the commitment of its chain block, or the block is not in the chain view");
+    }
+    let (at, lid) = cite_as(&mut d, lib, script, c, beside as i64, 1)?;
+    if beside {
+        // (OP_DROP OP_TRUE.)
+        let code = vec![0x75u8, 0x51];
+        let spk = pay_to_script_hash_script(&code);
+        let op = kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: Hash::from_bytes([0x5a; 32]), index: 0 };
+        let sig = [crate::tx::push_data(&[sm8(0), sm8(0), sm8(0)].concat()), crate::tx::push_data(&code)].concat();
+        let i = d.input(op, kaspa_consensus_core::tx::UtxoEntry::new(script.value, spk.clone(), script.daa, false, Some(lid)), OPlan::Raw { sig }, "a stand-in for the answer", 0);
+        cite_out(&mut d, script, at, lid)?;
+        d.out(script.value, spk, Some((i as u16, lid)), "the stand-in", None);
+    } else {
+        cite_out(&mut d, script, at, lid)?;
+    }
     d.fund(p.funds, &p.change_to);
     d.finish()
 }

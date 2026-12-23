@@ -102,8 +102,8 @@ series a book of its own; a position of both margins with one option leg, its ri
                    nothing, and the time, take that leg out (close a position of one leg) and no other; one that keeps
                    units parts it. On an option's leg no level, and a time at its day or after. A stop placed on a
                    futures position before a merge is one here, by its file. --execute --ticket T.json (--price KAS |
-                   --day-note N.json) --t0 DAA [--stater KEY]: anyone; --cancel --ticket T.json: its key. By hand: no
-                   loop executes one
+                   --prices KAS,KAS a leg | --day-note N.json) --t0 DAA [--stater KEY]: anyone; --cancel --ticket T.json:
+                   its key. The loop's job exits executes them, and places one on a futures leg with none
   position drop    --position FILE --leg K --day-note N.json [--script FILE] [--dir DIR]   (O2) an option ended and
                    entered again at its day note's price leaves a position of two legs or more, by anyone (its payoff is
                    in the margins: the loop settles it by a withdrawal of no amount at its day, then drops it). With a

@@ -3,7 +3,8 @@
 //! placed on a futures position is a ticket of the position of options a merge makes of it, and its file is given here
 //! as it was written. On a position of several legs a ticket takes its own leg out or parts it, and closes nothing else.
 //!
-//! The participant's loop places, renews and executes no ticket of a position of options: this is by hand.
+//! The participant's loop (job exits) executes them, keeps those that live after a merge and places one on a futures
+//! leg with none at its market's levels (`bwatch_option::ticket_exits`, decision 282).
 
 use kpf_protocol::bilateral::{BilateralObj, NOTE_MIN, PAY_MIN};
 use kpf_protocol::bilateral_build as tb;
@@ -26,7 +27,7 @@ use crate::option_cmds::{leg_prices, olive, position_at, sent, word, OLoaded, OM
 use crate::tcmds::{side_of, N};
 
 const FLAGS: &[&str] = &[
-    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "stop-keep", "take-keep", "anchor", "registry", "registry-unchecked", "script", "ticket", "cancel", "execute", "price", "day-note", "t0", "stater",
+    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "stop-keep", "take-keep", "anchor", "registry", "registry-unchecked", "script", "ticket", "cancel", "execute", "price", "prices", "day-note", "t0", "stater",
 ];
 
 /// `position exit` of an option position: a ticket placed (`--stop`, `--take`, `--after`, `--anyone`), executed
@@ -128,7 +129,7 @@ fn place_cmd(a: &Args, net: Network) -> R<()> {
     if after > 0 {
         println!("from DAA {after}, at the market: {}", whole_words(&p, k));
     }
-    println!("what ends it: a statement of your own key, your hand-over, and a merge with a position whose time for your side is later (as of a ticket on futures). No loop executes a ticket of an option position yet: `position exit --execute --ticket` by hand");
+    println!("what ends it: a statement of your own key, your hand-over, and a merge with a position whose time for your side is later (as of a ticket on futures). Anyone's loop executes it (job exits), or `position exit --execute --ticket` by hand");
     let o = n.offer();
     let script = script_in(a, &l.lib, "KpfOfferPlaceOne", &mut node, net)?;
     let b = tb::bilateral_offer_place_noted(&l.lib, &anchor, &script, &o, coins as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }, exit::ticket_payload(&[n])).map_err(e)?;
@@ -156,7 +157,10 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     if t0 < 0 || t0 % 100 != 0 {
         return Err("give --t0 DAA, a time of the members' grid (a multiple of 100)".into());
     }
-    let prices = leg_prices(a, &p, t0, &mut node, net)?;
+    let prices = match a.get("prices") {
+        Some(list) => list.split(',').map(|v| crate::args::kas(v.trim()).map_err(|m| format!("--prices: {m}"))).collect::<R<Vec<_>>>()?,
+        None => leg_prices(a, &p, t0, &mut node, net)?,
+    };
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
     let script = script_in(a, &l.lib, "KpfBiStateTicketOption", &mut node, net)?;

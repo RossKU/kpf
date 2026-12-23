@@ -578,7 +578,7 @@ fn sp2_a_merge_and_a_ticket_on_both_forms() {
 #[test]
 fn sp4_no_part_cuts_an_ended_option() {
     let w = world();
-    let (f1, _) = futures(&w, 3 * SC, P10, 6_500);
+    let (f1, x1) = futures(&w, 3 * SC, P10, 6_500);
     let pos = merged(&w, &f1, false, &call(&w, 11 * KAS, 10 * SC), true, "the call merged");
     let (x, d, held) = (&pos.s, w.day(), pos.value as i64);
     for side in [1, 2] {
@@ -595,6 +595,26 @@ fn sp4_no_part_cuts_an_ended_option() {
             let b = ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOption"), &st, &tk.said(), w.payer(&f)).expect("built");
             if !stated {
                 w.refused("SP-4: a base below nothing", &b, 1);
+                // Where it was taken, what stayed: no statement of either side, and a close both sign still ends it (that
+                // script reads no base, and is the one the library had).
+                let on = OLive { value: after.pot() as u64, s: after.clone(), id: pos.id, op: op(w.k()), daa: d as u64 + 720 };
+                let t = d + 10_000;
+                for who in [1, 2] {
+                    let s = after.close(who, &[P10, P10], t, after.pot()).expect("the model counts no base");
+                    let f = w.coin(t as u64);
+                    w.refused("a close of what stays", &ob::option_state(&w.lib, &on, &w.script("KpfBiStateOption"), &s.st, &s.tk.said(), w.payer(&f)).expect("built"), 1);
+                }
+                let f = w.coin(t as u64);
+                let shape = OLive { value: on.value, s: Bilateral { a_margin: after.x.a_margin, b_margin: after.x.b_margin, ..x1.clone() }, id: on.id, op: on.op, daa: on.daa };
+                let mut both = tb::bilateral_close_both(&w.lib, &shape, &w.script("KpfBiCloseBoth"), after.x.a_margin, after.x.b_margin, w.payer(&f)).expect("a close by both");
+                let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, &after.hash());
+                both.entries[0].script_public_key = kaspa_txscript::pay_to_script_hash_script(&redeem);
+                let OPlan::Contract { redeem: r, .. } = &mut both.plans[0] else { panic!("the object") };
+                *r = redeem;
+                let OPlan::Contract { args, .. } = &mut both.plans[1] else { panic!("the script") };
+                (args[3], args[4]) = (bv(after.fixed_hash().to_vec()), bv(after.moving()));
+                let sg = w.ok("a close both sign", &both);
+                assert_eq!((paid_to(&sg.tx, &after.x.a_key), paid_to(&sg.tx, &after.x.b_key)), (after.x.a_margin, after.x.b_margin), "each side its coins");
                 continue;
             }
             let sg = w.ok("a part within the notional is stated", &b);

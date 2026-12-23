@@ -63,24 +63,29 @@ impl OWhich {
 pub enum OPlan {
     Key { key: [u8; 32] },
     Contract { which: OWhich, redeem: Vec<u8>, entry: &'static str, args: Vec<Arg> },
+    /// A signature script as given (the engine tests': `thin_build::cite_probe`).
+    Raw { sig: Vec<u8> },
 }
 
 impl OPlan {
     pub fn signers(&self) -> Vec<[u8; 32]> {
         match self {
             OPlan::Key { key } => vec![*key],
+            OPlan::Raw { .. } => vec![],
             OPlan::Contract { args, .. } => args.iter().filter_map(|a| if let Arg::Sig(k) = a { Some(*k) } else { None }).collect(),
         }
     }
     pub fn name(&self) -> String {
         match self {
             OPlan::Key { .. } => "p2pk".into(),
+            OPlan::Raw { .. } => "a script".into(),
             OPlan::Contract { which, entry, .. } => format!("{}.{entry}", contract_name(which.base())),
         }
     }
     fn sigscript(&self, sig_of: &dyn Fn(&[u8; 32]) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
         match self {
             OPlan::Key { key } => Ok(push_data(&sig_of(key)?)),
+            OPlan::Raw { sig } => Ok(sig.clone()),
             OPlan::Contract { which, redeem, entry, args } => {
                 let vals = args
                     .iter()
@@ -334,6 +339,10 @@ impl ODraft {
     /// The script public key input `i` spends, and what it was labelled.
     pub(crate) fn spk_in(&self, i: usize) -> Result<ScriptPublicKey> {
         self.ins.get(i).map(|x| x.entry.script_public_key.clone()).ok_or_else(|| Error::Invalid(format!("no input {i}")))
+    }
+    /// How many inputs there are so far.
+    pub(crate) fn inputs(&self) -> usize {
+        self.ins.len()
     }
     pub(crate) fn label_in(&self, i: usize) -> String {
         self.ins.get(i).map(|x| x.label.clone()).unwrap_or_default()

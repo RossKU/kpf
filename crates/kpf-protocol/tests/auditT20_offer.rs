@@ -132,7 +132,7 @@ fn who(a: i64, b: i64, c: i64) -> Arg {
 fn args_of(b: &mut OBuilt, i: usize) -> &mut Vec<Arg> {
     match &mut b.plans[i] {
         OPlan::Contract { args, .. } => args,
-        OPlan::Key { .. } => panic!("input {i} is a plain coin"),
+        OPlan::Key { .. } | OPlan::Raw { .. } => panic!("input {i} is a plain coin"),
     }
 }
 

@@ -4,7 +4,7 @@
 //!
 //! A note is the committee's price for a market and a time, written once under the library's id (`price write`). A
 //! citation holds, against the commitment of the chain block that accepted that writing, that it was written
-//! (`price cite`, alone; `legacy take-answer`, beside the answer of a withdrawal). A take is stated (`legacy pos-take`), applied after the
+//! (`legacy take-answer`, beside the answer of a withdrawal). A take is stated (`legacy pos-take`), applied after the
 //! position's dispute period (`legacy change-settle`), disputed (`legacy change-dispute`), answered with citations (`legacy take-answer`,
 //! disputed or not), or ended (`legacy change-lapse`, `legacy change-late`).
 
@@ -334,22 +334,6 @@ fn note_from_chain(a: &Args) -> R<()> {
         crate::tcmds::write_made(&sg.tx, &[Made::Script(1, "KpfPriceWrite")], &lib, net, &dir)?;
     }
     r
-}
-
-/// `price cite`: a citation of `--price-note` and nothing else: the script recomputes the commitment of the chain block
-/// that accepted the note's writing and holds it to the engine's. What a node charges for one, and whether it agrees.
-pub fn note_cite_cmd(a: &Args) -> R<()> {
-    only(a, &["price-note"])?;
-    let net = network(a)?;
-    let mut node = connect(a)?;
-    let f = note_file(a.need("price-note")?)?;
-    let (c, commit) = cited_of(a.need("price-note")?, node.as_mut().ok_or("--node URL: a citation is read at the node")?)?;
-    kpf_protocol::verify::set_chain_view(vec![(c.witness.block, commit)]);
-    let s = copy_at(&f.lib, "KpfPriceCite", &mut node, net, &[])?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let b = tb::cite(&f.lib, &s, &c, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("cites: the committee's price of the market {} at DAA {} is {} KAS", to_hex(&f.note.market), f.note.t0, fmt_kas(f.note.price as i128));
-    done(a, "price cite", &b, &keys, net, &mut node, &f.lib, &[Made::Script(0, "KpfPriceCite")])
 }
 
 /// `price reclaim`: what `--price-note` holds returns to its writer's key (a citation is of the note's writing, not of its

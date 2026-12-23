@@ -1076,13 +1076,13 @@ fn the_library_of_the_live_forms() {
 }
 
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
-const EITHER_MANIFEST: &str = "179347b75a8b205d1ca9dd66a33f1c92fbfd267f7795df088c28461fa850d6a6";
+const EITHER_MANIFEST: &str = "ae7f7c8778922ca6d3f2f4625508cd00281140841910d9c3a81d39d93eba0903";
 const SPLIT_MANIFEST: &str = "c3fd828dd7761562e20c4e33721666c567b2537d6786030f5cdc3e060d19bff1";
-const LIB_ALL: &str = "6e2514eea565e7b5573f435195d45cf91bcd4b4f2e474fb711474b8c79e1dbad";
-const LIB_GENESIS: &str = "117a6771f53ce52a051d34844333bedb690c4c29f1235e057db2ac5dbcc7ddd2";
+const LIB_ALL: &str = "22831c72737d028fdb7fa951c44a29ce05345f04997c5b0e2cc26d3a071495d8";
+const LIB_GENESIS: &str = "23673f98f8d98e77958709753c937fd07d51de0cf3840c9d6a5df3baa7426585";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "c4a0daae33e5e04124eeb34a0eca7c9f997d132fa407645cc1824497c32324e6";
+const REGISTRY_GENESIS: &str = "fab4102b5f4d59337a3e9681cf769c4a1bd66968133a0ef7591def6a79f9eeb4";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -1097,8 +1097,8 @@ const REGISTRY_GENESIS: &str = "c4a0daae33e5e04124eeb34a0eca7c9f997d132fa407645c
 // KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
 // digests: it was f1a155c3. With the committee's silence (docs/DESIGN-SILENCE.md, decision 156), KpfStmtVoid taking
 // kind 6 as kinds 2 to 4: it was 06bd5cdd.)
-const DEFAULT_MANIFEST: &str = "305a7cd12054cd917580e9cc545e526712bacbf02e21dbd26da703d4f5375325";
-const BACKED_MANIFEST: &str = "0824de175e4feb7a8d144ffa6cc475cdd5d72ac7a29c064bf040fa74d52ecd73";
+const DEFAULT_MANIFEST: &str = "a89db02fd12417d2e5b16193b86846874e30a278dfdc7ea78eaead72670deb23";
+const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866d5e15d32f0ad9ae";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
 // KpfBiAnswerPriceHoldingFee and KpfOfferPlaceBilateral. It was ab923f5b. With the corrections of review IR14,
@@ -1123,7 +1123,7 @@ const BACKED_MANIFEST: &str = "0824de175e4feb7a8d144ffa6cc475cdd5d72ac7a29c064bf
 // a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
 // it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
-const BILATERAL_MANIFEST: &str = "82dfcda26c78b8901200c332bd17155b593e6fed85d78850714bd3c799b96dc2";
+const BILATERAL_MANIFEST: &str = "e5c067c75de7e327fc182d79617d61232c1b88011dc1bfd45c4a1db4fa01ad0b";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

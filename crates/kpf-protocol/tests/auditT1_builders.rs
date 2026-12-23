@@ -6241,7 +6241,7 @@ fn t1b_holds_r30_nothing_but_a_note_of_the_attest_is_written_under_the_librarys_
     assert!(Cited::of(&ns.tx, &w.lib, other_note, cited.witness.clone()).is_err());
     // And by the script: the price, the time, the committee or the writer told otherwise than the note's.
     let f = [fund(xk(&w.w), 41, 1_000)];
-    let cb = cite(&w.lib, &w.script("KpfPriceCite"), &cited, w.payer(&w.w, &f)).unwrap();
+    let cb = cite_probe(&w.lib, &w.script("KpfPriceCite"), &cited, true, w.payer(&w.w, &f)).unwrap();
     assert!(taken30(&cb, &w.keys));
     for (i, what) in [(1usize, "the committee"), (2, "the market"), (3, "the time"), (4, "the price"), (5, "the spread"), (6, "the writer"), (0, "the chain block")] {
         let mut t = cb.clone();

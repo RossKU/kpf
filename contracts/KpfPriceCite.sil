@@ -11,8 +11,9 @@ pragma silverscript ^0.1.0;
 //   cite(block, rid, mkt, t0b, priceb, spreadb, owner, lob, hib, rest, nIn,
 //        payloadDigest, mergeIdx, actPath, actBits, actLen, parentRef,
 //        laneKey, ctx, blueScore, smtPath, smtBits, smtLen, inactivity,
-//        payloadCtx, parentSeq)
-//       Anyone sends it. A script of an operation spent beside it reads, at the
+//        payloadCtx, parentSeq, l, k)
+//       Anyone sends it, beside the answer at input l that names this copy at
+//       its place k, 1 or 2. That script reads, at the
 //       head of this input's signature script, what is held: the chain block,
 //       the committee, the market, the time, the price, the spread, the note's
 //       owner and its band (lo, hi), nine pushes of fixed length (177 bytes).
@@ -40,10 +41,22 @@ contract KpfPriceCite(byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int
     int constant HEAD = 18;
     int constant INPUT = 52;
 
-    entry cite(byte[32] block, byte[32] rid, byte[32] mkt, byte[8] t0b, byte[8] priceb, byte[8] spreadb, byte[32] owner, byte[8] lob, byte[8] hib, byte[] rest, int nIn, byte[32] payloadDigest, int mergeIdx, byte[] actPath, int actBits, int actLen, byte[32] parentRef, byte[32] laneKey, byte[32] ctx, int blueScore, byte[] smtPath, int smtBits, int smtLen, byte[32] inactivity, byte[32] payloadCtx, byte[32] parentSeq) {
+    entry cite(byte[32] block, byte[32] rid, byte[32] mkt, byte[8] t0b, byte[8] priceb, byte[8] spreadb, byte[32] owner, byte[8] lob, byte[8] hib, byte[] rest, int nIn, byte[32] payloadDigest, int mergeIdx, byte[] actPath, int actBits, int actLen, byte[32] parentRef, byte[32] laneKey, byte[32] ctx, int blueScore, byte[] smtPath, int smtBits, int smtLen, byte[32] inactivity, byte[32] payloadCtx, byte[32] parentSeq, int l, int k) {
         int self = this.activeInputIndex;
         require(version == 1);
         byte[32] lib = OpInputCovenantId(self);
+
+        // Beside its answer. Input l is under the library's id, and its
+        // signature script begins with three places, one of which, k, names
+        // this copy, as an answer that reads the head does. So nobody spends
+        // this copy but beside a disputed statement or one of no price. A
+        // position of two legs is answered beside two citations, so it is not
+        // the only other input of the library.
+        require(OpInputCovenantId(l) == lib);
+        require(k >= 1);
+        require(k <= 2);
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
 
         // The note. Its state hash is of the committee, the market, the time,
         // the price, the spread and the band shown. Its script is the

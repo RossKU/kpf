@@ -246,9 +246,9 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   --market MARKET]`; `--dir DIR` also keeps the levels a market and direction in `DIR/exits.json`, where your loop keeps a
   ticket on every position side of yours. A stop that fills within two grid moves of the close band is refused unless
   `--force`. `kpf show --object TICKET.json --position FILE` says whether a ticket is live. Of a position of options with
-  both margins in it the same command places, executes (`--price KAS | --day-note N.json`) and cancels a ticket, by hand:
-  no loop does, and a stop of the futures leg still works after a merge with options, by its own file (`DESIGN-SPLIT.md`,
-  decision 278).
+  both margins in it the same command places, executes (`--price KAS | --day-note N.json`) and cancels a ticket, and the
+  loop's job `exits` keeps, places and executes them: a stop of the futures leg still works after a merge with options
+  (`DESIGN-SPLIT.md`, decisions 278 and 282).
 - Take yourself out of the middle (the sort): where you are long against one participant and short against another, in
   positions of both margins in the position, one leg each, no holding fee, of one market and terms: `kpf position out
   --long FILE --short FILE --price KAS`. The two others face each other after it; the smaller is re-paired whole, what

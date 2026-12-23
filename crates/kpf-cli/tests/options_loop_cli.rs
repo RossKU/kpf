@@ -954,6 +954,66 @@ fn the_loop_settles_a_merged_positions_options_at_their_day() {
     assert_eq!((left.legs.len(), left.legs[0].is_option()), (1, false));
 }
 
+/// Decision 282 of docs/DESIGN-SPLIT.md: tickets on a position of options. B, long 10 futures beside the call it wrote,
+/// holds a stop at 9.5 on the futures leg. An Executor's loop takes that leg out through it at 9.4, the call going on,
+/// and writes the ticket again. B's own loop keeps the ticket as long as it fits the position (it was spent as dead), and
+/// where a merge gave B's side another time, it spends the dead one and places one at the market's levels, in one
+/// transaction.
+#[test]
+fn the_loop_executes_keeps_and_places_tickets_on_an_option_position() {
+    let mut w = world("o2-loop-tickets");
+    let (b, c) = (w.b.clone(), w.h.key("c"));
+    let p = position(&w);
+    let call = p.legs[0];
+    let fut = kpf_protocol::options::Leg::futures(call.market, call.committee, call.scale, 10 * call.scale, false, 10 * KAS).with_limit(call.price_max);
+    let mut x = p.x.clone();
+    (x.a_margin, x.b_margin, x.count) = (x.a_margin + 10 * KAS, x.b_margin + 10 * KAS, x.count + 1);
+    let merged = OptionBilateral { x, legs: vec![call, fut], base: p.base, sid_a: [0; 32], sid_b: [0; 32] };
+    let pos = write_option(&w.pos, &OptionObj::Position(merged.clone()), merged.pot(), 30_700, &w.h.p("merged.json"));
+    let place = w.h.obj(&w.lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let (an, reg) = (w.lib.anchors[2].clone(), w.lib.registry.clone());
+    let (d, _) = w.h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--leg", "2", "--stop", "9.5", "--anchor", &an, "--registry", &reg, "--script", &place]);
+    let ticket = w.h.obj(&d, "offered side", 30_800);
+    let quiet = log(&w.h, "m-10.jsonl", &[(31_000, "10")]);
+    let crossed = log(&w.h, "m-94.jsonl", &[(31_000, "9.4")]);
+    let (fq, fx) = (format!("{}={quiet}", w.market), format!("{}={crossed}", w.market));
+
+    // The Executor: nothing at 10, the leg out at 9.4.
+    let dir = folder(&w.h, "wc0", &[&pos, &ticket]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fq]);
+    assert!(ok && !out.contains("== position exit"), "{err}\n{out}");
+    let dir = folder(&w.h, "wc", &[&pos, &ticket]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fx]);
+    assert!(ok && out.contains("exits: another key's ticket") && out.contains("leg 2 out whole, the other 1 leg(s) going on") && out.contains("a key of neither side"), "{err}\n{out}");
+    let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the statement")) else { panic!("a statement") };
+    let tk = PosWithdraw::read(&said).expect("its words");
+    assert_eq!((st.kind, tk.skip, tk.side, tk.rows[1].a), (KIND_WITHDRAW, 2, 2, 940_000_000));
+    assert!(os::end_right(&on, st.kind, st.t0, &tk, &st.stater_key, &st.outs, st.held, None), "its end is RIGHT");
+    assert!(w.h.objs(&format!("{dir}/dry-run"), "offered side", 31_020).len() == 1, "the ticket's file again");
+
+    // B's loop at 10, the market's levels kept: the ticket fits, and stands.
+    let market = to_hex(&call.market);
+    let levels = json!({"format": "kpf-exits/1", "levels": [{"market": market, "long": true, "stop": 950_000_000, "take": 0, "fee": 20_000_000, "coins": KAS, "stop_keep": 0, "take_keep": 0}]}).to_string();
+    let more = ["--jobs", "exits", "--key", &b, "--feed-log", &fq, "--anchor", &an, "--registry", &reg];
+    let dir = folder(&w.h, "wb0", &[&pos, &ticket]);
+    std::fs::write(format!("{dir}/exits.json"), &levels).unwrap();
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_010, &more);
+    assert!(ok && !out.contains("is dead") && !out.contains("has no live ticket") && !out.contains("== position exit"), "{err}\n{out}");
+    // A merge gave B's side a later time and another birth: the ticket is dead, and one more is placed.
+    let mut later = merged.clone();
+    (later.x.b_cooldown, later.x.birth[1]) = (later.x.b_cooldown + 40, [9; 8]);
+    let pos2 = write_option(&w.pos, &OptionObj::Position(later.clone()), merged.pot(), 30_900, &w.h.p("later.json"));
+    let dir = folder(&w.h, "wb1", &[&pos2, &ticket]);
+    std::fs::write(format!("{dir}/exits.json"), &levels).unwrap();
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_010, &more);
+    assert!(ok && out.contains("is dead") && out.contains("has no live ticket on leg 2") && out.contains("== position exit: tickets replaced in one transaction"), "{err}\n{out}");
+    let new = w.h.objs(&format!("{dir}/dry-run"), "offered side", 31_020);
+    assert_eq!(new.len(), 1);
+    let kpf_protocol::bilateral::BilateralObj::Offer(o) = kpf_protocol::bilateral::BilateralObj::decode(&from_hex(read(&new[0])["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a ticket") };
+    let n = kpf_protocol::exit::ExitNote { k: 2, ..kpf_protocol::exit::ExitNote::of_offer(&o).expect("a ticket") };
+    assert!(n.on_option(&later).is_some_and(|n| n.lo == 950_000_000), "at the level, on the position as it is");
+}
+
 fn read(f: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
 }
