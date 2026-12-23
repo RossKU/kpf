@@ -351,8 +351,8 @@ notes are the day family's.
 | `KpfStmtHold.sil` | 1,812 | KpfStmtHold holds a statement that stands again until the committee's judge can speak: freeze with F, void beside a record of an emptied member, thaw after thirty days. |
 | `committee/KpfStruck.sil` | 225 | KpfStruck is the committee's record that a member's price of a market was false from a time until a later one; read and copied as a day note. |
 | `committee/KpfCommitteeStruck.sil` | 15,172 | KpfCommitteeStruck is a committee that writes day tables, and a record of every refuted price; a refuted charge ends the membership, whatever other charges are open. |
-| `committee/KpfExitStruck.sil` | 3,567 | KpfExitStruck is what is left of a stake of it once the membership ended, 1 KAS at the least, chargeable until its release. |
-| `committee/KpfChargeStruck.sil` | 1,859 | KpfChargeStruck is a charge of it: KpfCharge whose contest brings at least the stake charged. |
+| `committee/KpfExitStruck.sil` | 3,548 | KpfExitStruck is what is left of a stake of it once the membership ended, 1 KAS at the least, chargeable until its release. |
+| `committee/KpfChargeStruck.sil` | 1,870 | KpfChargeStruck is a charge of it: KpfCharge whose contest brings at least the stake charged, and 0.5 KAS in its dispute. |
 | `committee/KpfChargeSeal.sil` | 210 | KpfChargeSeal is the committee's seal of a charge: the proof that the committee wrote it, and the record's coin. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)

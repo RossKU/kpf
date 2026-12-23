@@ -311,7 +311,11 @@ judge stake the loop holds is left to contest it (`--judge-stake FILE`, or a sta
 as the committee's judge asks (a week at the testnet's) and at least what that member joined with, the others said (a
 charge nobody contests burns its bond: decision 252); a liar that left, was outbid, forfeited itself or was slashed is
 charged in its exit, which the loop reads from the chain, where no record holds the lie yet, and a charge the liar
-contested first is followed, decided and settled all the same (docs/DESIGN-PQ.md 3.7, decision 339); each contested with its stake a minute after it lands; the verdict
+contested first is followed, decided and settled all the same (docs/DESIGN-PQ.md 3.7, decision 339); a charge of
+yours answered on YES is raised on NO with your free judge stake while your feed still says it was a lie, up to
+`--answer-max` KAS (500) that has not come back in thirty days; an ALARM says where the cap or the stake stops it, and
+the command by hand (docs/DESIGN-STAKE-CAP.md, decision 349); a charge or a contest the node dropped is sent again, and
+dropped twice is an ALARM (decision 343); each contested with its stake a minute after it lands; the verdict
 decided after its round and settled a minute after it lands, a charge nobody contested settled once its window passed, a
 settle no block takes replaced a minute after it was sent; after the verdict the pool pays your receipts back as free
 stakes, aged again from then, and the paid pool is closed, its base back (decision 251; by hand `kpf charge settle-pool
@@ -412,6 +416,12 @@ or kill them past their time; so its disputes past the last time to dispute.
    decision 263).
 2. Signing on a grid: `kpf member run --market M.json --key MEMBER --price-file FEED --node URL [--grid DAA]`
    (signs the time at each whole multiple of the grid; nothing when the source fails).
+   **A charge on your key.** Anyone may charge you with a true price and contest that itself: unanswered for a round, it
+   is a verdict against you. Keep aged judge stake (`kpf charge stake`, a week before at the testnet's judge) and give the
+   loop of step 3 `--judge-stake FILE` (of your key, or of a `--judge-key KEY`) and `--feed-log FILE`: it answers while
+   your feed agrees with what you signed, up to `--answer-max` KAS (500). **An ALARM "on your member's key was contested"
+   needs you within the round it names**: it says what stopped the loop and the command by hand
+   (docs/DESIGN-STAKE-CAP.md, decision 349).
 3. **When asked for a citation.** A disputed price point is answered only by a price note of the statement's own `t0`
    (K2; `KpfStmtAnswerPrice.sil`). The dispute is the request (form P, `RESEARCH-COMMITTEE-ONCHAIN.md` 9): run
    `kpf member run ... --answer --lib GENESIS-tx.json --epoch-table T.json --committee R.json --submit`, and the loop

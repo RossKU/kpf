@@ -76,6 +76,12 @@ pub const BATCH: i64 = 7;
 pub const BURN_DUST: i64 = 2_000_000;
 /// The stake state's length (from redeem byte 1).
 pub const STATE_LEN: usize = 270;
+
+/// What the tool writes into a dispute, and into the pool after it, at the least: 0.5 KAS (review SC2-1, decision 341 of
+/// docs/DESIGN-STAKE-CAP.md). `KpfStake` binds no value of the dispute an opening writes, and every later act writes what
+/// the dispute held again: of a dispute of less, whoever sends that act adds the rest, burned at the pool's close.
+pub const DISPUTE_LEAST: u64 = 50_000_000;
+
 /// Sighash types: a commitment may be signed with either (experiment Z13); every other owner entry needs ALL.
 pub const SIGHASH_ALL: u8 = 0x01;
 pub const SIGHASH_SINGLE_ACP: u8 = 0x84;

@@ -2,13 +2,16 @@
 //! docs/DESIGN-STAKE-CAP.md, "Review SC2"). The harness is `auditSC_struck.rs`'s, copied; every transaction is signed and
 //! run in the rusty-kaspa engine.
 //!
-//! What was found, each shown as it is today (a test that fails here says that the finding is closed):
-//! - SC2-1: `a_contest_of_dust_is_a_verdict_the_tool_cannot_deliver`,
-//!   `an_honest_member_is_emptied_behind_a_contest_of_dust`.
-//! - SC2-4: `a_day_table_nobody_retired_outlives_the_exits_of_its_members`.
-//! - SC2-5: `a_record_is_bought_on_anothers_emptied_exit`.
-//! - SC2-6: `an_exit_is_held_past_its_release_for_a_tenth_of_the_price_said`.
-//! - SC2-7: `a_record_is_bought_after_the_fact_between_an_epochs_begin_and_its_roll`.
+//! Each test below runs the attack of a finding and holds what closes it (decisions 341 to 351 there; a test that fails
+//! here says that a finding is open again):
+//! - SC2-1: `a_contest_of_dust_is_refused`, `an_honest_member_answers_whoever_contests`,
+//!   `an_ordinary_dispute_of_dust_is_answered_decided_and_paid`.
+//! - SC2-4: `a_day_table_retired_at_its_time_is_nobodys_word_after` (the loops' part: `crates/kpf-cli/tests/`).
+//! - SC2-5: `a_record_on_anothers_emptied_exit_asks_what_the_member_joined_with`,
+//!   `a_charge_of_an_emptied_exit_settles_and_costs_its_author_the_record_alone`.
+//! - SC2-6: `an_exit_is_held_past_its_release_at_the_price_said` (the papers' number).
+//! - SC2-7: `a_join_after_the_roll_buys_nothing_of_the_time_before_it` (the papers' sentence, and the roll at the
+//!   boundary).
 //!
 //! What was attacked and held:
 //! - `every_order_of_acts_leaves_every_signature_a_stake_and_every_refuted_charge_a_record`: a random walk.
@@ -272,6 +275,12 @@ fn filed(w: &W, stake_of: &Staked, signer: &Keypair, market: &[u8; 32], t0: i64,
     let (b, c, cid) = cb::charge(stake_of, market, &sp, xk(pay), &f, &xk(&w.f), MIN_FEE_RATE).expect("the charge");
     let sg = w.ok("a charge", &b);
     let seal = stake_of.seal(cid.as_bytes()).expect("the struck family's charge has a seal");
+    // (Read back from the transaction alone, as a loop finds a charge on its key: decision 347.)
+    let read = match stake_of {
+        Staked::Member(..) => kpf_protocol::committee_read::step(&sg.tx, &CID, &[]).expect("the step read").filed,
+        Staked::Exit(_) => kpf_protocol::committee_read::exit_step(&sg.tx, &CID).expect("the exit's step read").filed,
+    };
+    assert_eq!(read, Some(kpf_protocol::committee_read::Filed { charge: c, at: 1, seal, seal_at: 2 }));
     assert_eq!((sg.tx.outputs[2].script_public_key.clone(), sg.tx.outputs[2].covenant.map(|x| x.covenant_id)), (CObj::Seal(seal).spk(), Some(Hash::from_bytes(CID))), "the seal, under the committee's id");
     Filed { ch: nth(&sg, 1, c, CHARGED), seal: nth(&sg, 2, seal, CHARGED), sg }
 }
@@ -583,32 +592,21 @@ fn contest_of_dust(w: &W, ch: &OLive<Charge>, opener: &OLive<Js>, dust: u64, now
     let coins: Vec<KeyUtxo> = (0..40).map(|_| KeyUtxo { outpoint: op(20_000 + w.k()), amount: 5_000_000, daa: 3_000, key: xk(&w.c) }).collect();
     let (mut b, c2, dsp) = cb::charge_contest(ch, opener, 50_000_000, &coins, &xk(&w.c), MIN_FEE_RATE).expect("the contest");
     b.tx.outputs[2].value = dust;
-    let sg = ran(w, "a contest whose dispute is dust", &b);
+    let sg = ran(w, "a contest of an ordinary claim whose dispute is dust", &b);
     println!("the contest of dust: {} sompi in the dispute, storage mass {}, compute mass {}, fee {} sompi", dust, sg.mass.storage, sg.mass.compute, sg.fee);
     assert!(sg.mass.storage <= 500_000 && sg.mass.compute <= 500_000, "a block takes it");
     let r = Js::receipt(xk(&w.j), ch.s.p.judge, NO, opener.value as i64, 0, ch.daa as i64);
     (nth(&sg, 0, c2, now), nth(&sg, 2, dsp, now), nth(&sg, 1, r, now))
 }
 
-/// The verdict of `ch` by its dispute of dust, as the scripts take it: the pool holds 0.5 KAS, which the sender adds.
-fn decided_with_coins(w: &W, dispute: &OLive<Js>, ch: &OLive<Charge>, now: u64) -> OLive<Charge> {
-    let f = w.coin(&w.c);
-    let whole = OLive { value: 50_000_000, ..dispute.clone() };
-    let (mut b, c3, pool) = cb::charge_decide(&whole, ch, &f, &xk(&w.c), MIN_FEE_RATE).expect("the verdict");
-    b.entries[0] = UtxoEntry::new(dispute.value, OObj::Stake(dispute.s.clone()).spk(), dispute.daa, false, dispute.id);
-    b.tx.outputs[0].script_public_key = OObj::Stake(Js { base: dispute.value as i64, ..pool }).spk();
-    nth(&ran(w, "the verdict, the pool topped up by its sender", &b), 1, c3, now)
-}
-
 // ---------------------------------------------------------------- SC2-1: a contest whose dispute is dust
 
-/// SC2-1, a liar's. `KpfStake.open` and `KpfChargeStruck.contest` bind the dispute's script and id and not its value, and
-/// the builders write the dispute again, and the pool, with what the dispute held. The liar contests the charge of its
-/// lie first (the loop waits a minute: decision 237) with what it joined with, and 0.037 KAS in the dispute. NO leads,
-/// nobody answers, and the tool can write no verdict: no block would take the pool. Without a verdict no slash and no
-/// record, and the frozen lie thaws at 30 days. The scripts take a verdict whose sender adds to the pool.
+/// SC2-1, a liar's, closed by the script (decision 341). `KpfStake.open` binds the dispute's script and id and not its
+/// value, and every later act writes what the dispute held again. The liar contests the charge of its lie first, with
+/// 0.037 KAS in the dispute, so that no block takes a verdict: the charge refuses it, and one sompi below 0.5 KAS. With
+/// 0.5 KAS its contest is as any: the tool's verdict lands in a block, the record is written and the lie voided.
 #[test]
-fn a_contest_of_dust_is_a_verdict_the_tool_cannot_deliver() {
+fn a_contest_of_dust_is_refused() {
     let w = world();
     let (c, table) = rolled(&w, &committee(&w, [12; 4]));
     let cite = cited(&w, &table, &[0, 1, 2], LIE);
@@ -616,72 +614,93 @@ fn a_contest_of_dust_is_a_verdict_the_tool_cannot_deliver() {
     let fr = freeze(&w, &lie, &w.b);
     let (x, held) = lie_charged(&w, &c, 0);
     let opener = stake(&w, 20);
-    let (contested, dispute, _) = contest_of_dust(&w, &x.ch, &opener, 3_700_000, CHARGED + 10);
-    // The tool's verdict: refused by its builder, whatever single coin pays it.
+    let coins: Vec<KeyUtxo> = (0..40).map(|_| KeyUtxo { outpoint: op(20_000 + w.k()), amount: 5_000_000, daa: 3_000, key: xk(&w.c) }).collect();
+    let (b, c2, dsp) = cb::charge_contest(&x.ch, &opener, 0, &coins, &xk(&w.c), MIN_FEE_RATE).expect("the contest");
+    assert_eq!(b.tx.outputs[2].value, 50_000_000, "the tool writes 0.5 KAS whatever base it is asked");
+    for dust in [3_700_000, 49_999_999] {
+        let mut forged = b.clone();
+        forged.tx.outputs[2].value = dust;
+        w.refused_by(&format!("a contest whose dispute holds {dust} sompi"), &forged, 0, 1);
+    }
+    let sg = w.ok("the liar's contest, 0.5 KAS in its dispute", &b);
+    let (contested, dispute) = (nth(&sg, 0, c2, CHARGED + 10), nth(&sg, 2, dsp, CHARGED + 10));
     let f = w.coin(&w.f);
-    let e = cb::charge_decide(&dispute, &contested, &f, &xk(&w.f), MIN_FEE_RATE).map(|_| ()).expect_err("the tool's verdict").to_string();
-    println!("the tool's verdict: {e}");
-    assert!(e.contains("storage mass") || e.contains("too small"), "{e}");
-    // (By hand there is a way with the tool: forty small coins of the sender's weigh the inputs up, KIP-9.)
-    let small: Vec<KeyUtxo> = (0..40).map(|_| KeyUtxo { outpoint: op(20_000 + w.k()), amount: 5_000_000, daa: 3_000, key: xk(&w.f) }).collect();
-    let (b, _, _) = cb::charge_decide(&dispute, &contested, &small, &xk(&w.f), MIN_FEE_RATE).expect("the verdict on forty small coins");
-    ran(&w, "the verdict on forty small coins", &b);
-    // The scripts take the same verdict with 0.46 KAS more in the pool; then the record is written and the lie voided.
-    let decided = decided_with_coins(&w, &dispute, &contested, DECIDED);
-    assert_eq!(decided.s.status, CHARGE_REFUTED);
-    let fell = fallen(&w, "the slash after a verdict by hand", &Staked::Member(&held, 0), &decided, &x.seal);
-    undone(&w, "the lie, by hand", &lie, &fr, &fell.rec);
+    let (b, c3, _) = cb::charge_decide(&dispute, &contested, &f, &xk(&w.f), MIN_FEE_RATE).expect("the tool's verdict");
+    let sg = w.ok("the tool's verdict", &b);
+    assert!(sg.mass.storage <= 500_000);
+    let fell = fallen(&w, "the slash after a liar's own contest", &Staked::Member(&held, 0), &nth(&sg, 1, c3, DECIDED), &x.seal);
+    undone(&w, "the lie", &lie, &fr, &fell.rec);
 }
 
-/// SC2-1, a griefer's. It charges an honest member with the true price it signed, contests that itself on NO with 0.037
-/// KAS in the dispute, and no honest staker can answer with the tool: the answer writes the dispute again, and no block
-/// takes it. After the round the griefer sends its own verdict: the member is emptied, the griefer has its bond, its
-/// judge stake and a tenth of the member's, and the record undoes an honest frozen statement.
+/// SC2-1, a griefer's, closed. It charges an honest member with the true price it signed and contests that itself on NO:
+/// the dispute holds 0.5 KAS or the contest is refused, so an honest stake answers with the tool, and the member stands.
 #[test]
-fn an_honest_member_is_emptied_behind_a_contest_of_dust() {
+fn an_honest_member_answers_whoever_contests() {
     let w = world();
-    let (c, table) = rolled(&w, &committee(&w, [12; 4]));
-    let cite = cited(&w, &table, &[0, 1, 2], P10);
-    let honest = close_183(&w, &cite, P10);
-    let fr = freeze(&w, &honest, &w.b);
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
     let x = filed(&w, &Staked::Member(&c, 1), &w.members[1], &w.market.id(), T0, P10, &w.c);
     let held = member_charged(&c, 1, &x);
-    let opener = stake(&w, 20);
-    let (contested, dispute, receipt) = contest_of_dust(&w, &x.ch, &opener, 3_700_000, CHARGED + 10);
-    // The honest answer of 25 KAS, enough to lead: the tool cannot write it.
-    let answer = stake(&w, 25);
-    let f = w.coin(&w.f);
-    let e = ob::deposit(&dispute, YES, &[answer.clone()], &f, &xk(&w.f), MIN_FEE_RATE, &Trust::Untraced).map(|_| ()).expect_err("the tool's answer").to_string();
-    println!("the tool's answer: {e}");
-    assert!(e.contains("storage mass") || e.contains("too small"), "{e}");
-    let decided = decided_with_coins(&w, &dispute, &contested, DECIDED);
-    let fell = fallen(&w, "the slash of an honest member", &Staked::Member(&held, 1), &decided, &x.seal);
-    assert_eq!((decided.s.status, fell.taken.taken, fell.exit.s.amount), (CHARGE_REFUTED, 11 * KAS, KAS), "all but 1 KAS of an honest stake");
-    assert_eq!(paid_to(&fell.sg, &xk(&w.c)), x.ch.value as i64 + KAS + 12 * KAS / 10, "its bond, its coin and a tenth to the griefer");
-    undone(&w, "an honest statement undone", &honest, &fr, &fell.rec);
-    let _ = receipt;
-    // What closes it at the builder alone: the answer writes the dispute with 0.5 KAS, which the script takes.
-    let f = w.coin(&w.f);
-    let whole = OLive { value: 50_000_000, ..dispute.clone() };
-    let (mut b, d2) = ob::deposit(&whole, YES, &[answer], &f, &xk(&w.f), MIN_FEE_RATE, &Trust::Untraced).expect("the answer");
-    b.entries[0] = UtxoEntry::new(dispute.value, OObj::Stake(dispute.s.clone()).spk(), dispute.daa, false, dispute.id);
-    let sg = ran(&w, "the answer, the dispute topped up by its sender", &b);
-    let answered = nth(&sg, 0, d2, CHARGED + 60);
-    assert_eq!(answered.s.side, YES);
-    let f = w.coin(&w.f);
-    let (b, c3, _) = cb::charge_decide(&answered, &contested, &f, &xk(&w.f), MIN_FEE_RATE).expect("the verdict");
-    ran(&w, "the verdict after it", &b);
-    assert_eq!(c3.status, CHARGE_UPHELD, "and the honest member stands");
+    let decided = judged(&w, &x.ch, 20, 25);
+    let (b, out) = end_built(&w, &Staked::Member(&held, 1), &decided, &x.seal);
+    let sg = w.ok("the clear of an honest member", &b);
+    assert!(matches!(out, Ended::Cleared { bond_to_key: true }));
+    assert_eq!(paid_to(&sg, &xk(&w.members[1])), x.ch.value as i64 + KAS, "the griefer's bond and coin to the member");
 }
 
-// ---------------------------------------------------------------- SC2-4: a table nobody retired
-
-/// SC2-4. "An exit is released two epochs after the last day table that lists it retires" (3.7): a table does not retire
-/// by itself, a member's loop retires the tables of its own rolls alone (`posts.rs`, `retire_duty`), and the attest has
-/// no upper time. A quorum that leaves withdraws every exit whole at its release, and then signs any price of the old
-/// day into a day note of the committee's. Nothing of theirs is left to charge.
+/// SC2-1 of an ordinary dispute: the scripts of the plain and the day family (and every other claim `KpfStake.open`
+/// disputes) still take a contest whose dispute is dust, and stand on chain, so the builders bound it (decision 341). The
+/// answer, the verdict and the pool's payments each write 0.5 KAS at the least, the sender's; what it adds is burned at
+/// the pool's close. Before, each of the three was refused for its storage mass.
 #[test]
-fn a_day_table_nobody_retired_outlives_the_exits_of_its_members() {
+fn an_ordinary_dispute_of_dust_is_answered_decided_and_paid() {
+    let w = world();
+    let mut c = committee(&w, [12; 4]);
+    c.s.p.charge = Family::Plain.of(c.s.p.charge);
+    c.s.holds = NO_HOLDS;
+    for yes in [0, 25] {
+        let sp = sign_price(&w.members[0], &CID, &w.market.id(), 3_500, LIE);
+        let f = w.coin(&w.f);
+        let (b, ch, _) = cb::charge(&Staked::Member(&c, 0), &w.market.id(), &sp, xk(&w.b), &f, &xk(&w.f), MIN_FEE_RATE).expect("a charge of the plain family");
+        let ch = nth(&ran(&w, "a charge of the plain family", &b), 1, ch, CHARGED);
+        let (contested, mut dispute, no) = contest_of_dust(&w, &ch, &stake(&w, 20), 3_700_000, CHARGED + 10);
+        let mut receipts = vec![no];
+        if yes > 0 {
+            let f = w.coin(&w.f);
+            let (b, d2) = ob::deposit(&dispute, YES, &[stake(&w, yes)], &f, &xk(&w.f), MIN_FEE_RATE, &Trust::Untraced).expect("the tool's answer");
+            let sg = ran(&w, "the tool's answer to a dispute of dust", &b);
+            assert!(sg.tx.outputs[0].value == 50_000_000 && sg.mass.storage <= 500_000);
+            receipts.insert(0, nth(&sg, 1, Js::receipt(xk(&w.j), judge(), YES, yes * KAS, 0, CHARGED as i64), CHARGED + 60));
+            dispute = nth(&sg, 0, d2, CHARGED + 60);
+        }
+        let f = w.coin(&w.f);
+        let (b, c3, pool) = cb::charge_decide(&dispute, &contested, &f, &xk(&w.f), MIN_FEE_RATE).expect("the tool's verdict");
+        let sg = ran(&w, "the tool's verdict of a dispute of dust", &b);
+        assert!(sg.tx.outputs[0].value == 50_000_000 && sg.mass.storage <= 500_000, "{}", sg.mass.storage);
+        assert_eq!(c3.status, if yes > 0 { CHARGE_UPHELD } else { CHARGE_REFUTED });
+        let f = w.coin(&w.f);
+        // (The pool as an older verdict left it: of dust too.)
+        let mut left = nth(&sg, 0, pool, DECIDED);
+        if yes == 0 {
+            left.value = 3_700_000;
+        }
+        let (b, p2) = ob::pool_settle(&left, &receipts, &f, &xk(&w.f), MIN_FEE_RATE).expect("the pool pays");
+        let sg = ran(&w, "the pool pays", &b);
+        assert!(sg.tx.outputs[0].value >= 50_000_000 && sg.mass.storage <= 500_000);
+        let f = w.coin(&w.f);
+        let b = ob::pool_close_funded(&nth(&sg, 0, p2, DECIDED + 1), &f, &xk(&w.f), MIN_FEE_RATE).expect("the pool closes");
+        assert!(burned(&ran(&w, "the pool closes", &b)) >= if yes > 0 { 2 * KAS } else { 46_300_000 });
+    }
+}
+
+// ---------------------------------------------------------------- SC2-4: a day table past its thirty days
+
+/// SC2-4. No script retires a day table by itself and its attest has no upper time, so a quorum that left and withdrew
+/// every exit whole at its release could sign any price of the old day into a day note of the committee's, with nothing
+/// of theirs left to charge. Every loop that knows the table retires it from its thirty days on, whoever rolled it
+/// (decision 345), an epoch and two before the first of those exits is released: the note's output is gone then, and the
+/// value went to the key its roll named. (Where no loop did, the note is still taken: shown last, the papers' limit.)
+#[test]
+fn a_day_table_retired_at_its_time_is_nobodys_word_after() {
     let w = world();
     let mut c = committee(&w, [12; 4]);
     (c.s.from, c.s.last, c.daa) = (33_000, table_hash(&c.s.members), 33_000);
@@ -689,8 +708,11 @@ fn a_day_table_nobody_retired_outlives_the_exits_of_its_members() {
     let (b, r, _, days) = cb::roll_days(&c, 1, &f, &xk(&w.members[0]), MIN_FEE_RATE).expect("a roll");
     assert_eq!(days.iter().map(|d| d.day).collect::<Vec<_>>(), vec![36_000]);
     let sg = ran(&w, "the roll of a member that lies", &b);
+    // (A reader of the roll knows the table, whoever sent it.)
+    let step = kpf_protocol::committee_read::step(&sg.tx, &CID, &[]).expect("the roll read");
+    assert_eq!(step.days, vec![(days[0], 1 + c.s.p.epoch_tables as u32)]);
     let mut cur = nth(&sg, 0, r, 36_010);
-    let day = nth(&sg, 1 + c.s.p.epoch_tables as usize, days[0], 36_010);
+    let day = nth(&sg, 1 + c.s.p.epoch_tables as usize, step.days[0].0, 36_010);
     let mut gone = vec![];
     for i in 0..3 {
         let f = w.coin(&w.f);
@@ -702,68 +724,101 @@ fn a_day_table_nobody_retired_outlives_the_exits_of_its_members() {
     }
     let release = gone[0].s.release;
     assert_eq!(release - day.s.retire_from(), 3_000 + 6_000, "an epoch and two after the table may be retired");
-    for x in &gone {
-        let f = w.coin(&w.f);
-        let b = cb::withdraw(x, &f, &xk(&w.f), MIN_FEE_RATE).expect("a withdrawal");
-        let sg = ran(&w, "the exit withdrawn at its release", &b);
-        assert_eq!(paid_to(&sg, &x.s.key), 12 * KAS, "whole");
-    }
-    // A day later: the false price of the old day, signed by three keys that are nobody's now.
+    let f = w.coin(&w.f);
+    let b = cb::day_retire(&day, &f, &xk(&w.f), MIN_FEE_RATE).expect("a stranger's retire");
+    assert_eq!(b.tx.lock_time as i64, day.s.retire_from(), "before any of those stakes is released");
+    let sg = ran(&w, "the table retired by a stranger", &b);
+    assert_eq!(paid_to(&sg, &xk(&w.members[0])), day.value as i64, "its value to the roller");
+    println!("a stranger's retire of another's table costs {} sompi", sg.fee);
+    // The limit: a table that nobody retired.
     let signed: Vec<SignedPrice> = (0..3).map(|i| sign_price(&w.members[i], &CID, &w.market.id(), 36_000, LIE)).collect();
     let att = Attestation::collect(&day.s.as_epoch_table(), &CID, &w.market.id(), 36_000, &signed).expect("a quorum of the old table");
     let f = w.coin(&w.f);
-    let (mut b, note) = cb::day_write(&day, &att, &f, &xk(&w.f), MIN_FEE_RATE).expect("a day note");
+    let (mut b, _) = cb::day_write(&day, &att, &f, &xk(&w.f), MIN_FEE_RATE).expect("a day note");
     b.tx.lock_time = (release + 864_000) as u64;
-    let sg = ran(&w, "a day note a day after the last exit went", &b);
-    assert_eq!((note.price, sg.tx.outputs[1].covenant.map(|x| x.covenant_id)), (LIE, Some(Hash::from_bytes(CID))), "the committee's word");
-    for i in 0..3 {
-        let f = w.coin(&w.f);
-        assert!(cur.s.members.iter().all(|m| m.key != xk(&w.members[i])));
-        assert!(cb::charge(&Staked::Member(&cur, i), &w.market.id(), &signed[i], xk(&w.b), &f, &xk(&w.f), MIN_FEE_RATE).is_err(), "no stake to charge");
-    }
-    // What closes it: anyone retires the table from thirty days on, before the release.
-    let f = w.coin(&w.f);
-    let b = cb::day_retire(&day, &f, &xk(&w.f), MIN_FEE_RATE).expect("a retire");
-    assert!((b.tx.lock_time as i64) < release);
-    let sg = ran(&w, "the table retired by a stranger", &b);
-    println!("a stranger's retire of another's table costs {} sompi", sg.fee);
+    ran(&w, "a day note on a table that nobody retired", &b);
 }
 
 // ---------------------------------------------------------------- SC2-5: a record on another's exit
 
-/// SC2-5. A member that joined with 30 KAS is emptied for a lie on another market; its exit of 1 KAS stays chargeable for
-/// every time of its membership. A stranger that was never a member charges it with a true price it signed (public, in
-/// the notes) and contests with the judge's least stake: the bar is what is left, 1 KAS, not what it joined with. Nobody
-/// has a stake there to defend. Unanswered for a round, it is a record over that market from that time on, for 1 KAS:
-/// the papers' cheapest is 8 KAS and a membership at the statement's time.
+/// SC2-5, closed (decision 342). A member that joined with 30 KAS is emptied for a lie on another market; its exit of 1
+/// KAS stays chargeable for every time of its membership. A stranger that was never a member charges it with a true price
+/// it signed: the contest is refused below 30 KAS, what the member joined with (1 KAS before, so that the judge's least
+/// stake of 20 did). What unanswered it still buys it buys at the risk of those 30: the answer the loops give (decision
+/// 349) takes them, and the honest statement stands.
 #[test]
-fn a_record_is_bought_on_anothers_emptied_exit() {
+fn a_record_on_anothers_emptied_exit_asks_what_the_member_joined_with() {
     let w = world();
-    let (c, table) = rolled(&w, &committee(&w, [30, 12, 12, 12]));
-    let cite = cited(&w, &table, &[0, 1, 2], P10);
-    let honest = close_183(&w, &cite, P10);
-    let fr = freeze(&w, &honest, &w.b);
+    let (c, _) = rolled(&w, &committee(&w, [30, 12, 12, 12]));
     let y = filed(&w, &Staked::Member(&c, 0), &w.members[0], &OTHER, 6_100, 1, &w.a);
     let held = member_charged(&c, 0, &y);
     let fell = fallen(&w, "the slash of a lie elsewhere", &Staked::Member(&held, 0), &judged(&w, &y.ch, 30, 0), &y.seal);
-    assert!(!fell.rec.s.voids(&honest.again.s, &honest.leg));
+    assert_eq!(fell.exit.s.amount, KAS);
     let x = filed(&w, &Staked::Exit(&fell.exit), &w.members[0], &w.market.id(), T0, P10, &w.c);
-    assert_eq!((fell.exit.s.terms().base, x.ch.s.contest_least()), (30 * KAS, KAS), "joined with 30, the bar 1");
+    assert_eq!((fell.exit.s.terms().base, x.ch.s.at_stake, x.ch.s.contest_least()), (30 * KAS, 30 * KAS, 30 * KAS), "joined with 30, the bar 30");
+    // The charge says 30 or the exit refuses it: one of what is left is no charge of this family.
+    let f = w.coin(&w.f);
+    let sp = sign_price(&w.members[0], &CID, &w.market.id(), T0, P10);
+    let (mut b, ch, _) = cb::charge(&Staked::Exit(&fell.exit), &w.market.id(), &sp, xk(&w.c), &f, &xk(&w.f), MIN_FEE_RATE).expect("the charge");
+    b.tx.outputs[1].script_public_key = CObj::Charge(Charge { at_stake: KAS, ..ch }).spk();
+    w.refused_at("a charge of what is left", &b, 0);
+    // The judge's least stake opens no contest: the builder says so, and the script.
+    let f = w.coin(&w.f);
+    assert!(cb::charge_contest(&x.ch, &stake(&w, 20), 50_000_000, &f, &xk(&w.f), MIN_FEE_RATE).is_err());
+    let small = stake(&w, 20);
+    let (mut b, _, _) = cb::charge_contest(&x.ch, &OLive { value: 30 * KAS as u64, ..small.clone() }, 50_000_000, &f, &xk(&w.f), MIN_FEE_RATE).expect("as of 30");
+    b.entries[1] = UtxoEntry::new(small.value, OObj::Stake(small.s.clone()).spk(), small.daa, false, small.id);
+    w.refused_at("a contest of 20 KAS", &b, 0);
+    // Answered, the price is upheld: no record, and the buyer's bond and coin to the key it charged.
     let exit = nth(&x.sg, 0, fell.exit.s.charged(&[0; 32]).expect("held"), CHARGED);
-    let bought = fallen(&w, "a true price refuted for want of an answer", &Staked::Exit(&exit), &judged(&w, &x.ch, 20, 0), &x.seal);
-    let spent = x.ch.value as i64 + KAS - paid_to(&bought.sg, &xk(&w.c));
-    assert_eq!(spent, KAS, "what the buyer is short of, but for fees");
-    undone(&w, "an honest statement undone for 1 KAS", &honest, &fr, &bought.rec);
+    let (b, out) = end_built(&w, &Staked::Exit(&exit), &judged(&w, &x.ch, 30, 40), &x.seal);
+    let sg = w.ok("an answered charge of an emptied exit", &b);
+    assert!(matches!(out, Ended::Cleared { bond_to_key: true }));
+    assert_eq!(paid_to(&sg, &xk(&w.members[0])), x.ch.value as i64 + KAS);
+}
+
+/// What decision 342 leaves as it was: a liar that forfeited itself is charged in the exit of 1 KAS it left, with a
+/// contest of what it joined with. The verdict settles, the record is written and voids its frozen lie, and the author has
+/// its bond back and is short of the record's 1 KAS alone (the slash of a stake that is there pays that back too); the judge
+/// stake comes back whole. So the stake's being gone costs a victim 1 KAS and the time, and never a record.
+#[test]
+fn a_charge_of_an_emptied_exit_settles_and_costs_its_author_the_record_alone() {
+    let w = world();
+    let (c, table) = rolled(&w, &committee(&w, [30, 12, 12, 12]));
+    let cite = cited(&w, &table, &[0, 1, 2], LIE);
+    let lie = lie_183(&w, &cite);
+    let fr = freeze(&w, &lie, &w.b);
+    let (_, exit, b) = self_forfeit(&w, &c, 0);
+    ran(&w, "the liar's own forfeit", &b);
+    assert_eq!((exit.s.amount, exit.s.terms().base), (KAS, 30 * KAS));
+    let x = filed(&w, &Staked::Exit(&exit), &w.members[0], &w.market.id(), T0, LIE, &w.b);
+    let held = nth(&x.sg, 0, exit.s.charged(&[0; 32]).expect("held"), CHARGED);
+    let f = w.coin(&w.f);
+    let opener = stake(&w, 30);
+    let (b, c2, dsp) = cb::charge_contest(&x.ch, &opener, 0, &f, &xk(&w.f), MIN_FEE_RATE).expect("the contest");
+    let sg = w.ok("the contest of an emptied exit's charge", &b);
+    let receipt = nth(&sg, 1, Js::receipt(xk(&w.j), judge(), NO, 30 * KAS, 0, CHARGED as i64), CHARGED + 50);
+    let f = w.coin(&w.f);
+    let (b, c3, pool) = cb::charge_decide(&nth(&sg, 2, dsp, CHARGED + 50), &nth(&sg, 0, c2, CHARGED + 50), &f, &xk(&w.f), MIN_FEE_RATE).expect("the verdict");
+    let sg = w.ok("the verdict of an emptied exit's charge", &b);
+    let fell = fallen(&w, "the slash of an emptied exit", &Staked::Exit(&held), &nth(&sg, 1, c3, DECIDED), &x.seal);
+    assert_eq!((fell.taken, fell.exit.s.amount), (Taken { taken: 0, back: 0, reward: 0, burned: 0 }, KAS));
+    assert_eq!(paid_to(&fell.sg, &xk(&w.b)), x.ch.value as i64, "the author's bond, whole");
+    let f = w.coin(&w.f);
+    let (b, _) = ob::pool_settle(&nth(&sg, 0, pool, DECIDED), &[receipt], &f, &xk(&w.f), MIN_FEE_RATE).expect("the pool pays");
+    assert_eq!(ran(&w, "the pool pays", &b).tx.outputs[1].value, 30 * KAS as u64, "the judge stake, whole");
+    undone(&w, "the lie", &lie, &fr, &fell.rec);
 }
 
 // ---------------------------------------------------------------- SC2-6: the price of holding an exit
 
-/// SC2-6. The papers price an exit held past its release at 11 KAS an hour (a charge an hour, lapsed). A griefer that
+/// SC2-6. The papers priced an exit held past its release at 11 KAS an hour (a charge an hour, lapsed); they say 1.3 now
+/// (`docs/DESIGN-PQ.md` 3.7, `docs/THREAT_MODEL-WHOLE.md` CJ22), and this is where the number is from. A griefer that
 /// contests its own charge and answers it itself holds it for a round a lead: with the testnet's judge (stakes of 100
 /// KAS, rounds of 12 hours, a tenth of the losers burned) one charge holds an exit of 12 KAS a day for 31 KAS, 1.3 an
 /// hour. The owner cannot shorten it: only the trailing side may join.
 #[test]
-fn an_exit_is_held_past_its_release_for_a_tenth_of_the_price_said() {
+fn an_exit_is_held_past_its_release_at_the_price_said() {
     let w = world();
     let t = CommitteeParams::testnet();
     let p = CommitteeParams { exit: exit_daa(t.epoch), charge: Family::Struck.of(t.charge), ..t };
@@ -815,18 +870,34 @@ fn an_exit_is_held_past_its_release_for_a_tenth_of_the_price_said() {
     let lost = burned(&ran(&w, "the pool closes", &b)) + c.ch.value as i64 + KAS;
     println!("an exit of 12 KAS held {hours:.1} h past its release for {:.2} KAS: {:.2} an hour", lost as f64 / KAS as f64, lost as f64 / KAS as f64 / hours);
     assert!(hours > 24.0 && lost <= 32 * KAS, "{hours} h, {lost} sompi");
-    assert!((lost as f64) / hours < 11.0 * KAS as f64 / 8.0, "more than eight times cheaper than said");
+    let an_hour = lost as f64 / KAS as f64 / hours;
+    assert!((1.2..1.4).contains(&an_hour), "1.3 KAS an hour, as the papers say: {an_hour}");
 }
 
 // ---------------------------------------------------------------- SC2-7: a record bought after the fact
 
-/// SC2-7. "None of a time before the join" (3.7, decision 335; STAKE-CAP 9, 3). `first` is the committee's `from` and an
+/// SC2-7. The papers' sentence is "none of a time before the epoch that begins next at the join, as the committee was
+/// last rolled" now, and a roll at the boundary (decision 351: a member's loop) leaves no such time: after it a join
+/// counts from the next epoch on, past every statement made. Without it, as before:
+/// "None of a time before the join" (3.7, decision 335; STAKE-CAP 9, 3). `first` is the committee's `from` and an
 /// epoch, which has passed already where the epoch began and nobody rolled yet. A stranger that sees an honest statement
 /// of such a time joins after it, is in the table the roll then writes, and buys a record that holds it.
 #[test]
-fn a_record_is_bought_after_the_fact_between_an_epochs_begin_and_its_roll() {
+fn a_join_after_the_roll_buys_nothing_of_the_time_before_it() {
     let w = world();
     let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    // Rolled as the epoch of 9,000 began: a stranger's join after that is of 12,000 on.
+    let f = w.coin(&w.f);
+    let (b, r, _, _) = cb::roll_days(&c, 1, &f, &xk(&w.f), MIN_FEE_RATE).expect("the roll at the boundary");
+    assert_eq!(b.tx.lock_time, 9_000);
+    let at_once = nth(&ran(&w, "the roll at the boundary", &b), 0, r, 9_001);
+    let f = w.coin(&w.f);
+    let (b, r, _) = cb::join(&at_once, 4, xk(&kp(105)), 10 * KAS, &f, &xk(&w.f), MIN_FEE_RATE).expect("the join");
+    let sg = ran(&w, "a join after the roll", &b);
+    assert_eq!(r.terms(4).first, 12_000);
+    let sp = sign_price(&kp(105), &CID, &w.market.id(), 9_100, LIE);
+    let f = w.coin(&w.f);
+    assert!(cb::charge(&Staked::Member(&nth(&sg, 0, r, 9_160), 4), &w.market.id(), &sp, xk(&w.f), &f, &xk(&w.f), MIN_FEE_RATE).is_err(), "no charge of a time before its first");
     // The epoch of 9,000 has begun; a statement of 9,100 is made and nobody rolled. The join asks a present of 9,150.
     let t0 = 9_100;
     let stranger = kp(105);

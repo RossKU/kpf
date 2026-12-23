@@ -948,7 +948,7 @@ fn a_liar_that_forfeits_itself_is_still_struck() {
     // Nobody ends it before its release, nor takes its last KAS.
     assert!(exit.s.withdraw(exit.s.release - 1).is_err() && exit.s.forfeit().is_err());
     let y = filed(&w, &Staked::Exit(&exit), &w.members[0], &w.market.id(), T0, LIE, &w.b);
-    assert_eq!(y.ch.s.at_stake, KAS, "what is left");
+    assert_eq!(y.ch.s.at_stake, 12 * KAS, "what it joined with, whatever is left (decision 342 of docs/DESIGN-STAKE-CAP.md)");
     let held = nth(&y.sg, 0, exit.s.charged(&[0; 32]).expect("held"), CHARGED);
     let decided = judged(&w, &y.ch, 20, 0);
     let fell = fallen(&w, "the slash of a liar that forfeited itself", &Staked::Exit(&held), &decided, &y.seal);
@@ -1350,12 +1350,13 @@ fn no_stake_makes_a_slash_no_block_takes() {
     let decided = judged(&w, &x.ch, 36, 0);
     let fell = fallen(&w, "the slash of the last member", &Staked::Member(&held, 0), &decided, &x.seal);
     assert_eq!(fell.sg.tx.outputs[0].value, COMMITTEE_CARRIER);
-    // An exit of 2.25555556 KAS (what a forfeit left of a charged stake of 22.6), charged at that: 0.03 KAS burn.
+    // An exit of 3.23000001 KAS (what a slash its NO bounded left of a stake), charged at the 12 its member joined with:
+    // 0.03 KAS burn.
     let (c, _) = rolled(&w, &committee(&w, [12; 4]));
     let f = w.coin(&w.f);
     let (b, _, x) = cb::leave(&OLive { daa: 0, ..c }, 0, &f, &xk(&w.f), MIN_FEE_RATE).expect("a leave");
     let exit = nth(&w.ok("a leave", &b), 1, x, 6_100);
-    let small = OLive { s: Exit { amount: 225_555_556, ..exit.s }, value: 225_555_556, ..exit };
+    let small = OLive { s: Exit { amount: 323_000_001, ..exit.s }, value: 323_000_001, ..exit };
     let y = filed(&w, &Staked::Exit(&small), &w.members[0], &w.market.id(), T0, LIE, &w.b);
     let held = nth(&y.sg, 0, small.s.charged(&[0; 32]).expect("held"), CHARGED);
     let fell = fallen(&w, "the slash of an exit tuned to burn 0.03 KAS", &Staked::Exit(&held), &judged(&w, &y.ch, 20, 0), &y.seal);

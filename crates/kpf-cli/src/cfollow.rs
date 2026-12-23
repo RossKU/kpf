@@ -22,14 +22,17 @@
 //!
 //! Of a committee of the struck family (docs/DESIGN-PQ.md 3.7, decision 339) the exits and the records that stand under
 //! the id are known the same way, whoever wrote them: a liar that left, was outbid, forfeited itself or was slashed is
-//! charged and settled in its exit, and a statement is voided beside a record another's slash wrote.
+//! charged and settled in its exit, and a statement is voided beside a record another's slash wrote. So are its charges,
+//! told by the seal that stands under the id while one is open, whoever filed it (decision 347 of
+//! docs/DESIGN-STAKE-CAP.md), and the day tables of every roll read, kept until each is retired (`days_due`, decision
+//! 345).
 
 use std::path::{Path, PathBuf};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionId, TransactionOutpoint};
-use kpf_protocol::committee::{Committee, EpochTable, Exit};
+use kpf_protocol::committee::{Charge, Committee, DayTable, EpochTable, Exit, Seal};
 use kpf_protocol::committee_build::CObj;
-use kpf_protocol::committee_read::{call, exit_step, records_again, step, Step};
+use kpf_protocol::committee_read::{call, exit_step, records_again, step, Filed, Step};
 use kpf_protocol::error::{from_hex, to_hex};
 use kpf_protocol::hold::Struck;
 use kpf_protocol::network::{p2sh_address, Network};
@@ -57,6 +60,18 @@ const WALK_BACK_MAX: usize = 64;
 const UNREAD_TRIES: u64 = 32;
 /// The most transaction ids the record keeps as read.
 const READ_KEPT: usize = 4_096;
+/// The most ids of charges the record keeps as landed (`Followed::landed`).
+const LANDED_KEPT: usize = 1_024;
+/// The record's form. A record of another form is read, and every output that stands is read from the chain again.
+const FORMAT: &str = "kpf-committee-follow/3";
+
+/// A charge of the struck family that is open: as it was filed (its output then), and its seal, which stands under the
+/// committee's id until the charge is settled.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenCharge {
+    pub ch: OLive<Charge>,
+    pub seal: OLive<Seal>,
+}
 
 /// What the reader knows of a committee.
 #[derive(Clone, Debug, Default)]
@@ -68,6 +83,12 @@ pub(crate) struct Followed {
     /// The exits and the records of the struck family that stood under its id at the last full follow (`follow`).
     pub exits: Vec<OLive<Exit>>,
     pub records: Vec<OLive<Struck>>,
+    /// The charges of the struck family whose seal stood at the last full follow.
+    pub charges: Vec<OpenCharge>,
+    /// The ids of the charges read as landed, open or settled since.
+    pub landed: Vec<String>,
+    /// The day tables of the rolls read that are not known to be retired (`days_due`).
+    pub days: Vec<DayTable>,
     /// What the round says of it.
     pub said: Vec<String>,
     /// The newest output known was seen standing at the node this round: the committee is followed to the present. Not
@@ -166,7 +187,15 @@ fn load(dir: &Path, id: &[u8; 32]) -> (Followed, Vec<String>, Vec<Unread>) {
             f.records.push(OLive { s: Struck { committee: *id, ..s }, value, id: Some(h), op, daa });
         }
     }
-    let read = v.get("read").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    for x in v.get("charges").and_then(Value::as_array).into_iter().flatten() {
+        if let (Some((CObj::Charge(c), op, value, daa)), Some((CObj::Seal(s), sop, sv, sd))) = (x.get("charge").and_then(live_from), x.get("seal").and_then(live_from)) {
+            f.charges.push(OpenCharge { ch: OLive { s: c, value, id: Some(kaspa_consensus_core::Hash::from_bytes(s.charge)), op, daa }, seal: OLive { s, value: sv, id: Some(h), op: sop, daa: sd } });
+        }
+    }
+    let strings = |k: &str| -> Vec<String> { v.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+    f.landed = strings("landed");
+    f.days = strings("days").iter().filter_map(|h| CObj::decode(&from_hex(h).ok()?).ok()).filter_map(|o| if let CObj::DayTable(d) = o { Some(d) } else { None }).collect();
+    let read = if v.get("format").and_then(Value::as_str) == Some(FORMAT) { strings("read") } else { vec![] };
     let unread = v.get("unread").and_then(Value::as_array).into_iter().flatten().filter_map(Unread::of).collect();
     (f, read, unread)
 }
@@ -174,12 +203,15 @@ fn load(dir: &Path, id: &[u8; 32]) -> (Followed, Vec<String>, Vec<Unread>) {
 fn save(dir: &Path, id: &[u8; 32], f: &Followed, read: &[String], unread: &[Unread]) {
     let keep = read.len().saturating_sub(READ_KEPT);
     let v = json!({
-        "format": "kpf-committee-follow/2",
+        "format": FORMAT,
         "committeeId": to_hex(id),
         "committee": f.c.as_ref().map(|c| live_json(c, CObj::Committee(c.s).redeem())),
         "tables": f.tables.iter().map(|t| live_json(t, CObj::EpochTable(t.s).redeem())).collect::<Vec<_>>(),
         "exits": f.exits.iter().map(|x| live_json(x, CObj::Exit(x.s).redeem())).collect::<Vec<_>>(),
         "records": f.records.iter().map(|x| live_json(x, x.s.script())).collect::<Vec<_>>(),
+        "charges": f.charges.iter().map(|x| json!({ "charge": live_json(&x.ch, CObj::Charge(x.ch.s).redeem()), "seal": live_json(&x.seal, CObj::Seal(x.seal.s).redeem()) })).collect::<Vec<_>>(),
+        "landed": f.landed[f.landed.len().saturating_sub(LANDED_KEPT)..],
+        "days": f.days.iter().map(|d| to_hex(&CObj::DayTable(*d).redeem())).collect::<Vec<_>>(),
         "read": read[keep..],
         "unread": unread.iter().map(Unread::json).collect::<Vec<_>>(),
     });
@@ -244,12 +276,25 @@ fn learn(f: &mut Followed, more: Vec<OLive<EpochTable>>) {
     }
 }
 
-/// The exits and the records under the id `id` that `tx`, landed at `daa`, wrote: the committee's step `s` where it took
-/// one, an exit's, or a record written again. Whether each stands is the listing's to say.
+/// The exits, the records and the charges of the id `id` that `tx`, landed at `daa`, wrote: the committee's step `s` where
+/// it took one, an exit's, or a record written again. Whether each stands is the listing's to say.
 fn learn_stakes(f: &mut Followed, s: Option<&Step>, tx: &Transaction, id: &[u8; 32], daa: u64) {
     let h = kaspa_consensus_core::Hash::from_bytes(*id);
     let at = |k: u32| (tx.outputs[k as usize].value, TransactionOutpoint { transaction_id: tx.id(), index: k });
     let x = if s.is_none() { exit_step(tx, id) } else { None };
+    if let Some(Filed { charge, at: k, seal, seal_at }) = s.and_then(|s| s.filed).or(x.as_ref().and_then(|x| x.filed)) {
+        let cid = to_hex(&seal.charge);
+        if !f.landed.contains(&cid) {
+            let ((value, op), (sv, sop)) = (at(k), at(seal_at));
+            f.charges.push(OpenCharge { ch: OLive { s: charge, value, id: Some(kaspa_consensus_core::Hash::from_bytes(seal.charge)), op, daa }, seal: OLive { s: seal, value: sv, id: Some(h), op: sop, daa } });
+            f.landed.push(cid);
+        }
+    }
+    for (d, _) in s.map(|s| s.days.as_slice()).unwrap_or(&[]) {
+        if !f.days.contains(d) {
+            f.days.push(*d);
+        }
+    }
     for (e, k) in s.and_then(|s| s.exit).into_iter().chain(x.as_ref().and_then(|x| x.after)).filter(|(e, _)| e.charge.struck) {
         let (value, op) = at(k);
         if !f.exits.iter().any(|y| y.op == op) {
@@ -407,10 +452,11 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, _net: Network, dir: &Path, i
     if cur.is_some() {
         f.c = cur;
     }
-    // (A table long retired is forgotten, and an exit or a record that no longer stands.)
+    // (A table long retired is forgotten, and an exit, a record or a charge's seal that no longer stands.)
     f.tables.retain(|t| kept(&t.s, now));
     f.exits.retain(|x| stands_now(&x.op));
     f.records.retain(|x| stands_now(&x.op));
+    f.charges.retain(|x| stands_now(&x.seal.op));
     save(dir, id, &f, &read, &unread);
     f
 }
@@ -441,4 +487,47 @@ pub(crate) fn follow_at<T: Transport>(n: &mut Node<T>, net: Network, dir: &Path,
         }
     }
     follow(n, net, dir, id, anchors, given, now)
+}
+
+/// The day tables the reader's record in `dir` knows (those of every roll of the committee it read, whoever sent it) and
+/// those `also`, whose thirty days are over at `now` and that stand at the node with no waiting transaction spending
+/// them: each is retired by whoever sends it, its value to the key its roll named (decision 345 of
+/// docs/DESIGN-STAKE-CAP.md). A day table is no longer read as the committee's word once it is retired, and no script
+/// retires one by itself: until somebody does, its members can write a day's note though their stakes were withdrawn. One
+/// whose time is over and that stands no more is forgotten.
+pub(crate) fn days_due<T: Transport>(n: &mut Node<T>, net: Network, dir: &Path, id: &[u8; 32], also: &[DayTable], now: u64) -> R<Vec<OLive<DayTable>>> {
+    let (mut f, read, unread) = load(dir, id);
+    let mut due: Vec<DayTable> = f.days.iter().chain(also).filter(|d| d.retire_from() <= now as i64).copied().collect();
+    due.sort_by_key(|d| (d.day, d.pay));
+    due.dedup();
+    if due.is_empty() {
+        return Ok(vec![]);
+    }
+    let addrs: Vec<String> = due.iter().map(|d| p2sh_address(&CObj::DayTable(*d).redeem(), net)).collect();
+    let listed = n.utxos(&addrs)?;
+    let stands: Vec<OLive<DayTable>> = due
+        .iter()
+        .flat_map(|d| {
+            let spk = CObj::DayTable(*d).spk();
+            listed.iter().filter(move |u| u.covenant_id.map(|h| h.as_bytes()) == Some(*id) && u.spk.as_ref() == Some(&spk)).map(|u| OLive { s: *d, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa })
+        })
+        .collect();
+    let gone: Vec<DayTable> = f.days.iter().filter(|d| due.contains(d) && !stands.iter().any(|x| x.s == **d)).copied().collect();
+    if !gone.is_empty() {
+        f.days.retain(|d| !gone.contains(d));
+        save(dir, id, &f, &read, &unread);
+    }
+    let busy = n.waiting_spends(&addrs)?;
+    Ok(stands.into_iter().filter(|x| !busy.contains(&format!("{}:{}", x.op.transaction_id, x.op.index))).collect())
+}
+
+/// The committees the records of `dir` are of.
+pub(crate) fn known_in(dir: &Path) -> Vec<[u8; 32]> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten()
+        .filter(|x| x.file_name().to_str().is_some_and(|n| n.starts_with("committee-") && n.ends_with(".json")))
+        .filter_map(|x| read_json(&x.path().display().to_string()).ok())
+        .filter(|v| v.get("format").and_then(Value::as_str).is_some_and(|f| f.starts_with("kpf-committee-follow/")))
+        .filter_map(|v| kpf_protocol::error::hex32(v.get("committeeId")?.as_str()?).ok())
+        .collect()
 }

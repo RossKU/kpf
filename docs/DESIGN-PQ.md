@@ -468,8 +468,8 @@ and the text did not close it.
    KAS at the least, which signs in no later table and is chargeable for every time its signature counted at until 30
    days and two epochs after. A lie found after its liar was emptied still finds a stake, and its charge writes its
    record.
-4. **The bar is what the member joined with** (334): a contest brings at least that, or what is left of the stake where
-   that is less. `topUp` takes a stake to twice that at the most, so a lie costs at least half of the weight that signed
+4. **The bar is what the member joined with** (334): a contest brings at least that, against a member or against its
+   exit, whatever is left there (342 of `docs/DESIGN-STAKE-CAP.md`), and at least 0.5 KAS in the dispute (341). `topUp` takes a stake to twice that at the most, so a lie costs at least half of the weight that signed
    it whoever contests first.
 5. **A charge names a time the signature counted at** (335): from the first epoch that lists the stake (`first`: the
    committee's `from` and an epoch at the join; its `from` where it was never rolled) to the last (`until`: the end of
@@ -483,9 +483,9 @@ and the text did not close it.
 | Who | Can | Cannot |
 |---|---|---|
 | **A liar** | contest its own charge first: with at least what it joined with, which it loses; forfeit itself: nine tenths burned, and 1 KAS stays to be charged; file charges on itself: 11 KAS an hour each, which change nothing for the others; answer with aged judge stake (5.8 of STAKE-CAP: the judge's limit, as in every design) | leave no record by any order of forfeits, charges, contests, top-ups, leaves and joins, unless the judge is outweighed or no judge stake as large as what it joined with stands |
-| **A buyer of records** | be a member first, at the statement's time, and then burn it: eight to nine tenths of the least stake (at 10 KAS: 7 burned and 1 in the record; 1 back after 30 days; the tenth its own as author). Each further market or time of that membership then costs 1 KAS and the fees | buy one after the fact: `first` is an epoch after its join |
+| **A buyer of records** | be a member first, at the statement's time, and then burn it: eight to nine tenths of the least stake (at 10 KAS: 7 burned and 1 in the record; 1 back after 30 days; the tenth its own as author). Each further market or time of that membership then costs 1 KAS and the fees | buy one of a time before the epoch that begins next at its join, as the committee was last rolled. Between an epoch's begin and its roll that epoch has begun already, so a stranger that joins then can buy one of a statement made in that gap: a roll at the boundary leaves none (351) |
 | **An honest member with several charges** | answer each as before; have each settled as it is decided, in any order; have its exit held by none but its own open charges | be charged for a time it was no member at, or its key was another's stake |
-| **A griefer** | hold an exit past its release at 11 KAS an hour (review C5-F3, 10 before); remove a member by a contest nobody answers for a round, at the risk of an aged judge stake as large as what the member joined with (before, with that same stake, it took the stake and left the member the rest) | hold off anyone else's charge |
+| **A griefer** | hold an exit past its release at 1.3 KAS an hour (m, the testnet's judge: 31 KAS a day, contesting its own charge and answering it, with 450 KAS of aged judge stake that comes back but for a tenth of 200; at 11 KAS an hour with none, a charge an hour lapsed; review SC2-6); remove a member by a contest nobody answers for a round, at the risk of an aged judge stake as large as what the member joined with (before, with that same stake, it took the stake and left the member the rest) | hold off anyone else's charge |
 
 **What stays open, and what it costs.**
 
@@ -495,8 +495,11 @@ and the text did not close it.
   membership (CJ17). So the committee's least stake is the price of undoing its markets' honest frozen statements once.
   A record that asked for a refuted *note* in the place of one member's price would ask a quorum of liars; it needs the
   quorum's signatures in the charge (an attest's size, 6.7 kB) and its own rule of who is slashed. Not taken here.
-- **An exit is released two epochs after the last day table that lists it retires**: a lie signed at the last moment
-  must be charged within that (testnet: ten minutes; an hour's epochs: two hours). As built before.
+- **An exit is released two epochs after the last day table that lists it may be retired**: a lie signed at the last
+  moment must be charged within that (testnet: ten minutes; an hour's epochs: two hours). No script retires a table by
+  itself and its attest has no upper time, so a table that nobody retires still gives its members' word after their
+  stakes are withdrawn. Every loop that follows the committee retires each day table it knows from its thirty days on,
+  whoever rolled it (345).
 
 **Considered and not taken** (340). *A tree of the open charges* (a slot each, any order): 65,536 slots cost a liar
 655,360 KAS an hour to fill (c), but add about 5 kB to the committee's script (e) and ask every loop the tree's leaves;
@@ -622,7 +625,8 @@ prices are trusted until its last time. From the market's end date anyone may cl
 | 319 | Can an owner change its script? | **Yes**: a side in the position by a hand-over to itself; a reserve and a side behind it by two new scripts, under a hand-over's cooldown (as reviewed: P5) |
 | 320 | What does the library know of a committee? | **Its id and the pinned bytes of its price note and day note.** The attest writes the note; `KpfPriceWrite` and `KpfFeePay` leave the library (as reviewed: P3) |
 
-(318 is not used.)
+(318 is not used. 341 to 351, after review SC2 of what 330 to 340 built, are in `docs/DESIGN-STAKE-CAP.md`, "As built,
+after review SC2".)
 
 **330 to 340: the record on the verdict** (3.7, after its attack; built in the struck committee family):
 
@@ -632,7 +636,7 @@ prices are trusted until its last time. From the market's end date anyone may cl
 | 331 | What tells one stake from another of the same key? | **The DAA score of the committee's output its join spent** (`born`); the seal names it |
 | 332 | When does a refuted charge write no record? | **Never.** It ends the membership and writes the record, whatever it takes and whatever else is open. The record's coin is the seal's, brought by the author, who has it back first out of what is taken |
 | 333 | What is left of a stake that was forfeited or slashed? | **1 KAS at the least, in its exit, until the exit's release**, chargeable like any other; a slash of an exit leaves it too |
-| 334 | What must a contest bring? | **What the member joined with** (`base`), or what is left of the stake where that is less; no verdict on less. `topUp` takes a stake to twice its `base` at the most |
+| 334 | What must a contest bring? | **What the member joined with** (`base`), of an exit too, whatever is left there (342 of `docs/DESIGN-STAKE-CAP.md`; before review SC2-5, what was left where that was less); no verdict on less. `topUp` takes a stake to twice its `base` at the most |
 | 335 | Which times can a stake be charged for? | **Those its signature counted at**: from `first` to the end of the tables of the last roll that listed it |
 | 336 | Where does a record's window end? | **At that same end**, a member's and an exit's (`until`, in the exit's state). Closes what decision 261 left |
 | 337 | Is the window cut to thirty days? | **No**: it begins at the charged time. The cut lost a lie of an old day; `first` bounds what the cut was for |

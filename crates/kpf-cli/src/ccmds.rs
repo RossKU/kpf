@@ -1157,7 +1157,7 @@ pub fn settle_pool_cmd(a: &Args) -> R<()> {
         if pool.s.w_left != 0 || pool.s.l_left != 0 {
             return Err(format!("REFUSED: the pool still owes its winners {} unit(s) and holds {} KAS of losers' stake not forfeited: pay its receipts first (--receipt R.json)", pool.s.w_left, fmt_kas(pool.s.l_left as i128)));
         }
-        let mut b = kpf_protocol::oracle_build::pool_close(&pool, &fk, rate(a)?).map_err(e)?;
+        let mut b = kpf_protocol::oracle_build::pool_close_funded(&pool, &fu, &fk, rate(a)?).map_err(e)?;
         crate::fees::on_block_mass(&mut b);
         let rest = pool.value as i64 - pool.s.base;
         println!("closed: every receipt of the pool is paid; its base {} KAS back to the funder (less the fee){}", fmt_kas(pool.s.base as i128), if rest > 0 { format!(", the rest {} KAS burned (the losers' burn and the rounding)", fmt_kas(rest as i128)) } else { String::new() });
@@ -1374,12 +1374,12 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// once every `--sync-secs` (default 10) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
-    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate", "post-days", "day-daa", "day-notes"])?;
+    a.only(&["market", "token-market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate", "post-days", "day-daa", "day-notes", "feed-log", "judge-stake", "judge-key", "answer-max"])?;
     if a.has("day-notes") && (!a.has("post-days") || a.has("day-daa")) {
         return Err("--day-notes writes the day notes of the days --post-days posts, which are days of 864,000 DAA (a day table stands at an hour of a day: no --day-daa)".into());
     }
-    if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit", "post-days", "day-daa"].iter().any(|f| a.has(f)) {
-        return Err("--lib, --post-max, --epoch-table, --committee, --submit, --post-days and --day-daa are of --answer (the member posts its kept signature of a disputed price, and with --post-days of its market's days)".into());
+    if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit", "post-days", "day-daa", "feed-log", "judge-stake", "judge-key", "answer-max"].iter().any(|f| a.has(f)) {
+        return Err("--lib, --post-max, --epoch-table, --committee, --submit, --post-days, --day-daa, --feed-log, --judge-stake, --judge-key and --answer-max are of --answer (the member posts its kept signature of a disputed price, with --post-days of its market's days, and answers a contested charge on its key)".into());
     }
     if a.has("day-daa") && !a.has("post-days") {
         return Err("--day-daa N is the day of --post-days".into());
@@ -1449,7 +1449,8 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                 if stop.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                let wait = std::time::Duration::from_secs(5);
+                // (No later than the epoch's end: it is rolled at the boundary, decision 351 of docs/DESIGN-STAKE-CAP.md.)
+                let wait = mb.epoch_ends.get().map(|t| t.saturating_duration_since(std::time::Instant::now()).max(std::time::Duration::from_millis(200))).unwrap_or(std::time::Duration::from_secs(5)).min(std::time::Duration::from_secs(5));
                 if ears.is_none() {
                     ears = own_connection(a).unwrap_or(None);
                     listened = dispute_listen(true, &mut ears, answer_net);
@@ -1605,6 +1606,17 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     let mut keys = kpf_protocol::tx::KeySet::new();
     let key = keys.add_keypair(*kp);
     println!("--answer: the disputes of {} librar{} read at the node; a disputed price of this market at a time this member kept a signature of is posted once, at most {} KAS of posts a day{}", libs.len(), if libs.len() == 1 { "y" } else { "ies" }, fmt_kas(post_max as i128), if a.has("submit") { "" } else { " (a dry run: add --submit)" });
+    // (Decision 349 of docs/DESIGN-STAKE-CAP.md: a charge on this key that is contested is answered.)
+    let mut signs = kpf_protocol::tx::KeySet::new();
+    signs.add_keypair(*kp);
+    for f in a.all("judge-key") {
+        let s = keys::load(std::path::Path::new(f))?;
+        signs.add_keypair(secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &s.secret).map_err(e)?);
+    }
+    let defender = crate::bwatch::Defender::of(a, net, dir, key_path, key, signs, market, a.get("feed-log").map(|f| f.split_once('=').map_or(f, |(_, x)| x)))?;
+    if !a.has("judge-stake") || !a.has("feed-log") {
+        println!("--answer: a charge on this member's key that somebody contests is alarmed and NOT answered: give --judge-stake FILE (aged judge stake of this key's or of a --judge-key's) and --feed-log FILE (the feed's own log, by which the loop judges what the key signed)");
+    }
     // (Options, step O0: docs/DESIGN-OPTIONS.md 2.8, 1 and 8.2, 2.)
     let days = if a.has("post-days") {
         let len = int_or(a, "day-daa", kpf_protocol::options::DAY_DAA)?;
@@ -1616,7 +1628,7 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     } else {
         None
     };
-    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes") })
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes"), defender, epoch_ends: std::cell::Cell::new(None) })
 }
 
 const KAS_ONE: i64 = 100_000_000;

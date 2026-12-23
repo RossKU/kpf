@@ -724,9 +724,9 @@ name = "auditSC_struck"
 path = "tests/auditSC_struck.rs"
 
 [[test]]
-name = "split_engine"
-path = "tests/split_engine.rs"
-
-[[test]]
 name = "auditSC2_struck"
 path = "tests/auditSC2_struck.rs"
+
+[[test]]
+name = "split_engine"
+path = "tests/split_engine.rs"

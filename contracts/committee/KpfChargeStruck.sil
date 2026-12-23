@@ -10,7 +10,8 @@ pragma silverscript ^0.1.0;
 //       A pending charge. The judge's free stake at input u, aged and at
 //       least the stake charged, opens a dispute at output d on NO (the price
 //       is false). A smaller one is refused, so that whoever contests first
-//       puts at risk what the verdict is to take.
+//       puts at risk what the verdict is to take. The dispute holds 0.5 KAS at
+//       the least, so that a block takes every later act that writes it again.
 //   decide(d)
 //       A contested charge takes the verdict of the dispute at input d:
 //       refuted where NO leads, upheld where YES leads, lapsed where the
@@ -72,6 +73,9 @@ contract KpfChargeStruck(
     int constant LAPSED = 5;
     int constant YES = 1;
     int constant CSV_LIMIT = 4294967296;
+    // The least a dispute holds. Each answer and the verdict write it again
+    // with what it held, and an output of less weighs more than a block takes.
+    int constant DISPUTE_VALUE = 50000000;
     // Offsets in the redeem script: the status and the clock from 1, the rest
     // of the state from 19.
     int constant STATUS_AT = 1;
@@ -196,6 +200,7 @@ contract KpfChargeStruck(
         require(push8(u, 18) == d);
         require(d >= 0);
         require(OpOutputCovenantId(d) == id);
+        require(tx.outputs[d].value >= DISPUTE_VALUE);
         cont(i9(CONTESTED) + i9(p));
     }
 

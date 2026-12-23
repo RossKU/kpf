@@ -707,8 +707,8 @@ impl Exit {
         }
     }
     /// What a charge of a price of the time `t0` records of the stake (`atStake`), or why the exit takes none: in the
-    /// struck family the time is one its signature counted at (335) and the stake what it joined with, or what is left
-    /// (334).
+    /// struck family the time is one its signature counted at (335) and the stake what it joined with, whatever is left of
+    /// it (334, 342).
     pub fn charged_at(&self, t0: i64) -> std::result::Result<i64, Refusal> {
         if !self.charge.struck {
             return Ok(self.amount);
@@ -716,7 +716,7 @@ impl Exit {
         let t = self.terms();
         chk(t0 >= t.first, "the time is before the stake's first: its signature counted at none before")?;
         chk(t0 <= self.until, "the time is after the last table that lists the stake")?;
-        Ok(t.base.min(self.amount))
+        Ok(t.base)
     }
     pub fn state_bytes(&self) -> Vec<u8> {
         let mut b = encode(&self.fields());

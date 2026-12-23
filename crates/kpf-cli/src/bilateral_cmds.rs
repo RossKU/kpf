@@ -299,6 +299,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
                    [--pay-bps 5] [--withdraw-surplus] [--withdraw-first] [--no-price-after 36000] [--judge-stake FILE...]
+                   [--answer-max KAS]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now]]
@@ -310,8 +311,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    whose signed price of it lies beyond the feed charged, the heaviest first, each only where a free
                    judge stake the loop holds (a --judge-stake FILE, or one its pools paid back) aged and at least
                    what the member joined with is left to contest it, the others said, one that left or was slashed
-                   in its exit; each contested with its stake, or followed where another contested it first, decided
-                   after its round and settled (a struck committee writes the record of the refuted price), the pool
+                   in its exit; each contested with its stake, or followed where another contested it first, raised on
+                   NO where it was answered on YES and your own feed still says it was a lie (at most --answer-max KAS,
+                   500, of judge stake that has not come back in thirty days), sent again where the node dropped it,
+                   decided after its round and settled (a struck committee writes the record of the refuted price), the pool
                    paying the loop's receipts back as free stakes and closed; a frozen statement voided beside a
                    record of the folder or of the chain, or thawed thirty days after its freeze. A round: the other side's wrong statements
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
@@ -3165,7 +3168,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after", "judge-stake"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after", "judge-stake", "answer-max"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
