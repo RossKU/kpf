@@ -322,7 +322,7 @@ impl Disputed {
     /// refuses: of another market).
     fn taken_citing(&self, w: &W, own: &Cited, other: &Cited, verdict: bool, n: u32) -> bool {
         let (mut b, _) = self.answer(w, own, Some(verdict), n).expect("built");
-        let alone = thb::cite(&w.lib, &w.script("KpfPriceCite"), other, w.payer(&w.f, &coin(&w.f, n))).expect("a citation alone");
+        let alone = thb::cite_probe(&w.lib, &w.script("KpfPriceCite"), other, true, w.payer(&w.f, &coin(&w.f, n))).expect("a citation alone");
         let OPlan::Contract { args, .. } = &alone.plans[0] else { panic!("the citation's plan") };
         match &mut b.plans[2] {
             OPlan::Contract { args: a, entry, .. } if *entry == "cite" => *a = args.clone(),
@@ -751,7 +751,7 @@ fn ir1311_8_a_band_not_the_attests_is_refused() {
     let f = coin(&w.f, 1_850);
     for other in [Note { lo: exact.lo + 1, ..exact }, Note { hi: exact.hi - 1, ..exact }, Note { lo: exact.lo - 1, ..exact }] {
         let lie = Cited { note: other, ..ce.clone() };
-        let b = thb::cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&w.f, &f)).expect("built");
+        let b = thb::cite_probe(&w.lib, &w.script("KpfPriceCite"), &lie, true, w.payer(&w.f, &f)).expect("built");
         refused_at("a citation of another band", &b, &w.keys, 0);
     }
 }
@@ -853,7 +853,7 @@ fn ir1311_11_sizes_and_stacks() {
     let w = world();
     let code = |n: &str| kpf_protocol::split::most_len(n);
     // (The library compiled for size, docs/SIZE-V23.md: 1,402, 3,422, 1,764, 1,765, 1,764, 1,801 and 1,777 before.)
-    let sizes = [("KpfPriceWrite", 930), ("KpfPriceCite", 2_033), ("KpfBiAnswerPrice", 1_312), ("KpfBiAnswerPriceHoldingFee", 1_313), ("KpfBiAnswerPriceBehind", 1_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_338), ("KpfBiAnswerPriceLegsBehind", 1_320)];
+    let sizes = [("KpfPriceWrite", 930), ("KpfPriceCite", 2_074), ("KpfBiAnswerPrice", 1_312), ("KpfBiAnswerPriceHoldingFee", 1_313), ("KpfBiAnswerPriceBehind", 1_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_338), ("KpfBiAnswerPriceLegsBehind", 1_320)];
     for (n, want) in sizes {
         assert_eq!(code(n), want, "{n}: its size");
     }
@@ -871,7 +871,7 @@ fn ir1311_11_sizes_and_stacks() {
         let sa = ok("an answer", &b, &w.keys);
         println!("an answer of the {} form: {} bytes, a fee of {} sompi", if k == 0 { 183 } else { 249 }, sa.mass.size, sa.fee);
         assert!(r);
-        assert_eq!((k, sa.mass.size), [(0, 6_262), (1, 6_327)][k], "the answer's transaction");
+        assert_eq!((k, sa.mass.size), [(0, 6_305), (1, 6_370)][k], "the answer's transaction");
         assert!(d.taken(&w, &c, true, 2_130 + 50 * k as u32));
         let d = close(&w, T * 10_020 / 10_000, 2_140 + 50 * k as u32);
         assert!(d.taken(&w, &c, false, 2_150 + 50 * k as u32));
@@ -886,4 +886,42 @@ fn ir1311_11_sizes_and_stacks() {
         assert_eq!(d, want, "{n}: its deepest stack");
         assert!(d < 230, "{n}: within the budget");
     }
+}
+
+// ---------------------------------------------------------------- the citation's copy
+
+/// SP-5 (docs/DESIGN-SPLIT.md, decision 281). An answer of a price spends one of the library's two copies of
+/// `KpfPriceCite`. Anybody spent one alone, a citation of any note of the chain, for 0.0091 KAS, and an answer built on
+/// it was a double spend: both copies spent each block of a point's wait, a price no note answers in time lapses. It runs
+/// now only beside an input of the library that names it at its second or third place: alone, or naming itself, refused.
+#[test]
+fn sp5_a_citation_runs_beside_its_answer() {
+    let w = world();
+    let (sg, note) = w.write(&w.table, &w.att(&w.table, &w.market, &[(0, T), (1, T), (2, T)], T), None, 2_300).expect("the note");
+    let c = w.cite(&sg, note);
+    let copy = w.script("KpfPriceCite");
+    let d = close_183(&w, T, 2_310);
+    let (b, _) = d.answer(&w, &c, None, 2_320).expect("the answer");
+    let whole = ok("the answer, its citation beside it", &b, &w.keys);
+    assert_eq!(whole.tx.inputs[2].previous_outpoint, copy.op, "it spends a copy anybody could");
+    let f = coin(&w.f, 2_330);
+    let probe = |beside: bool| thb::cite_probe(&w.lib, &copy, &c, beside, w.payer(&w.f, &f)).expect("built");
+    ok("beside an input that names it", &probe(true), &w.keys);
+    refused_at("the attack: alone", &probe(false), &w.keys, 0);
+    // Beside an input that names another place, names it at its first place alone, or is not the library's; and told
+    // another input or place.
+    let named = |at: [i64; 3]| {
+        let mut b = probe(true);
+        let OPlan::Raw { sig } = &mut b.plans[1] else { panic!("the stand-in") };
+        sig[1..25].copy_from_slice(&at.iter().flat_map(|x| sm8(*x)).collect::<Vec<u8>>());
+        b
+    };
+    ok("named at the third place", &with_arg(&named([5, 5, 0]), 0, 27, iv(2)), &w.keys);
+    refused_at("names another input", &named([1, 1, 1]), &w.keys, 0);
+    refused_at("named at the first place alone", &named([0, 1, 1]), &w.keys, 0);
+    refused_at("the first place told", &with_arg(&probe(true), 0, 27, iv(0)), &w.keys, 0);
+    refused_at("a place past the three told", &with_arg(&probe(true), 0, 27, iv(3)), &w.keys, 0);
+    refused_at("itself told", &with_arg(&probe(true), 0, 26, iv(0)), &w.keys, 0);
+    refused_at("the payer's coin told", &with_arg(&probe(true), 0, 26, iv(2)), &w.keys, 0);
+    println!("the answer {} bytes, compute mass {}; the note's writing {:.5} KAS", whole.mass.size, whole.mass.compute, (sg.fee + 200_000) as f64 / 1e8);
 }

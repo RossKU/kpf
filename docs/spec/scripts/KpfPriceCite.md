@@ -20,8 +20,11 @@ the commitment        = H(parent commitment, H(H_activity(inactivity shortcut, l
 
 ```
 cite(block, rid, mkt, t0b, priceb, spreadb, owner, lob, hib, rest, nIn, payloadDigest, mergeIdx, actPath, actBits,
-     actLen, parentRef, laneKey, ctx, blueScore, smtPath, smtBits, smtLen, inactivity, payloadCtx, parentSeq)
+     actLen, parentRef, laneKey, ctx, blueScore, smtPath, smtBits, smtLen, inactivity, payloadCtx, parentSeq, l, k)
 ```
+
+The answer that uses it is the input l of the library, whose signature script names this copy at its place k, 1 or 2
+(from nothing): the copy is spent beside no other (`docs/DESIGN-SPLIT.md`, decision 281).
 
 A script of an operation spent beside it reads, at the head of this input's signature script, what was held, nine
 pushes of fixed length (177 bytes), and holds this input to this script by its hash and to this entry by that head

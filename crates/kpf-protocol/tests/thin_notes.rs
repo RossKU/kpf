@@ -45,7 +45,8 @@ fn signed(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: {:?}", v.errors());
     for k in 0..b.tx.outputs.len() {
-        if Some(k) == b.change {
+        // (A stand-in for an answer takes anything: `cite_probe`.)
+        if Some(k) == b.change || b.output_labels[k] == "the stand-in" {
             continue;
         }
         let mut t = b.clone();
@@ -218,8 +219,8 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
     let c = Cited::of(&s.tx, &w.lib, note, wit.clone()).unwrap();
     assert_eq!(c.commitment(), commitment);
     let funds = vec![fund(xk(&w.f), 33)];
-    let b = cite(&w.lib, &w.script("KpfPriceCite"), &c, w.payer(&funds)).unwrap();
-    let sg = signed("citation alone", &b, &w.keys);
+    let b = cite_probe(&w.lib, &w.script("KpfPriceCite"), &c, true, w.payer(&funds)).unwrap();
+    let sg = signed("a citation beside a stand-in for its answer", &b, &w.keys);
     assert_eq!(sg.tx.outputs[0].value, w.script("KpfPriceCite").value + ORACLE_FEE as u64);
     // What a reader finds at the head of the citing input's signature script: the block, then what the note says.
     let head = [&[0x20][..], &wit.block.as_bytes(), &note.served()].concat();
@@ -231,7 +232,7 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
     again.value = sg.tx.outputs[0].value;
     again.op = TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 };
     let funds2 = vec![fund(xk(&w.f), 34)];
-    signed("citation again", &cite(&w.lib, &again, &c, w.payer(&funds2)).unwrap(), &w.keys);
+    signed("citation again", &cite_probe(&w.lib, &again, &c, true, w.payer(&funds2)).unwrap(), &w.keys);
 
     // What the note does not say: refused by the script (the builder's own check is of the block alone).
     for (what, other) in [
@@ -244,14 +245,14 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
         ("band's most", Note { hi: note.hi - 1, ..note }),
     ] {
         let lie = Cited { note: other, ..c.clone() };
-        let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
+        let r = cite_probe(&w.lib, &w.script("KpfPriceCite"), &lie, true, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a citation says another {what} than the note's");
     }
     // A block the chain does not have, or a commitment that is not the block's: refused.
     let (other, _) = block(s.tx.id(), 2, 11, 4, 2);
-    assert!(cite(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other.clone(), ..c.clone() }, w.payer(&funds)).is_err(), "a block that is not in the chain view");
+    assert!(cite_probe(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other.clone(), ..c.clone() }, true, w.payer(&funds)).is_err(), "a block that is not in the chain view");
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment), (other.block, commitment)]);
-    assert!(cite(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other, ..c.clone() }, w.payer(&funds)).is_err(), "the witness does not lead to the block's commitment");
+    assert!(cite_probe(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other, ..c.clone() }, true, w.payer(&funds)).is_err(), "the witness does not lead to the block's commitment");
     // Each part of the witness moved: the script does not reach the commitment (the builder is passed by).
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let x = Hash::from_bytes([0x77; 32]);
@@ -291,7 +292,7 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
 fn cite_unchecked(w: &World, c: &Cited, funds: &[KeyUtxo]) -> OBuilt {
     let truth = kpf_protocol::verify::chain_commitment(&c.witness.block).expect("the block");
     kpf_protocol::verify::set_chain_view(vec![(c.witness.block, c.commitment())]);
-    let b = cite(&w.lib, &w.script("KpfPriceCite"), c, w.payer(funds));
+    let b = cite_probe(&w.lib, &w.script("KpfPriceCite"), c, true, w.payer(funds));
     kpf_protocol::verify::set_chain_view(vec![(c.witness.block, truth)]);
     b.expect("built against its own commitment")
 }
@@ -312,7 +313,7 @@ fn only_a_notes_writing_is_cited() {
         kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
         assert!(Cited::of(&forged, &w.lib, note, wit.clone()).is_err());
         let lie = Cited { note, id: forged.id(), rest: kaspa_consensus_core::hashing::tx::transaction_v1_rest_preimage(&forged), inputs: forged.inputs.len(), payload_digest: kaspa_consensus_core::hashing::tx::payload_digest(&forged.payload), witness: wit };
-        let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
+        let r = cite_probe(&w.lib, &w.script("KpfPriceCite"), &lie, true, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a note under {cov:?} is cited");
     }
     // The note's script at the second output (the first is anyone's): refused. And an input count that moves where
@@ -323,17 +324,17 @@ fn only_a_notes_writing_is_cited() {
     let (wit, commitment) = block(forged.id(), 0, 3, 2, 4);
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let lie = Cited { note, id: forged.id(), rest: kaspa_consensus_core::hashing::tx::transaction_v1_rest_preimage(&forged), inputs: forged.inputs.len(), payload_digest: kaspa_consensus_core::hashing::tx::payload_digest(&forged.payload), witness: wit };
-    let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
+    let r = cite_probe(&w.lib, &w.script("KpfPriceCite"), &lie, true, w.payer(&funds));
     assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a note that is not the first output is cited");
     let (wit, commitment) = block(s.tx.id(), 0, 3, 2, 5);
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let good = Cited::of(&s.tx, &w.lib, note, wit).unwrap();
     for n in [2usize, 4] {
-        let r = cite(&w.lib, &w.script("KpfPriceCite"), &Cited { inputs: n, ..good.clone() }, w.payer(&funds));
+        let r = cite_probe(&w.lib, &w.script("KpfPriceCite"), &Cited { inputs: n, ..good.clone() }, true, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "the transaction is read as one of {n} inputs");
     }
     // A citation writes nothing under the library's id but its own copy.
-    let b = cite(&w.lib, &w.script("KpfPriceCite"), &good, w.payer(&funds)).unwrap();
+    let b = cite_probe(&w.lib, &w.script("KpfPriceCite"), &good, true, w.payer(&funds)).unwrap();
     let mut t = b.clone();
     t.tx.outputs.push(lib_out(&w, NOTE_VALUE as u64, price_note_spk(&Note { price: 2 * PRICE, ..note }), 0));
     assert!(!accepted(&t, &w.keys), "a citation writes a note");

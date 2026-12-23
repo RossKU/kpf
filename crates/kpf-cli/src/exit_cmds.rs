@@ -1257,6 +1257,9 @@ pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, prices: &
         b.set("script", &s);
     }
     crate::reserve_cmds::picks_anew();
+    if crate::option_cmds::of_option_position(&b) {
+        return crate::option_exit::exit_cmd(&b);
+    }
     exit_cmd(&b)
 }
 
@@ -1321,7 +1324,9 @@ pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], n
 pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)], lib_of: &str) -> R<()> {
     let net = base.get("network").map(|n| Network::parse(n).map_err(e)).transpose()?.unwrap_or(Network::Testnet10);
     let mut node = connect(base)?;
-    let lib = bc::load(lib_of, &mut node, net)?.lib;
+    // (`lib_of` may be the file of an option position: decision 282 of docs/DESIGN-SPLIT.md.)
+    let lib = read_json(lib_of)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{lib_of}: no `library`"))?.to_string();
+    let lib = hex32(&lib).map_err(e)?;
     let mut old: Vec<(String, OLive<BilateralOffer>)> = vec![];
     for p in olds {
         let l = bc::load(p, &mut node, net)?;

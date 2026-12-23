@@ -3,7 +3,7 @@
   "contracts": {
     "KpfBiAnswerNoPrice": {
       "artifact": "KpfBiAnswerNoPrice.json",
-      "artifact_sha256": "10a0f5a3ce81bfa08e9512627fc49de2ef3eef52c7535e4dc074318780a3763c",
+      "artifact_sha256": "62247c8f8a985b9391e950dcc40e358167ae081ca6500b35968a6664aa71eb42",
       "script_len": 949,
       "source": "contracts/KpfBiAnswerNoPrice.sil",
       "source_sha256": "81957668233edf592a741390797f5f648dcb1c58b4b93d35735de43a13d10e89"

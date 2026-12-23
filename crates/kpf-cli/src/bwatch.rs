@@ -4491,7 +4491,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     let budget = if w.a.has("exit-bonds") { crate::cmds::price(&w.a, "exit-bonds")? } else { EXIT_BONDS_DEFAULT };
     // (Review IR14-7: the budget is of the bonds staked at once, the funder's exits of other keys' tickets not yet
     // applied counted, not of a round's.)
-    let mut bonds = staked_on_exits(w, all);
+    let mut bonds = staked_on_exits(w, all) + opt::staked_on_exits(w);
     let mut failed: Vec<String> = vec![];
     // (The positions a statement of this round spends, a close or a part; of them, those closed whole. A part leaves the
     // position, and the side's other tickets on it, one a market, stand: docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
@@ -4670,6 +4670,12 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             Err(x) => failed.push(format!("the {} of {} at its ticket {} was not sent: {x}", if out { "leg out" } else { "close" }, pen.path, ten.path)),
         }
     }
+    // (The tickets on option positions of both margins, a futures ticket a merge with options kept among them: executed,
+    // never spent as dead, and a side's futures leg with none given one below (decision 282 of docs/DESIGN-SPLIT.md).)
+    let paths: Vec<(String, ExitNote)> = tickets.iter().map(|(t, n)| (t.path.clone(), *n)).collect();
+    let on_options = opt::ticket_exits(w, &paths, &levels, &base, &mut bonds, budget, now);
+    failed.extend(on_options.failed);
+    spent.extend(on_options.spent);
     // (b) What moves of the participant's own tickets: the dead ones (of no live position side of the folder: its position
     // ended or changed; and those a close of this round left: a part leaves the side's other tickets standing), the ones a
     // week from ninety idle days, and the legs with none, at the folder's levels of their markets.
@@ -4680,7 +4686,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         if !mine(&n.key) || spent.contains(&ten.path) {
             continue;
         }
-        let live = positions.iter().find(|(pen, p)| p.holds(n) && !closed.contains(&pen.path));
+        let live = positions.iter().find(|(pen, p)| p.holds(n) && !closed.contains(&pen.path)).map(|_| ()).or(on_options.live.contains(&ten.path).then_some(()));
         if live.is_none() {
             if let Some((sen, _)) = pending.iter().find(|(_, p)| p.holds(n)) {
                 println!("exits: the ticket {} stands: it fits the position the statement {} binds, which comes back where that statement does not stand (review IR14-3); kept", ten.path, sen.path);
@@ -4774,6 +4780,21 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 lib_file.get_or_insert(pen.path.clone());
             }
         }
+    }
+    for id in on_options.stand {
+        counts.insert(id, (true, 0));
+    }
+    for (n, coins, id, path) in on_options.wanted {
+        let (had, renewed) = counts.get(&id).copied().unwrap_or((false, 0));
+        if had && renewed >= RENEWALS_IN_A_ROW {
+            alarmed.push(format!("the ticket of side {} of the option position {path} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (review IR14-1)", side_word(n.side)));
+            continue;
+        }
+        counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
+        println!("exits: side {} of the option position {path} has no live ticket on leg {}: one at the market's levels kept in {}", side_word(n.side), n.k, xc::LEVELS_FILE);
+        news.push((n, coins));
+        // (Any file of the library: a ticket of the folder, or a copy of its scripts.)
+        lib_file.get_or_insert(path);
     }
     if !olds.is_empty() || !news.is_empty() {
         olds.sort_by_key(|o| o.1);
