@@ -3,29 +3,29 @@
   "contracts": {
     "KpfBiAnswerNoPrice": {
       "artifact": "KpfBiAnswerNoPrice.json",
-      "artifact_sha256": "f2535b837b331bd4dfc9665970cd82f575457595bde38791e3c522189c57d6a4",
-      "script_len": 994,
+      "artifact_sha256": "c3d18d8e4f06f4484afc6779c7d21508b0dd90495b5554906745a2e200d47492",
+      "script_len": 979,
       "source": "contracts/KpfBiAnswerNoPrice.sil",
       "source_sha256": "868dfd2b00e308899ded1308682429d03ef82ded1db1e0bb53cb1beb1f8ba1a5"
     },
     "KpfBiStateNoPrice": {
       "artifact": "KpfBiStateNoPrice.json",
-      "artifact_sha256": "a908be8620376d5a4e07b0038e203e4c5cb5185deba57d36b9ab7ceb1b5def92",
-      "script_len": 4446,
+      "artifact_sha256": "1c9f4e65128ade8c1ceb92bf961476ead135d35c15ca2c81fb38a5c867524305",
+      "script_len": 4135,
       "source": "contracts/KpfBiStateNoPrice.sil",
       "source_sha256": "cd827ead2095b65bc25739e8ad7bad1fb9f97d66cc2f5c5fdfb814df57916280"
     },
     "KpfBiStateNoPriceBehind": {
       "artifact": "KpfBiStateNoPriceBehind.json",
-      "artifact_sha256": "ef769a4bb6e46169b931ce4511825ae6a9b334785571b350999eec748f4f52d1",
-      "script_len": 3509,
+      "artifact_sha256": "6692b284bbcd8382b27bee7e43d9b303894fed25646f0823d3e511a6e0b6e7a8",
+      "script_len": 3288,
       "source": "contracts/KpfBiStateNoPriceBehind.sil",
       "source_sha256": "264e53ec9c1c4f7e4fef8342751c4f328ddfce989f903449744b07627f5c5066"
     },
     "KpfBiStateNoPriceOptionBehind": {
       "artifact": "KpfBiStateNoPriceOptionBehind.json",
-      "artifact_sha256": "f32caf34e0884fde2737a63914a57dd0eb31f75062724ef1a69977ccb7693f9c",
-      "script_len": 1430,
+      "artifact_sha256": "101003e64a428ed9bf0413173d7b71d1eebd1fb49e0dc935d40f5541cf76cd7d",
+      "script_len": 1310,
       "source": "contracts/KpfBiStateNoPriceOptionBehind.sil",
       "source_sha256": "06cd6628c8511076543b2b4cac4e9062da74382536a482b51d5c64106ce93167"
     }

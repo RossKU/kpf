@@ -5,8 +5,9 @@ use crate::span;
 pub(super) fn lower_for_loops<'i>(
     contract: &ContractAst<'i>,
     constants: &HashMap<String, Expr<'i>>,
+    optimize_size: bool,
 ) -> Result<ContractAst<'i>, CompilerError> {
-    let mut lowerer = ForLowerer { fresh_counter: 0, constants };
+    let mut lowerer = ForLowerer { fresh_counter: 0, constants, optimize_size };
     let functions = contract.functions.iter().map(|function| lowerer.lower_function(function)).collect::<Result<Vec<_>, _>>()?;
 
     Ok(ContractAst {
@@ -25,6 +26,9 @@ pub(super) fn lower_for_loops<'i>(
 struct ForLowerer<'a, 'i> {
     fresh_counter: usize,
     constants: &'a HashMap<String, Expr<'i>>,
+    /// KPF: a loop from a constant to a value read at entry has its index of
+    /// each iteration known (`lower_for_statement`).
+    optimize_size: bool,
 }
 
 impl<'a, 'i> ForLowerer<'a, 'i> {
@@ -132,6 +136,66 @@ impl<'a, 'i> ForLowerer<'a, 'i> {
                 name_span: ident_span,
             },
         ];
+
+        // KPF: from a constant, iteration t runs only where every iteration
+        // before it ran, with the index start + t. So each is held to the end
+        // by its own number and binds it, and no counter is kept.
+        if self.optimize_size
+            && let Some(start_value) = eval_optional_const_int(start, self.constants)?
+            && start_value.checked_add(max_iterations).is_some()
+        {
+            lowered.retain(|statement| matches!(statement, Statement::VariableDefinition { name, .. } if *name == end_name));
+            let left = if start_value == 0 {
+                Expr::identifier(&end_name)
+            } else {
+                Expr::new(
+                    ExprKind::Binary {
+                        op: BinaryOp::Sub,
+                        left: Box::new(Expr::identifier(&end_name)),
+                        right: Box::new(Expr::int(start_value)),
+                    },
+                    span,
+                )
+            };
+            lowered.push(Statement::Require {
+                expr: Expr::new(
+                    ExprKind::Binary { op: BinaryOp::Le, left: Box::new(left), right: Box::new(Expr::int(max_iterations)) },
+                    span,
+                ),
+                message: None,
+                span,
+                message_span: None,
+            });
+            for iteration in 0..max_iterations {
+                let mut then_branch = vec![Statement::VariableDefinition {
+                    type_ref: accumulator_type_ref.clone(),
+                    modifiers: Vec::new(),
+                    name: ident.to_string(),
+                    expr: Some(Expr::int(start_value + iteration)),
+                    span,
+                    type_span: ident_span,
+                    modifier_spans: Vec::new(),
+                    name_span: ident_span,
+                }];
+                then_branch.extend(lowered_body.clone());
+                lowered.push(Statement::If {
+                    condition: Expr::new(
+                        ExprKind::Binary {
+                            op: BinaryOp::Lt,
+                            left: Box::new(Expr::int(start_value + iteration)),
+                            right: Box::new(Expr::identifier(&end_name)),
+                        },
+                        span,
+                    ),
+                    then_branch,
+                    else_branch: None,
+                    span,
+                    then_span: body_span,
+                    else_span: None,
+                });
+            }
+            return Ok(lowered);
+        }
 
         // This is a sanity check to prevent situations where end-start > max_iterations.
         // TODO: Consider moving check to debug-mode compilation.

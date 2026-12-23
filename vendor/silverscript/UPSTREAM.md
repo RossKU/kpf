@@ -88,3 +88,20 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
      `CAT` pushed as one.
    - Tests: `compile/peephole.rs`, `fold_constants.rs`, `stack_bindings.rs` and `size_tests.rs` (contracts
      compiled both ways and run in the engine on random inputs: each accepts what the other accepts).
+6. **More of the same, `CompileOptions::optimize_size` alone** (December 2026, docs/SIZE-V23.md, "The compiler again").
+   - `fold_constants.rs`: comparisons of integer constants, `!`, `true && e` and `false || e` settled at compile time; an
+     `if` on a constant keeps the branch it takes, so a script compiled with a constant of its constructor holds only
+     what it runs (`false && e` stays: the VM computes `e` and fails where it fails); a local integer of a constant value
+     that nothing assigns is read as that constant and holds no place on the stack.
+   - `for.rs`: a loop from a constant to a value read at entry has each iteration's index known: iteration `t` is held to
+     the end by its own number, and no counter is kept. Its range is still required within the loop's most.
+   - `short_forms.rs` (new): `int x = 0; if (c) { x = 1; }` is the number of `c`; `if (x < e) { x = e; }` is `MAX`, with
+     `>` `MIN`; `if (x < 0) { x = 0 - x; }` is `ABS`; a flag only ever 0 or 1 set by `if (c)` is `BOOLOR`; an address is
+     its constant head and the hash after it.
+   - `compile/statement.rs`: a block moves out what the blocks around it read last in it; a variable whose first value
+     nothing reads is bound where it is first assigned; the parameters' sizes are checked in one round of the stack, each
+     brought to the top once, where that is shorter; the length of a `byte[]` is no longer held to a multiple of one.
+   - `compile/peephole.rs`: two bounds of one item in one `WITHIN`; `0 NUMEQUAL` as `NOT`, `0 NUMNOTEQUAL` as
+     `0NOTEQUAL`, `NUMEQUAL NOT` as `NUMNOTEQUAL`, `0 x SUB` as `x NEGATE`, `c NOT IF` as `c NOTIF`, `SWAP NIP` as `DROP`.
+   - Tests: `size_tests.rs` (`what_a_constant_settles_accepts_the_same`, `short_forms_accept_the_same`, each against a
+     reference in Rust and the plain compile) and `compile/peephole.rs`.

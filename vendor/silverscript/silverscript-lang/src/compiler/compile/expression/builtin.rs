@@ -15,6 +15,11 @@ pub(super) fn compile_call_expr<'i>(
     }
 
     match name {
+        crate::compiler::short_forms::MAX => compile_number_call(ctx, args, Some(OpMax)),
+        crate::compiler::short_forms::MIN => compile_number_call(ctx, args, Some(OpMin)),
+        crate::compiler::short_forms::OR => compile_number_call(ctx, args, Some(OpBoolOr)),
+        crate::compiler::short_forms::ABS => compile_number_call(ctx, args, Some(OpAbs)),
+        crate::compiler::short_forms::AS_NUMBER => compile_number_call(ctx, args, None),
         "sha256" => compile_sha256_call(ctx, args),
         "length" => compile_length_call(ctx, args),
         "byte" => compile_byte_sequence_cast_call(ctx, "byte[1]", args),
@@ -43,6 +48,22 @@ pub(super) fn compile_call_expr<'i>(
         }
         _ => compile_unknown_function_call(name),
     }
+}
+
+/// KPF: a call `short_forms` wrote: one or two numbers and an opcode of them, or
+/// a condition read as the number it is.
+fn compile_number_call<'i>(
+    ctx: &mut CompileExprContext<'_, '_, 'i>,
+    args: &[Expr<'i>],
+    opcode: Option<u8>,
+) -> Result<(), CompilerError> {
+    for arg in args {
+        compile_call_arg_with_context(ctx, arg)?;
+    }
+    if let Some(opcode) = opcode {
+        ctx.emit_op(opcode, 1 - args.len() as i64)?;
+    }
+    Ok(())
 }
 
 fn opcode_builtin(name: &str) -> Option<u8> {

@@ -61,11 +61,32 @@ fn compile_lib(name: &str, src: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact 
     compile_to_sil_abi_artifact_with_options(src, ctor, LIBRARY_OPTIONS).unwrap_or_else(|e| panic!("compile {name}: {e:?}"))
 }
 
-/// The bytes of the script a source compiles to, with the one value most scripts of the library have (their
-/// version, 1): the last phase's measure of what a change to a source gives, before anything is pinned.
+/// The bytes of the script a source compiles to, each value of its constructor a sample of its type (the version, the
+/// last, 1): the last phase's measure of what a change to a source gives, before anything is pinned.
 pub fn size_of(path: &Path) -> usize {
-    let a = compile_lib(&path.display().to_string(), &read_norm(path), &[ArtifactValue::Int(1)]);
-    a.contracts.values().next().expect("one contract").compiled.bytecode.len()
+    sample_of(path).len()
+}
+
+/// The bytes `size_of` counts, in hex (to look at what a source compiles to).
+pub fn hex_of(path: &Path) -> String {
+    sample_of(path).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn sample_of(path: &Path) -> Vec<u8> {
+    let src = read_norm(path);
+    let head = src[src.find("\ncontract ").expect("a contract")..].split_once('(').expect("a constructor").1;
+    let ctor: Vec<ArtifactValue> = head
+        .split_once(')')
+        .expect("a constructor")
+        .0
+        .split(',')
+        .map(|p| match p.trim().strip_prefix("byte[").and_then(|r| r.split_once(']')) {
+            Some((n, _)) => ArtifactValue::Bytes(vec![7; n.parse().expect("a length")]),
+            None => ArtifactValue::Int(1),
+        })
+        .collect();
+    let a = compile_lib(&path.display().to_string(), &src, &ctor);
+    a.contracts.values().next().expect("one contract").compiled.bytecode.clone()
 }
 
 fn sample_market() -> Market {

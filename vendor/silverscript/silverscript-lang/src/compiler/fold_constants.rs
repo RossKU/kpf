@@ -6,11 +6,18 @@
 //! truncating as Rust's. Where the VM would fail (an overflow, a division by
 //! zero) nothing is folded, so that the script still fails there. A name bound
 //! in the function (a parameter, a local, a field) is never read as a constant.
+//!
+//! A comparison of two such integers becomes the boolean the VM would find, and
+//! an `if` on a constant keeps the branch it takes. So a script compiled with a
+//! constant of its constructor holds the statements it runs and no others, and
+//! an iteration of an unrolled loop holds what its index asks. A local integer
+//! whose value is such a constant and that nothing assigns is read as that
+//! constant (a loop's index among them) and holds no place on the stack.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::visit::{AstVisitorMut, NameKind, walk_expr_mut};
-use crate::ast::{BinaryOp, ContractAst, Expr, ExprKind};
+use crate::ast::{BinaryOp, ContractAst, Expr, ExprKind, Statement, TypeBase, UnaryOp};
 use crate::span::Span;
 
 pub(super) fn fold_constant_arithmetic<'i>(contract: &ContractAst<'i>, constants: &HashMap<String, Expr<'i>>) -> ContractAst<'i> {
@@ -24,12 +31,42 @@ pub(super) fn fold_constant_arithmetic<'i>(contract: &ContractAst<'i>, constants
         for statement in function.body.iter_mut() {
             bound.visit_statement(statement);
         }
-        let mut folder = Folder { constants, bound: &bound.names };
-        for statement in function.body.iter_mut() {
-            folder.visit_statement(statement);
-        }
+        let mut folder = Folder { constants, bound: &bound.names, locals: HashMap::new() };
+        let body = std::mem::take(&mut function.body);
+        function.body = folder.block(body);
     }
     contract
+}
+
+/// Every name `statements` assign, in a statement inside them too.
+fn assigned(statements: &[Statement<'_>]) -> HashSet<String> {
+    struct Assigned(HashSet<String>);
+    impl<'i> AstVisitorMut<'i> for Assigned {
+        fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: Span<'i>) {
+            if matches!(kind, NameKind::AssignmentTarget) {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    let mut found = Assigned(HashSet::new());
+    for statement in statements {
+        found.visit_statement(&mut statement.clone());
+    }
+    found.0
+}
+
+/// Whether a statement defines a name of its own block.
+fn defines(statement: &Statement<'_>) -> bool {
+    !matches!(
+        statement,
+        Statement::Require { .. }
+            | Statement::RequireAgeDaa { .. }
+            | Statement::RequireTxDaa { .. }
+            | Statement::RequireTxTime { .. }
+            | Statement::Assign { .. }
+            | Statement::Block { .. }
+            | Statement::If { .. }
+    )
 }
 
 struct Bound {
@@ -50,6 +87,8 @@ impl<'i> AstVisitorMut<'i> for Bound {
 struct Folder<'a, 'i> {
     constants: &'a HashMap<String, Expr<'i>>,
     bound: &'a HashSet<String>,
+    /// The locals in scope read as constants.
+    locals: HashMap<String, i64>,
 }
 
 impl<'i> Folder<'_, 'i> {
@@ -59,10 +98,74 @@ impl<'i> Folder<'_, 'i> {
         }
         match &expr.kind {
             ExprKind::Int(value) => Some(*value),
+            ExprKind::Identifier(name) if self.locals.contains_key(name) => self.locals.get(name).copied(),
             ExprKind::Identifier(name) if !self.bound.contains(name) => self.int_of(self.constants.get(name)?, depth + 1),
             ExprKind::Binary { op, left, right } => fold(*op, self.int_of(left, depth + 1)?, self.int_of(right, depth + 1)?),
             _ => None,
         }
+    }
+
+    /// A block's statements with what is constant in them settled.
+    fn block(&mut self, statements: Vec<Statement<'i>>) -> Vec<Statement<'i>> {
+        let outer = self.locals.clone();
+        let mut out = Vec::with_capacity(statements.len());
+        let mut rest: std::collections::VecDeque<_> = statements.into();
+        while let Some(mut statement) = rest.pop_front() {
+            match statement {
+                Statement::Block { body, span } => {
+                    let body = self.block(body);
+                    // A block that defines nothing of its own is its statements.
+                    if body.iter().any(defines) {
+                        out.push(Statement::Block { body, span });
+                    } else {
+                        out.extend(body);
+                    }
+                }
+                Statement::If { mut condition, then_branch, else_branch, span, then_span, else_span } => {
+                    self.visit_expr(&mut condition);
+                    if let ExprKind::Bool(taken) = condition.kind {
+                        let body = if taken { then_branch } else { else_branch.unwrap_or_default() };
+                        if !body.is_empty() {
+                            rest.push_front(Statement::Block { body, span });
+                        }
+                        continue;
+                    }
+                    let then_branch = self.block(then_branch);
+                    let else_branch = else_branch.map(|branch| self.block(branch)).filter(|branch| !branch.is_empty());
+                    out.push(Statement::If { condition, then_branch, else_branch, span, then_span, else_span });
+                }
+                _ => {
+                    self.visit_statement(&mut statement);
+                    if let Statement::VariableDefinition { type_ref, name, expr: Some(expr), .. } = &statement {
+                        self.locals.remove(name);
+                        if matches!(type_ref.base, TypeBase::Int)
+                            && type_ref.array_dims.is_empty()
+                            && let ExprKind::Int(value) = expr.kind
+                            && !assigned(rest.make_contiguous()).contains(name)
+                        {
+                            self.locals.insert(name.clone(), value);
+                            continue;
+                        }
+                    }
+                    out.push(statement);
+                }
+            }
+        }
+        self.locals = outer;
+        out
+    }
+}
+
+/// What the VM finds of a comparison of two integers.
+fn compared(op: BinaryOp, a: i64, b: i64) -> Option<bool> {
+    match op {
+        BinaryOp::Eq => Some(a == b),
+        BinaryOp::Ne => Some(a != b),
+        BinaryOp::Lt => Some(a < b),
+        BinaryOp::Le => Some(a <= b),
+        BinaryOp::Gt => Some(a > b),
+        BinaryOp::Ge => Some(a >= b),
+        _ => None,
     }
 }
 
@@ -83,11 +186,39 @@ fn fold(op: BinaryOp, a: i64, b: i64) -> Option<i64> {
 impl<'i> AstVisitorMut<'i> for Folder<'_, 'i> {
     fn visit_expr(&mut self, expr: &mut Expr<'i>) {
         walk_expr_mut(self, expr);
-        if let ExprKind::Binary { op, left, right } = &expr.kind
-            && let (Some(a), Some(b)) = (self.int_of(left, 0), self.int_of(right, 0))
-            && let Some(value) = fold(*op, a, b)
+        if let ExprKind::Identifier(name) = &expr.kind
+            && let Some(value) = self.locals.get(name)
         {
-            *expr = Expr::new(ExprKind::Int(value), expr.span);
+            *expr = Expr::new(ExprKind::Int(*value), expr.span);
+            return;
+        }
+        if let ExprKind::Unary { op: UnaryOp::Not, expr: inner } = &expr.kind
+            && let ExprKind::Bool(value) = inner.kind
+        {
+            *expr = Expr::new(ExprKind::Bool(!value), expr.span);
+            return;
+        }
+        let ExprKind::Binary { op, left, right } = &expr.kind else { return };
+        if let (Some(a), Some(b)) = (self.int_of(left, 0), self.int_of(right, 0)) {
+            if let Some(value) = fold(*op, a, b) {
+                *expr = Expr::new(ExprKind::Int(value), expr.span);
+            } else if let Some(value) = compared(*op, a, b) {
+                *expr = Expr::new(ExprKind::Bool(value), expr.span);
+            }
+            return;
+        }
+        // `and` with true and `or` with false are the other side, which is
+        // still computed. The other two are left: the VM computes both sides
+        // and fails where either does.
+        let of = match (op, &left.kind, &right.kind) {
+            (BinaryOp::And, ExprKind::Bool(true), _) | (BinaryOp::Or, ExprKind::Bool(false), _) => Some((**right).clone()),
+            (BinaryOp::And, _, ExprKind::Bool(true)) | (BinaryOp::Or, _, ExprKind::Bool(false)) => Some((**left).clone()),
+            (BinaryOp::And, ExprKind::Bool(false), ExprKind::Bool(_)) => Some(Expr::new(ExprKind::Bool(false), expr.span)),
+            (BinaryOp::Or, ExprKind::Bool(true), ExprKind::Bool(_)) => Some(Expr::new(ExprKind::Bool(true), expr.span)),
+            _ => None,
+        };
+        if let Some(of) = of {
+            *expr = of;
         }
     }
 }
@@ -105,7 +236,7 @@ mod tests {
     }
 
     fn folded(mut expr: Expr<'static>, constants: &HashMap<String, Expr<'static>>, bound: &HashSet<String>) -> Expr<'static> {
-        Folder { constants, bound }.visit_expr(&mut expr);
+        Folder { constants, bound, locals: HashMap::new() }.visit_expr(&mut expr);
         expr
     }
 

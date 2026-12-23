@@ -74,7 +74,7 @@ pub(super) fn compile_contract_impl<'i>(
     let struct_array_param_groups = dynamic_struct_array_param_groups(&validate_output_state_lowered_contract, &structs)?;
     let struct_lowered_contract = lower_structs_contract(&validate_output_state_lowered_contract, &structs, &constants)?;
     let append_lowered_contract = lower_array_appends(&struct_lowered_contract, &constants)?;
-    let for_lowered_contract = lower_for_loops(&append_lowered_contract, &constants)?;
+    let for_lowered_contract = lower_for_loops(&append_lowered_contract, &constants, options.optimize_size && !options.record_debug_infos)?;
     // TODO: Re-enable this once we make sure we don't optimize away fallible statements.
     // let lowered_contract = if options.record_debug_infos { for_lowered_contract } else { lower_local_aliases(&for_lowered_contract)? };
     let lowered_contract = for_lowered_contract;
@@ -83,7 +83,7 @@ pub(super) fn compile_contract_impl<'i>(
     lowered_constants.extend(lowered_contract.constants.iter().map(|constant| (constant.name.clone(), constant.expr.clone())));
     // KPF: arithmetic of constants done here, where no debug info is recorded.
     let lowered_contract = if options.optimize_size && !options.record_debug_infos {
-        super::fold_constants::fold_constant_arithmetic(&lowered_contract, &lowered_constants)
+        super::short_forms::shorten(&super::fold_constants::fold_constant_arithmetic(&lowered_contract, &lowered_constants))
     } else {
         lowered_contract
     };

@@ -16,6 +16,7 @@ mod array_append;
 mod builtin_types;
 mod compile;
 mod covenant_declarations;
+mod short_forms;
 mod fold_constants;
 #[cfg(test)]
 mod size_tests;

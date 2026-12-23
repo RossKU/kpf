@@ -264,3 +264,157 @@ contract Args(int init_v) {
         }
     }
 }
+
+/// What a constant settles: branches on a constructor's constant, a loop's index, nested loops to that index, a loop to
+/// a value read at entry (whose range is still held), and locals nothing assigns.
+const SETTLED: &str = r#"pragma silverscript ^0.1.0;
+contract Settled(int MODE, int init_v) {
+    int v = init_v;
+    int constant MOST = 4;
+    function pick(int m, int a, int b) : int {
+        int w = a;
+        if (m == 1) { w = b; }
+        return w * 2 + m;
+    }
+    entry run(int a, int b, int n, int expect) {
+        int r = 0;
+        if (MODE == 1) {
+            r = a - b;
+        } else {
+            if (MODE == 2 || a > b) { r = 10 / b; } else { r = b; }
+        }
+        for (i, 0, n, MOST) {
+            if (i == 0) { r = r + a; } else { r = r * 2; }
+            for (j, 0, i, MOST) { r = r + j * i + b; }
+        }
+        for (q, 1, 4, 3) {
+            int e = q * 3;
+            if (q % 2 == MODE) { r = r + pick(q, a, e); }
+        }
+        int k = MOST - 1;
+        if (!(k > 3) && a != 0) { r = r + k; }
+        require(r == expect);
+    }
+}
+"#;
+
+fn settled_reference(mode: i64, a: i64, b: i64, n: i64) -> Option<i64> {
+    let mut r = if mode == 1 {
+        a - b
+    } else if mode == 2 || a > b {
+        (b != 0).then(|| 10 / b)?
+    } else {
+        b
+    };
+    if n > 4 {
+        return None;
+    }
+    for i in 0..n {
+        r = if i == 0 { r + a } else { r * 2 };
+        for j in 0..i {
+            r += j * i + b;
+        }
+    }
+    for q in 1..4 {
+        if q % 2 == mode {
+            r += if q == 1 { q * 3 } else { a } * 2 + q;
+        }
+    }
+    Some(if a != 0 { r + 3 } else { r })
+}
+
+fn compile_with(src: &str, optimize_size: bool, ctor: &[i64]) -> SilAbiArtifact {
+    let options = CompileOptions { optimize_size, ..Default::default() };
+    let ctor: Vec<ArtifactValue> = ctor.iter().map(|v| ArtifactValue::Int(*v)).collect();
+    compile_to_sil_abi_artifact_with_options(src, &ctor, options).expect("compiles")
+}
+
+#[test]
+fn what_a_constant_settles_accepts_the_same() {
+    for mode in 0..3 {
+        let (plain, small) = (compile_with(SETTLED, false, &[mode, 1]), compile_with(SETTLED, true, &[mode, 1]));
+        assert!(code(&small).len() * 3 < code(&plain).len() * 2, "mode {mode}: {} and {}", code(&small).len(), code(&plain).len());
+        for a in -3..4 {
+            for b in -2..4 {
+                for n in -1..6 {
+                    let r = settled_reference(mode, a, b, n);
+                    for (expect, want) in [(r.unwrap_or(0), r.is_some()), (r.unwrap_or(0) + 1, false)] {
+                        let args = [a, b, n, expect].map(ArtifactValue::Int);
+                        assert_eq!(accepts(&plain, "Settled", &args), want, "plain {mode} {a} {b} {n} {expect}");
+                        assert_eq!(accepts(&small, "Settled", &args), want, "optimized {mode} {a} {b} {n} {expect}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Flags, the greater and the lesser, sizes, bounds held together, a value nothing reads, and what a block reads last.
+const SHORT: &str = r#"pragma silverscript ^0.1.0;
+contract Short(int init_v) {
+    int v = init_v;
+    function half(int a, int b) : int { int h = (a + b) / 2; return h; }
+    function held(int a, int b) { require(a >= 0 - 40); require(a <= 40); require(b > 0 - 30); require(b < 30); }
+    entry run(int a, int b, int c, int expect) {
+        held(a, b);
+        require(c <= 9);
+        require(c >= 0 - 9);
+        int up = 0;
+        if (a > b) { up = 1; }
+        int ok = 0;
+        if (a == 3) { ok = 1; }
+        if (b == 2 && c != 0) { ok = 1; }
+        int m = a;
+        if (m < b) { m = b; }
+        if (b * c < m) { m = b * c; }
+        int s = a - c;
+        if (s < 0) { s = 0 - s; }
+        int z = c;
+        if (z < 0) { z = 0; }
+        int h = 0;
+        { h = half(a, c); }
+        int w = 5;
+        if (b == 0) { w = a; } else { w = c + 1; }
+        int t = a * 7;
+        int x = 0;
+        {
+            int y = t + b;
+            x = y - t;
+        }
+        int g = 0 - x;
+        if (!(c == 4)) { g = g + 100; }
+        require(up * 1000 + ok * 500 + m * 64 + s * 32 + z * 16 + h * 8 + w * 4 + g == expect);
+    }
+}
+"#;
+
+fn short_reference(a: i64, b: i64, c: i64) -> Option<i64> {
+    if !(-40..=40).contains(&a) || !(-29..=29).contains(&b) || !(-9..=9).contains(&c) {
+        return None;
+    }
+    let m = a.max(b).min(b * c);
+    let w = if b == 0 { a } else { c + 1 };
+    let g = -b + if c == 4 { 0 } else { 100 };
+    let ok = a == 3 || (b == 2 && c != 0);
+    Some((a > b) as i64 * 1000 + ok as i64 * 500 + m * 64 + (a - c).abs() * 32 + c.max(0) * 16 + (a + c) / 2 * 8 + w * 4 + g)
+}
+
+#[test]
+fn short_forms_accept_the_same() {
+    let (plain, small) = (compile(SHORT, false), compile(SHORT, true));
+    assert!(code(&small).len() * 3 < code(&plain).len() * 2, "{} and {}", code(&small).len(), code(&plain).len());
+    for op in [kaspa_txscript::opcodes::codes::OpWithin, kaspa_txscript::opcodes::codes::OpMax, kaspa_txscript::opcodes::codes::OpMin, kaspa_txscript::opcodes::codes::OpAbs] {
+        assert!(code(&small).contains(&op), "0x{op:02x} is emitted");
+    }
+    let mut rng = rand::rngs::StdRng::seed_from_u64(23);
+    let edges: Vec<[i64; 3]> = [[-41, 0, 0], [-40, 0, 0], [40, 0, 0], [41, 0, 0], [0, -30, 0], [0, -29, 0], [0, 29, 0], [0, 30, 0], [0, 0, 9], [0, 0, 10], [0, 0, -9], [0, 0, -10]].into();
+    let random = (0..600).map(|_| [rng.gen_range(-8..9), rng.gen_range(-6..7), rng.gen_range(-9..10)]).collect::<Vec<_>>();
+    for [a, b, c] in edges.into_iter().chain(random) {
+        let r = short_reference(a, b, c);
+        for (expect, want) in [(r.unwrap_or(0), r.is_some()), (r.unwrap_or(0) + 1, false)] {
+            let args = [a, b, c, expect].map(ArtifactValue::Int);
+            assert_eq!(accepts(&plain, "Short", &args), want, "plain {a} {b} {c}");
+            assert_eq!(accepts(&small, "Short", &args), want, "optimized {a} {b} {c}");
+        }
+    }
+}

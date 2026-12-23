@@ -365,6 +365,14 @@ fn compile_new_expr<'i>(ctx: &mut CompileExprContext<'_, '_, 'i>, name: &str, ar
             ctx.emit_op(OpCat, -1)?;
             Ok(())
         }
+        crate::compiler::short_forms::P2SH => {
+            ctx.push_data(&[0x00, 0x00, OpBlake2b, 0x20])?;
+            compile_constructor_args(ctx, name, args)?;
+            ctx.emit_op(OpBlake2b, 0)?;
+            ctx.emit_op(OpCat, -1)?;
+            ctx.push_data(&[OpEqual])?;
+            ctx.emit_op(OpCat, -1)
+        }
         "ScriptPubKeyP2SH" => {
             compile_constructor_args(ctx, name, args)?;
             emit_p2sh_locking_script(ctx)
