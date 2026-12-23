@@ -720,6 +720,10 @@ name = "auditSC_hold"
 path = "tests/auditSC_hold.rs"
 
 [[test]]
+name = "auditA24A_statements"
+path = "tests/auditA24A_statements.rs"
+
+[[test]]
 name = "auditSC_struck"
 path = "tests/auditSC_struck.rs"
 
