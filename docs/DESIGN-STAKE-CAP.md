@@ -1413,3 +1413,60 @@ hour that held a slash off is gone.
 
 **Not built, still**: the loop raises no NO stake where a charge is answered on YES (it alarms, `charge answer` by
 hand); the loop's settle of an exit whose transaction the node no longer gives (by hand, `--exit FILE`); decision 310.
+
+## Review SC2: the record on the verdict (23 December 2026; one reviewer, at the engine; SC2-1 to SC2-8)
+
+Of `main` at `98e36d89`. The reviewer wrote none of it and read the scripts before the papers. No script was changed.
+Tests: `crates/kpf-protocol/tests/auditSC2_struck.rs` (10, at the engine) and `crates/kpf-cli/tests/auditSC2_loop_cli.rs`
+(4, the loop as a command on a served node, which runs no scripts). Each finding's test shows it as it is today, and
+fails once it is closed.
+
+**Verdict.** In the scripts no order of acts leaves a refuted charge without its record, or a signature that counts
+without a stake to charge before that stake's release. **Between a lie and its record stands the tool, and there four
+cheap acts of a liar stop it today** (SC2-1 to SC2-3, SC2-8). Four statements of the papers are off (SC2-4 to SC2-7).
+
+| | Severity | What | Reproduced | Costs the attacker | Loss |
+|---|---|---|---|---|---|
+| **SC2-1** | **high** (builders; the scripts allow it) | **A contest whose dispute is dust.** `KpfStake.open` and `KpfChargeStruck.contest` bind the dispute's script and id, not its value. Whoever contests first (the loop waits a minute: decision 237) writes 0.037 KAS into it, with forty small coins so that a block takes it (412,756 grams). `charge_decide` and `deposit` write the dispute and the pool again with that value: 1,081,081 grams, refused | yes, engine and loop | 0.41 KAS of fee a charge, and a judge stake of the bar: a griefer's back at its own verdict, a liar's locked while nobody delivers one | **A liar's**: the loop alarms and delivers no verdict, of each liar it charges in turn, so no slash and no record; every frozen lie is paid at 30 days. **A griefer's**: an honest member charged with its true price cannot be answered with the tool; it is emptied (11 of 12 KAS), a tenth to the griefer, and the record undoes honest frozen statements |
+| **SC2-2** | **high** (loop) | **A charge that is dropped is never sent again.** The mark `charge-KEY-T0.sent` is written at the send. Any spend of the committee's output that lands first (a top-up of a liar's own stake, a replacement at a higher fee; a roll or another victim's charge by accident) drops the loop's charges, which hang on one another | yes, loop: three charges gone, seven rounds, nothing sent, **no alarm** | 1 KAS into its own stake, and the fee | no charge from that loop, so no record: the frozen lie is paid at 30 days unless another key charges |
+| **SC2-3** | **high** (loop) | **A lie on two markets at one grid time is charged on one.** The same mark names no market (nor committee) | yes, loop: six judge stakes for six charges, three sent, all on one market, no alarm | nothing more than the lie | the frozen statements of the other market |
+| **SC2-4** | low | **A day table does not retire by itself.** 3.7 of DESIGN-PQ releases an exit "two epochs after the last day table that lists it retires". Its attest has no upper time, and a member's loop retires the tables of its own rolls alone. A quorum that rolled the day's epoch itself leaves, withdraws whole at the release, and signs any price of that day afterwards | yes, engine: a day note of the committee's a day after the last exit went | nothing | an option position still open thirty days after its day; no stake is left to charge |
+| **SC2-5** | medium | **A record on another's emptied exit.** The bar on an exit is what is left (1 KAS), so the judge's least stake contests it, whatever the member joined with. A stranger, never a member, charges a true price that key signed | yes, engine: an honest statement undone; joined with 30, contested with 20 | **1 KAS** where nobody answers in a round (the papers: 8 KAS and a membership at the time); at risk the judge's least stake | the honest frozen statements of any market over that membership |
+| **SC2-6** | low | **An exit is held for 1.3 KAS an hour, not 11.** The griefer contests its own charge and answers it itself, again in the round's last DAA | yes, engine, testnet's judge: 24 h for 31 KAS on an exit of 12 | 31 KAS a day, and 450 KAS of aged judge stake, returned but for a tenth of NO's 200 | the time of an exit. From about 1,600 KAS joined with, 11 an hour is the cheaper again (c) |
+| **SC2-7** | low | **A record after the fact.** `first` is `from` and an epoch, which is past where an epoch began and nobody rolled yet. A stranger joins after a statement of that gap, is in the table the roll writes, and can be charged for it | yes, engine: a join that asks DAA 9,150 undoes a statement of 9,100 | as any bought record: 8 KAS | frozen statements of the time between an epoch's begin and its roll |
+| **SC2-8** | medium (loop) | **One upheld charge ends the lie.** A settle of any outcome removes the lie's mark (`decides`, `unmark_lie`). A liar answers one charge on YES with 1.25 times the loop's NO, and the loop, which raises no NO (known), charges the other signers no more | yes, loop: a second judge stake given after it, no charge | nothing: its stake comes back with nine tenths of the loop's | the frozen lie is paid at 30 days unless another key charges |
+
+**The smallest fixes, none made.**
+
+| | Fix | What it costs |
+|---|---|---|
+| SC2-1 | `charge_decide`, `oracle_build::{deposit, decide, pool_settle}` write the dispute and the pool with 0.5 KAS at the least; the scripts take it (shown). And in the next template `KpfChargeStruck.contest` asks `tx.outputs[d].value >= 50,000,000` | the builders: up to 0.46 KAS of the sender's, burned at the pool's close where the verdict adds it. The script: one line, but new templates of the charge, the seal, the exit and the committee (none runs yet). Until then by hand: `charge decide` on some forty coins of 0.05 KAS (shown) |
+| SC2-2 | the mark ends where nothing stands under the charge's id and nothing of it waits at the node; the same for `contest-CID.sent` | some lines and one listing a round while a charge waits |
+| SC2-3 | the market and the committee in the mark's name | one line |
+| SC2-4 | the loops retire every day table they know from its thirty days on, whoever rolled it; the sentence of 3.7 says "may be retired" | 0.01 KAS a table |
+| SC2-5 | `KpfExitStruck.charge` charges at `base`, whatever is left | a shorter script and new templates. A victim then brings against a liar that forfeited itself what it would have brought before. It raises what the buyer risks, not what it pays: only an answer closes that, and the loops send none |
+| SC2-8 | the mark ends where a record holds the lie, or at its day | one condition |
+| SC2-6, SC2-7 | the sentences of 3.7 and of section 9 (3.) corrected; the loops roll at the boundary | nothing. No script can know that the present is before a time |
+
+**Suspected, read and not run.** A key with two places is charged at its lowest bar alone (`stake_of`), so a liar with a
+second place of the least stake loses that one to the loop, and its large one only to somebody else's charge.
+
+**What was attacked and held** (at the engine unless said):
+
+- Every order of charge, contest (in time, late, answered), verdict, settle, forfeit of a member and of an exit,
+  top-up, leave, join again (the same key, in two places at once, and as the last table had it), roll by one to three
+  epochs and withdrawal: eight random walks. After each act every signature a table counts had a stake to charge until
+  its release, every open charge one stake, and each of 44 refuted charges wrote its record to its stake's last table.
+- A refuted charge put, with and without its seal, beside a leave, a top-up, a roll, a withdrawal, both forfeits, a
+  table's retire, a record's copy, the clear of another charge and the slash of another: refused.
+- A seal of another place of the same key; the slash named to that place. By reading: a seal made by a genesis, of
+  another committee, or spent without its charge; two committees in one transaction (each its own burn and payout).
+- The edges: a contest 299 DAA after its charge is refuted, at 300 it lapses, and neither verdict passes for the other.
+- A table of fifteen with six charges open on the member slashed: 21,474 bytes, 80,549 grams, a stack of 110 of 244.
+- By reading: every output under the committee's id is written by an act that counts the id's outputs, and none of the
+  other scripts' signature scripts has a slash's or a clear's length, tag and first push; `KpfStmtHold`'s three
+  payments a hold, its tag (41, no other script's), its leg, window and side.
+
+**Not covered**: a judge the liars outweigh; the library's answers and applies; the day note's readers and an option
+position settled on SC2-4's note; `KpfStake` by itself beyond what a charge asks of it; the plain and the day families;
+the command line beyond the loop's jobs charge and decide; testnet-10.
