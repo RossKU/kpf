@@ -219,5 +219,76 @@ a library written before is still read are gone with that reading (decision 274)
   the library begins as `KpfLibCopy` asks, has its `release`, its own bytes, and its source's entry and arguments; the
   check of a genesis refuses a library without any one of the 132 (`either_engine::the_library_of_the_live_forms`).
 
-**Not run by any test**: `KpfBiStateTicketOption`, a ticket of a position of options. No builder makes one and no test
+**Not run by any test before review SP (below)**: `KpfBiStateTicketOption`, a ticket of a position of options. No builder makes one and no test
 did before the split; its case was compared with the source by reading alone. Nothing here was run on a node.
+
+## Review SP: one script a call (24 December 2026; one reviewer, at the engine; SP-1 to SP-3)
+
+Read: the scripts before this page, each source of section 1 against what it was before `f4a93aa8`; the compiler is
+taken as correct, and the struck committee's scripts are left to another review. No script was changed. Tests:
+`crates/kpf-protocol/tests/auditSP_split.rs` (eight, each what holds today). Numbers: (m) by the engine there, (c)
+computed.
+
+**No transaction was found that takes a coin or changes a position where the scripts before the split refused it, and
+no state that ends in no script.** One thing the split opened: matches behind a reserve are held away for less.
+
+| | Severity | What | Reproduced | Attacker's cost | Loss |
+|---|---|---|---|---|---|
+| **SP-1** | **medium** (new with the split) | **`stand` spends a copy of the match at any age.** A match of a side behind a reserve asks its copy to have stood 20 DAA, and the firm end asks 40, so that a jam of the copies always leaves the takers 20 DAA before the end (review IR10-1). `stand` asks nothing: no order, no reserve, no age. Spent every 19 DAA, no copy ever serves a match | yes, engine: both copies held through the open minute, every match refused, by 64 spends | **0.0085 KAS a spend, 0.54 KAS the open minute** (m), about 32 KAS an hour for a library's two copies, and 16 for the option's match, of which a genesis writes one (c). Before: 0.021 a spend by matches of one's own (m; 0.026 in the exposure page), each with an order rested a minute and a quiet reserve, or 0.011 and 13 KAS put away by `KpfLibCopy` | no coin. No side behind a reserve is matched in the whole library while it lasts, and no such order is ended by its owner. A reserve's owner whose price went stale holds its takers off for 0.54 KAS a minute, waiting for the price to come back; the end still leaves them 20 DAA |
+| **SP-2** | low (as before the split) | **A ticket closes every leg of a position of options.** `KpfBiState` takes a ticket's close of a position of one leg alone; `KpfBiStateOption` never asked it, and its part does not. A stop placed on a futures position lives after a merge nobody signs with a position of options, and once the options are at their day anyone closes the whole through it: the end answers RIGHT | yes, engine: a stop of leg 1 closes a call at its day and leg 3, applied | the bond, returned, and the ticket's fee earned | no coin at the price stated: legs the ticket never named are closed, and the fee is paid. The other side can close the whole from the day itself. Before the day such a close is WRONG at the option's row |
+| **SP-3** | low (as before the split; suspected) | **An answer waits on one copy.** A companion runs beside nothing: anybody spends its copy with a position it made up. Each of the eight has one copy in the genesis, and `library create` writes no more. Who keeps the copy busy for a dispute period (600 DAA) may let a right liquidation lapse | the companion alone runs, engine; the race for a block was not run | every block of the minute: some 600 spends, about 5 KAS for the part that checks a proof (c); less than when it was 17,110 bytes | both bonds go back and the position stands: a liquidation a minute later |
+
+**The smallest fixes, none made.**
+
+| | Fix | What it costs |
+|---|---|---|
+| SP-1 | `stand` asks what the end asks: `require(tx.daa >= OpTxInputDaaScore(this.activeInputIndex) + QUIET + QUIET);` in `KpfOrderMatchBehind` and `KpfOrderMatchBehindOption`. A spend by `stand` then always leaves 20 DAA in which a match lands | one line in two scripts, some ten bytes each (c), and so new addresses of the two matches and the two firm ends, and a new library. The firm end loses nothing: its lock time is already past that. Beside it, two copies of `KpfOrderMatchWrittenOption` and `KpfResTakeOption` in `RACE_COPIES`: 26 KAS, and the room of the genesis |
+| SP-2 | `KpfBiStateOption`, case `TICKET`: a close through a ticket whose leg is of 111 bytes only on a position of one leg | one line, one script |
+| SP-3 | the eight companions, or the four of one leg, among the scripts of which `library create` writes three copies more | 39 KAS a name, no script |
+
+**`KpfBiStateTicketOption`, never run before.** It is reachable today, by anybody and with no builder:
+`KpfOfferPlaceOne` places a note without reading what it is of, positions of options stand under the same id, and
+`KpfBiMergeOption` keeps the ticket of the position whose time is later. A note opens only the side whose key placed
+it, so nobody makes a ticket on another's side. Built and run (m): a close at the day and a part of a futures leg
+before it, each answered RIGHT at its end, the close applied and its stater paid; a close before the day answered WRONG
+at the option's row. Refused: a price short of the level, another key's note of the same words, a fee not the note's, a
+note written again a sompi short, a level or an earlier time on an option's leg, a part through a stop that keeps
+nothing, and the same call in either other part. It is safe but for SP-2. The loop reads such a statement as any other
+(by reading).
+
+**What held.**
+
+- **Every place of every script.** An input a script names and does not check could be spent by anybody. Each entry
+  that names an object holds all three places, in each case of each source (by reading); a ticket's part asks the note
+  to be another input and the others ask that there is none.
+- **The cases.** Of each source, what a case leaves out another case refuses or takes with the source's checks: no
+  statement falls to a part that checks less, and none to no part (by reading; the authors' test runs 56 of the 59
+  against each other, and the ticket of options is run here).
+- **Names** (m, `sp_who_names_whom`): the whole list of addresses the 132 scripts hold of one another is what the
+  sources mean. The ends of a close hold the companion's plain, proof and search parts, the ends of a withdrawal the
+  plain and the cut; no end takes a part that says less than it reads: a step's cut is refused by the plain part.
+- **The firm end.** It is refused with any other input in the match's place (m). A match and an end of one order in one
+  transaction ask the reserve written both changed and unchanged, and two ends of one registry ask two different counts
+  of its objects (by reading). `stand` opens no object.
+- **The take's output under the library's id**, which the option's end now asks, closes a hole: before, one output of
+  the end's transaction could have carried the library's id with a script of the sender's (by reading).
+- **The give-back and two entries** (m): the claim holds. Four parts state on a position of options of 249 bytes, and
+  each refuses a mark of two entries, of kind 3, and of both; `KpfBiStateNoPriceOptionBehind` writes flag 0. Were there
+  such an object, the give-back would write the position again whole: nothing is lost by not asking.
+- **The proof** (m): 150 positions of one to three legs, from one unit to 2,000 and at prices from nearly nothing up, at
+  the sompi where the search's answer turns and up to 40 about it: 1,068 points, 17,714 false proofs (every corner and
+  place; weights of nothing, of all, of halves, and those of the position some sompi away) refused, and another time than
+  the statement's. The rounding of the numbers comes to some 22 sompi at the most (c), below the 32. A position of one
+  unit, or ended, needs no weight and is not restored, as in the search.
+- **What is left to the search is answered**: five option legs in 54,749 bytes, compute mass 61,239 and storage 16,363
+  (m). Its transient mass, 218,996, is past the 100,000 the tool holds other answers to; the node's own limit is a
+  block's 1,000,000, and live run 49 saw 157,822 relayed.
+- **The genesis** (m): each of the 61 new scripts left out with another in its place, or written once more, is refused;
+  a source's name is no script.
+- **The pinned files** are a fresh compile of the sources.
+
+**Not covered.** The compiler and its rewrites. The struck committee's scripts. A node: the jam of SP-1 against real
+latency, the race of SP-3, whether a transaction of 219,000 transient mass passes every node. The command line and the
+loops beyond the reading of an option's statement; how they choose among copies under SP-1. Scripts the split changed
+only in the three shorter phrases were compared, not reviewed again. The proof on several markets and on five legs is
+the authors' test, not this one.

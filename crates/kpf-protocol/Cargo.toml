@@ -730,3 +730,7 @@ path = "tests/auditSC2_struck.rs"
 [[test]]
 name = "split_engine"
 path = "tests/split_engine.rs"
+
+[[test]]
+name = "auditSP_split"
+path = "tests/auditSP_split.rs"
