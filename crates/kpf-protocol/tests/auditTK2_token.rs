@@ -117,7 +117,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -150,7 +150,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -202,10 +202,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_token(&scripts) && tb::lib_has_token_behind(&scripts), "the library holds the eight of token collateral");
     W { a, b, c, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x5d; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -914,10 +913,10 @@ fn random_books_249() {
 #[test]
 fn sizes_and_masses_249() {
     let w = world();
-    let sizes = [("KpfBiDepositTokenBehind", 1_350), ("KpfBiStateTokenBehind", 1_867), ("KpfBiAnswerCloseTokenBehind", 2_343)];
+    let sizes = [("KpfBiDepositTokenBehind", 1_237), ("KpfBiStateTokenBehind", 1_656), ("KpfBiAnswerCloseTokenBehind", 2_167)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN_BEHIND.len());
     let total: usize = sizes.iter().map(|(n, len)| {
-        assert_eq!(tb::code_of(n).unwrap().len(), *len, "{n}'s size as pinned");
+        assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");
         *len
     }).sum();
     println!("the three: {total} bytes (the paper: 8,190 by its reading, 12,930 at four times)");
@@ -980,7 +979,7 @@ fn a_hand_over_on_the_249_form() {
     assert!(!forge(SIDE_A, xk(&w.c), other_time.hash(), [xk(&w.a), xk(&w.c)]), "another time written refused");
     assert!(x.handed(SIDE_B, xk(&w.c), 6_100, 6_100, pos.value as i64).is_err(), "the model refuses B's side");
     // The built hand-over of the 249 form refuses a token position (its fixed part opens unmarked), as T2 showed.
-    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(680));
+    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(601));
 }
 
 

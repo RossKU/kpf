@@ -43,8 +43,8 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    side in the position. THE WAIT (the exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md): it shows its
                    terms whole, and a match may take it only 600 DAA (a minute) after it lands, by anyone, at its own
                    limit; a part filled waits again and is firm again, a new price waits again; it is firm: you
-                   cancel it (`order cancel --reserve R --take T`, in a copy of the match of a side behind beside a
-                   copy of the take) no sooner than 1,200 DAA (two minutes) after it lands; it asks the maintenance of counter margin
+                   cancel it (`order cancel --reserve R --take T`, beside a copy of the match of a side behind and
+                   one of the take) no sooner than 1,200 DAA (two minutes) after it lands; it asks the maintenance of counter margin
                    and no more; its expiry, where it has one, is at least 1,200 DAA after it lands, and from it anyone
                    refunds it
   buy|sell --reserve MY-RESERVE.json --dir BOOK --units U --price LIMIT --take T [--scripts DIR] ...   the best
@@ -689,11 +689,11 @@ fn withdraw(a: &Args) -> R<()> {
         println!("the reserve backs legs: it keeps {} KAS, the most each leg's other side can gain (a leg it is long, its entry; one it is short, its worth at its market's limit less its entry) and thirty days of every fee it pays; no gain of its own is counted", fmt_kas(keep as i128));
     }
     kpf_protocol::either::withdrawn(&r, amount).map_err(|x| format!("REFUSED: {x}"))?;
-    let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&r.owner) {
         return Err("REFUSED: a reserve is withdrawn from by its owner alone: its key was not given (--key, or --funder)".into());
     }
+    let s = bc::script_in(a, &g.lib, "KpfResWithdrawOwner", &mut node, net)?;
     let (b, next) = eb::withdraw_behind(&g.lib, &g.live(r), &s, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the owner takes {} KAS; the reserve holds {} KAS", fmt_kas(amount as i128), fmt_kas(next.held as i128));
     let sg = b.sign(&keys).map_err(e)?;
@@ -742,7 +742,7 @@ fn cancel(a: &Args) -> R<()> {
     }
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     if !o.behind() {
-        let s = bc::script_in(a, &g.lib, "KpfOrderCancel", &mut node, net)?;
+        let s = bc::script_in(a, &g.lib, "KpfOrderCancelOwner", &mut node, net)?;
         let b = eb::cancel_behind(&g.lib, &g.live(o), None, &s, pay).map_err(e)?;
         let sg = b.sign(&keys).map_err(e)?;
         println!("the order is cancelled: all it holds, {} KAS, back to its owner", fmt_kas(g.f.amount as i128));
@@ -775,10 +775,12 @@ fn cancel(a: &Args) -> R<()> {
         }
     }
     let rl = rg.live(r);
-    let b = eb::cancel_behind(&g.lib, &g.live(o), Some(&eb::Firm { reserve: &rl, take: &take, terms: &terms }), &s, pay).map_err(e)?;
+    // (`--script MATCH,END`: a copy of each, docs/DESIGN-SPLIT.md, decision 275.)
+    let end = bc::script_in(a, &g.lib, "KpfOrderEndFirmBehind", &mut node, net)?;
+    let b = eb::cancel_behind(&g.lib, &g.live(o), Some(&eb::Firm { reserve: &rl, take: &take, end: &end, terms: &terms }), &s, pay).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     println!("the order is cancelled: all it holds, {} KAS, back to its owner", fmt_kas(g.f.amount as i128));
-    done(a, &format!("order cancel ({mname}, {tname})"), &sg, net, &mut node, &g.lib, &[Made::Reserve(2, r, seed)], &[Made2::Script(1, mname), Made2::Script(3, tname)]).map(|_| ())
+    done(a, &format!("order cancel (KpfOrderEndFirmBehind, {mname}, {tname})"), &sg, net, &mut node, &g.lib, &[Made::Reserve(2, r, seed)], &[Made2::Script(1, "KpfOrderEndFirmBehind"), Made2::Script(3, tname), Made2::Script(4, mname)]).map(|_| ())
 }
 
 fn match_cmd(a: &Args) -> R<()> {
@@ -1004,7 +1006,6 @@ fn state(a: &Args, kind: i64) -> R<()> {
     // bond; two readers of one grid time part by up to 15.5 basis points. --shade moves each price against the stater by
     // the most spread a citation may carry, as the loop states its own ends.)
     let g_most = kpf_protocol::thin::spread_most(p.x.t.g_bps);
-    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     // (Review IR4-2: a price is judged for whoever states it. The side's own key, or the other side's for a liquidation,
     // states for its side; anyone's close (--reserve, the side's key not given) is stated by the funder, for its own side
@@ -1038,6 +1039,8 @@ fn state(a: &Args, kind: i64) -> R<()> {
                 return Err(format!("REFUSED: a step is stated by side {}'s key: no such key was given (--key)", if side == SIDE_A { "B" } else { "A" }));
             }
             let pos = g.live(p.clone());
+            let rt = rate(a)?;
+            let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::step_behind(&g.lib, &pos, s, side, x, t0, None, Payer { funds: &fu, change_to: fk, rate: rt }))?;
             let (b, st, tk, m) = eb::step_behind(&g.lib, &pos, &s, side, x, t0, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
             let l = &p.x.legs[0];
             let w = 3 - side;
@@ -1074,6 +1077,8 @@ fn state(a: &Args, kind: i64) -> R<()> {
                 return Err(format!("REFUSED: a step is stated by side {}'s key: no such key was given (--key)", word(3 - side)));
             }
             let pos = g.live(p.clone());
+            let rt = rate(a)?;
+            let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::step_legs_behind(&g.lib, &pos, s, side, k, &xs, t0, None, Payer { funds: &fu, change_to: fk, rate: rt }))?;
             let (b, st, tk, m) = eb::step_legs_behind(&g.lib, &pos, &s, side, k, &xs, t0, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: leg {k}: {m}"))?;
             let l = &p.x.legs[k as usize - 1];
             let w = 3 - side;
@@ -1107,6 +1112,8 @@ fn state(a: &Args, kind: i64) -> R<()> {
     if let (Some(rf), Some(_)) = (shown_file.as_deref(), own_key) {
         let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
         let pos = g.live(p.clone());
+        let rt = rate(a)?;
+        let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::end_behind_shown(&g.lib, &pos, &gr.live(r), s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rt }))?;
         let (b, st, tk, en) = eb::end_behind_shown(&g.lib, &pos, &gr.live(r), &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
         println!("the end at {} KAS, showing the reserve its note asks ({}, holding {} KAS): the note asks {} KAS; its bond {} KAS (review IR4-5: the ask counted no further than that reserve holds)", fmt_kas(x as i128), &to_hex(&r.sid)[..16], fmt_kas(r.held as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
@@ -1121,6 +1128,8 @@ fn state(a: &Args, kind: i64) -> R<()> {
         }
         let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
         let pos = g.live(p.clone());
+        let rt = rate(a)?;
+        let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::close_by_anyone(&g.lib, &pos, &gr.live(r), s, side, &xs, t0, fk, Payer { funds: &fu, change_to: fk, rate: rt }))?;
         let (b, st, tk, en) = eb::close_by_anyone(&g.lib, &pos, &gr.live(r), &s, side, &xs, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
         println!("anyone's close of side {} behind the called reserve {}: the side's own close at {} KAS; the note asks {} KAS; the funder states it, its bond {} KAS, disputable by the position's two sides; it writes no side's time (docs/DESIGN-EXIT-ONE.md 2.3: only a key's own time is written)", if side == SIDE_A { "A" } else { "B" }, &to_hex(&r.sid)[..16], fmt_kas(x as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
         // (Review IR1-3: at the node's estimate for landing by its max delay, where a node is given: one that lands late
@@ -1140,6 +1149,8 @@ fn state(a: &Args, kind: i64) -> R<()> {
         return Err(format!("REFUSED: the end's note asks side {}'s reserve more than this position holds: a side's own statement then shows that reserve, so that its bond counts no more than the reserve holds when the statement lands (review IR5-3). Give `--reserve FILE`, that reserve's file as it stands now", if ns == SIDE_A { "A" } else { "B" }));
     }
     let pos = g.live(p.clone());
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::end_behind_at(&g.lib, &pos, s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, en) = eb::end_behind_at(&g.lib, &pos, &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let at = if xs.iter().all(|y| *y == x) { format!("{} KAS", fmt_kas(x as i128)) } else { xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", ") };
     println!("the end at {at}: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}; the fee {} KAS; its bond {} KAS (E2: twice the greatest of the lesser margin, the counter margin asked and what the note asks of a reserve not the stater's, at the bond rate; back at its apply, lost where it is answered wrong)", if en.note.side == SIDE_A { "A" } else { "B" }, fmt_kas(en.note.asked as i128), if en.note.payee == NONE { " for the side in the position's key".to_string() } else { " into the other side's reserve".to_string() }, fmt_kas(en.note_value as i128), en.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()), fmt_kas(en.fee as i128), fmt_kas(st.bond as i128));
@@ -1163,8 +1174,8 @@ fn apply(a: &Args) -> R<()> {
     if a.has("reserve") || a.has("give-back") {
         return Err("--reserve and --give-back are of a mark's apply (a statement of kind 2): an end writes its note, applied to its reserve by `reserve apply-note`".into());
     }
-    let s = bc::script_in(a, &g.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let s = bc::script_in(a, &g.lib, kpf_protocol::split::apply_part(&st.outs.bytes()), &mut node, net)?;
     let b = tb::bilateral_apply(&g.lib, &g.live(st), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     // (The end's note is the first entry: its legs are the position's.)
@@ -1343,7 +1354,6 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     if cut != 0 && amount > most {
         return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut at {} KAS (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(most as i128), fmt_kas(x as i128), fmt_kas(amount as i128)));
     }
-    let s = bc::script_in(a, &g.lib, "KpfBiStateBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&stater) {
         return Err(format!("REFUSED: a mark is stated by side {}'s key: no such key was given (--key)", if side == SIDE_A { "A" } else { "B" }));
@@ -1371,6 +1381,8 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     let shown = p.mark_shows(side, x, t0, held).is_some();
     let pos = g.live(p.clone());
     let rl = gr.live(r);
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, "KpfBiStateBehind", &mut node, net, |s| eb::part_behind(&g.lib, &pos, s, side, amount, cut, x, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, m) = eb::part_behind(&g.lib, &pos, &s, side, amount, cut, x, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
     for l in mark_told() {
         println!("{l}");
@@ -1470,7 +1482,6 @@ fn legs_mark_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     if cut != 0 && amount > most {
         return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(most as i128), fmt_kas(amount as i128)));
     }
-    let s = bc::script_in(a, &g.lib, "KpfBiStateLegsBehind", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     if !keys.has(&stater) {
         return Err(format!("REFUSED: a mark is stated by side {}'s key: no such key was given (--key)", side_word(side)));
@@ -1495,6 +1506,8 @@ fn legs_mark_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     let shown = p.legs_mark_shows(side, &xs, t0, held).is_some();
     let pos = g.live(p.clone());
     let rl = gr.live(r);
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, "KpfBiStateLegsBehind", node, net, |s| eb::part_legs_behind(&g.lib, &pos, s, side, amount, k, cut, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, m) = eb::part_legs_behind(&g.lib, &pos, &s, side, amount, k, cut, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
     for l in mark_told() {
         println!("{l}");
@@ -1566,7 +1579,6 @@ fn legs_out_cmd(a: &Args, net: Network, node: &mut N, g: &Got, p: &Either) -> R<
     if amount > most {
         return Err(format!("REFUSED: side {} takes out at most {} KAS with leg {k} out (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(most as i128), fmt_kas(amount as i128)));
     }
-    let s = bc::script_in(a, &g.lib, "KpfBiStateLegsBehind", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     if !keys.has(&stater) {
         return Err(format!("REFUSED: a leg out is stated by side {}'s key: no such key was given (--key)", side_word(side)));
@@ -1592,6 +1604,8 @@ fn legs_out_cmd(a: &Args, net: Network, node: &mut N, g: &Got, p: &Either) -> R<
     let shown = p.legs_mark_shows(side, &xs, t0, held).is_some();
     let pos = g.live(p.clone());
     let rl = gr.live(r);
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, "KpfBiStateLegsBehind", node, net, |s| eb::leg_out_behind(&g.lib, &pos, s, side, amount, k, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, m) = eb::leg_out_behind(&g.lib, &pos, &s, side, amount, k, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
     for line in mark_told() {
         println!("{line}");
@@ -1616,15 +1630,15 @@ fn legs_out_cmd(a: &Args, net: Network, node: &mut N, g: &Got, p: &Either) -> R<
 /// `statement apply` of a mark: with the reserve behind (`--reserve FILE`, or its file beside the statement's), applied
 /// where that reserve pays it, the position given back otherwise (`KpfBiApplyWithdrawBehind.apply`); `--give-back`: one
 /// grid step after it could first be applied, anyone gives it back, the funder paid 0.1 KAS of the stater's bond, no
-/// reserve shown (`back`; review IR11-1).
+/// reserve shown (`KpfBiGiveBackBehind`; review IR11-1).
 fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk: &PosWithdraw, on: &Either) -> R<()> {
-    let s = bc::script_in(a, &g.lib, eb::apply_of(on), node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let obj = g.live(*st);
     let landed = g.f.daa.ok_or("the mark's landing is not known: give --node, or its file's `daa`")? as i64;
     let first = mark_first(st, landed);
     if a.has("give-back") {
+        let s = bc::script_in(a, &g.lib, eb::GIVE_BACK, node, net)?;
         let b = eb::give_back_mark(&g.lib, &obj, on, tk, &s, fk, pay).map_err(e)?;
         // (The time written again is the stater's side's, where the stater is a side's key: a part through a side's ticket
         // may be the counterparty's or a stranger's; a stranger's writes none. Review IR22-4.)
@@ -1635,7 +1649,7 @@ fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk:
         };
         println!("give back: the mark stood at its price from DAA {first}; one grid step after (DAA {}), anyone gives the position back, the funder paid {} KAS of the stater's bond (review IR11-1); {told} (reviews IR11-3, IR22-4)", first + MARK_STANDS_DAA, fmt_kas(MARK_ENDER_PAY as i128));
         let sg = b.sign(&keys).map_err(e)?;
-        return done(a, &format!("statement apply --give-back ({}.back)", eb::apply_of(on)), &sg, net, node, &g.lib, &[Made::Position(0, back)], &[Made2::Script(1, eb::apply_of(on))]).map(|_| ());
+        return done(a, &format!("statement apply --give-back ({})", eb::GIVE_BACK), &sg, net, node, &g.lib, &[Made::Position(0, back)], &[Made2::Script(1, eb::GIVE_BACK)]).map(|_| ());
     }
     if on.x.legs.len() >= 2 {
         // (Several legs: KpfBiApplyWithdrawLegsBehind, each leg in its own row of the reserve behind; build LEGS.)
@@ -1648,6 +1662,7 @@ fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk:
             }
         };
         let (gr, r, seed) = reserve_at(&rf, node, net)?;
+        let s = bc::part_in(a, &g.lib, eb::apply_of(on), node, net, |s| eb::apply_mark_legs_behind(&g.lib, &obj, on, tk, &gr.live(r), s, pay))?;
         let (b, ma) = eb::apply_mark_legs_behind(&g.lib, &obj, on, tk, &gr.live(r), &s, pay).map_err(e)?;
         if ma.whole {
             println!("applied: every leg from its price in the position and in its row of reserve {} together; the reserve {} {} KAS; the stater is paid {} KAS (its amount and its bond)", &to_hex(&r.sid)[..16], if ma.moved < 0 { "pays" } else { "is paid" }, fmt_kas(ma.moved.abs() as i128), fmt_kas(ma.to_stater as i128));
@@ -1657,6 +1672,7 @@ fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk:
         let sg = b.sign(&keys).map_err(e)?;
         return done(a, "statement apply (KpfBiApplyWithdrawLegsBehind)", &sg, net, node, &g.lib, &[Made::Position(0, ma.position.clone()), Made::Reserve(2, ma.reserve, seed)], &[Made2::Script(1, "KpfBiApplyWithdrawLegsBehind")]).map(|_| ());
     }
+    let s = bc::script_in(a, &g.lib, eb::apply_of(on), node, net)?;
     if on.mark_both() {
         return apply_mark_both_cmd(a, net, node, g, st, tk, on, &s, &keys, pay);
     }
@@ -1765,7 +1781,6 @@ fn mark_both_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
         println!("E5: a price in the stater's favour beyond the committee's spread (at most {} basis points) is answered WRONG and loses the bond; --shade moves it against the stater", kpf_protocol::thin::spread_most(p.x.t.g_bps));
     }
     let held = g.f.amount as i64;
-    let s = bc::script_in(a, &g.lib, "KpfBiStateBehind", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     if !keys.has(&stater) {
         return Err(format!("REFUSED: a mark is stated by side {}'s key: no such key was given (--key)", side_word(side)));
@@ -1798,6 +1813,8 @@ fn mark_both_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     let shown = p.mark_shows(side, x, t0, held).is_some();
     let pos = g.live(p.clone());
     let rl = if p.sid_of(3 - side) == rr.1.sid { rr.0.live(rr.1) } else { rw.0.live(rw.1) };
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, "KpfBiStateBehind", node, net, |s| eb::part_behind(&g.lib, &pos, s, side, 0, cut, x, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, m) = eb::part_behind(&g.lib, &pos, &s, side, 0, cut, x, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
     for line in mark_told().into_iter().chain(mark_both_told()) {
         println!("{line}");
@@ -1856,10 +1873,10 @@ fn dispute(a: &Args) -> R<()> {
     if q.is_some() {
         return Err("the statement is disputed already".into());
     }
-    let s = bc::script_in(a, &g.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let point = int_or(a, "point", 0)?;
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
+    let s = bc::script_in(a, &g.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point_asking(&g.lib, &g.live(st), &s, fk, point, &crate::bwatch::hint_249(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "statement dispute (KpfStmtDisputePoint)", &sg, net, &mut node, &g.lib, &[Made::Pointed(0, q, tk.said(), on, note)], &[Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
@@ -1967,8 +1984,8 @@ fn note_apply(a: &Args) -> R<()> {
         return call_pay(a);
     }
     let payer_name = eb::payer_of_fees(legs.len(), &fees);
-    let s = bc::script_in(a, &gr.lib, payer_name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let s = bc::part_in(a, &gr.lib, payer_name, &mut node, net, |s| eb::apply_behind_fees(&gr.lib, &gr.live(r), &gn.live(n), &legs, &fees, s, Payer { funds: &fu, change_to: fk, rate: kpf_protocol::tx::MIN_FEE_RATE }))?;
     let (b, ap) = eb::apply_behind_fees(&gr.lib, &gr.live(r), &gn.live(n), &legs, &fees, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     if r.basis != ap.reserve.basis && fees.iter().any(|f| f.is_some()) {
         println!("the legs leave with the bound of every fee the reserve pays on them: its basis {} sompi, from {}", ap.reserve.basis, r.basis);
@@ -2639,7 +2656,6 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
         return Err("--t0 DAA: the grid time of the close (a multiple of 100 DAA)".into());
     }
     let xs = leg_prices(a, &p)?;
-    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     // (`--stater FILE`: a key that states it, the funder paying; review IR22-3.)
     let stater = crate::exit_cmds::stater_given(a, &mut keys)?.unwrap_or(fk);
@@ -2666,6 +2682,8 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
         };
         let pos = g.live(p.clone());
         let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+        let rt = rate(a)?;
+        let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::ticket_out_legs_behind(&g.lib, &pos, note, s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rt }))?;
         let (b, st, tk, m) = eb::ticket_out_legs_behind(&g.lib, &pos, note, &s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
         let who = if p.x.key_of(side) == Some(stater) { "your own key: it writes your side's time, and so ends your tickets" } else if p.x.key_of(3 - side) == Some(stater) { "the counterparty's key: it writes its own time; the side's tickets on the other legs stand" } else { "a key of neither side: it writes no time; the side's tickets on the other legs stand" };
         println!("a leg out of side {} through its ticket at {} KAS (leg {}), stated by {} ({who}): leg {} leaves whole at its price, the other {} leg(s) going on; the ticket's fee {} KAS, paid to you at the apply out of side {}'s {}{}; its bond {} KAS, back at the apply; the ticket is written again as it was, and fires on nothing once its leg is gone (docs/DESIGN-LEG-OUT.md)", if side == SIDE_A { "A" } else { "B" }, fmt_kas(pk as i128), n.k, kpf_protocol::network::p2pk_address(&stater, net), n.k, p.x.legs.len() - 1, fmt_kas(n.fee as i128), if side == SIDE_A { "A" } else { "B" }, if p.behind(side) { "reserve" } else { "margin" }, if m.paid > 0 { format!("; the side in the position paid its margin on the leg, {} KAS", fmt_kas(m.paid as i128)) } else { String::new() }, fmt_kas(st.bond as i128));
@@ -2696,6 +2714,12 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
         };
         let pos = g.live(p.clone());
         let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+        let part = bc::part_run(&g.lib, p.named("KpfBiStateBehind"), |s| {
+            let pay = Payer { funds: &fu, change_to: fk, rate: kpf_protocol::tx::MIN_FEE_RATE };
+            if legs { eb::ticket_part_legs_behind(&g.lib, &pos, note, s, side, &xs, t0, stater, live_shown.as_ref(), pay) } else { eb::ticket_part_behind(&g.lib, &pos, note, s, side, pk, t0, stater, live_shown.as_ref(), pay) }
+        })
+        .map_err(|x| format!("REFUSED: {x}"))?;
+        let s = bc::script_in(a, &g.lib, part, &mut node, net)?;
         // (Several legs, one side behind: leg k's part, every leg at its own price; build LEGS.)
         let (b, st, tk, m) = if legs {
             eb::ticket_part_legs_behind(&g.lib, &pos, note, &s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? })
@@ -2734,6 +2758,8 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     };
     let pos = g.live(p.clone());
     let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+    let rt = rate(a)?;
+    let s = bc::part_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net, |s| eb::exit_behind(&g.lib, &pos, note, s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, en) = eb::exit_behind(&g.lib, &pos, note, &s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     let who = if p.x.key_of(side) == Some(stater) { "your own key: it writes your side's time" } else if p.x.key_of(3 - side) == Some(stater) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
     println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}); the note asks {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of the side's own share, paid to you when the close is applied, and on no other end; the ticket is written again as it was", if side == SIDE_A { "A" } else { "B" }, fmt_kas(pk as i128), kpf_protocol::network::p2pk_address(&stater, net), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128), fmt_kas(note.s.fee as i128));
@@ -2777,7 +2803,7 @@ fn offer_place(a: &Args) -> R<()> {
     if anchor.id != Some(g.f.covenant_id) {
         return Err("REFUSED: the anchor is not of the position's registry: the note would stand under another id, and no taking reads it".into());
     }
-    let s = bc::script_in(a, &g.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, "KpfOfferPlaceOne", &mut node, net)?;
     let b = tb::bilateral_offer_place(&g.lib, &anchor, &s, &o, value as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     stayer_told(&p, side);
     println!("offered: side {} of the position for {} KAS, to {}; the taker keeps {} KAS of the note's {} KAS; expiry DAA {expiry}", if side == SIDE_A { "A" } else { "B" }, fmt_kas(o.price as i128), if o.anyone() { "anyone".to_string() } else { to_hex(&o.to)[..16].to_string() }, fmt_kas(gift as i128), fmt_kas(value as i128));
@@ -2905,8 +2931,8 @@ fn back(a: &Args) -> R<()> {
     let net = net_of(a, &["reserve", "script"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
-    let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let s = bc::script_in(a, &g.lib, "KpfResWithdrawUncall", &mut node, net)?;
     let (b, next) = eb::back_behind(&g.lib, &g.live(r), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     println!("reserve {} is brought back: not called; its claims ({} KAS) are paid whole by `reserve apply-note`", &to_hex(&r.sid)[..16], fmt_kas(r.owed as i128));
     let sg = b.sign(&keys).map_err(e)?;

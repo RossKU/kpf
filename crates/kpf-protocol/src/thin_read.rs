@@ -132,8 +132,10 @@ pub fn call_of(sig_script: &[u8]) -> Option<Call> {
     let mut p = pushes(sig_script)?;
     let redeem = p.pop()?;
     let tag = p.pop()?;
-    let script = pinned::manifest().contracts.keys().map(|k| k.as_str()).find(|n| *n != SLOT && pinned::kit().script(n) == Some(&redeem[..]))?;
-    let abi = pinned::base(script)?;
+    // (A part of a source of several scripts is told by its own bytes, and named by its source.)
+    let part = crate::split::PARTS.iter().find(|p| crate::split::script(p.name) == Some(&redeem[..]));
+    let script = part.map(|p| p.source).or_else(|| pinned::manifest().contracts.keys().map(|k| k.as_str()).find(|n| *n != SLOT && pinned::kit().script(n) == Some(&redeem[..])))?;
+    let abi = pinned::base(part.map(|p| p.name).unwrap_or(script))?;
     let (entry, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
     if e.params.len() != p.len() {
         return None;

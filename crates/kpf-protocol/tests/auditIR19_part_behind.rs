@@ -58,16 +58,16 @@ const BUDGET: usize = 230;
 /// 4,322 to 4,512 bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale
 /// said and the cut held), 123 items as before. The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further),
 /// 121 items as before.
-const STATE_LEN: usize = 3_137;
-const ANSWER_LEN: usize = 2_775;
-const APPLY_LEN: usize = 4_485;
-const SETTLE_LEN: usize = 1_875;
-const STATE_STACK: usize = 54;
-const ANSWER_STACK: usize = 61;
-const APPLY_STACK: usize = 64;
-const SETTLE_STACK: usize = 36;
+const STATE_LEN: usize = 2_257;
+const ANSWER_LEN: usize = 2_582;
+const APPLY_LEN: usize = 3_322;
+const SETTLE_LEN: usize = 1_736;
+const STATE_STACK: usize = 48;
+const ANSWER_STACK: usize = 54;
+const APPLY_STACK: usize = 60;
+const SETTLE_STACK: usize = 34;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).
-const RW_STACK: usize = 20;
+const RW_STACK: usize = 19;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -112,7 +112,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn take(&self, fee: bool, i: usize) -> LibScript {
         // (One take of every order, one book a market: docs/DESIGN-ONE-BOOK.md; the fee is the take's argument.)
@@ -136,10 +136,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -183,10 +183,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_settle(&scripts), "the library holds the companion");
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -209,6 +208,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, String> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e}"))
 }
 fn refused(what: &str, b: &OBuilt, keys: &KeySet) {
@@ -948,8 +949,8 @@ fn ir19_checked_the_companion_and_the_apply_never_disagree_with_a_cut() {
 /// review IR19-2). The deepest stacks are pinned, within the budget of 230.
 #[test]
 fn ir19_checked_stacks_on_every_path_of_a_part() {
-    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawBilateral", 1_642)] {
-        assert_eq!(tb::code_of(name).expect("pinned").len(), len, "{name}'s size as pinned");
+    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 471)] {
+        assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
     }
     let w = world();
     let n = 10 * SC;
@@ -1030,7 +1031,7 @@ fn ir19_checked_stacks_on_every_path_of_a_part() {
     let (pos, ra, rb) = both(&w, None, 300 * KAS, 300 * KAS, n, P10);
     let s = part(&w, &pos, &[&ra.r, &rb.r], SIDE_B, 0, 4 * SC, down, T0);
     let f = coin(&w.d, w.k());
-    let sg = ok("the grid step's give-back of a part", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
+    let sg = ok("the grid step's give-back of a part", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
     w.stack_of("KpfBiApplyWithdrawBehind", &sg);
     // A part of both behind with a fee, its end answered.
     let (pos, ra, rb) = both(&w, Some(5_000), 300 * KAS, 300 * KAS, n, P10);

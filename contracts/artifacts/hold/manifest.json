@@ -3,13 +3,13 @@
   "contracts": {
     "KpfStmtHold": {
       "artifact": "KpfStmtHold.json",
-      "artifact_sha256": "dd048f9eb3bebc78b91333c55ed20d3fd7ccd4482febd4aa9063a36096ab3ce2",
+      "artifact_sha256": "7d9c8d91db48c6475878a508aad821807303191d5511f230e5e18ddaf057390d",
       "prefix_len": 1,
-      "script_len": 1920,
+      "script_len": 1812,
       "source": "contracts/KpfStmtHold.sil",
-      "source_sha256": "52dbbfa0b5dd7720dc8dbf9dc2b37f09a99980b5dfba8944cc98125ce75c41df",
-      "suffix_len": 1910,
-      "template_hash": "a8d3ac28a0b210655c27adff97490b49152f3a04a080cc02a29b6645e193c6e9"
+      "source_sha256": "c2706ddb796e4e8a060bc2bd94126c1b6d4b1c04cba7ce882510777f4e91517c",
+      "suffix_len": 1802,
+      "template_hash": "fb79dfe1a814f20bee90ca01c9d9d7fc4210798199304672521a84d6e1cb7af0"
     },
     "KpfStruck": {
       "artifact": "KpfStruck.json",

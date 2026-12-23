@@ -239,7 +239,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("91 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md), and the five of token collateral") && out.contains("KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (KpfBiDepositTokenBehind, KpfBiStateTokenBehind, KpfBiAnswerCloseTokenBehind: \"As built, T2\"), the three of T3 and the seven of options") && out.contains("KpfBiRiskOption") && out.contains("; 9 KAS a copy"), "{out}");
+        assert!(out.contains("132 scripts") && ["KpfOfferPlaceBilateral (KpfOfferPlaceOne, KpfOfferPlaceMany, KpfOfferReplaceNotes, KpfOfferCancelNote, KpfOfferRefundNote)", "KpfOfferTakeBilateral", "KpfBiNetHoldingFee", "KpfBiPayVaultNote", "KpfBiAnswerCloseTokenBehind"].iter().all(|n| out.contains(n)), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
@@ -294,6 +294,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

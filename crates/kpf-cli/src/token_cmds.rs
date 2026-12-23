@@ -249,6 +249,7 @@ pub(crate) fn made_files(tx: &kaspa_consensus_core::tx::Transaction, made: &[Mad
                 (*i, o.kind().replace(' ', "-"), v)
             }
             Made::Script(i, n) => {
+                let n = &kpf_protocol::split::written(tx, *i, n);
                 let mut v = file_of(tx.id(), None, tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
                 v["kind"] = Value::from("library script");
                 v["script"] = Value::from(*n);
@@ -641,9 +642,9 @@ fn dispute_cmd(a: &Args) -> R<()> {
     if point < 0 {
         return Err("give --point N (0 the end, 2i - 1 row i, 2i the price of row i; the token row is the last)".into());
     }
-    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
+    let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", q.lapse_age());
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
@@ -718,9 +719,9 @@ fn apply_cmd(a: &Args) -> R<()> {
     if q.is_some() {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
-    let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
+    let script = script_in(a, &l.lib, kpf_protocol::split::apply_part(&st.outs.bytes()), &mut node, net)?;
     let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     if st.kind == KIND_POSITION_WITHDRAW {
         let sg = b.sign(&keys).map_err(e)?;

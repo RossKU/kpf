@@ -15,10 +15,6 @@ pragma silverscript ^0.1.0;
 //       `kind` is 2 or 3, the first entry flag 3. `legs` are the position's
 //       legs one after the other, of 129 bytes where bit i of `mask` is set.
 //       `r` names each leg's row, two bits a leg, the first leg's lowest.
-//   back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
-//        stater, maxDelay, held, ender)
-//       Anyone, one grid step after the statement could first be applied:
-//       the position given back, `ender` paid ENDER_PAY of the bond.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -27,8 +23,13 @@ pragma silverscript ^0.1.0;
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build LEGS", and
 // docs/DESIGN-LEG-OUT.md, 4.2 (a leg out).
-contract KpfBiApplyWithdrawLegsBehind(int init_version) {
+contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A position of two legs, and one of three or four.
+    int constant TWO = 1;
+    int constant MORE = 2;
+    int constant LEGS_MAX = 2 + 2 * (CASE / MORE);
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -49,14 +50,8 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
     // The days of a fee a reserve that pays it holds in its floors: the fee's
     // bound (KpfResApplyLeftFeeBilateral).
     int constant FEE_DAYS = 30;
-    // The price grid: one step of it is how long a stood mark stands at its
-    // prices before anyone gives it back.
-    int constant GRID = 100;
     // A max delay of this or more marks a statement that stands again.
     int constant LATE_AGAIN = 499999999999;
-    // What whoever gives back a stood mark after its grid step is paid of the
-    // stater's bond (as KpfStmtVoid pays whoever ends a late statement).
-    int constant ENDER_PAY = 10000000;
     // Where the moving part of the position has the stater's time.
     int constant ATIME_AT = 166;
 
@@ -82,7 +77,6 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -199,7 +193,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         {
             int off = 0;
             int mk = mask;
-            for (i, 0, 4, 4) {
+            for (i, 0, LEGS_MAX, LEGS_MAX) {
                 if (off < lg.length) {
                     int len = 111 + 18 * (mk % 2);
                     mk = mk / 2;
@@ -211,6 +205,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
             require(off == lg.length);
         }
         require(n >= 2);
+        if (CASE == MORE) { require(n > 2); }
         stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
 
         // What is stated: the side, the amount, and a row a leg. Each leg's row
@@ -266,7 +261,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
             int off = 0;
             int rr = r;
             int mk = mask;
-            for (i, 0, 4, 4) {
+            for (i, 0, LEGS_MAX, LEGS_MAX) {
                 if (i < n) {
                     int len = 111 + 18 * (mk % 2);
                     mk = mk / 2;
@@ -514,42 +509,6 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         goesOn(kr);
     }
 
-    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-
-        // One object. The three places name the same input.
-        int j = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
-        byte[] rs = slotOf(j, slotLen);
-
-        // The statement, stood, and one grid step after it could first be
-        // applied: its prices are the time t0's, and nobody holds it open
-        // beyond that.
-        byte[] mv = byte[](moving);
-        byte[] tb = byte[](terms);
-        int first = stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
-        require(tx.daa >= first + GRID);
-
-        // The position given back, the only object of the id. The stater has
-        // its bond less ENDER_PAY and its quarter of a kept bond at the last
-        // output, and the ender ENDER_PAY at the one before.
-        byte[32] id = OpInputCovenantId(j);
-        require(OpCovInputCount(id) == 1);
-        require(OpCovOutputCount(id) == 1);
-        givenBack(OpCovOutputIdx(id, 0), rs, slotLen, tb, root, mv, stater, t0, held);
-        require(bond >= ENDER_PAY + ENDER_PAY);
-        int m = tx.outputs.length - 1 - 4 * j;
-        require(m - 1 >= tx.inputs.length);
-        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
-        (int kq, int kr) = keptOf(j, held, bond, maxDelay);
-        require(tx.outputs[m].value >= bond - ENDER_PAY + kq);
-        require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
-        require(tx.outputs[m - 1].value >= ENDER_PAY);
-        goesOn(kr);
-    }
-
     // The copy lets go of what gathered in it. A script of the library names
     // the copy at one of its places, as an object is named, and answers for the
     // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
@@ -562,6 +521,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

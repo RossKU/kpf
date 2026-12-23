@@ -69,7 +69,7 @@ struct World {
 
 impl World {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(&self.f), rate: MIN_FEE_RATE }

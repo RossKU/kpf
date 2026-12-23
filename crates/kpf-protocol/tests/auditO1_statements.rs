@@ -79,7 +79,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name} is not in the library"))
     }
     fn k(&self) -> u32 {
         let mut n = self.n.borrow_mut();
@@ -101,6 +101,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -109,7 +111,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -137,10 +139,9 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { outpoint: op(1), amount: 2_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert!(tb::lib_has_option(&scripts), "the library holds the seven of options");
     W { a, b, c, f, keys, lib, scripts, market, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -439,8 +440,8 @@ fn the_companion_is_the_model() {
 #[test]
 fn sizes_and_the_library() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined, 74 before O2)");
-    assert_eq!(&names[68..75], &kpf_protocol::option_artifacts::OPTION, "the seven before the four of O2");
+    assert_eq!(names.len(), 132);
+    assert!(kpf_protocol::option_artifacts::OPTION.iter().all(|n| names.contains(n)), "a library of the live forms holds them");
     let least = tb::bilateral_lib_copy_least(1);
     println!("a copy of the library holds {} KAS a script", least as f64 / 1e8);
     for n in kpf_protocol::option_artifacts::OPTION {

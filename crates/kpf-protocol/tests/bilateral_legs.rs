@@ -83,7 +83,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -174,7 +174,7 @@ fn world() -> W {
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, members, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), cid, m1, m2, table, chain: RefCell::new(vec![]) }
@@ -1882,29 +1882,26 @@ fn legs_match_mark() {
 fn two3_library() {
     let w = world();
     // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 57 with the sort's out, S1, on the review line; 61 with token collateral, T1; 64 with T2.)
-    assert_eq!(bilateral_lib_names().len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: 67, the seven of options (O1), the four of O2, the four of O3a, the three of O3b and the sort's out (S1, of the review line joined)");
-    assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
+    assert_eq!(bilateral_lib_names().len(), 132);
+    assert!(["KpfBiMerge", "KpfBiNet"].iter().all(|n| BILATERAL.contains(n)));
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
-    let (g8, _) = bilateral_lib_genesis(1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 11 KAS a copy");
+    let (g8, _) = bilateral_lib_genesis(1, 13 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 11 KAS a copy");
     let s8 = ok("a library at 11 KAS a copy", &g8, &w.keys);
-    println!("a library of 59 at 11 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
+    println!("the library at 13 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
     assert!(s8.mass.storage <= 500_000);
-    let r7 = bilateral_lib_genesis(1, 5 * KAS as u64, None, w.payer(&w.f, &funds));
+    let r7 = bilateral_lib_genesis(1, 11 * KAS as u64, None, w.payer(&w.f, &funds));
     let at7 = r7.map(|(g, _)| run(&g, &w.keys).map(|s| s.mass.storage));
-    println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
-    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
-    let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[795, 2_485, 1_213, 452, 329, 2_743, 2_666, 2_979, 1_418, 561, 1_832, 2_376, 6_520, 925], "the compiled sizes of the fourteen (build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderPlace 1,018, KpfOrderMatch 3,022, KpfOrderCancel 1,647, KpfBiMerge 2,559, KpfBiNet 3,418; KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858, KpfBiAnswerClose 3,505 to 3,901; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows)");
+    println!("at 11 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
+    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 11 KAS a copy the genesis is more storage mass than a block takes");
+    // (Every script's bytes: `bilateral_fee.rs`, `split_engine.rs`.)
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
     let args = [("KpfOrderPlace", "place", 18), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 23), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
-        let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
+        let c = kpf_protocol::split::base_of(n, entry).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
         assert_eq!(c.entries.len(), 2, "{n}: two entries");
-        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
-        assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
     }
     let mut copy = w.script("KpfLibCopy");
     for (i, n) in ["KpfBiMerge", "KpfBiNet"].iter().enumerate() {
@@ -1925,11 +1922,11 @@ fn one_attestation_two_libraries() {
     let funds = vec![fund_at(xk(&w.f), 1_900, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g2, lib2) = bilateral_lib_genesis(1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a second library");
+    let (g2, lib2) = bilateral_lib_genesis(1, 13 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a second library");
     let gs2 = ok("the second library", &g2, &w.keys);
     assert_ne!(lib2, w.lib);
     let scripts2 = bilateral_lib_scripts(&gs2.tx, 6_000);
-    let s2 = |name: &str| scripts2.iter().find(|s| s.s == name).cloned().expect("a script");
+    let s2 = |name: &str| kpf_protocol::split::any(&scripts2, name).expect("a script");
     let c = P10 * 11 / 10;
     let market = w.m1.id();
     let signed: Vec<SignedPrice> = w.members.iter().map(|k| sign_price(k, &w.cid.as_bytes(), &market, T0, c)).collect();
@@ -1991,7 +1988,7 @@ fn two3_forms_apart() {
         refused_at(&format!("KpfBiNet's position shown {what}"), &swap_in(&w, &nb, 0, &h), &w.keys, 1);
     }
     for (name, entry) in [("KpfBiMerge", "merge"), ("KpfBiNet", "net")] {
-        let c = kpf_protocol::bilateral_artifacts::base(name).expect("pinned");
+        let c = kpf_protocol::split::base_of(name, entry).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         let typed: Vec<&str> = c.entries[entry].params.iter().filter(|p| matches!(p.ty, silverscript_abi::TypeArtifact::FixedBytes { len: 183 })).map(|p| p.name.as_str()).collect();
         assert_eq!(typed, if name == "KpfBiMerge" { vec!["moving1", "moving2"] } else { vec!["moving"] }, "{name}: its moving parts typed 183");

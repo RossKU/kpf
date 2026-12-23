@@ -211,7 +211,7 @@ impl Folder {
 
     /// What one list asks: the library's scripts, the registry's anchors and the folder's objects; sorted, each once.
     fn addresses(&self) -> Vec<String> {
-        let mut v: Vec<String> = tb::bilateral_lib_known().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
+        let mut v: Vec<String> = tb::bilateral_lib_names().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
         v.push(p2sh_address(&pinned::kit().object(&self.lib, &anchor_bilateral_hash()), self.net));
         v.extend(self.items.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
         v.extend(self.opts.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
@@ -236,7 +236,7 @@ fn look(node: &mut N, f: &Folder) -> R<Seen> {
     let n = node.as_mut().ok_or("--node URL is needed")?;
     let list = n.under(&[f.lib, f.id], &[], None)?;
     let (lib_id, rid) = (Hash::from_bytes(f.lib), Hash::from_bytes(f.id));
-    let names: Vec<(&'static str, ScriptPublicKey)> = tb::bilateral_lib_known().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok().map(|s| (x, s))).collect();
+    let names: Vec<(&'static str, ScriptPublicKey)> = tb::bilateral_lib_names().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok().map(|s| (x, s))).collect();
     let anchor = tb::anchor_bilateral_spk(&f.lib);
     let (mut copies, mut anchors, mut stand, mut listed) = (vec![], vec![], HashSet::new(), vec![]);
     for u in &list {
@@ -262,7 +262,7 @@ fn ours_at(f: &Folder, t: &ChainTx, index: u32) -> bool {
     let anchor_spk = tb::anchor_bilateral_spk(&f.lib);
     t.tx.outputs.get(index as usize).is_some_and(|o| {
         let id = o.covenant.map(|c| c.covenant_id.as_bytes());
-        (id == Some(f.lib) && tb::bilateral_lib_known().into_iter().any(|x| tb::bilateral_script_spk(x).ok().as_ref() == Some(&o.script_public_key))) || (id == Some(f.id) && o.script_public_key == anchor_spk)
+        (id == Some(f.lib) && tb::bilateral_lib_names().into_iter().any(|x| tb::bilateral_script_spk(x).ok().as_ref() == Some(&o.script_public_key))) || (id == Some(f.id) && o.script_public_key == anchor_spk)
     })
 }
 
@@ -274,7 +274,7 @@ fn ours_at(f: &Folder, t: &ChainTx, index: u32) -> bool {
 /// an anchor under the registry's.
 fn walk(node: &mut N, f: &Folder, st: &Store, stood: &HashSet<TransactionOutpoint>, listed: &[(TransactionOutpoint, u64)], present: u64) -> R<follow::Walk> {
     let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
-    let codes: Vec<&[u8]> = tb::bilateral_lib_known().into_iter().filter_map(|x| tb::code_of(x).ok()).collect();
+    let codes: Vec<&[u8]> = tb::bilateral_lib_names().into_iter().filter_map(|x| tb::code_of(x).ok()).collect();
     let anchor_code = pinned::kit().object(&f.lib, &anchor_bilateral_hash());
     let ours = |i: &kaspa_consensus_core::tx::TransactionInput| pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| codes.iter().any(|c| *c == &l[..]) || l == anchor_code);
     let heads: Vec<(TransactionOutpoint, u64)> = listed.iter().filter(|(o, _)| !stood.contains(o)).copied().collect();
@@ -457,28 +457,28 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                 }
             }
             // (Step O3c, decision 115: a match of a series' book naming a reserve, O3a's `match` (the holder behind) and
-            // O3b's `write` (the writer behind, its reserve as its take shows it), at its two orders' landings; a writer's
-            // order's firm end shows its reserve and writes it again as it was.)
+            // O3b's `write` (the writer behind, its reserve as its take shows it), at its two orders' landings.)
             "KpfOrderMatchBehindOption" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
-                if p.len() == 9 {
-                    cands.extend(held.iter().filter(|l| matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. })) && tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|l| l.obj.clone()));
-                } else {
-                    let known = order_landings(tx, &p, &held, walked);
-                    let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
-                    match crate::bwatch::option_behind_made(tx, &p, take.as_deref(), &f.lib, known) {
-                        // (Its copy names both orders' inputs: read once.)
-                        Some(m) if ocands.contains(&OptionObj::Position(m.position.clone())) => {}
-                        Some(m) => {
-                            omatches.push((m.series, m.n, m.x));
-                            ocands.push(OptionObj::Position(m.position));
-                            cands.extend(m.objs);
-                            shown.push(m.series);
-                        }
-                        None if known.iter().all(|k| k.is_none()) => why.push("a match of a series' book naming a reserve whose two orders' landings are not known: its position is not rebuilt (docs/DESIGN-OPTIONS.md, decision 115)".into()),
-                        None => why.push("a match of a series' book naming a reserve that no position rebuilt at its orders' landings fits (docs/DESIGN-OPTIONS.md, decision 115)".into()),
+                let known = order_landings(tx, &p, &held, walked);
+                let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
+                match crate::bwatch::option_behind_made(tx, &p, take.as_deref(), &f.lib, known) {
+                    // (Its copy names both orders' inputs: read once.)
+                    Some(m) if ocands.contains(&OptionObj::Position(m.position.clone())) => {}
+                    Some(m) => {
+                        omatches.push((m.series, m.n, m.x));
+                        ocands.push(OptionObj::Position(m.position));
+                        cands.extend(m.objs);
+                        shown.push(m.series);
                     }
+                    None if known.iter().all(|k| k.is_none()) => why.push("a match of a series' book naming a reserve whose two orders' landings are not known: its position is not rebuilt (docs/DESIGN-OPTIONS.md, decision 115)".into()),
+                    None => why.push("a match of a series' book naming a reserve that no position rebuilt at its orders' landings fits (docs/DESIGN-OPTIONS.md, decision 115)".into()),
                 }
+            }
+            // (A firm end of an order naming a reserve shows that reserve and writes it again as it was.)
+            "KpfOrderEndBehind" => {
+                let held = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l));
+                cands.extend(held.filter(|l| matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. })) && tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|l| l.obj.clone()));
             }
             // (Its fee and clock are the ones its takes show.)
             "KpfOrderMatchBehind" => {
@@ -1147,7 +1147,7 @@ mod tests {
     fn a_library_of_the_89_is_held_to_the_89_exactly() {
         let key = [0x31u8; 32];
         let funds = [KeyUtxo { outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([7; 32]), index: 0 }, amount: 2_000_000_000_000, daa: 1, key }];
-        let (g, _) = tb::bilateral_lib_genesis(1, 1_100_000_000, None, Payer { funds: &funds, change_to: key, rate: MIN_FEE_RATE }).expect("a genesis");
+        let (g, _) = tb::bilateral_lib_genesis(1, 1_300_000_000, None, Payer { funds: &funds, change_to: key, rate: MIN_FEE_RATE }).expect("a genesis");
         assert!(tb::bilateral_lib_check(&g.tx).is_ok());
         let mut bad = g.tx.clone();
         let cov = bad.outputs[1].covenant.expect("bound");

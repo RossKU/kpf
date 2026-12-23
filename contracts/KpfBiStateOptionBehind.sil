@@ -27,8 +27,16 @@ pragma silverscript ^0.1.0;
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-OPTIONS.md, 2.7, 4.2 and 4.3.
-contract KpfBiStateOptionBehind(int init_version) {
+contract KpfBiStateOptionBehind(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. With the holder behind, the writer's withdrawal or a step,
+    // and a close or a whole liquidation. With the writer behind, the holder's
+    // mark and a close.
+    int constant HELD_CHANGE = 1;
+    int constant HELD_CLOSE = 2;
+    int constant WRITTEN_MARK = 3;
+    int constant WRITTEN_CLOSE = 4;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -90,7 +98,6 @@ contract KpfBiStateOptionBehind(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -158,10 +165,12 @@ contract KpfBiStateOptionBehind(int init_version) {
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         int bb = 0;
-        if (mv.slice(217, 249) != z32) { bb = 1; }
+        if (CASE == WRITTEN_MARK || CASE == WRITTEN_CLOSE) { bb = 1; }
         if (bb == 0) {
+            require(mv.slice(217, 249) == z32);
             require(mv.slice(184, 216) != z32);
         } else {
+            require(mv.slice(217, 249) != z32);
             require(mv.slice(184, 216) == z32);
             require(iAt(mv, BMARGIN_AT) == 0);
         }
@@ -170,6 +179,10 @@ contract KpfBiStateOptionBehind(int init_version) {
         // The kind. A withdrawal or a mark is 2, a liquidation 3, a close 4.
         require(kind >= 2);
         require(kind <= 4);
+        if (CASE == HELD_CHANGE) { require(kind != 4); }
+        if (CASE == HELD_CLOSE) { require(kind != 2); }
+        if (CASE == WRITTEN_MARK) { require(kind == 2); }
+        if (CASE == WRITTEN_CLOSE) { require(kind != 2); }
 
         // The time. It is a time of the price grid, and it has come.
         require(t0 >= 0);
@@ -241,14 +254,14 @@ contract KpfBiStateOptionBehind(int init_version) {
         int who2 = side;
         int st = 0;
         if (bb == 0) {
-            if (kind == 2) { require(side == 2); }
+            if (CASE == HELD_CHANGE) { require(side == 2); }
             if (kind == 3) {
                 require(side == 2);
                 who2 = 1;
             }
         } else {
             require(kind != 3);
-            if (kind == 2) { require(side == 1); }
+            if (CASE == WRITTEN_MARK) { require(side == 1); }
         }
         if (named >= CALLED) {
             require(named / CALLED == 1);
@@ -308,7 +321,7 @@ contract KpfBiStateOptionBehind(int init_version) {
 
         int u = iAt(said, 108);
         int bm = iAt(mv, BMARGIN_AT);
-        if (bb == 1 && kind == 2) {
+        if (CASE == WRITTEN_MARK) {
             // The holder's mark. One row, no leg left out and no cut. The
             // amount is nothing or a payment out of its margin. Its gain at
             // the row's price moves into its margin, out of the writer's
@@ -327,7 +340,19 @@ contract KpfBiStateOptionBehind(int init_version) {
             require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(i9(OPTION_TAG) + i9(base) + form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + bound.slice(0, 67) + byte[](mo as byte[8]) + bound.slice(75, 249))) + byte[]((held + gain - amount) as byte[8]));
         } else {
             paid(outs, held);
-            if (kind == 2) {
+            int plain = 0;
+            int step = 0;
+            if (CASE == HELD_CHANGE) {
+                plain = 3 - kind;
+                step = kind - 2;
+                if (step == 1) {
+                    require(skip == 0);
+                    require(u != 0);
+                }
+            } else {
+                require(kind == 4 || skip != 0 || u == 0);
+            }
+            if (plain == 1) {
                 // The writer's withdrawal, of the cell a. One row, no leg left
                 // out and no cut. The amount is a payment out of the writer's
                 // margin. The position goes on as it is bound, that margin
@@ -340,7 +365,7 @@ contract KpfBiStateOptionBehind(int init_version) {
                 require(bm - amount >= 0);
                 require(outs == byte[](0x00) + byte[](blake2b(p33(fixed) + bound.slice(0, 76) + byte[]((bm - amount) as byte[8]) + bound.slice(84, 249))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]));
             } else {
-                if (kind == 3 && skip == 0 && u != 0) {
+                if (step == 1) {
                     // A step, of the cell a. One row, the cut u of the leg at
                     // 108..116, its scale at 91..99. The scale said is a leg's
                     // and the cut is above nothing, so that no product of the
@@ -434,6 +459,7 @@ contract KpfBiStateOptionBehind(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

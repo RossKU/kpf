@@ -36,7 +36,8 @@ contract KpfObject(byte[32] LIB, byte[32] init_stateHash) {
         // The place. The signature script of l begins with a push of 24 bytes,
         // the three places of 8 bytes. It names this input at place k.
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
 
         // The age. The signature script of l says an age after the places. This
         // input is at least that old.

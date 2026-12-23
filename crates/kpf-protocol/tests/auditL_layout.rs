@@ -103,7 +103,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -126,7 +126,7 @@ fn world() -> W {
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let _ = (CommitteeParams::testnet(), EMPTY_TABLE, Member { key: [0; 32], weight: 0 }, None::<EpochTable>);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x4c; 32]), market, most: RefCell::new(HashMap::new()) }
@@ -151,7 +151,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
         if l.starts_with("Kpf") && l != "KpfObject" {
             let (_, d) = stack::deepest_at(&sg, i);
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -677,8 +677,8 @@ fn a_ticket_follows_its_leg_to_another_place() {
 /// stack each asked over this file's paths on one world (of 244; the project's budget 230).
 #[test]
 fn sizes_and_stacks_l() {
-    let size = |n: &str| code_of(n).map(|c| c.len()).unwrap_or(0);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_743, 2_666, 1_756, 1_740], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
+    let size = |n: &str| kpf_protocol::split::most_len(n);
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_183, 2_456, 1_654, 1_643], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];
@@ -706,6 +706,6 @@ fn sizes_and_stacks_l() {
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
     // (Build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 131 to 138.)
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 65), ("KpfBiState", 45), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 42), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 55), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 42), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }

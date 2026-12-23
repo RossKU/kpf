@@ -134,7 +134,7 @@ fn t35_1_the_loop_voids_at_the_relay_floor() {
     let funds = [coin(xk(&f), 1)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).unwrap();
     let void = bilateral_lib_scripts(&gs.tx, 6_000).into_iter().find(|s| s.s == "KpfStmtVoid").unwrap();
     // A's late withdrawal of the least bond on a bilateral position (shown in 216 bytes: A's key, B's, then A's margin
@@ -412,6 +412,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

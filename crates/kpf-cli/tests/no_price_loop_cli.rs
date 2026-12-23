@@ -73,13 +73,20 @@ fn world(tag: &str) -> World {
         assert!(said.contains("not submitted"), "{said}");
         format!("{out}/dry-run")
     };
-    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+    let one = |dir: &str, kind: &str, daa: u64| -> String {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with(&want)).unwrap_or_else(|| panic!("no {kind} in {dir}"));
         let mut v = read(&f.display().to_string());
         v["daa"] = json!(daa);
         std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         f.display().to_string()
+    };
+    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        let of = kind.strip_prefix("script-").unwrap_or(kind);
+        let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+        let kinds: Vec<String> = if kpf_protocol::split::is_source(of) { kpf_protocol::split::PARTS.iter().filter(|p| p.source == of && there(p.name)).map(|p| format!("script-{}", p.name)).collect() } else { vec![kind.to_string()] };
+        kinds.iter().map(|kind| one(dir, kind, daa)).collect::<Vec<_>>().join(",")
     };
     let genesis = h.p("committee.json");
     built(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);

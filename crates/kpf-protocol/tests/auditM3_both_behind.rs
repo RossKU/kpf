@@ -59,8 +59,8 @@ const BUDGET: usize = 230;
 /// The deepest stack each script of a mark with both sides behind asks over this file's runs (of 244; the budget 230),
 /// pinned: the apply (cell c, applied and given back) and the companion (applied and given back). (The statement layout,
 /// build L, docs/DESIGN-LAYOUT-W3.md: 185 and 153 before it.)
-const APPLY_STACK_C: usize = 64;
-const SETTLE_STACK: usize = 36;
+const APPLY_STACK_C: usize = 60;
+const SETTLE_STACK: usize = 34;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -105,7 +105,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     /// The two copies of the take (one take of every order, one book a market: docs/DESIGN-ONE-BOOK.md).
     fn takes(&self, _fee: bool) -> (LibScript, LibScript) {
@@ -130,10 +130,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -177,10 +177,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_settle(&scripts), "the library holds the companion");
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -814,9 +813,9 @@ fn the_give_back_paths() {
     refused("given back where the paying reserve pays", &eb::apply_mark_both_as(&w.lib, &s.st, &s.on, &s.tk, &s.rb, &s.ra, &script, &settle, &gb, w.payer(&w.f, &f)).expect("built"), &w.keys);
     let step = first_of(&s) + MARK_STANDS_DAA;
     let f = coin(&w.d, w.k());
-    refused("a give-back a DAA before the grid step", &eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &script, xk(&w.d), step - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+    refused("a give-back a DAA before the grid step", &eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), step - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
     let f = coin(&w.d, w.k());
-    let sg = ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
+    let sg = ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
     w.stack_of("KpfBiApplyWithdrawBehind", &sg);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()));
 
@@ -842,13 +841,13 @@ fn the_give_back_paths() {
     let f = coin(&w.f, w.k());
     refused("applied below the receiving reserve's floors", &eb::apply_mark_both_as(&w.lib, &s.st, &s.on, &s.tk, &s.rb, &s.ra, &script, &settle, &ap, w.payer(&w.f, &f)).expect("built"), &w.keys);
     let f = coin(&w.d, w.k());
-    ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
+    ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
 
     // 4. Nobody applies it.
     let (pos, ra, rb) = both(&w, None, 200 * KAS, 200 * KAS, n, P10);
     let s = mark(&w, &pos, &ra.r, &rb.r, SIDE_A, x, T0);
     let f = coin(&w.f, w.k());
-    let sg = ok("given back by a stranger", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.f, &f)).expect("built"), &w.keys);
+    let sg = ok("given back by a stranger", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.f, &f)).expect("built"), &w.keys);
     assert_eq!(paid_to(&sg, &xk(&w.d)), MARK_ENDER_PAY, "0.1 KAS to whoever gave it back");
     assert_eq!(paid_to(&sg, &xk(&w.a)), s.st.s.bond - MARK_ENDER_PAY, "the rest of the bond to the stater");
 }
@@ -963,8 +962,8 @@ fn both_reserves_keep_their_floors_at_random() {
 fn sizes_and_stacks() {
     // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held. Those of review
     // IR25: KpfBiAnswerWithdrawBehind 4,512 to 4,535, a trace not the position's read no further.)
-    for (name, len) in [("KpfBiStateBehind", 3_137), ("KpfBiAnswerWithdrawBehind", 2_775), ("KpfBiApplyWithdrawBehind", 4_485), ("KpfResSettleBilateral", 1_875)] {
-        let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
+    for (name, len) in [("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_950), ("KpfBiAnswerWithdrawBehind", 2_582), ("KpfBiApplyWithdrawBehind", 3_322), ("KpfResSettleBilateral", 1_736)] {
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }

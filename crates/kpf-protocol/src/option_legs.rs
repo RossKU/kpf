@@ -157,6 +157,11 @@ fn group_of(gs: &[i64; 9]) -> Option<[i64; 9]> {
 /// carries the root (review IR25-1: decision 71); a trace of another count is read as no row, and answered WRONG
 /// (decision 72).
 pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<RiskHead> {
+    risk_searched_legs(on, kind, t0, said).map(|(hd, _)| hd)
+}
+
+/// The same, and of a whole liquidation each leg's search (`option_search::Line`; none for a leg that is not cut).
+pub(crate) fn risk_searched_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<(RiskHead, crate::option_stmt::Searches)> {
     use engine::{add, div, mul, rate_down, rem, sub};
     if said.len() < 116 || (said.len() - 116) % 112 != 0 {
         return None;
@@ -289,6 +294,7 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
         }
     }
     let mut found = 0;
+    let mut lines = (kind == KIND_LIQUIDATE && u == 0).then(Vec::new);
     if kind == KIND_LIQUIDATE && u == 0 {
         let liq = t.liq_fee_bps;
         let most = rate_down(wmax, liq)?;
@@ -300,6 +306,7 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
             let u0 = sub(g[4], g[1])?;
             let l1 = add(l0, d.xs[2])?;
             let u1 = add(u0, d.xs[3])?;
+            let mut corners = vec![];
             for q in 0..5 {
                 let (cn0, cd0) = (sub(l0, u0)?, add(sub(sub(l0, u0)?, l1)?, u1)?);
                 let (cm, cn, cd) = match q {
@@ -309,6 +316,7 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
                     3 => (size, sub(esk, ups)?, d.los),
                     _ => (d.sc, mul(FEE_MIN, BPS)?, mul(liq, d.a)?),
                 };
+                corners.push((cm, cn, cd));
                 let c = corner(cm, cn, cd)?;
                 cs.extend([sub(c, 1)?, c, add(c, 1)?, add(c, 2)?]);
             }
@@ -323,6 +331,10 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
             let bu = add(sub(g[4], g[1])?, d.xs[3])?;
             let be = sub(sub(esk, d.los)?, ups)?;
             let bs = add(sub(due_s, rsn)?, g[5])?;
+            if let Some(v) = &mut lines {
+                let numbers = crate::option_search::Numbers::Legs { sc, a: pa, kk: pk, pl, pu, c: d.cs, bl, bu, be };
+                v.push((d.open == 1 && size >= 2).then(|| crate::option_search::Line { size, due: bs, most, corners, numbers, liq }));
+            }
             let mut hit = 0;
             for c in cs {
                 if c >= 1 && c < size {
@@ -349,7 +361,7 @@ pub fn risk_head_legs(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> 
             }
         }
     }
-    Some(RiskHead { lsq: add(rsq, es0)?, lsn: add(rsn, es0)?, loq: add(roq, eo0)?, lon: add(ron, eo0)?, ws: wsv, csu: cut[0], csv: cut[1], cou: cut[2], found, fine })
+    Some((RiskHead { lsq: add(rsq, es0)?, lsn: add(rsn, es0)?, loq: add(roq, eo0)?, lon: add(ron, eo0)?, ws: wsv, csu: cut[0], csv: cut[1], cou: cut[2], found, fine }, lines))
 }
 
 // ---------------------------------------------------------------- the merge (`KpfBiMergeOption`)

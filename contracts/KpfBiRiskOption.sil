@@ -26,8 +26,20 @@ pragma silverscript ^0.1.0;
 // Reads: a position with an option leg, of both margins (183 bytes) or of a
 // side behind its reserve (249).
 // Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 2.6 and 2.7.
-contract KpfBiRiskOption(int init_version) {
+contract KpfBiRiskOption(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. What names no cut and is no liquidation, a cut, and a whole
+    // liquidation, whose `found` a proof shows or, in the last case, every cut
+    // that could restore the side tried here.
+    int constant PLAIN = 1;
+    int constant CUT = 2;
+    int constant SEARCH = 3;
+    int constant ALL = 4;
+    // The weights of a proof are of this, and what they show is more than what
+    // the rounding of every number of it could hide.
+    int constant WHOLE = 1073741824;
+    int constant SLACK = 32;
 
     int constant BPS = 10000;
     // The mark of an option position's fixed part.
@@ -142,7 +154,13 @@ contract KpfBiRiskOption(int init_version) {
         return c;
     }
 
-    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, byte[] moving, int kind, int t0, byte[] said) {
+    // The weight's share of v, out of WHOLE, rounded towards nothing.
+    function share(int v, int p) : int {
+        int d = (v / WHOLE) * p + ((v % WHOLE) * p) / WHOLE;
+        return d;
+    }
+
+    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, byte[] moving, int kind, int t0, byte[] said, byte[] proof) {
         require(version == 1);
         byte[] tb = byte[](terms);
         byte[] mv = byte[](moving);
@@ -157,6 +175,13 @@ contract KpfBiRiskOption(int init_version) {
         require(s == 1 || s == 2);
         int u = 0;
         if (kind != 4 && int(byte[8](said.slice(16, 24))) == 0) { u = int(byte[8](said.slice(108, 116))); }
+
+        // The case.
+        if (CASE == PLAIN) { require(kind != 3); }
+        if (CASE == SEARCH || CASE == ALL) { require(kind == 3); }
+        if (CASE == CUT) { require(u != 0); }
+        if (CASE != CUT) { require(u == 0); }
+        if (CASE != SEARCH) { require(proof.length == 0); }
 
         // The binding. The leg folds to the root, and `h` is the hash of the
         // position, the kind, the time and what is said: an end that reads
@@ -284,7 +309,7 @@ contract KpfBiRiskOption(int init_version) {
         int cU = 0;
         int cV = 0;
         int oU = 0;
-        if (u != 0) {
+        if (CASE == CUT) {
             cU = rsn + es0;
             cV = rsn + es0;
             oU = ron + eo0;
@@ -342,7 +367,9 @@ contract KpfBiRiskOption(int init_version) {
         // The others are where the line's part meets what the pot cannot pay
         // and where the fee meets its least and the whole's.
         int fnd = 0;
-        if (kind == 3 && u == 0 && ended == 0) {
+        int tried = 0;
+        if (CASE == ALL) { tried = 1 - ended; }
+        if (tried == 1) {
             int sc = int(byte[8](lf.slice(32, 40)));
             int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
             int wmax = 0;
@@ -404,6 +431,109 @@ contract KpfBiRiskOption(int init_version) {
             }
         }
 
+        // The proof, of a whole liquidation. That a cut restores s is shown
+        // by one of the cuts tried above, named by its corner and its place
+        // beside it. That none does is shown by weights. What a cut of c leaves
+        // short is the greatest of nothing and the two losses, the line's part
+        // above nothing and the fee, less what s is due. Each is at least its
+        // weight's share of a number that runs on a line in c, rounding aside,
+        // so the least of their sum over every cut is at the ends: a cut of
+        // one unit and of all but one.
+        if (CASE == SEARCH) {
+            byte[] pf = proof;
+            require(pf.length == 32);
+            require(int(found) == 0 || int(found) == 1);
+            fnd = int(found);
+            int sc = int(byte[8](lf.slice(32, 40)));
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            int wmax = 0;
+            if (own == 1) {
+                wmax = int(byte[8](said.slice(132, 140)));
+                if (int(byte[8](said.slice(140, 148))) > wmax) { wmax = int(byte[8](said.slice(140, 148))); }
+            }
+            int most = (wmax / BPS) * liq + ((wmax % BPS) * liq) / BPS;
+            int p0 = int(byte[8](pf.slice(0, 8)));
+            int p1 = int(byte[8](pf.slice(8, 16)));
+            int p2 = int(byte[8](pf.slice(16, 24)));
+            int p3 = int(byte[8](pf.slice(24, 32)));
+            int c = 1;
+            if (fnd == 1) {
+                // The cut named. Corner p0 of the three, or the ends, and p1
+                // beside it.
+                require(ended == 0);
+                require(p1 >= 0 - 1);
+                require(p1 <= 2);
+                int ek = 0;
+                if (oc != 0 && hs == s) { ek = esk; }
+                int cm = size;
+                int cn = esk - ups;
+                int cd = ek;
+                if (p0 == 1) {
+                    cm = sc;
+                    cn = FEE_MIN * BPS;
+                    cd = liq * a;
+                }
+                if (p0 == 2) {
+                    cm = sc;
+                    cn = wmax;
+                    cd = a;
+                }
+                { c = corner(cm, cn, cd); }
+                c = c + p1;
+                if (p0 == 3) { c = 1; }
+                if (p0 == 4) { c = size - 1; }
+                require(c >= 1);
+                require(c < size);
+            } else {
+                require(p0 >= 0);
+                require(p1 >= 0);
+                require(p0 + p1 <= WHOLE);
+                require(p2 >= 0);
+                require(p2 <= WHOLE);
+                require(p3 >= 0);
+                require(p3 <= WHOLE);
+            }
+            for (z, 0, 2, 2) {
+                if (z == 1) { c = size - 1; }
+                if (size > 1 && ended == 0 && z + fnd < 2) {
+                    int x1 = 0;
+                    int e = 0 - ups;
+                    {
+                        (int x, int y, int l) = legAt(lf, size - c, a, int(byte[8](ps.slice(16, 24))));
+                        x1 = 1 - x;
+                        if (s == 2) { x1 = 1 - y; }
+                        if (oc != 0 && hs == s) { e = l - ups; }
+                    }
+                    int x2 = 0;
+                    {
+                        (int x, int y, int l) = legAt(lf, size - c, a, int(byte[8](ps.slice(24, 32))));
+                        x2 = 1 - x;
+                        if (s == 2) { x2 = 1 - y; }
+                    }
+                    int w = 0;
+                    { w = quoteAt(c, sc, a); }
+                    int fee = (w / BPS) * liq + ((w % BPS) * liq) / BPS;
+                    if (fnd == 1) {
+                        if (fee < FEE_MIN) { fee = FEE_MIN; }
+                        if (fee > most) { fee = most; }
+                        if (x2 > x1) { x1 = x2; }
+                        if (x1 < 0) { x1 = 0; }
+                        if (e < 0) { e = 0; }
+                        require(dueS - fee >= x1 + e);
+                    } else {
+                        int fl = FEE_MIN;
+                        if (fl > most) { fl = most; }
+                        if (p3 > 0) {
+                            require(FEE_MIN <= most);
+                            require(fee <= most);
+                            fl = fl + share(fee - FEE_MIN, p3);
+                        }
+                        require(share(x1, p0) + share(x2, p1) + share(e, p2) + fl - dueS > SLACK);
+                    }
+                }
+            }
+        }
+
         // The head. Each number is the one found here.
         require(int(lsq) == rsq + es0);
         require(int(lsn) == rsn + es0);
@@ -435,6 +565,7 @@ contract KpfBiRiskOption(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

@@ -85,7 +85,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self, name: &str) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == name).collect();
@@ -105,9 +105,9 @@ impl W {
     }
     /// The deepest stack of each input that runs `name` in `sg`, noted.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -123,10 +123,9 @@ fn world() -> W {
     world_of(&tb::bilateral_lib_names())
 }
 
-/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
-/// family's fifty-seven and the eight shared scripts no live object reaches).
+/// The world on a test's library that holds the 171 family's scripts beside the live ones (`fixtures::names_with_left`).
 fn world_before() -> W {
-    world_of(&tb::bilateral_lib_names_before())
+    world_of(&kpf_protocol::fixtures::names_with_left())
 }
 
 fn world_of(names: &[&'static str]) -> W {
@@ -139,10 +138,10 @@ fn world_of(names: &[&'static str]) -> W {
     let cid = Hash::from_bytes(CID);
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let market2 = CMarket::testnet(cid.as_bytes(), [0xc7; 32]);
-    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let funds = vec![KeyUtxo { amount: 2_500 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
-    let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
+    let scripts = kpf_protocol::fixtures::scripts_with_left(&gs.tx, 6_000);
     W { a, b, c, f, w, cp, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, market2, genesis_storage: gs.mass.storage, most: RefCell::new(Default::default()) }
 }
 

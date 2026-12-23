@@ -91,7 +91,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn take(&self) -> LibScript {
         self.script("KpfResTakeLeg")
@@ -129,7 +129,7 @@ fn world() -> W {
     let cid = Hash::from_bytes([0x53; 32]);
     let markets: Vec<CMarket> = (0..4u8).map(|i| CMarket::testnet(cid.as_bytes(), [0xc0 + i; 32])).collect();
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, keys, lib, scripts, oid: Hash::from_bytes([0x4f; 32]), markets, most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
@@ -156,7 +156,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
             let (_, d) = stack::deepest_at(&sg, i);
             assert!(d <= BUDGET, "{what}: {l} held {d} stack items, beyond the project's budget of {BUDGET}");
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }

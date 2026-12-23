@@ -3,31 +3,17 @@
   "contracts": {
     "KpfBiAnswerCloseOptionLegs": {
       "artifact": "KpfBiAnswerCloseOptionLegs.json",
-      "artifact_sha256": "f8a1eacba6b580fdce122ea949d45a0287bd6b18ce233c4a2e3577debc551603",
-      "script_len": 1881,
+      "artifact_sha256": "f9122f731b1ec63f9108207db823f89d8d773a27641733597d5cf34637123038",
+      "script_len": 1907,
       "source": "contracts/KpfBiAnswerCloseOptionLegs.sil",
-      "source_sha256": "8a3b798e1feb4116d892ecf338a21b9c6dbd680c899ac8bdb01d53b00d2c3753"
+      "source_sha256": "91f873c756451afb5e73f9235953859273ae9ca3c3be9f2ce6685bb7944df216"
     },
     "KpfBiAnswerWithdrawOptionLegs": {
       "artifact": "KpfBiAnswerWithdrawOptionLegs.json",
-      "artifact_sha256": "728ed0093547ee3cdebbe79601ec7aab46a4d75d1f17718a955a76fb5c32600d",
-      "script_len": 2477,
+      "artifact_sha256": "8aa4aa28d57962856133def0ff8d130e21030681eff3c00bd2e81dd41c377917",
+      "script_len": 2463,
       "source": "contracts/KpfBiAnswerWithdrawOption.sil",
-      "source_sha256": "c803ca4aaf398f7b85d57cc58a924b2eb1de7a1d05b36c19631e17b5f0ba856d"
-    },
-    "KpfBiMergeOption": {
-      "artifact": "KpfBiMergeOption.json",
-      "artifact_sha256": "a1d8aeb7a49b31e31ed43a087dd0fcb0b499bfe7345d555da068ee39057f2f7a",
-      "script_len": 3690,
-      "source": "contracts/KpfBiMergeOption.sil",
-      "source_sha256": "75474bcb5cc253cd8b6780a2c5451bd60587a071da9d34b04284c89d4a62cff6"
-    },
-    "KpfBiRiskOptionLegs": {
-      "artifact": "KpfBiRiskOptionLegs.json",
-      "artifact_sha256": "77d287eea78b7732b46e2f02b611978f6fd79e5071867521a09ebda681a303c7",
-      "script_len": 49845,
-      "source": "contracts/KpfBiRiskOptionLegs.sil",
-      "source_sha256": "0923aae5c23790462d7d845c090dea7f68e624b08a9d136826dfbb6cb497cead"
+      "source_sha256": "8b664522b80e45a324d51183cf2e76810376aa68449a74b4c00d0e2080b2fc2e"
     }
   },
   "format": "kpf-artifacts/option2-1",

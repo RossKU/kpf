@@ -60,10 +60,10 @@ const BUDGET: usize = 230;
 /// bytes and 126 deep since build STEP-LEGS, the step of several legs; build OUT, docs/DESIGN-LEG-OUT.md, a leg out: the
 /// statement 4,767 bytes and 129 deep, the apply 14,048 and 195; the corrections of review IR23: the statement 4,773, the
 /// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
-const STATE_LEN: usize = 3_323;
-const APPLY_LEN: usize = 9_108;
-const STATE_STACK: usize = 57;
-const APPLY_STACK: usize = 69;
+const STATE_LEN: usize = 2_821;
+const APPLY_LEN: usize = 7_573;
+const STATE_STACK: usize = 50;
+const APPLY_STACK: usize = 65;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
 
@@ -110,7 +110,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn take(&self) -> LibScript {
         self.scripts.iter().find(|s| s.s == "KpfResTakeLeg").cloned().expect("a copy of the take")
@@ -133,10 +133,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -180,10 +180,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_legs(&scripts), "the library holds the apply of a mark of several legs");
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, markets, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -206,6 +205,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, String> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e}"))
 }
 /// The engine refuses it at input `i` (among others).
@@ -523,10 +524,10 @@ fn legs_given_back_and_back() {
     let s = mark(&w, &pos, &r.r, SIDE_A, 0, 0, 0, &a, T0);
     let first = mark_first(&s.st.s, s.st.daa as i64);
     let f = coin(&w.f, w.k());
-    let early = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawLegsBehind"), xk(&w.c), first + MARK_STANDS_DAA - 1, w.payer(&w.f, &f)).expect("built");
+    let early = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.c), first + MARK_STANDS_DAA - 1, w.payer(&w.f, &f)).expect("built");
     refused_at("back before its grid step", &early, &w.keys, 1);
     let f = coin(&w.f, w.k());
-    let b = eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawLegsBehind"), xk(&w.c), w.payer(&w.f, &f)).expect("built");
+    let b = eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.c), w.payer(&w.f, &f)).expect("built");
     let sg = ok("back", &b, &w.keys);
     w.stack_of("KpfBiApplyWithdrawLegsBehind", &sg);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back_by(&s.on, &s.st.s.stater_key, s.st.s.t0).hash()), "the position given back, A's time t0 + 701");
@@ -544,7 +545,7 @@ fn legs_given_back_and_back() {
     let ba = eb::apply_mark_legs_behind_as(&w.lib, &live, &on, &tk, &r.r, &w.script("KpfBiApplyWithdrawLegsBehind"), &ma, w.payer(&w.f, &f)).expect("built");
     refused_at("the apply's give-back of a whole liquidation", &ba, &w.keys, 1);
     let f = coin(&w.f, w.k());
-    let bb = eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiApplyWithdrawLegsBehind"), xk(&w.c), mark_first(&st, live.daa as i64) + 100, w.payer(&w.f, &f)).expect("built");
+    let bb = eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiGiveBackBehind"), xk(&w.c), mark_first(&st, live.daa as i64) + 100, w.payer(&w.f, &f)).expect("built");
     refused_at("back of a whole liquidation", &bb, &w.keys, 1);
 }
 
@@ -804,7 +805,7 @@ fn legs_random_books_keep_their_floors() {
 #[test]
 fn legs_sizes_stacks_and_masses() {
     for (name, len) in [("KpfBiStateLegsBehind", STATE_LEN), ("KpfBiApplyWithdrawLegsBehind", APPLY_LEN)] {
-        let got = tb::code_of(name).expect("pinned").len();
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }

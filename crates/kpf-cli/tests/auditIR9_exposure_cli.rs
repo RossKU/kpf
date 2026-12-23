@@ -113,7 +113,7 @@ fn ir9_1_the_order_is_firm_at_the_command_line() {
     let shown = h.ok(&["show", "--object", &o]);
     assert!(shown.contains("takeable by anyone from DAA 31600") && shown.contains("firm until DAA 32200"), "{shown}");
     // (Review IR10-1: in a copy of its book's match, beside a copy of the take.)
-    let cs = s(&h, "KpfOrderMatchBehind");
+    let cs = format!("{},{}", s(&h, "KpfOrderMatchBehind"), s(&h, "KpfOrderEndFirmBehind"));
     let ct = s(&h, "KpfResTakeLeg");
     let err = h.refused(&b, &["order", "cancel", "--order", &o, "--reserve", &r2, "--script", &cs, "--take", &ct, "--daa", "32199"]);
     assert!(err.contains("the order is firm until DAA 32200") && err.contains("now is 32199"), "{err}");

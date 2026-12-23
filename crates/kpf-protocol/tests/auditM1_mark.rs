@@ -105,7 +105,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -128,10 +128,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d < 244, "{name}: the stack held {d} items (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -175,7 +175,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
@@ -201,6 +201,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, String> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e}"))
 }
 /// The engine refuses it (the builder built it).
@@ -674,9 +676,9 @@ fn ir11_1_a_stood_mark_is_no_option() {
     let first = mark_first(&st, landed as i64);
     assert_eq!(first, t1 + 10 + 600);
     let f = coin(&w.d, w.k());
-    refused("a give-back a DAA before the grid step", &eb::give_back_mark_at(&w.lib, &live, &on, &tk, &script, xk(&w.d), first + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+    refused("a give-back a DAA before the grid step", &eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), first + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
     let f = coin(&w.d, w.k());
-    let b = eb::give_back_mark(&w.lib, &live, &on, &tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
+    let b = eb::give_back_mark(&w.lib, &live, &on, &tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
     let sg = ok("a stale mark given back by a stranger", &b, &w.keys);
     w.stack_of("KpfBiApplyWithdrawBehind", &sg);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&on, SIDE_A, t1).hash()), "the position given back");
@@ -833,8 +835,8 @@ fn the_floor_is_never_touched_at_random() {
 fn sizes_and_stacks() {
     // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held. Those of review
     // IR25: KpfBiAnswerWithdrawBehind 4,512 to 4,535, a trace not the position's read no further.)
-    for (name, len) in [("KpfBiStateBehind", 3_137), ("KpfBiAnswerWithdrawBehind", 2_775), ("KpfBiApplyWithdrawBehind", 4_485)] {
-        let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
+    for (name, len) in [("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_950), ("KpfBiAnswerWithdrawBehind", 2_582), ("KpfBiApplyWithdrawBehind", 3_322)] {
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }
@@ -912,9 +914,9 @@ fn p_price_a_mark_lapsed_and_the_next_given_back_by_anyone() {
     assert_eq!(first, T0 + 2_710 + 600);
     let script = w.script("KpfBiApplyWithdrawBehind");
     let f = coin(&w.d, w.k());
-    refused("the next mark given back a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &s2.st, &s2.on, &s2.tk, &script, xk(&w.d), first + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+    refused("the next mark given back a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &s2.st, &s2.on, &s2.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), first + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
     let f = coin(&w.d, w.k());
-    let sg = ok("the next mark given back by a stranger after its grid step", &eb::give_back_mark(&w.lib, &s2.st, &s2.on, &s2.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back"), &w.keys);
+    let sg = ok("the next mark given back by a stranger after its grid step", &eb::give_back_mark(&w.lib, &s2.st, &s2.on, &s2.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("a give-back"), &w.keys);
     w.stack_of("KpfBiApplyWithdrawBehind", &sg);
     let given = mark_given_back(&s2.on, SIDE_A, T0 + 2_700);
     assert_eq!(given.x.a_cooldown, T0 + 2_700 + 701);
@@ -990,9 +992,9 @@ fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
         }
         // Not applied: given back by anyone one grid step after its landing.
         let f = coin(&w.d, w.k());
-        refused("the mark standing again given back by a stranger a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), late + 600 + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+        refused("the mark standing again given back by a stranger a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &again, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), late + 600 + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
         let f = coin(&w.d, w.k());
-        let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
+        let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
         assert_eq!(gb.tx.lock_time, (late + 600 + MARK_STANDS_DAA) as u64);
         let sg = ok("the mark standing again given back by a stranger after its grid step", &gb, &w.keys);
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back, A's time t0 + 701");
@@ -1034,7 +1036,7 @@ fn firm_end_of(w: &W, o: &OLive<EitherOrder>, r: &OLive<Reserve>, refund: bool) 
     let terms = shown(&o.s.tpl);
     let (m, t) = eb::MATCH_BEHIND;
     let take = w.script(t);
-    let firm = eb::Firm { reserve: r, take: &take, terms: &terms };
+    let firm = eb::Firm { reserve: r, take: &take, end: &w.script("KpfOrderEndFirmBehind"), terms: &terms };
     if refund {
         let f = coin(&w.d, w.k());
         eb::refund_behind(&w.lib, o, Some(&firm), &w.script(m), w.payer(&w.d, &f)).expect("a refund at the expiry").0
@@ -1267,7 +1269,7 @@ fn ir10_the_firm_end_while_a_marks_price_waits_p_price() {
             assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
         } else {
             let f = coin(&w.d, w.k());
-            let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
+            let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
             assert_eq!(gb.tx.lock_time, (late + 600 + MARK_STANDS_DAA) as u64);
             let sg = ledger.land("the mark given back by a stranger", &gb, &w.keys).expect("the give-back lands");
             assert!(!sg.tx.inputs.iter().any(|i| i.previous_outpoint == rs.op), "the give-back shows no reserve");

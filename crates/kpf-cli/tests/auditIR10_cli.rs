@@ -106,7 +106,7 @@ fn ir10_2_the_loop_keeps_an_expired_order_in_view_and_refunds_it() {
     let off = h.obj(&d, "either-order", 31_000);
     let shown = h.ok(&["show", "--object", &off]);
     assert!(shown.contains("its expiry, DAA 32200: from then anyone may refund it") && !shown.contains("ends nothing"), "{shown}");
-    let (cs, ct) = (s(&h, "KpfOrderMatchBehind"), s(&h, "KpfResTakeLeg"));
+    let (cs, ct) = (format!("{},{}", s(&h, "KpfOrderMatchBehind"), s(&h, "KpfOrderEndFirmBehind")), s(&h, "KpfResTakeLeg"));
     let (_, told) = h.build(&b, &["order", "cancel", "--order", &off, "--reserve", &r2, "--script", &cs, "--take", &ct, "--daa", "32200"]);
     assert!(told.contains("its owner cancels it no sooner than 1,200 DAA") && told.contains("from its expiry, where it has one, anyone may refund it on the same terms") && !told.contains("cancelled, or refunded at its expiry"), "{told}");
     // While anyone may take it, the market stands at its limit.
@@ -150,7 +150,7 @@ fn ir10_7_library_copy_serves_the_live_library() {
         assert_eq!(h.objs(&lib.dir, &format!("script-{name}"), 30_050).len(), 2, "two copies of {name} at the genesis");
     }
     let (d, out) = h.build(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfOrderMatchBehind", "--count", "2", "--scripts", &lib.dir]);
-    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 9 KAS"), "{out}");
+    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 13 KAS"), "{out}");
     assert_eq!(h.objs(&d, "script-KpfOrderMatchBehind", 31_000).len(), 3, "the copy written again and two more: {out}");
     let err = h.refused(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfFeeSweep", "--scripts", &lib.dir]);
     assert!(err.contains("not copied"), "{err}");

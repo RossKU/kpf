@@ -30,8 +30,15 @@ pragma silverscript ^0.1.0;
 // docs/DESIGN-LAYOUT-W3.md, 3.3 and 4, and docs/DESIGN-LEG-OUT.md, 2 to 4.
 // Rationale: docs/spec/scripts/KpfBiStateBehind.md, "What the script is, and
 // its entries".
-contract KpfBiStateLegsBehind(int init_version) {
+contract KpfBiStateLegsBehind(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A mark, a part or a leg out among them, or a step, and a close
+    // or a whole liquidation, each stated with no exit note. Then what is
+    // stated through the side's exit note.
+    int constant MARK = 1;
+    int constant CLOSE = 2;
+    int constant TICKET = 3;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -103,7 +110,6 @@ contract KpfBiStateLegsBehind(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -146,6 +152,9 @@ contract KpfBiStateLegsBehind(int init_version) {
 
         // The kind. A mark is 2, a liquidation 3 and a close 4.
         require(kind == 2 || kind == 3 || kind == 4);
+        if (CASE == MARK) { require(kind != 4); }
+        if (CASE == CLOSE) { require(kind != 2); }
+        if (CASE == TICKET) { require(kind != 3); }
 
         // The form. The position is shown by its terms and the root of its
         // legs, which close its fixed part with the mark of several legs.
@@ -187,7 +196,8 @@ contract KpfBiStateLegsBehind(int init_version) {
 
         // A leg out. A mark that names leg lo at 16..24 takes it out whole.
         // Another kind reads lo as nothing.
-        int lo = iAt(said, 16) * ((4 - kind) / 2);
+        int lo = 0;
+        if (CASE != CLOSE) { lo = iAt(said, 16) * ((4 - kind) / 2); }
         require(lo >= 0);
 
         // The stater. A close is the side's own, and a liquidation is the
@@ -197,9 +207,11 @@ contract KpfBiStateLegsBehind(int init_version) {
         int who2 = side;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
-        if (kind == 3) {
-            who2 = 3 - side;
-            require(mv.slice(151 + 33 * side, 183 + 33 * side) == z32);
+        if (CASE != TICKET) {
+            if (kind == 3) {
+                who2 = 3 - side;
+                require(mv.slice(151 + 33 * side, 183 + 33 * side) == z32);
+            }
         }
         require(t0 >= iAt(mv, ATIME_AT + 9 * (who2 - 1)));
 
@@ -231,9 +243,12 @@ contract KpfBiStateLegsBehind(int init_version) {
         int st = 0;
         int sr = ns;
         int ex = 0;
+        if (CASE == TICKET) { ex = 1; }
         int fee = 0;
         int wAt = ATIME_AT + 9 * (who2 - 1);
-        if (jn != jr) {
+        if (ex == 1) {
+            require(jn != jr);
+
             // A ticket (docs/DESIGN-LAYOUT-W3.md, 4), as KpfBiStateBehind reads
             // it. `xn` is the note's levels, time, expiry, fee, leg k and the
             // units each level keeps of it, then the chain before leg k and leg
@@ -245,7 +260,6 @@ contract KpfBiStateLegsBehind(int init_version) {
             // units it keeps, its amount the fee. A level that keeps nothing,
             // and the note's time, ask leg k out, or a close where no leg out
             // is built, with both sides behind or five or six legs.
-            require(kind != 3);
             require(OpInputCovenantId(jn) == id);
             byte[] xb = xn;
             int kx = iAt(xb, 40);
@@ -275,7 +289,6 @@ contract KpfBiStateLegsBehind(int init_version) {
             if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && iAt(xb, 56) == kp) { ok = 1; }
             require(ok == 1);
             fee = iAt(xb, 32);
-            ex = 1;
             if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) {
                 wAt = 0;
                 int ot = 3 - side;
@@ -285,12 +298,17 @@ contract KpfBiStateLegsBehind(int init_version) {
                 }
             }
         } else {
-            if (mv.slice(33 * who2 - 32, 33 * who2) != byte[](stater)) {
-                require(kind == 4);
-                require(jr != j);
-                st = 1;
-                sr = side;
-                wAt = 0;
+            require(jn == jr);
+            if (CASE == MARK) {
+                require(mv.slice(33 * who2 - 32, 33 * who2) == byte[](stater));
+            } else {
+                if (mv.slice(33 * who2 - 32, 33 * who2) != byte[](stater)) {
+                    require(kind == 4);
+                    require(jr != j);
+                    st = 1;
+                    sr = side;
+                    wAt = 0;
+                }
             }
         }
         int rh = -1;
@@ -329,8 +347,18 @@ contract KpfBiStateLegsBehind(int init_version) {
         int o = 3 - ns;
         int held = tx.inputs[j].value;
         int step = 0;
-        if (kind == 3 && iAt(said, 16) == 0 && iAt(said, 108) != 0) { step = 1; }
-        if (kind == 2 || step == 1) {
+        if (CASE == MARK) {
+            if (kind == 3) {
+                require(iAt(said, 16) == 0);
+                require(iAt(said, 108) != 0);
+                step = 1;
+            }
+        }
+        if (CASE == CLOSE) { require(kind == 4 || iAt(said, 16) != 0 || iAt(said, 108) == 0); }
+        int mark = 0;
+        if (CASE == MARK) { mark = 1; }
+        if (CASE == TICKET) { mark = (4 - kind) / 2; }
+        if (mark == 1) {
             // A mark of several legs (docs/DESIGN-LAYOUT-W3.md, 3.3), of up to
             // four, a row a leg, naming no leg. The side `o` is in the position
             // and `ns` behind, and both behind is not built. Its apply holds
@@ -532,6 +560,7 @@ contract KpfBiStateLegsBehind(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

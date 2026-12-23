@@ -78,7 +78,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name} is not in the library"))
     }
     fn k(&self) -> u32 {
         let mut n = self.n.borrow_mut();
@@ -99,6 +99,8 @@ impl W {
         next_day_of(&self.market.id(), 10_000, DAY_DAA)
     }
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -107,7 +109,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -135,11 +137,10 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { outpoint: op(1), amount: 2_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert_eq!(tb::bilateral_lib_names().len(), 91, "the library of 91 names");
-    assert!(tb::lib_has_hold(&scripts), "the library holds the hold");
+    assert_eq!(tb::bilateral_lib_names().len(), 132);
     W { p, q, c, f, keys, lib, scripts, market, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 

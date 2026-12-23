@@ -112,7 +112,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -138,7 +138,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -190,10 +190,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_token(&scripts), "the library holds the five of token collateral");
     W { a, b, c, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x5e; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -591,9 +590,8 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_770), ("KpfBiAnswerWithdrawToken", 1_965)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_623), ("KpfBiAnswerWithdrawToken", 1_813)]);
     let w = world();
-    assert!(tb::lib_has_token_withdraw(&w.scripts), "the library holds the two");
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);
     let (b, st, tk) = tkb::token_withdraw(&w.lib, &d.pos, &w.script("KpfBiStateTokenWithdraw"), SIDE_A, 922_500_000, &[1_050_000_000], CAP, T0, 0, 0, true, w.payer(&w.a, &fa)).expect("A's tokens leaving");

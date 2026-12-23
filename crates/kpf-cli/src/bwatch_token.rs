@@ -496,10 +496,10 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry],
 fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, said: &[u8], u: i64, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
     let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
     let lib = en.l.lib;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
     let obj = OLive { daa: landed, ..tlive(en, *st) };
     // (Review IR26-3: the answer of an end or a row built first, as `super::answer_first`.)
     let dead = on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none();
+    let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let pt = answer_first(w, node, en, on, st, tk, &obj, &s, pt, now, dead, &coin)?;
     let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, pt, &hint(on, st, pt), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {pt} of the token statement, a bond of {} KAS, by DAA {}", fmt_kas(st.bond as i128), st.last_dispute());
@@ -678,13 +678,14 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, o
 fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, q: &Pointed, said: &[u8], u: i64, landed: u64, dismiss: bool) -> R<()> {
     let coin = coin_of(w, pool)?;
     let lib = en.l.lib;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
     let obj = OLive { daa: landed, ..tlive(en, *q) };
     if dismiss {
+        let s = script(w, &lib, "KpfStmtDisputeDismiss", node)?;
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute of the token statement landed after the last time to dispute");
         send(w, node, "statement dismiss", b, None, &lib, &[TMade::Obj(0, TokenObj::Statement { on: on.clone(), st: q.st.again(), said: said.to_vec(), u }), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
+        let s = script(w, &lib, "KpfStmtDisputeLapse", node)?;
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
         println!("lapse: nobody answered the point {} of the token statement within the period: the token position again, both bonds back", q.point);
         send(w, node, "statement lapse", b, Some(Bound::Race), &lib, &[TMade::Obj(0, TokenObj::Position(on.clone())), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
@@ -698,7 +699,7 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntr
 fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, said: &[u8], u: i64, landed: u64) -> R<()> {
     let coin = coin_of(w, pool)?;
     let lib = en.l.lib;
-    let s = script(w, &lib, "KpfStmtApply", node)?;
+    let s = script(w, &lib, kpf_protocol::split::apply_part(&st.outs.bytes()), node)?;
     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..tlive(en, *st) }, &s, payer(w, &coin)).map_err(e)?;
     if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
         // (A withdrawal, step T3.1: the token position as it goes on, or the plain one and the vault note where the token
@@ -801,7 +802,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
         let h = to_hex(&st.hash());
         let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
         let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-        if by.iter().any(|n| n == "KpfStmtDisputePoint") {
+        if by.iter().any(|n| n == "KpfStmtDisputeDismiss") {
             alarms.push(format!("your dispute of point {k} of the token statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
         } else if by.iter().any(|n| n.contains("Answer")) {
             super::mark_answered(state, super::Answered { again: h.clone(), form: "token".into(), position: p.clone(), point: k, t0: st.t0, market: super::point_market(&on.x.legs, k), until: now + super::hold::LIE_DAA, alarmed: false, quiet: 0 });
@@ -1401,10 +1402,10 @@ mod tests {
         }
         let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), 40 + n)]).collect();
         let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
-        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
         let gs = g.sign(&keys).expect("signed");
         let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
         let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
         let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
@@ -1461,10 +1462,10 @@ mod tests {
         }
         let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), n)]).collect();
         let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
-        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
         let gs = g.sign(&keys).expect("signed");
         let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
         let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
         let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
@@ -1537,10 +1538,10 @@ mod tests {
         }
         let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), 40 + n)]).collect();
         let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
-        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
         let gs = g.sign(&keys).expect("signed");
         let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
         let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
         let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
@@ -1610,10 +1611,10 @@ mod tests {
         }
         let funds: Vec<Vec<KeyUtxo>> = (0..12).map(|n| vec![coin(xk(&f), n)]).collect();
         let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
-        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
         let gs = g.sign(&keys).expect("signed");
         let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
         let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
         let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
@@ -1653,7 +1654,7 @@ mod tests {
         let s3 = tp.statement(kpf_protocol::thin::KIND_POSITION_CLOSE, &t3, &outs, 6_500, held, xk(&b), e.u, false).expect("the statement");
         let (pt, why) = judged(&w, &on, &s3, &t3).expect("judged").expect("WRONG");
         assert_eq!(pt, 3, "the token row, the row after a row of another chain: {why}");
-        for n in ["KpfStmtDisputePoint", "KpfBiAnswerPriceToken", "KpfStmtAnswerRow", "KpfBiAnswerCloseToken"] {
+        for n in ["KpfStmtDisputeOpen", "KpfBiAnswerPriceToken", "KpfStmtAnswerRow", "KpfBiAnswerCloseToken"] {
             w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), script(n)));
         }
         let live = OLive { s: s3, value: (held + s3.bond) as u64, id: Some(oid), op: coin(xk(&f), 30).outpoint, daa: 6_510 };

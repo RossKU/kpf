@@ -331,6 +331,13 @@ impl ODraft {
         self.ins.push(DIn { op, entry, plan, label: label.into(), seq });
         self.ins.len() - 1
     }
+    /// The script public key input `i` spends, and what it was labelled.
+    pub(crate) fn spk_in(&self, i: usize) -> Result<ScriptPublicKey> {
+        self.ins.get(i).map(|x| x.entry.script_public_key.clone()).ok_or_else(|| Error::Invalid(format!("no input {i}")))
+    }
+    pub(crate) fn label_in(&self, i: usize) -> String {
+        self.ins.get(i).map(|x| x.label.clone()).unwrap_or_default()
+    }
     pub(crate) fn contract<T>(&mut self, l: &OLive<T>, which: OWhich, redeem: Vec<u8>, entry: &'static str, args: Vec<Arg>, label: &str, seq: u64) -> usize {
         let spk = pay_to_script_hash_script(&redeem);
         self.input(l.op, entry_of(l.value, spk, l.daa, l.id), OPlan::Contract { which, redeem, entry, args }, label, seq)
@@ -590,6 +597,42 @@ impl OBuilt {
             tx.inputs[i].signature_script = p.sigscript(&|k| keys.sign(k, &d))?;
         }
         Ok(())
+    }
+
+    /// Whether every other part of its source refuses each call this transaction makes of a part of a source compiled
+    /// into several scripts (docs/DESIGN-SPLIT.md, decision 267): the copy the call spends, and what it writes again, made
+    /// a copy of the other part, all signed anew, the script run. The number of calls refused; an error names the first
+    /// part that takes another's. (The engine tests'.)
+    pub fn refused_by_other_parts(&self, keys: &KeySet) -> Result<usize> {
+        let mut n = 0;
+        for (i, p) in self.plans.iter().enumerate() {
+            let OPlan::Contract { redeem, entry, .. } = p else { continue };
+            // (`release` is in every script of the library, and is no operation.)
+            if *entry == "release" {
+                continue;
+            }
+            let Some(part) = crate::split::PARTS.iter().find(|p| crate::split::script(p.name) == Some(&redeem[..])) else { continue };
+            let spk = pay_to_script_hash_script(redeem);
+            for other in crate::split::PARTS.iter().filter(|q| q.source == part.source && q.name != part.name) {
+                let code = crate::split::script(other.name).ok_or_else(|| Error::Invalid(format!("no script {}", other.name)))?.to_vec();
+                let to = pay_to_script_hash_script(&code);
+                let mut b = self.clone();
+                b.entries[i].script_public_key = to.clone();
+                for o in b.tx.outputs.iter_mut().filter(|o| o.script_public_key == spk) {
+                    o.script_public_key = to.clone();
+                }
+                if let OPlan::Contract { redeem, .. } = &mut b.plans[i] {
+                    *redeem = code;
+                }
+                let mut tx = b.tx.clone();
+                b.fill(&mut tx, keys)?;
+                if crate::verify::run_inputs(&tx, &b.entries, crate::verify::Meter::Unlimited)[i].is_ok() {
+                    return Err(Error::Invalid(format!("{} takes a call of {}.{entry}", other.name, part.name)));
+                }
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     /// Signs (SIGHASH_ALL), meters every input, commits the smallest covering budgets, sets the fee from the mass and

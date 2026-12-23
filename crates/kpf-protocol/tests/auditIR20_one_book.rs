@@ -83,7 +83,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -104,9 +104,9 @@ impl W {
         [&self.a, &self.b, &self.c, &self.f].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -120,7 +120,7 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..coin(&f, 1)[0] }];
-    let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x62; 32]), market, most: RefCell::new(Default::default()) }
@@ -547,8 +547,8 @@ fn ir20_checked_stacks_on_deeper_paths() {
     // (Pinned, of 244: no other row read 166; one, two or three other rows read 169, with a fee the reserve pays too; both
     // sides behind 166. The match of a side behind 117 at its deepest here; 119 since build BIRTH, docs/DESIGN-LAYOUT-W3.md
     // (each side's birth of its order's seed and landing).)
-    assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![41, 43, 43, 43, 41], "the take's stack on each path");
-    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(55));
+    assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![38, 38, 38, 38, 38], "the take's stack on each path");
+    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(50));
     let most = w.most.borrow().clone();
     println!("checked: the deepest stacks over these paths, of 244: {most:?}; the take reading three other rows {deep}");
     for (name, d) in &most {

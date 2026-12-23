@@ -247,7 +247,7 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     let place: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/place.json")).unwrap()).unwrap();
     assert_eq!(place["seen"], 30_900, "it begins at the present");
     assert_eq!(files(&d2, "bilateral-anchor").len(), 4, "the four anchors");
-    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 100, "a copy of each of the 91 (90 before the hold, 86 before the committee's silence, 83 before O3b, 79 before O3a, 78 before the review line's sort's out was joined, 74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind and of KpfResTakeLeg (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
+    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 144, "a copy of each of the 132, a second of KpfPriceCite and of the two of a match behind, three more of each of FOUR_COPIES");
     // The node after the chain, accepted in `c1`; a delegate of A, begun with no file, listening, with the Indexer on its
     // connection.
     let mut all = genesis_txs.clone();
@@ -852,6 +852,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

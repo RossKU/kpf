@@ -327,13 +327,20 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_bilateral(&r, &cite));
     files.extend(generate_either(&r, &cite));
     files.extend(generate_token(&r, &cite));
-    let option = generate_option(&r, &cite, &note);
-    let risk = option_code(&option, "KpfBiRiskOption");
-    files.extend(option);
-    files.extend(generate_option2(&r, &note));
+    // (The ends of an option position hold the addresses of the companion's parts, compiled before them: `risk_spks`.)
+    let risk = risk_spks(&r, "KpfBiRiskOption");
+    files.extend(generate_option(&r, &cite, &note, &risk));
+    files.extend(generate_option2(&r, &risk_spks(&r, "KpfBiRiskOptionLegs")));
     files.extend(generate_option3(&r, &risk));
     files.extend(generate_silence(&r, &cite, &note));
     files.extend(hold);
+    let code_in = |path: String| -> Vec<u8> {
+        let (_, text) = files.iter().find(|(p, _)| *p == path).unwrap_or_else(|| panic!("{path} is written before the parts"));
+        let a: SilAbiArtifact = serde_json::from_str(text).unwrap_or_else(|e| panic!("{path}: {e}"));
+        a.contracts.values().next().expect("one contract").compiled.bytecode.clone()
+    };
+    let (book, take, written) = (code_in("artifacts/either/KpfOrderMatchBehind.json".into()), code_in("artifacts/either/KpfResTakeLeg.json".into()), code_in("artifacts/option3/KpfResTakeOption.json".into()));
+    files.extend(generate_split(&r, &note, &book, &take, &written));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -402,7 +409,7 @@ fn day_note_parts(files: &[(String, String)]) -> (Vec<u8>, Vec<u8>) {
 /// pinned bytes move. Each is compiled as a library holds it (version 1): `KpfBiAnswerPriceOption` with the address of
 /// the default library's `KpfPriceCite` and the day note's script around its state (`note`), the two ends with the
 /// address of `KpfBiRiskOption`, compiled before them.
-fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)> {
+fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>), risk: &[ArtifactValue; 4]) -> Vec<(String, String)> {
     let names = kpf_protocol::option_artifacts::OPTION;
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let spk_of = |code: &[u8]| {
@@ -413,10 +420,8 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
     for (n, s) in names.iter().zip(&srcs) {
         let ctor: Vec<ArtifactValue> = match *n {
             "KpfBiAnswerPriceOption" => vec![spk_of(cite), ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)],
-            "KpfBiAnswerCloseOption" | "KpfBiAnswerWithdrawOption" => {
-                let i = names.iter().position(|m| *m == "KpfBiRiskOption").expect("the companion");
-                vec![spk_of(&arts.get(i).expect("KpfBiRiskOption is compiled before the ends").contracts.values().next().expect("one contract").compiled.bytecode), ArtifactValue::Int(1)]
-            }
+            "KpfBiAnswerCloseOption" => close_ctor(risk),
+            "KpfBiAnswerWithdrawOption" => withdraw_ctor(risk),
             _ => vec![ArtifactValue::Int(1)],
         };
         arts.push(compile_lib(n, s, &ctor));
@@ -460,24 +465,16 @@ fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(Str
 /// pinned bytes move. Each is compiled as a library holds it (version 1): the companion of several legs first, then the
 /// two ends with its address; the withdrawal's end from `KpfBiAnswerWithdrawOption`'s source; the merge with the day
 /// note's script around its state (`note`), whose `drop` reads a day note.
-fn generate_option2(r: &Path, note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)> {
+fn generate_option2(r: &Path, risk: &[ArtifactValue; 4]) -> Vec<(String, String)> {
     let names = kpf_protocol::option_artifacts::OPTION_LEGS;
     let src_of = |n: &str| format!("{}.sil", kpf_protocol::option_artifacts::source_of(n));
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(src_of(n)))).collect();
-    let spk_of = |code: &[u8]| {
-        let spk = kpf_protocol::tx::p2sh_spk(code);
-        ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
-    };
-    let ri = names.iter().position(|m| *m == "KpfBiRiskOptionLegs").expect("the companion");
-    let risk = compile_lib(names[ri], &srcs[ri], &[ArtifactValue::Int(1)]);
-    let risk_code = risk.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let arts: Vec<SilAbiArtifact> = names
         .iter()
         .zip(&srcs)
         .map(|(n, s)| match *n {
-            "KpfBiRiskOptionLegs" => risk.clone(),
-            "KpfBiAnswerCloseOptionLegs" | "KpfBiAnswerWithdrawOptionLegs" => compile_lib(n, s, &[spk_of(&risk_code), ArtifactValue::Int(1)]),
-            "KpfBiMergeOption" => compile_lib(n, s, &[ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)]),
+            "KpfBiAnswerCloseOptionLegs" => compile_lib(n, s, &close_ctor(risk)),
+            "KpfBiAnswerWithdrawOptionLegs" => compile_lib(n, s, &withdraw_ctor(risk)),
             _ => compile_lib(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();
@@ -515,12 +512,138 @@ fn generate_option2(r: &Path, note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)
     files
 }
 
-/// The compiled bytes of `name` among the files `generate_option` wrote (`artifacts/option/{name}.json`).
-fn option_code(files: &[(String, String)], name: &str) -> Vec<u8> {
-    let want = format!("artifacts/option/{name}.json");
-    let (_, text) = files.iter().find(|(p, _)| *p == want).unwrap_or_else(|| panic!("{name} is compiled by generate_option"));
-    let a: SilAbiArtifact = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
-    a.contracts.values().next().expect("one contract").compiled.bytecode.clone()
+/// The entries of a source by name and where each stands: a source of `contracts/` writes each `    entry NAME(` at the
+/// contract's own indentation, and ends it with a line of `    }`.
+fn entries_in(src: &str) -> Vec<(&str, usize, usize)> {
+    let mut out = vec![];
+    let mut at = 0;
+    while let Some(i) = src[at..].find("\n    entry ").map(|i| at + i) {
+        let name = &src[i + 11..i + 11 + src[i + 11..].find('(').expect("an entry's arguments")];
+        let end = i + src[i..].find("\n    }\n").expect("the entry ends") + 7;
+        out.push((name, i, end));
+        at = end - 1;
+    }
+    out
+}
+
+/// A source with the entries `keep` and `release` alone (every entry where `keep` is empty): the others are cut out whole,
+/// and nothing else of the text moves.
+fn with_entries(src: &str, keep: &[&str]) -> String {
+    let mut out = src.to_string();
+    if keep.is_empty() {
+        return out;
+    }
+    let all = entries_in(src);
+    assert!(keep.iter().all(|k| all.iter().any(|(n, _, _)| n == k)), "the source has the entries {keep:?}");
+    for (name, a, z) in all.into_iter().rev() {
+        if !keep.contains(&name) && name != "release" {
+            out.replace_range(a..z, "\n");
+        }
+    }
+    out
+}
+
+/// A part of a source (docs/DESIGN-SPLIT.md), compiled as a library holds it: its entries, `lead` the source's own
+/// constants, its case where it has one, and the version 1.
+fn compile_part(r: &Path, part: &kpf_protocol::split::Part, lead: &[ArtifactValue]) -> (String, SilAbiArtifact) {
+    let src = read_norm(&r.join(format!("contracts/{}.sil", part.source)));
+    let ctor: Vec<ArtifactValue> = lead.iter().cloned().chain(part.case.map(ArtifactValue::Int)).chain([ArtifactValue::Int(1)]).collect();
+    let a = compile_lib(part.name, &with_entries(&src, part.entries), &ctor);
+    (src, a)
+}
+
+fn spk_arg(code: &[u8]) -> ArtifactValue {
+    let spk = kpf_protocol::tx::p2sh_spk(code);
+    ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
+}
+
+fn code_of(a: &SilAbiArtifact) -> &[u8] {
+    &a.contracts.values().next().expect("one contract").compiled.bytecode
+}
+
+/// The addresses of the four parts of a companion, by case: plain, cut, search and all.
+fn risk_spks(r: &Path, source: &str) -> [ArtifactValue; 4] {
+    let v: Vec<ArtifactValue> = kpf_protocol::split::PARTS.iter().filter(|p| p.source == source).map(|p| spk_arg(code_of(&compile_part(r, p, &[]).1))).collect();
+    v.try_into().expect("a companion has four parts")
+}
+
+/// The constants of the end of a close or a whole liquidation, which reads the head of the companion's plain part, of
+/// its proof or of its whole search; and of the end of a withdrawal or a step, which reads the plain part's or the cut's.
+fn close_ctor(risk: &[ArtifactValue; 4]) -> Vec<ArtifactValue> {
+    vec![risk[0].clone(), risk[2].clone(), risk[3].clone(), ArtifactValue::Int(1)]
+}
+fn withdraw_ctor(risk: &[ArtifactValue; 4]) -> Vec<ArtifactValue> {
+    vec![risk[0].clone(), risk[1].clone(), ArtifactValue::Int(1)]
+}
+
+/// The parts of the sources that are compiled into several scripts, and the two scripts of their own the split made
+/// (docs/DESIGN-SPLIT.md: `kpf_protocol::split`), pinned under `contracts/artifacts/split/` with a manifest and
+/// `SHA256SUMS` of their own. A manifest's entry says the source, its entries and its case. `book` and `take` are the
+/// match and the take of a market's one book, `written` the take of a written option: the firm end of each book holds the
+/// addresses of its two.
+fn generate_split(r: &Path, note: &(Vec<u8>, Vec<u8>), book: &[u8], take: &[u8], written: &[u8]) -> Vec<(String, String)> {
+    let int = ArtifactValue::Int;
+    let mut contracts = serde_json::Map::new();
+    let mut sums = vec![];
+    let mut files: Vec<(String, String)> = vec![];
+    let mut match_written: Vec<u8> = vec![];
+    let mut compiler = String::new();
+    let mut seen: Vec<String> = vec![];
+    let mut put = |name: &str, source: &str, src: &str, a: &SilAbiArtifact, entries: &[&str], case: Option<i64>| {
+        let text = format!("{}\n", serde_json::to_string(a).expect("artifact json"));
+        let mut entry = json!({
+            "source": format!("contracts/{source}.sil"), "source_sha256": sha256_hex(src.as_bytes()),
+            "artifact": format!("{name}.json"), "artifact_sha256": sha256_hex(text.as_bytes()),
+            "script_len": code_of(a).len(),
+        });
+        if !entries.is_empty() {
+            entry["entries"] = json!(entries);
+        }
+        if let Some(c) = case {
+            entry["case"] = json!(c);
+        }
+        contracts.insert(name.to_string(), entry);
+        if !seen.contains(&source.to_string()) {
+            seen.push(source.to_string());
+            sums.push(format!("{}  {source}.sil\n", sha256_hex(src.as_bytes())));
+        }
+        files.push((format!("artifacts/split/{name}.json"), text));
+    };
+    for p in kpf_protocol::split::PARTS.iter() {
+        let lead: Vec<ArtifactValue> = match (p.name, p.source) {
+            ("KpfOrderEndFirmBehind", _) => vec![spk_arg(book), spk_arg(take), int(201)],
+            ("KpfOrderEndFirmOption", _) => vec![spk_arg(&match_written), spk_arg(written), int(228)],
+            (_, "KpfOrderMatchBehindOption") => vec![spk_arg(written)],
+            (_, "KpfBiMergeOption") => vec![ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone())],
+            _ => vec![],
+        };
+        let (src, a) = compile_part(r, p, &lead);
+        if p.name == "KpfOrderMatchWrittenOption" {
+            match_written = code_of(&a).to_vec();
+        }
+        compiler.clone_from(&a.compiler_version);
+        put(p.name, p.source, &src, &a, p.entries, p.case);
+    }
+    for n in kpf_protocol::split::OWN {
+        let src = read_norm(&r.join(format!("contracts/{n}.sil")));
+        let a = compile_lib(n, &src, &[int(1)]);
+        put(n, n, &src, &a, &[], None);
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/split-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), {LIBRARY_OPTIONS_TEXT}; {compiler}"),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums: String = sums.concat();
+    for (p, t) in &files {
+        sums.push_str(&format!("{}  {p}\n", sha256_hex(t.as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/split/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    files.push(("artifacts/split/manifest.json".into(), manifest_text));
+    files.push(("artifacts/split/SHA256SUMS".into(), sums));
+    files
 }
 
 /// The seven scripts of options of step O3, the holder behind its reserve (O3a, docs/DESIGN-OPTIONS.md 4.2, "As built,
@@ -528,25 +651,15 @@ fn option_code(files: &[(String, String)], name: &str) -> Vec<u8> {
 /// under `contracts/artifacts/option3/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a library holds
 /// it (version 1): the two ends with the address of O1's `KpfBiRiskOption` (`risk`, as this compile writes it), which
 /// serves both forms, and the match with the address of the take, `KpfResTakeOption`.
-fn generate_option3(r: &Path, risk: &[u8]) -> Vec<(String, String)> {
+fn generate_option3(r: &Path, risk: &[ArtifactValue; 4]) -> Vec<(String, String)> {
     let names: Vec<&str> = kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(kpf_protocol::option_artifacts::OPTION_WRITER.iter()).copied().collect();
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    let spk_of = |code: &[u8]| {
-        let spk = kpf_protocol::tx::p2sh_spk(code);
-        ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
-    };
-    let risk_spk = spk_of(risk);
-    // (Step O3b: the match of a series' book holds the address of the take of a writer behind its reserve, compiled
-    // first: `KpfResTakeOption`, version 1, as a library holds it.)
-    let take_at = names.iter().position(|n| *n == "KpfResTakeOption").expect("the take is among the seven");
-    let take = compile_lib("KpfResTakeOption", &srcs[take_at], &[ArtifactValue::Int(1)]);
-    let take_spk = spk_of(&take.contracts.values().next().expect("one contract").compiled.bytecode);
     let arts: Vec<SilAbiArtifact> = names
         .iter()
         .zip(&srcs)
         .map(|(n, s)| match *n {
-            "KpfBiAnswerCloseOptionBehind" | "KpfBiAnswerWithdrawOptionBehind" => compile_lib(n, s, &[risk_spk.clone(), ArtifactValue::Int(1)]),
-            "KpfOrderMatchBehindOption" => compile_lib(n, s, &[take_spk.clone(), ArtifactValue::Int(1)]),
+            "KpfBiAnswerCloseOptionBehind" => compile_lib(n, s, &close_ctor(risk)),
+            "KpfBiAnswerWithdrawOptionBehind" => compile_lib(n, s, &withdraw_ctor(risk)),
             _ => compile_lib(n, s, &[ArtifactValue::Int(1)]),
         })
         .collect();
@@ -773,7 +886,7 @@ fn generate_backed(r: &Path, cite: &[u8], pool: &[u8]) -> Vec<(String, String)> 
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`, `KpfBiApplyWithdrawBehind`
 /// with that of `KpfResSettleBilateral` before it.
-pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
+pub const EITHER: [&str; 21] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
 
 fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
@@ -833,7 +946,7 @@ fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
 /// pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS` of their own, in no library of the default
 /// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` and its twin with the
 /// address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
-pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
+pub const BILATERAL: [&str; 16] = ["KpfOrderPlace", "KpfOrderMatch", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
 
 fn generate_bilateral(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
@@ -1335,7 +1448,7 @@ const NOTE_MID_LEN: usize = 1;
 const DAY_SUF_LEN: usize = 103;
 
 fn generate_thin(r: &Path) -> Vec<(String, String)> {
-    let names = ["KpfObject", "KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfPriceNote", "KpfFeePool"];
+    let names = ["KpfObject", "KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfPriceNote", "KpfFeePool"];
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let (lib, state) = ([0x4c_u8; 32], [0x5a_u8; 32]);

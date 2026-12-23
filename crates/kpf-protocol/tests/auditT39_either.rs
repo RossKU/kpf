@@ -71,7 +71,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -108,10 +108,9 @@ fn world() -> W {
     world_of(&tb::bilateral_lib_names())
 }
 
-/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
-/// family's fifty-seven and the eight shared scripts no live object reaches).
+/// The world on a test's library that holds the 171 family's scripts beside the live ones (`fixtures::names_with_left`).
 fn world_before() -> W {
-    world_of(&tb::bilateral_lib_names_before())
+    world_of(&kpf_protocol::fixtures::names_with_left())
 }
 
 fn world_of(names: &[&'static str]) -> W {
@@ -129,10 +128,10 @@ fn world_of(names: &[&'static str]) -> W {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
-    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let funds = vec![KeyUtxo { amount: 2_500 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
-    let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
+    let scripts = kpf_protocol::fixtures::scripts_with_left(&gs.tx, 6_000);
     W { a, b, c, f, w, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]) }
 }
 
@@ -590,41 +589,25 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (56 names since build LEGS, docs/DESIGN-LAYOUT-W3.md; 55 since one book a market,
-/// docs/DESIGN-ONE-BOOK.md, 60 before it since marks with both sides behind, 59 since 8 December 2026, nothing of the 171
-/// family: the ten shared, the eighteen and the twenty-eight; 66 copies at one copy each, four of the dispute and of
-/// KpfBiState since rebuild C, two of each of RACE_COPIES) at 11 and 12 KAS a copy, with and without the fee pool of a
-/// committee, and with one script more (a third copy of `KpfResTakeLeg` standing for a 57th), and the 119 of a library
-/// written before: its bytes and storage mass, against a block's 500,000.
+/// Item 6: the genesis of the library (132 names since the split, docs/DESIGN-SPLIT.md, 145 copies: a second of
+/// `KpfPriceCite` and of each of RACE_COPIES, four of each of FOUR_COPIES) at 13 and 14 KAS a copy, with and without the
+/// fee pool of a committee, and with one copy more: its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the sort's out among the nineteen (the review line, joined), the three of O3b after the four of O3a after the four of O2 after the seven of options (docs/DESIGN-OPTIONS.md, \"As built, O1\") after 67: 56, the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"), the three of the 249 form (\"As built, T2\"), the two of a withdrawal of a token position and the hand-over of one of the 249 form (\"As built, T3\")");
+    assert_eq!(names.len(), 132);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
-    let before = tb::bilateral_lib_names_before();
-    assert_eq!(before.len(), 119);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
-    let mut seen = vec![];
-    for (what, list, committee) in [("57", &names, None), ("57 and a fee pool", &names, cmt), ("58 and a fee pool", &more, cmt), ("58", &more, None), ("119, written before", &before, None), ("119 and a fee pool, written before", &before, cmt)] {
-        for value in [11i64, 12] {
-            let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
-            let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));
-            match &at {
-                Ok(Ok((outs, size, storage))) => {
-                    println!("{what} at {value} KAS a copy: {outs} outputs, {size} bytes, storage mass {storage} of 500,000");
-                    seen.push((what, value, *storage));
-                }
-                other => println!("{what} at {value} KAS a copy: not taken ({})", format!("{other:?}").chars().take(120).collect::<String>()),
-            }
+    for (what, list, committee) in [("the library", &names, None), ("with a fee pool", &names, cmt), ("with one more", &more, None), ("with one more and a fee pool", &more, cmt)] {
+        for value in [13i64, 14] {
+            let (g, _) = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds)).expect("built");
+            let s = run(&g, &w.keys).expect("taken");
+            println!("{what} at {value} KAS a copy: {} outputs, {} bytes, storage mass {} of 500,000", s.tx.outputs.len(), s.mass.size, s.mass.storage);
+            assert!(s.mass.storage < 500_000, "{what} at {value} KAS: {}", s.mass.storage);
         }
     }
     println!("the tool's least: {} sompi a copy", tb::bilateral_lib_copy_least(1));
-    for (what, value, storage) in &seen {
-        if *value == 12 {
-            assert!(*storage < 500_000, "{what} at 12 KAS: {storage}");
-        }
-    }
 }

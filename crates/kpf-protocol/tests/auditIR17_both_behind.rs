@@ -109,7 +109,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     /// The two copies of the take (one take of every order, one book a market: docs/DESIGN-ONE-BOOK.md).
     fn takes(&self, _fee: bool) -> (LibScript, LibScript) {
@@ -134,10 +134,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -181,10 +181,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_settle(&scripts), "the library holds the companion");
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -757,7 +756,7 @@ fn ir17_checked_stacks_on_every_path_of_cell_c() {
     let (pos, ra, rb) = both(&w, None, 300 * KAS, 300 * KAS, n, P10);
     let s = mark(&w, &pos, &ra.r, &rb.r, SIDE_B, down, T0);
     let f = coin(&w.d, w.k());
-    let sg = ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
+    let sg = ok("the grid step's give-back", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("built"), &w.keys);
     w.stack_of("KpfBiApplyWithdrawBehind", &sg);
     let most = w.most.borrow().clone();
     println!("{applied_n} applied, {back_n} given back; the deepest stacks, of 244 (budget {BUDGET}): {most:?}");
@@ -924,10 +923,10 @@ fn ir17_5_the_companion_and_the_apply_never_disagree_for_either_stater_each_fee_
 fn ir17_2_a_library_of_older_bytes_is_refused_and_the_refusal_says_why() {
     let w = world();
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&w.f), 2, 6_000) }];
-    let (g, _) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, _) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&w.keys).expect("genesis signed");
     assert!(tb::bilateral_lib_check(&gs.tx).is_ok(), "today's library is read");
-    for name in ["KpfBiStateBehind", "KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"] {
+    for name in ["KpfBiStateMarkBehind", "KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"] {
         let today = tb::bilateral_script_spk(name).expect("today's address");
         let mut older = today.script().to_vec();
         let at = older.len() / 2;

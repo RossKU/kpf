@@ -26,7 +26,7 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint).
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-OPTIONS.md, 2.6, 2.7 and 3.1.
-contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
+contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int init_version) {
     int version = init_version;
 
     int constant SIDE_A = 1;
@@ -72,7 +72,6 @@ contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -85,7 +84,8 @@ contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
         require(w < tx.inputs.length);
         require(w != this.activeInputIndex);
         require(w != j);
-        require(tx.inputs[w].scriptPubKey == byte[](RISK_SPK));
+        byte[] spk = tx.inputs[w].scriptPubKey;
+        require(spk == byte[](PLAIN_SPK) || spk == byte[](CUT_SPK));
         require(OpInputCovenantId(w) == OpInputCovenantId(this.activeInputIndex));
         byte[] hd = OpTxInputScriptSigSubstr(w, 0, 123);
         require(hd.slice(0, 33) == p33(h));
@@ -380,6 +380,7 @@ contract KpfBiAnswerWithdrawOption(byte[37] RISK_SPK, int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }
