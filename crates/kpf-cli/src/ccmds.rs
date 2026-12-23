@@ -262,7 +262,7 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
     // max(P, P_PRICE) after it, 2,500 DAA at the tool's terms, comes within one epoch, so that a roll one epoch back still
     // serves it.)
     if p.epoch < crate::entrance::EPOCH_LEAST {
-        return Err(format!("REFUSED: an epoch of {} DAA is below {} DAA: a time's last answer comes {} DAA after it at the tool's terms (a max delay of 100, a dispute period of 600 and a price point's lapse at P_PRICE, {}), and a roll that reaches one epoch back serves it only where that is within one epoch", p.epoch, crate::entrance::EPOCH_LEAST, crate::entrance::EPOCH_LEAST, kpf_protocol::thin::P_PRICE));
+        return Err(format!("REFUSED: an epoch of {} DAA is below {} DAA: a time's last answer comes {} DAA after it at the tool's terms (a max delay of 100, a dispute period of 600 and a disputed point's lapse at P_PRICE, {}), and a roll that reaches one epoch back serves it only where that is within one epoch", p.epoch, crate::entrance::EPOCH_LEAST, crate::entrance::EPOCH_LEAST, kpf_protocol::thin::P_PRICE));
     }
     p.charge.judge.p.check().map_err(|x| format!("the judge block fails the judge's bounds ({x}): no stake could judge this committee's charges"))?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

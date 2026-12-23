@@ -264,6 +264,17 @@ fn disputed(w: &W, sg: &OSigned, st: &Statement, point: i64) -> OLive<Pointed> {
     nth(&w.ok("a point disputed", &bp), 0, q, LANDED + 10)
 }
 
+/// `b`, an answer RIGHT, told and spent a DAA below `RIGHT_AGE` (decision 352 of docs/DESIGN-STAKE-CAP.md).
+fn younger(b: &OBuilt) -> OBuilt {
+    let mut c = b.clone();
+    let age = kpf_protocol::thin::RIGHT_AGE - 1;
+    assert_eq!(c.tx.inputs[0].sequence, age as u64 + 1, "the builder sends the least age");
+    let kpf_protocol::oracle_build::OPlan::Contract { args, .. } = &mut c.plans[1] else { panic!("input 1 is a script") };
+    args[1] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Bytes(kpf_protocol::state::sm8(age).to_vec()));
+    c.tx.inputs[0].sequence = age as u64;
+    c
+}
+
 /// Point 0 of `st` disputed and answered by `KpfBiAnswerCloseToken`: the verdict; the answer taken, the other refused.
 fn end_answered(w: &W, pos: &OLive<TokenPosition>, sg: &OSigned, st: &Statement, tk: &PosWithdraw) -> bool {
     let q = disputed(w, sg, st, 0);
@@ -274,6 +285,7 @@ fn end_answered(w: &W, pos: &OLive<TokenPosition>, sg: &OSigned, st: &Statement,
     };
     let (ba, right) = answer(None);
     w.ok(if right { "the end answered RIGHT" } else { "the end answered WRONG" }, &ba);
+    assert!(!right || !w.takes(&younger(&ba)), "RIGHT before RIGHT_AGE is refused");
     let (forced, _) = answer(Some(!right));
     assert!(!w.takes(&forced), "the other verdict is refused");
     right
@@ -558,6 +570,7 @@ fn price_points() {
             let (b, right) = ans(None);
             assert!(right, "{what}: point {point} RIGHT");
             w.ok("a point answered", &b);
+            assert!(!w.takes(&younger(&b)), "{what}: point {point} RIGHT before RIGHT_AGE is refused");
             let (b, _) = ans(Some(false));
             assert!(!w.takes(&b), "{what}: point {point}: WRONG refused");
         }

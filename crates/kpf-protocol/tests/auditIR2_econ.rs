@@ -588,7 +588,7 @@ fn e2_an_honest_winner_posts_the_larger_bond_and_has_it_back() {
     let (sa, right) = price_answered(&w, &q, &on, &tk, P13, 8_703);
     assert!(right, "13 is the committee's price: RIGHT");
     assert_eq!((paid_to(&sa, &xk(&w.a)), paid_to(&sa, &xk(&w.b))), (0, 0), "the disputer's bond kept in the statement, A paid its quarter at the apply (decision 206 of docs/DESIGN-STAKE-CAP.md)");
-    let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), live.daa);
+    let again = find(&w, &sa, &live.s.marked(2).hash(), live.s.marked(2), live.daa);
     let (sap, note) = applied(&w, &again, &en, 8_704);
     assert!(paid_to(&sap, &xk(&w.a)) >= 6 * KAS, "applied: A has its 6 KAS back");
     let (sp, ap, _) = apply_e(&w, &r.r, &note, &pos.s.x.legs, 8_705);

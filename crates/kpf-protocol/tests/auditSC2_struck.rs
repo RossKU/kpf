@@ -485,7 +485,7 @@ fn close_183_at(w: &W, cite: &Cited, price: i64, t0: i64) -> Stood {
     let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), cite), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");
     assert!(right, "the lie is the committee's note");
     let sg = w.ok("the lie answered RIGHT", &b);
-    Stood { again: nth(&sg, 0, st.again(), t0 as u64 + 100), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) }
+    Stood { again: nth(&sg, 0, st.marked(2), t0 as u64 + 100), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) }
 }
 
 /// On P249-1, B (in the position) closes at the lie, asking A's reserve; A disputes its price; C answers it RIGHT.
@@ -503,7 +503,7 @@ fn lie_249(w: &W, cite: &Cited) -> Stood {
     let (b, right) = eb::answer_price_behind(&w.lib, &q, &on, &tk, &w.script(eb::price_twin_of(&on, 0)), (&w.script("KpfPriceCite"), cite), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");
     assert!(right, "the lie is the committee's note");
     let sg = w.ok("the lie answered RIGHT on the 249 form", &b);
-    Stood { again: nth(&sg, 0, st.again(), ANSWERED), shown: on.shown(), said: tk.said(), leg: on.x.leg_bytes_at(0) }
+    Stood { again: nth(&sg, 0, st.marked(2), ANSWERED), shown: on.shown(), said: tk.said(), leg: on.x.leg_bytes_at(0) }
 }
 
 /// `who` freezes it with F of its bond, F back to `who`.

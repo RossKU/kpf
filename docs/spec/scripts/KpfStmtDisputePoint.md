@@ -85,9 +85,14 @@ object holds above `held` and the bond, the apply (`KpfStmtApply`, the three `Kp
 `back`) pays a quarter of the bond to the stater, in its bond's output, and the rest to its own copy; a void
 (`KpfStmtHold`) pays all of it to the side the statement was against. A wrong point is as above.
 
-A statement that stands again is not disputed again (`dispute` refuses `maxDelay >= LATE_AGAIN`, decision 215): a
-second dispute's lapse, a wrong answer or a dismiss would leave the first disputer's kept bond in the position's pot.
-A shield's wrong point is answered WRONG within the shield's own dispute (an answer may answer another point WRONG).
+Since review A24A a right point asks the dispute to be `RIGHT_AGE` (1,200 DAA) old, `int(ageb) >= verdict * RIGHT_AGE`
+(decision 352); a wrong one asks nothing. A shield's wrong point is answered WRONG within the shield's own dispute (an
+answer may answer another point WRONG).
+
+A statement that stands again carries one mark where no price note answered (decision 354) and is then disputed once more,
+at point 2 alone: `dispute` refuses `maxDelay >= 2 LATE_AGAIN`. With two or more it is disputed by nobody (decision 215).
+The first disputer's kept bond goes to the copy at a lapse (`becomes` holds `held`); a wrong answer leaves it in the
+object, above what the position's margins are.
 
 ## Standing again
 
@@ -141,7 +146,11 @@ stater's part at the last output (`m`), the burn script (`BURN`) at the one befo
 rest of the bond, and whoever dismissed it at `m - 2` where a quarter is 0.1 KAS or more. The copy
 gains its fee alone (2,716 to 2,763 bytes, with `KpfStmtVoid`'s change below).
 
-### The lapse of a price point: `P_PRICE`
+### The lapse of a point: `P_PRICE`
+
+Since review A24A (decision 353) every point waits `max(disputePeriod, P_PRICE)`, a row, an end and the kinds 5 and up
+too: a row that lapsed at 600 could not be answered RIGHT at 1,200. What follows is of the price point, as first built;
+the bound on the latest lapse is the same for every point.
 
 `lapse` asks the dispute to be a dispute period old, and a price point (an even point above 0 of kinds 2 to 4, the
 price of row i: answered by `KpfStmtAnswerPrice` or a `KpfBiAnswerPrice*` twin, from the committee's price note) to be

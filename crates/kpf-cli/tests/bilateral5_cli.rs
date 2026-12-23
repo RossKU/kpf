@@ -114,7 +114,7 @@ fn part_b_at_the_command_line() {
     // (j) Its dispute answered right: the statement stands again, said; nothing is stopped.
     let v = read(&lie);
     let BilateralObj::Statement { on, st, said } = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement") };
-    let again = BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() };
+    let again = BilateralObj::Statement { on: on.clone(), st: st.marked(2), said: said.clone() };
     std::fs::remove_file(format!("{w}/close.json")).unwrap();
     // (Its file says what wrote it: an answer's transaction, which spends the copy of KpfBiAnswerPrice. Review IR3-3: a
     // dismissal writes the same object, and is no stop.)
@@ -296,7 +296,7 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     let again = h.p("again.json");
     let mut va = v.clone();
     va["daa"] = json!(31_100);
-    write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() }, &again);
+    write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.marked(2), said: said.clone() }, &again);
     // By hand: a fresh statement is not frozen; one that stands again is, with F of its bond.
     let err = h.try_build_at(&c, 31_120, &["statement", "freeze", "--statement", &lie, "--script", &hold]).unwrap_err();
     assert!(err.contains("does not stand again"), "{err}");

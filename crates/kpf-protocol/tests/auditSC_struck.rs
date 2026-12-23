@@ -470,7 +470,7 @@ fn close_183(w: &W, cite: &Cited, price: i64) -> Stood {
     let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), cite), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");
     assert!(right, "the lie is the committee's note");
     let sg = w.ok("the lie answered RIGHT", &b);
-    Stood { again: nth(&sg, 0, st.again(), ANSWERED), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) }
+    Stood { again: nth(&sg, 0, st.marked(2), ANSWERED), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) }
 }
 
 /// On P249-1, B (in the position) closes at the lie, asking A's reserve; A disputes its price; C answers it RIGHT.
@@ -488,7 +488,7 @@ fn lie_249(w: &W, cite: &Cited) -> Stood {
     let (b, right) = eb::answer_price_behind(&w.lib, &q, &on, &tk, &w.script(eb::price_twin_of(&on, 0)), (&w.script("KpfPriceCite"), cite), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");
     assert!(right, "the lie is the committee's note");
     let sg = w.ok("the lie answered RIGHT on the 249 form", &b);
-    Stood { again: nth(&sg, 0, st.again(), ANSWERED), shown: on.shown(), said: tk.said(), leg: on.x.leg_bytes_at(0) }
+    Stood { again: nth(&sg, 0, st.marked(2), ANSWERED), shown: on.shown(), said: tk.said(), leg: on.x.leg_bytes_at(0) }
 }
 
 /// `who` freezes it with F of its bond, F back to `who`.
@@ -575,9 +575,10 @@ fn the_committee_family_pays_on_the_mass_a_block_counts() {
 fn the_shield_is_frozen_and_voided_the_same() {
     let w = world();
     let (c, table) = rolled(&w, &committee(&w, [12; 4]));
-    let _lie = cited(&w, &table, &[0, 1, 2], LIE);
+    let lie = cited(&w, &table, &[0, 1, 2], LIE);
     // A closes at the lie and disputes its own end at once; answered RIGHT by arithmetic, the statement stands again
-    // with no price answered.
+    // with no price answered: it is not frozen (decision 354), B disputes its price, and the lying committee's note answers
+    // that RIGHT.
     let pos = p183(&w);
     let x = &pos.s;
     let (st, tk, _) = x.leave(SIDE_A, &[LIE], T0, pos.value as i64).expect("A's close at the lie");
@@ -592,8 +593,16 @@ fn the_shield_is_frozen_and_voided_the_same() {
     let (b, right) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerClose"), xk(&w.a), w.payer(&w.a, &f), None).expect("the shield's answer");
     assert!(right, "the end is right by arithmetic");
     let sg = w.ok("the shield answered RIGHT", &b);
-    let stood = Stood { again: nth(&sg, 0, st.again(), ANSWERED), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) };
-    assert!(stood.again.s.stands_again(), "it stands again, its price never answered");
+    let open = nth(&sg, 0, st.marked(1), ANSWERED);
+    let f = w.coin(&w.b);
+    assert!(hold::freeze_tx(&w.lib, &open, &w.script("KpfStmtHold"), xk(&w.b), st.bond, w.payer(&w.b, &f)).is_err(), "its price never answered");
+    let (b, q) = tb::bilateral_point(&w.lib, &open, &w.script("KpfStmtDisputePoint"), xk(&w.b), 2, w.payer(&w.b, &f)).expect("B disputes its price");
+    let q = nth(&w.ok("the price disputed after the shield", &b), 0, q, ANSWERED + 10);
+    let f = w.coin(&w.c);
+    let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &lie), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");
+    assert!(right, "the lie is the committee's note");
+    let sg = w.ok("the lie answered RIGHT", &b);
+    let stood = Stood { again: nth(&sg, 0, st.marked(3), ANSWERED + 15), shown: tb::bilateral_shown(&on), said: tk.said(), leg: on.leg_bytes_at(0) };
     let fr = freeze(&w, &stood, &w.b);
     let rec = struck(&w, &c);
     voided(&w, "the void of the shield", &stood, &fr, &rec, &w.b);

@@ -132,7 +132,7 @@ fn stood_wrong(w: &Watch, obj: &BilateralObj) -> Option<(Bilateral, Statement, S
         BilateralObj::Either(EitherObj::Statement { on, st, said, .. }) => (on.x.clone(), *st, said),
         _ => return None,
     };
-    if !st.stands_again() {
+    if !st.may_freeze() {
         return None;
     }
     let tk = PosWithdraw::read(said)?;
@@ -411,7 +411,7 @@ pub(super) fn held_voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUt
             let r = (|| -> R<()> {
                 let s = script(w, &lib, "KpfStmtHold", node)?;
                 let coin = coin_of(w, pool)?;
-                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again as it stood, F {} KAS to its stater", h.path, fmt_kas(fr.f as i128));
+                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again, F {} KAS burned", h.path, fmt_kas(fr.f as i128));
                 (h.thaw)(node, &s, landed, &coin)
             })();
             if let Err(x) = r {

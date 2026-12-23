@@ -297,6 +297,41 @@ nine scripts longer by 2 to 19 bytes, listed there. Those of the transactions ab
 position's withdrawal with both margins in it 2,926 and 6,226; its apply, and an option's apply of a close, 1,805 and
 4,625; the apply of a close of futures 1,770 and 4,580. A trade of one futures leg, entry to exit, is 8,043 bytes.
 
+**After review A24A** (24 December 2026; `docs/DESIGN-STAKE-CAP.md`, "As built, after review A24A"): the library's 132
+scripts are 336,762 bytes, from 336,887. An answer's age is one product in place of a test, and its mark a sum in place of
+a branch.
+
+| Script | Before | After | |
+|---|---|---|---|
+| `KpfBiAnswerClose` | 2,680 | 2,671 | -9 |
+| `KpfBiAnswerCloseBehind` | 2,270 | 2,260 | -10 |
+| `KpfBiAnswerCloseLegsBehind` | 3,004 | 2,994 | -10 |
+| `KpfBiAnswerCloseOption` | 1,921 | 1,911 | -10 |
+| `KpfBiAnswerCloseOptionBehind` | 1,831 | 1,822 | -9 |
+| `KpfBiAnswerCloseOptionLegs` | 1,907 | 1,898 | -9 |
+| `KpfBiAnswerCloseToken` | 2,418 | 2,408 | -10 |
+| `KpfBiAnswerCloseTokenBehind` | 2,167 | 2,158 | -9 |
+| `KpfBiAnswerPrice` | 1,312 | 1,309 | -3 |
+| `KpfBiAnswerPriceBehind` | 1,312 | 1,309 | -3 |
+| `KpfBiAnswerPriceHoldingFee` | 1,313 | 1,310 | -3 |
+| `KpfBiAnswerPriceHoldingFeeBehind` | 1,338 | 1,335 | -3 |
+| `KpfBiAnswerPriceLegsBehind` | 1,320 | 1,317 | -3 |
+| `KpfBiAnswerPriceOption` | 1,761 | 1,759 | -2 |
+| `KpfBiAnswerPriceToken` | 1,484 | 1,492 | +8 |
+| `KpfBiAnswerRowHoldingFee` | 1,643 | 1,633 | -10 |
+| `KpfBiAnswerRowOption` | 1,883 | 1,874 | -9 |
+| `KpfBiAnswerWithdraw` | 2,456 | 2,446 | -10 |
+| `KpfBiAnswerWithdrawBehind` | 2,582 | 2,572 | -10 |
+| `KpfBiAnswerWithdrawOption` | 2,593 | 2,583 | -10 |
+| `KpfBiAnswerWithdrawOptionBehind` | 2,484 | 2,475 | -9 |
+| `KpfBiAnswerWithdrawOptionLegs` | 2,593 | 2,583 | -10 |
+| `KpfBiAnswerWithdrawToken` | 1,813 | 1,804 | -9 |
+| `KpfStmtAnswerRow` | 1,654 | 1,644 | -10 |
+| `KpfStmtDisputeDismiss` | 723 | 697 | -26 |
+| `KpfStmtDisputeLapse` | 702 | 663 | -39 |
+| `KpfStmtDisputeOpen` | 478 | 477 | -1 |
+| `KpfStmtHold` | 1,812 | 1,925 | +113 |
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

@@ -647,14 +647,14 @@ fn dispute_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", q.lapse_age());
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Pointed { on, q, said, u }), Made::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
 }
 
 /// `statement answer` of a disputed token statement: the end (`KpfBiAnswerCloseToken`), a futures row
 /// (`KpfStmtAnswerRow`), the token row or a price (`KpfBiAnswerPriceToken`, a price with `--price-note`).
 fn answer_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "price-note", "script"])?;
+    let net = opts(a, &["statement", "at", "price-note", "script"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, u, q) = stated_at(a, &mut node, net)?;
     let q = q.ok_or("the statement is not disputed: `kpf statement dispute` first")?;
@@ -662,7 +662,7 @@ fn answer_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, q) };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let at = q.point;
+    let at = int_or(a, "at", q.point)?;
     let n = on.x.legs.len() as i64;
     let mut cited_copy = false;
     let (b, right, name) = if at == 0 && st.kind == KIND_POSITION_WITHDRAW {
@@ -683,21 +683,25 @@ fn answer_cmd(a: &Args) -> R<()> {
         let token_row = (at + 1) / 2 == n + 1;
         let free = token_row && at % 2 == 0 && tk.rows.last().is_some_and(|r| on.zero_free(st.kind, r.a, &st.stater_key));
         if at % 2 == 1 || free {
-            let (b, r) = tkb::token_answer_point(&l.lib, &obj, &on, &tk, &s, None, fk, p, None).map_err(e)?;
+            let (b, r) = tkb::token_answer_point_at(&l.lib, &obj, &on, &tk, &s, None, at, fk, p, None).map_err(e)?;
             (b, r, "KpfBiAnswerPriceToken")
         } else {
             let nn = node.as_mut().ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
             let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, nn)?;
             kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
             let copy: LibScript = crate::ncmds::copy_at(&l.lib, "KpfPriceCite", &mut node, net, &[])?;
-            let (b, r) = tkb::token_answer_point(&l.lib, &obj, &on, &tk, &s, Some((&copy, &cited)), fk, p, None).map_err(e)?;
+            let (b, r) = tkb::token_answer_point_at(&l.lib, &obj, &on, &tk, &s, Some((&copy, &cited)), at, fk, p, None).map_err(e)?;
             cited_copy = true;
             (b, r, "KpfBiAnswerPriceToken")
         }
     };
+    // (Decision 352 of docs/DESIGN-STAKE-CAP.md: an answer RIGHT waits RIGHT_AGE; one WRONG waits nothing.)
+    if right {
+        crate::bilateral_cmds::right_waits(a, &mut node, &obj.s, obj.daa as i64)?;
+    }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again");
-        TokenObj::Statement { on, st: st.again(), said, u }
+        TokenObj::Statement { on, st: q.stood(cited_copy), said, u }
     } else {
         println!("answered: the point {at} is WRONG: the token position again (its stater's time written); the disputer's bond back");
         TokenObj::Position(on)
