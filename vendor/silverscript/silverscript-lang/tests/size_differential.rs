@@ -3,8 +3,7 @@
 //! encoding up to and past eight bytes, negative zeros, booleans that are neither 0 nor 1, byte strings of the wrong
 //! length). Both must refuse, or both accept and leave the same stack.
 //!
-//! Bounded by default. `SIZE_DIFF_CONTRACTS`, `SIZE_DIFF_WITNESSES`, `SIZE_DIFF_SEED` and `SIZE_DIFF_THREADS` widen it;
-//! `SIZE_DIFF_KNOWN=1` writes the form of the review's finding 3 too, which differs until it is fixed.
+//! Bounded by default. `SIZE_DIFF_CONTRACTS`, `SIZE_DIFF_WITNESSES`, `SIZE_DIFF_SEED` and `SIZE_DIFF_THREADS` widen it.
 
 use std::fmt::Write as _;
 
@@ -111,9 +110,6 @@ struct Gen {
     fresh: usize,
     /// Functions of one return, or of a body and a return: name, parameters, result.
     functions: Vec<(String, Vec<Ty>, Option<Ty>)>,
-    /// Whether finding 3 of docs/REVIEW-COMPILER-6.md is written too (`SIZE_DIFF_KNOWN=1`): a number cast from bytes of
-    /// any length, and a number's own form shown through a `temporal`, where arithmetic that changes nothing is left out.
-    known: bool,
 }
 
 impl Gen {
@@ -174,7 +170,7 @@ impl Gen {
                 12 => format!("(0 - {})", self.expr(scope, Ty::Int, d)),
                 13 => format!("(-{})", self.expr(scope, Ty::Int, 0).replace('-', "0 - ").replace("0 - 1", "(0 - 1)")),
                 14 => format!("({}).length", self.expr(scope, Ty::Bytes, d)),
-                15 if self.known && self.p(30) => format!("int(byte[8]({}))", self.expr(scope, Ty::Bytes, d)),
+                15 if self.p(30) => format!("int(byte[8]({}))", self.expr(scope, Ty::Bytes, d)),
                 15 => format!("int({})", self.expr(scope, Ty::Bytes8, d)),
                 16 => format!("({} as int)", self.expr(scope, Ty::Bool, d)),
                 17 => format!("{}({})", if self.p(50) { "signed" } else { "unsigned" }, self.expr(scope, Ty::Byte, d)),
@@ -215,7 +211,7 @@ impl Gen {
                     format!("byte[8](({of} + byte[](blake2b(byte[](0x01)))).slice({at}, {at} + 8))")
                 }
             },
-            Ty::Temporal if self.known => format!("temporal({})", self.expr(scope, Ty::Int, d)),
+            Ty::Temporal if self.p(50) => format!("temporal({})", self.expr(scope, Ty::Int, d)),
             Ty::Temporal => match self.var(scope, Ty::Temporal, false) {
                 Some(v) if self.p(80) => v,
                 _ => format!("temporal({})", self.number()),
@@ -553,7 +549,7 @@ fn differential(seed: u64, contracts: u64, witnesses: u64) -> Tally {
     let mut t = Tally::default();
     for n in 0..contracts {
         let of = seed.wrapping_mul(1_000_003).wrapping_add(n);
-        let mut g = Gen { rng: StdRng::seed_from_u64(of), fresh: 0, functions: vec![], known: env("SIZE_DIFF_KNOWN", 0) == 1 };
+        let mut g = Gen { rng: StdRng::seed_from_u64(of), fresh: 0, functions: vec![] };
         let size = g.rng.gen_range(1..14);
         let (source, types) = g.contract(size);
         let ctor = [g.rng.gen_range(0..3), g.rng.gen_range(-2..200)];
@@ -643,7 +639,7 @@ fn both(params: &str, body: &str, witness: &[&[u8]]) -> (bool, bool) {
     (verdict(false), verdict(true))
 }
 
-// The findings: each asserts that the two scripts agree. Finding 3's does not pass yet (`cargo test -- --ignored`).
+// The findings: each asserts that the two scripts agree.
 
 const NINE: &[u8] = &[1, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -667,11 +663,18 @@ fn a_condition_with_true_is_the_vms_own() {
     agree("bool q", "bool c = MODE == 2 || q; require(byte[](c) == byte[](0x80));", &[&[0x80]]);
 }
 
+/// Finding 3, fixed: it was that `x * 0`, `x + 0` and `x * 1` no longer read x, a cast of more than eight bytes.
 #[test]
-#[ignore = "finding 3: `x * 0`, `x + 0` and `x * 1` no longer read x, a cast of more than eight bytes"]
 fn arithmetic_that_changes_nothing_still_reads_its_number() {
     agree("byte[] d", "int x = int(byte[8](d)); require(x * 0 == 0);", &[NINE]);
     agree("byte[] d", "int x = int(byte[8](d)); int y = x + 0; require(MODE == 1);", &[NINE]);
+    agree("byte[] d", "int x = int(byte[8](d)); int y = 1 * x; require(MODE == 1);", &[NINE]);
+    // The arithmetic writes the number in its shortest form, seen through a cast to temporal.
+    for body in ["int x = t + 0;", "int x = 0 + t;", "int x = t - 0;", "int x = t * 1;", "int x = 1 * t;", "int x = (t + 1) * 1 - 1;"] {
+        let body = format!("{body} require(byte[](temporal(x)) == w);");
+        agree("int t, byte[] w", &body, &[&[5, 0], &[5, 0]]);
+        agree("int t, byte[] w", &body, &[&[5, 0], &[5]]);
+    }
 }
 
 /// Finding 4, fixed: it was that a number in an array whose length alone is asked is taken for read, and is not.

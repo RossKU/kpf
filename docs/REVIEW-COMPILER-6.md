@@ -3,8 +3,8 @@
 What was asked: does the vendored SilverScript compiler, with `CompileOptions::optimize_size`, ever make a script that
 accepts what the source refuses, or refuses what the source accepts? The size work is changes 5 and 6 of
 `vendor/silverscript/UPSTREAM.md` (commits 1a75cf78 and 11d86a27 are change 6). The reference is the same compiler
-with the option off, whose bytes the size work does not change. The review changed no compiler or
-script source; the fixes followed it.
+with the option off, whose bytes the size work does not change. The review changed no compiler or script source; the
+fixes followed it.
 
 ## Answer
 
@@ -12,10 +12,10 @@ script source; the fixes followed it.
   legacy one has a `bool`, a `temporal`, a byte flag, an array asked only for its length, or a number cast from bytes
   whose length is not already fixed by the slice it comes from.
 - **For the language: yes, in six forms** (five from the review, the sixth from its generator once it wrote the form of
-  the fourth). Each was a missing side condition in one place. **1, 2, 4, 5 and 6 are fixed**
-  (24 December 2026), and no pinned artifact changed by a byte. **3 stands**: its fix changes pinned scripts and waits
-  for the ones of docs/DESIGN-SPLIT.md under repair. Each has a small contract, a witness and a test in
-  `vendor/silverscript/silverscript-lang/tests/size_differential.rs`; the one of 3 is `#[ignore]`d.
+  the fourth). Each was a missing side condition in one place. **All six are fixed** (24 December 2026). 1, 2, 4, 5
+  and 6 changed no pinned artifact by a byte; 3 changes the ones listed under "What the
+  fixes cost". Each has a small contract, a witness and a test in
+  `vendor/silverscript/silverscript-lang/tests/size_differential.rs`.
 
 ## What the engine reads, which every side condition rests on
 
@@ -35,7 +35,7 @@ What each says of the small script is what it did before the fix.
 |---|---|---|---|---|
 | 1 | High for the language | A flag of type `byte` is joined by `BOOLOR` | none | fixed |
 | 2 | Medium for the language | `true && b` and `false \|\| b` become `b` as the witness gave it | none | fixed |
-| 3 | Low | `x * 0`, `x + 0`, `x - 0`, `x * 1` no longer read x | none | stands |
+| 3 | Low | `x * 0`, `x + 0`, `x - 0`, `x * 1` no longer read x | none | fixed |
 | 4 | Low | A parameter in an array asked only for its length counts as read | none | fixed |
 | 5 | Low | `MAX` and `MIN` write a `temporal` again in its shortest form | none | fixed |
 | 6 | Low | A call in an array asked only for its length is not made (change 5) | none | fixed |
@@ -61,8 +61,8 @@ bytes: `int(byte[8](d))` of a `byte[] d` is `d` whatever its length, as upstream
 refused it. `int x = int(byte[8](d)); require(x * 0 == 0);` with nine bytes: the source refuses, the small script
 accepts. Nothing can be done with the nine bytes afterwards as a number, so what is lost is the refusal alone. A
 parameter, a loop's index and a result of arithmetic are held elsewhere. The arithmetic also wrote the number in its
-shortest form, which `byte[](temporal(x + 0))` shows. Smallest fix: leave the arithmetic out only where the other side is
-itself a result of arithmetic. **Not made yet.**
+shortest form, which `byte[](temporal(x + 0))` shows. Fixed: the arithmetic is left out only where the other
+side is a number the VM computed (arithmetic, a length, a literal), and `x * 0` of a name is computed again.
 
 **4. An array asked for its length.** `compile/statement.rs`, `read_as_numbers`. `[p + 1, 2].length` is the constant 2 and
 its elements are never compiled, but `p` is counted as read by every path, so its size is not held.
@@ -81,8 +81,21 @@ nothing is computed. With `f(n)` returning `10 / n` and x of nothing, the source
 the small script accepted. An argument read once in such an array of the function called went the same way. What is lost is
 a refusal alone. Fixed: such a call, and such an argument, is bound before, as without the option.
 
-**What the fixes cost.** 1, 2, 4, 5 and 6: 0 bytes, every pinned artifact as it was. 3, as tried in the review: 65 bytes over
-the 151 scripts `kpf-artifacts` compiles with the option (463,613 bytes to 463,678).
+**What the fixes cost.** 1, 2, 4, 5 and 6: 0 bytes, every pinned artifact as it was. 3: 71 bytes over the library's 132 scripts (336,816 to 336,887).
+Eleven scripts were pinned anew:
+
+| Script | Before | After |
+|---|---|---|
+| `KpfBiStateTicketCut` | 2,183 | 2,202 |
+| `KpfLibCopy` | 802 | 814 |
+| `KpfBiStateTicketOption` | 2,425 | 2,434 |
+| `KpfStmtApplyVault` | 1,025 | 1,033 |
+| `KpfBiStateWithdraw` | 1,247 | 1,254 |
+| `KpfStmtApplyPaid` | 735 | 741 |
+| `KpfBiStateTicketLegsBehind` | 2,821 | 2,825 |
+| `KpfBiStateWithdrawOption` | 1,749 | 1,753 |
+| `KpfBiRiskOptionSearch` | 4,578 | 4,580 |
+| `KpfBiAnswerCloseOption`, `KpfBiAnswerCloseOptionBehind` | 1,921; 1,831 | the same, the address of `KpfBiRiskOptionSearch` in them |
 
 Two more things, not findings:
 
@@ -122,9 +135,9 @@ Two more things, not findings:
   one of them, which also shows that the comparison finds a fault of this kind. With the fixes of 1, 2 and 4, 6 of
   24,000 differed, all of them finding 3; with that of 3 as well, none did. The bounded run in the repository takes
   400 contracts and some seconds.
-- **After the fixes of 1, 2, 4, 5 and 6** the generator writes these forms always, times too, and finding 3's only with
-  `SIZE_DIFF_KNOWN=1`: 150,281 contracts, 7,514,050 witnesses, 2,662,522 accepted, 0
-  differences (the run before it had found finding 6).
+- **After the fixes** the generator writes every one of these forms always, times too. With 1, 2, 4, 5 and 6 fixed:
+  150,281 contracts, 7,514,050 witnesses, 2,662,522 accepted, 0 differences (the run before it had found finding 6).
+  With 3 fixed as well: 75,267 contracts, 3,763,350 witnesses, 1,317,889 accepted, 0 differences.
 - **Real scripts**: every input of the transactions of `kpf-protocol`'s tests that runs a library script was run again, in
   the same transaction, by the script the same source compiles to without the option, as given and with 24 mutations of
   its arguments (numbers moved, negated, padded to 8 and 9 bytes, negative zeros, bytes flipped, cut and added,

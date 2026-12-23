@@ -291,6 +291,12 @@ beside the companion 7,599 and 10,829; of an end of five legs 17,234 and 21,364;
 26,096 and 31,086. New: a leg taken out of an option position of three legs through a ticket, 5,100 bytes. An
 answer of a price is 43 bytes longer (`KpfPriceCite` 2,074 bytes, 2,033 before).
 
+**After the review of the compiler** (24 December 2026; `docs/REVIEW-COMPILER-6.md`, finding 3): a sum with nothing and a
+product with one are left out only of a number the VM computed. The library's 132 scripts are 336,887 bytes, from 336,816:
+nine scripts longer by 2 to 19 bytes, listed there. Those of the transactions above that moved, bytes and compute mass: a
+position's withdrawal with both margins in it 2,926 and 6,226; its apply, and an option's apply of a close, 1,805 and
+4,625; the apply of a close of futures 1,770 and 4,580. A trade of one futures leg, entry to exit, is 8,043 bytes.
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

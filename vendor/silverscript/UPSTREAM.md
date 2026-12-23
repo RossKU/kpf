@@ -93,7 +93,7 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
      `if` on a constant keeps the branch it takes, so a script compiled with a constant of its constructor holds only
      what it runs (`false && e` stays: the VM computes `e` and fails where it fails); a local integer of a constant value
      that nothing assigns is read as that constant and holds no place on the stack; a value assigned over before
-     anything reads it is never made; `x + 0`, `x * 1` and nothing times a name are the number they are; `require(true)`
+     anything reads it is never made; `x + 0` and `x * 1` of a number the VM computed are that number; `require(true)`
      asks nothing. Settled four times over, as a branch settled away may have held a local's one assignment.
    - `for.rs`: a loop from a constant to a value read at entry has each iteration's index known: iteration `t` is held to
      the end by its own number, and no counter is kept. Its range is still required within the loop's most.
@@ -111,9 +111,8 @@ the KOB clone. The two crates are members of KPF's workspace. Changes after the 
    - Tests: `size_tests.rs` (`what_a_constant_settles_accepts_the_same`, `short_forms_accept_the_same`, each against a
      reference in Rust and the plain compile) and `compile/peephole.rs`.
    - Review (docs/REVIEW-COMPILER-6.md, `tests/size_differential.rs`): no KPF script differed from its plain compile; six
-     forms no KPF source has did. Five are closed, without a byte changed in what is pinned: a flag is joined by `BOOLOR`
-     only where it is an `int`; `true && e` is `e` only where e is the VM's own true or false; a parameter in an array
-     written out whose length alone is asked is not taken for read, and a call in one is made (change 5); an entry that
-     holds a `temporal` has no `MAX`, `MIN` or `ABS`, as its bytes would show the number written again. One stands, to
-     be kept out of the sources until it is fixed: `x * 0`, `x + 0` and `x * 1` no longer read x where it is a cast of
-     more than eight bytes.
+     forms no KPF source has did, and are closed: a flag is joined by `BOOLOR` only where it is an `int`; `true && e` is
+     `e` only where e is the VM's own true or false; `x + 0` and `x * 1` are x only where the VM computed x, and
+     `x * 0` is computed; a parameter in an array written out whose length alone is asked is not taken for read, and a
+     call in one is made (change 5); an entry that holds a `temporal` has no `MAX`, `MIN` or `ABS`, as its bytes would
+     show the number written again.
