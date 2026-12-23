@@ -308,11 +308,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    position, the other side's and judged WRONG at the feed, frozen at once with F of its bond, its
                    committee and market marked \"lie seen\" (no liquidation of the loop's there for a day); the members
                    whose signed price of it lies beyond the feed charged, the heaviest first, each only where a free
-                   judge stake the loop holds (a --judge-stake FILE, or one its pools paid back) aged and at least its
-                   stake is left to contest it, the others said; each contested with its stake, decided after its
-                   round and settled (the committee of `committee create --struck` writes the record of an emptied
-                   member), the pool paying the loop's receipts back as free stakes and closed; a frozen statement
-                   voided beside a record of the folder, or thawed thirty days after its freeze. A round: the other side's wrong statements
+                   judge stake the loop holds (a --judge-stake FILE, or one its pools paid back) aged and at least
+                   what the member joined with is left to contest it, the others said, one that left or was slashed
+                   in its exit; each contested with its stake, or followed where another contested it first, decided
+                   after its round and settled (a struck committee writes the record of the refuted price), the pool
+                   paying the loop's receipts back as free stakes and closed; a frozen statement voided beside a
+                   record of the folder or of the chain, or thawed thirty days after its freeze. A round: the other side's wrong statements
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
@@ -4726,7 +4727,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         BilateralObj::Either(o) => println!("  an object of a reserve on either side ({}): `show --object` of its file says it", o.word()),
         BilateralObj::Frozen { of, back, f } => {
             let st = of.stated().ok_or("a frozen statement holds no statement")?;
-            println!("  a statement that stands again, FROZEN (docs/DESIGN-STAKE-CAP.md 5.2): F {} KAS, back to {} at a void; {} of DAA {} by {}; a record of an emptied member of its leg's committee and market whose window holds its time voids it (`statement void-struck`), else anyone thaws it {} DAA after the freeze (`statement thaw`)", fmt_kas(*f as i128), p2pk_address(back, net), kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), kpf_protocol::hold::W_MAX);
+            println!("  a statement that stands again, FROZEN (docs/DESIGN-STAKE-CAP.md 5.2): F {} KAS, back to {} at a void; {} of DAA {} by {}; a record of a refuted price of its leg's committee and market whose window holds its time voids it (`statement void-struck`), else anyone thaws it {} DAA after the freeze (`statement thaw`)", fmt_kas(*f as i128), p2pk_address(back, net), kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), kpf_protocol::hold::W_MAX);
             if let Some(d) = l.f.daa {
                 println!("  frozen at DAA {d}: it thaws from DAA {}", d as i64 + kpf_protocol::hold::W_MAX);
             }

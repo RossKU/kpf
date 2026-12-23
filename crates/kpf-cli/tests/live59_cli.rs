@@ -754,7 +754,7 @@ fn decision_258_an_emptied_liar_is_said_once() {
     node.block(33_520, w.posts.clone());
     let out = gone(&node, &dir2);
     assert_eq!(alarms(&out).iter().filter(|l| l.contains(&k1)).count(), 1, "THE CORRECTION: one alarm in two rounds: {out}");
-    assert!(alarms(&out).iter().any(|l| l.contains(&k1) && l.contains("no record of the folder holds that time") && l.contains("emptied, it has nothing to take")), "{out}");
+    assert!(alarms(&out).iter().any(|l| l.contains(&k1) && l.contains("no record of the folder holds that time") && l.contains("no exit of it whose signature counted then is known to the loop")), "{out}");
 }
 
 /// Decision 259 (live run 59, finding 6). Two positions of A and B and three copies of KpfBiState at the node. B's close

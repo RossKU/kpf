@@ -108,10 +108,10 @@ The book
   statement freeze --statement FILE [--back KEY|HEX|ADDR] [--f KAS]   anyone holds a statement that stands again
                    (answered right, or a late dispute of it dismissed) until the committee's judge can speak, with F
                    (its bond by default, at least that) back to --back (the funder) at a void: no apply until a record
-                   of an emptied member voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2); a statement on a
+                   of a refuted price voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2); a statement on a
                    position of futures, of an option or of a token, either live form (decision 265)
-  statement void-struck --statement FILE --record FILE   anyone voids a frozen statement beside a record of an emptied
-                   member of a leg's committee and market whose window holds its time (`charge settle` writes it): the
+  statement void-struck --statement FILE --record FILE   anyone voids a frozen statement beside a record of a refuted
+                   price of a leg's committee and market whose window holds its time (`charge settle` writes it): the
                    position back, the stater's bond to the stater, the bond the answer kept to the side the statement
                    was against, F back
   statement thaw   --statement FILE   anyone, thirty days after the freeze: the statement stands again, F to its
@@ -208,9 +208,9 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    --days: the committee that writes day tables (docs/DESIGN-OPTIONS.md 2.8; options stand only on its
                    markets): its rolls write a day table for each hour of their window, its epochs an hour at the
                    most, its stakes released thirty days and two epochs after their last epoch (the default with it).
-                   --struck: such a committee whose slash that empties a member writes the committee's record of it
-                   (docs/DESIGN-STAKE-CAP.md 5.3), which voids every frozen statement of that market and span; its
-                   exit a day at the least
+                   --struck: such a committee whose every refuted charge writes the committee's record of the price
+                   (docs/DESIGN-PQ.md 3.7), which voids every frozen statement of that market and span, and ends the
+                   membership; its exit a day at the least. Below, a struck committee
   committee check  --committee COMMITTEE.json [--object R.json]   the id is that of one empty committee
   committee show   --committee R.json [--daa N | --node URL] [--seen DIR...]   the members, their shares, what it takes
                    to outbid each; with --seen (a member's or a loop's folder), the disputed prices of the last day each
@@ -228,7 +228,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   member join      --committee R.json --genesis COMMITTEE.json --member I --amount KAS [--owner KEY|HEX|ADDR]   an
                    empty place, or that of the least-staked member of a full table for a twentieth more than its
                    stake; the member signs from the next roll (--unchecked: without the genesis facts)
-  member top-up    --committee R.json --genesis COMMITTEE.json --member I --amount KAS   at least 1 KAS
+  member top-up    --committee R.json --genesis COMMITTEE.json --member I --amount KAS   at least 1 KAS (of a struck
+                   committee, to twice what the member joined with at the most)
   member leave     --committee R.json --member I   the stake becomes an unbonding stake, released after the epoch
   member withdraw  --exit E.json   anyone: a released unbonding stake to its key
   member run       --market M.json --key MEMBER (--price-file F | --price-cmd CMD | --price P) --node URL [--dir DIR]
@@ -253,7 +254,8 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    day note by spending that day's table (a committee that writes day tables; 1 KAS a note for good),
                    its file written to --dir as well as to the out dir
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
-                   that signed two prices for one time is slashed; a tenth to the sender
+                   that signed two prices for one time is slashed; a tenth to the sender (of a struck committee, less
+                   1 KAS that stays in the member's exit, where it can still be charged)
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake
   price sign       --market M.json --price P (--t0 DAA | --node URL) --key MEMBER [--out FILE]   one signed price; a
                    second price for one time is refused (it is proof against the member)
@@ -277,18 +279,24 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   price cite       --price-note FILE   a citation of a price note and nothing else
   price reclaim    --price-note FILE   what the price note holds returns to its writer's key
   charge create    (--committee R.json [--member I] | --exit E.json) --signed-price T.json [--pay-to KEY|HEX|ADDR]
-                   anyone, with the committee's bond: the key signed a FALSE price (the judge decides)
+                   anyone, with the committee's bond: the key signed a FALSE price (the judge decides). Of a struck
+                   committee, of a time the member's signature counts at, with 1 KAS more for the charge's seal, which
+                   becomes the committee's record where the price is refuted
   charge stake     --committee COMMITTEE.json --value KAS [--owner KEY|HEX|ADDR]   a stake of the committee's judge
-  charge contest   --charge C.json --stake ST.json [--base KAS]   judge stake on NO (the signed price is false)
+  charge contest   --charge C.json --stake ST.json [--base KAS]   judge stake on NO (the signed price is false); of a
+                   struck committee, at least what the member joined with
   charge answer    --dispute D.json --charge C.json --side yes|no --stake ST.json... (--committee R.json [--member I]
-                   | --exit E.json) [--before HEX --later ID,ID]   judge stake joins the trailing side
+                   | --exit E.json) [--before HEX --later ID,ID | --seal FILE]   judge stake joins the trailing side
   charge decide    --charge C.json --dispute D.json   after the round: the verdict reaches the charge
-  charge settle    --charge C.json (--committee R.json [--member I] | --exit E.json) [--before HEX --later ID,ID]
-                   [--replace --fee-rate N]   --replace: sent as the replacement of the transaction waiting at the
+  charge settle    --charge C.json (--committee R.json [--member I] | --exit E.json) [--before HEX --later ID,ID |
+                   --seal FILE] [--replace --fee-rate N]   a charge of a struck committee is shown by its seal
+                   (found at the node, or its file), whatever other charges are open; a refuted one ends the
+                   membership and writes the committee's record. --replace: sent as the replacement of the transaction waiting at the
                    node that spends what it spends (one that no block takes), at a higher rate a gram
   charge settle-pool --pool P.json [--receipt R.json]...   after the verdict the pool pays its receipts: a winner's a
                    free stake again (its age begun again), a loser's forfeited; no receipt: the paid pool closed
-  charge hold-witness --ids ID,ID,... --of ID   `--before` and `--later` of one of a held stake's charges
+  charge hold-witness --ids ID,ID,... --of ID   `--before` and `--later` of one of a held stake's charges (of a
+                   committee that is not a struck one)
 
 Keys and the node
   key create       [--name N | --out FILE] [--show-secret]   a new key file (default ~/.kpf/keys/N.json, never in a git repo)

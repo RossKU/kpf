@@ -140,11 +140,11 @@ base!(day_note_base, DAY_NOTE_JSON, "committee-day/KpfDayNote.json");
 base!(day_exit_base, DAY_EXIT_JSON, "committee-day/KpfExit.json");
 base!(day_charge_base, DAY_CHARGE_JSON, "committee-day/KpfCharge.json");
 
-/// The committee whose slash that empties a member writes the committee's record of it (docs/DESIGN-STAKE-CAP.md 5.3,
-/// decisions 226 to 228): `KpfCommitteeStruck`, a day committee, and its own `KpfExitStruck`, with `KpfCharge` compiled
-/// again with their lengths and tags. Its epoch tables are `KpfEpochTable`'s, its day tables and notes the day
-/// family's, its record `KpfStruck` (`hold_artifacts`). Pinned in `contracts/artifacts/committee-struck/`.
-pub const COMMITTEE_STRUCK: [&str; 2] = ["KpfCommitteeStruck", "KpfExitStruck"];
+/// The committee whose every slash writes the committee's record of the refuted price (docs/DESIGN-STAKE-CAP.md 5.3,
+/// docs/DESIGN-PQ.md 3.7): `KpfCommitteeStruck`, a day committee, its exit, its charge, and the seal it writes beside a
+/// charge. Its epoch tables are `KpfEpochTable`'s, its day tables and notes the day family's, its record `KpfStruck`
+/// (`hold_artifacts`). Pinned in `contracts/artifacts/committee-struck/`.
+pub const COMMITTEE_STRUCK: [&str; 4] = ["KpfCommitteeStruck", "KpfExitStruck", "KpfChargeStruck", "KpfChargeSeal"];
 
 /// The pinned templates of the committee that writes day tables.
 pub struct DayKit {
@@ -181,11 +181,12 @@ pub fn day_kit() -> &'static DayKit {
 const STRUCK_MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/manifest.json");
 const STRUCK_COMMITTEE_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/KpfCommitteeStruck.json");
 const STRUCK_EXIT_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/KpfExitStruck.json");
-const STRUCK_CHARGE_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/KpfCharge.json");
+const STRUCK_CHARGE_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/KpfChargeStruck.json");
+const SEAL_JSON: &str = include_str!("../../../contracts/artifacts/committee-struck/KpfChargeSeal.json");
 
 /// The struck family's artifacts by name, as embedded text (for digest checks).
-pub fn struck_artifact_texts() -> [(&'static str, &'static str); 3] {
-    [("KpfCommitteeStruck", STRUCK_COMMITTEE_JSON), ("KpfExitStruck", STRUCK_EXIT_JSON), ("KpfCharge", STRUCK_CHARGE_JSON)]
+pub fn struck_artifact_texts() -> [(&'static str, &'static str); 4] {
+    [("KpfCommitteeStruck", STRUCK_COMMITTEE_JSON), ("KpfExitStruck", STRUCK_EXIT_JSON), ("KpfChargeStruck", STRUCK_CHARGE_JSON), ("KpfChargeSeal", SEAL_JSON)]
 }
 
 pub fn struck_manifest_text() -> &'static str {
@@ -194,14 +195,16 @@ pub fn struck_manifest_text() -> &'static str {
 
 base!(struck_committee_base, STRUCK_COMMITTEE_JSON, "committee-struck/KpfCommitteeStruck.json");
 base!(struck_exit_base, STRUCK_EXIT_JSON, "committee-struck/KpfExitStruck.json");
-base!(struck_charge_base, STRUCK_CHARGE_JSON, "committee-struck/KpfCharge.json");
+base!(struck_charge_base, STRUCK_CHARGE_JSON, "committee-struck/KpfChargeStruck.json");
+base!(seal_base, SEAL_JSON, "committee-struck/KpfChargeSeal.json");
 
-/// The pinned templates of the committee whose slash writes the record of an emptied member. Its day tables and notes
-/// are the day family's (`day_kit`), its record `hold_artifacts`'.
+/// The pinned templates of the committee whose slash writes the record of a refuted price. Its day tables and notes are
+/// the day family's (`day_kit`), its record `hold_artifacts`'.
 pub struct StruckKit {
     pub committee: Template,
     pub exit: Template,
     pub charge: Template,
+    pub seal: Template,
 }
 
 pub fn struck_kit() -> &'static StruckKit {
@@ -209,7 +212,8 @@ pub fn struck_kit() -> &'static StruckKit {
     K.get_or_init(|| StruckKit {
         committee: Template::of("KpfCommitteeStruck", struck_committee_base()),
         exit: Template::of("KpfExitStruck", struck_exit_base()),
-        charge: Template::of("KpfCharge", struck_charge_base()),
+        charge: Template::of("KpfChargeStruck", struck_charge_base()),
+        seal: Template::of("KpfChargeSeal", seal_base()),
     })
 }
 

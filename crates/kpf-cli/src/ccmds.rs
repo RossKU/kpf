@@ -77,6 +77,50 @@ loader!(charge_of, Charge, Charge, "charge");
 loader!(cross_of, Cross, Cross, "cross account");
 loader!(xpending_of, PendingX, XPending, "cross pending claim");
 loader!(day_table_of, DayTable, DayTable, "day table");
+loader!(seal_of, Seal, Seal, "charge's seal");
+
+/// The seal `s` of a charge as it stands at the node under the committee's id `committee`, where it does.
+pub(crate) fn seal_standing<T: crate::node::Transport>(n: &mut Node<T>, committee: &[u8; 32], s: Seal, net: Network) -> R<Option<OLive<Seal>>> {
+    let at = p2sh_address(&CObj::Seal(s).redeem(), net);
+    Ok(n.utxos(&[at])?.into_iter().find(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*committee)).map(|u| OLive { s, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }))
+}
+
+/// The seal of the charge `cid` of `stake` (docs/DESIGN-PQ.md 3.7): `--seal FILE`, or found at the node, at the address
+/// the charge and the stake give. A charge with no seal under the committee's id is none of the committee's.
+fn seal_for(a: &Args, stake: &Staked, cid: [u8; 32], committee: &[u8; 32], node: &mut N, net: Network) -> R<OLive<Seal>> {
+    let s = stake.seal(cid).ok_or("a committee whose charges have no seal")?;
+    if a.has("seal") {
+        let x = seal_of(a, "seal", node, net)?;
+        if x.s != s || x.id.map(|h| h.as_bytes()) != Some(*committee) {
+            return Err("REFUSED: --seal is not the seal of this charge of this stake under the committee's id: the committee wrote no such charge against it".into());
+        }
+        return Ok(x);
+    }
+    let n = node.as_mut().ok_or("the charge's seal is found at the node (--node URL), or give its file (--seal FILE, `...-charge-seal.json`, written beside the charge)")?;
+    seal_standing(n, committee, s, net)?.ok_or_else(|| "REFUSED: no seal of this charge and this stake stands under the committee's id: the committee wrote no such charge against it (another stake of the key: give --member I, or its exit, --exit E.json), or it is settled".into())
+}
+
+/// What a settled charge of the struck family did, in words.
+pub(crate) fn ended_said(out: &Ended, ch: &OLive<Charge>) -> String {
+    match out {
+        Ended::Struck { stake, taken, exit, record } => format!(
+            "the price was refuted. Of the stake of {} KAS {} KAS are taken (a verdict takes no more than its NO side had at risk, {} KAS, and never the last KAS): {} KAS of the record's coin and {} KAS of the slash to the charge's author with its bond, {} KAS burned. The membership is over; {} KAS stay in its exit, which can still be charged until DAA {}. The committee's record is written: the market {}, from DAA {} to DAA {}; every frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck --record FILE`, or the loop's job void)",
+            fmt_kas(*stake as i128),
+            fmt_kas(taken.taken as i128),
+            fmt_kas(ch.s.clock as i128),
+            fmt_kas(taken.back as i128),
+            fmt_kas(taken.reward as i128),
+            fmt_kas(taken.burned as i128),
+            fmt_kas(exit.amount as i128),
+            exit.release,
+            &to_hex(&record.market)[..16],
+            record.first,
+            record.end
+        ),
+        Ended::Cleared { bond_to_key: true } => format!("the signed price was upheld: the charge leaves the stake as it was, and its bond {} KAS and the seal's coin go to the charged key", fmt_kas(ch.value as i128)),
+        Ended::Cleared { bond_to_key: false } => format!("the charge lapsed: it leaves the stake as it was, and its bond {} KAS and the seal's coin are burned", fmt_kas(ch.value as i128)),
+    }
+}
 
 // ---------------------------------------------------------------- the committee
 
@@ -178,8 +222,8 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
     let amt = |name: &str, dv: i64| -> R<i64> { if a.has(name) { kas(a.need(name)?) } else { Ok(dv) } };
     // (`--days`: the committee that writes day tables, docs/DESIGN-OPTIONS.md 2.8; its exit is thirty days and two
     // epochs by default, the least at which its rolls write them.)
-    // (`--struck`: the committee whose slash that empties a member writes the committee's record of it, which voids a
-    // frozen statement of its markets: docs/DESIGN-STAKE-CAP.md 5.3, decisions 226 to 228. It writes day tables too.)
+    // (`--struck`: the committee whose every refuted charge writes the committee's record of the price, which voids a
+    // frozen statement of its markets: docs/DESIGN-PQ.md 3.7. It writes day tables too.)
     let struck = a.has("struck");
     let days = a.has("days") || struck;
     let epoch = int_or(a, "epoch-daa", d.epoch)?;
@@ -289,6 +333,10 @@ fn show_committee(r: &OLive<Committee>, t: Option<i64>) {
         };
         if s.taken() {
             println!("  member {i:>2}  {} KAS ({:.2} %)  key {}  {bid}", fmt_kas(s.weight as i128), 100.0 * s.weight as f64 / total.max(1) as f64, to_hex(&s.key));
+            if r.s.p.struck() {
+                let t = r.s.terms(i);
+                println!("             joined with {} KAS (what a contest of a charge of it brings at the least; topped up to twice that at the most); its signature counts from DAA {}; {} charge(s) open", fmt_kas(t.base as i128), t.first, t.open);
+            }
         } else {
             println!("  member {i:>2}  empty  {bid}");
         }
@@ -382,6 +430,9 @@ pub fn committee_join_cmd(a: &Args) -> R<()> {
         println!("member {i} is outbid: its holder's {} KAS become an unbonding stake released at DAA {}", fmt_kas(x.amount as i128), x.release);
     }
     println!("the member signs from the next `committee roll` (the epoch tables of the current epoch keep the old table); its key is {}", to_hex(&key));
+    if r.s.p.struck() {
+        println!("it can be charged for signed prices from DAA {} on; a contest of a charge of it brings at least these {} KAS, and a refuted one ends the membership and burns all but 1 KAS of what it takes (docs/DESIGN-PQ.md 3.7). The join binds the landing of the committee's output, DAA {}: where a reorganization of the chain moved it, send it again", r.s.first_of_join(), fmt_kas(amount as i128), r.daa);
+    }
     finish(a, "member join", &b, &keys, net, &mut node)
 }
 
@@ -405,6 +456,9 @@ pub fn committee_leave_cmd(a: &Args) -> R<()> {
     let r = committee_of(a, "committee", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, _, x) = leave(&r, int(a, "member")? as usize, &fu, &fk, rate(a)?).map_err(e)?;
+    if r.s.p.struck() {
+        println!("until then it can be charged for every price it signed of a time before DAA {}", x.until + 1);
+    }
     println!("the member can still sign until its epoch ends at DAA {}; its {} KAS are released at DAA {} (`member withdraw`)", r.s.from + r.s.p.epoch, fmt_kas(x.amount as i128), x.release);
     finish(a, "member leave", &b, &keys, net, &mut node)
 }
@@ -842,7 +896,11 @@ pub fn member_forfeit_cmd(a: &Args) -> R<()> {
         None => r.s.members.iter().position(|s| s.taken() && s.key == ta.key).ok_or("no member of the committee holds the key that signed (if it left, slash its unbonding stake: `member forfeit`)")?,
     };
     let (b, _) = forfeit_member(&r, i, &market, &ta, &tb, &fu, &fk, rate(a)?).map_err(e)?;
-    if r.s.holds[i] == NO_HOLD {
+    if r.s.p.struck() {
+        let (_, w, burn) = r.s.forfeit(i).map_err(|x| x.to_string())?;
+        let left = r.s.forfeit_exit(i).map_err(|x| x.to_string())?;
+        println!("member {i} signed {} and {} KAS for the time {}: its place is empty, {} KAS of its {} KAS are burned, {} KAS go to the sender of this proof, and {} KAS stay in its exit, where it can be charged until DAA {}{}", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(burn as i128), fmt_kas(w as i128), fmt_kas((w - burn - left.amount) as i128), fmt_kas(left.amount as i128), left.release, if r.s.held(i) { " (under its open charges: nobody is paid)" } else { "" });
+    } else if r.s.holds[i] == NO_HOLD {
         println!("member {i} signed {} and {} KAS for the time {}: its {} KAS are forfeited", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(r.s.members[i].weight as i128));
     } else {
         let (_, left, _) = r.s.forfeit(i).map_err(|x| x.to_string())?;
@@ -863,6 +921,11 @@ pub fn exit_forfeit_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: the signed prices are of another committee".into());
     }
     let b = forfeit_exit(&x, &market, &ta, &tb, &fu, &fk, rate(a)?).map_err(e)?;
+    if x.s.charge.struck {
+        let (burn, left) = (x.s.forfeit().map_err(|y| y.to_string())?, x.s.forfeit_rest().map_err(|y| y.to_string())?.map(|y| y.amount).unwrap_or(0));
+        println!("the unbonding stake's key signed {} and {} KAS for the time {}: {} KAS of its {} KAS are burned, {} KAS go to the sender of this proof, and {} KAS stay, where it can be charged until DAA {}", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(burn as i128), fmt_kas(x.s.amount as i128), fmt_kas((x.s.amount - burn - left) as i128), fmt_kas(left as i128), x.s.release);
+        return finish(a, "member forfeit: a stake whose key signed two prices for one time", &b, &keys, net, &mut node);
+    }
     match x.s.forfeit_rest().map_err(|y| y.to_string())? {
         None => println!("the unbonding stake's key signed {} and {} KAS for the time {}: its {} KAS are forfeited", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(x.s.amount as i128)),
         Some(k) => println!("the unbonding stake's key signed {} and {} KAS for the time {}. It is HELD for a charge: {} KAS of its {} KAS are burned, {} KAS stay under its holds for its charges, and the sender of this proof is paid nothing", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas((x.s.amount - k.amount) as i128), fmt_kas(x.s.amount as i128), fmt_kas(k.amount as i128)),
@@ -912,20 +975,25 @@ pub fn charge_cmd(a: &Args) -> R<()> {
     let (b, c, cid, held_before) = if a.has("exit") {
         let x = exit_of(a, "exit", &mut node, net)?;
         let (b, c, cid) = charge(&Staked::Exit(&x), &market, &t, pay, &fu, &fk, rate(a)?).map_err(e)?;
-        (b, c, cid, x.s.hold != NO_HOLD)
+        (b, c, cid, x.s.held())
     } else {
         let r = committee_of(a, "committee", &mut node, net)?;
         let i = member_of(a, &r.s, &t.key)?;
         let (b, c, cid) = charge(&Staked::Member(&r, i), &market, &t, pay, &fu, &fk, rate(a)?).map_err(e)?;
-        (b, c, cid, r.s.holds[i] != NO_HOLD)
+        (b, c, cid, r.s.held(i))
     };
     println!("charged: {} signed {} KAS for the time {} of market {}", to_hex(&c.stake_key), fmt_kas(c.price as i128), c.t0, &to_hex(&c.market)[..16]);
-    if held_before {
+    if held_before && !c.p.struck {
         println!("note: this stake already had a hold: it is settled with the ids of its unsettled charges in the order they were made (`charge hold-witness`): keep them");
     }
     println!("charge id   {}", to_hex(&cid.as_bytes()));
     println!("the bond {} KAS: back with a tenth of the stake if the judge refutes the signed price; the charged key's if it upholds it; burned if nobody contests the charge within {} DAA ({})", fmt_kas(c.p.bond as i128), c.p.daa, secs(c.p.daa));
-    println!("the stake goes on signing and is not withdrawn until the charge is settled. Contest it with judge stake accepted {} DAA before it lands (`charge contest`): a verdict takes no more of the stake than the NO side had at risk, and pays you a tenth of that.", c.p.judge.p.age);
+    if c.p.struck {
+        println!("the charge's seal, 1 KAS of yours under the committee's id, becomes the committee's record if the price is refuted, and that KAS comes back to you first out of what is taken; it goes where the bond goes otherwise");
+        println!("the stake goes on signing and is not withdrawn until the charge is settled. Contest it with one judge stake of at least {} KAS (what the member joined with, or what is left of it), accepted {} DAA before the charge lands (`charge contest`): a smaller one is refused. A refuted price ends the membership, writes the record, and pays you a tenth of those {} KAS as far as what is taken holds it.", fmt_kas(c.at_stake as i128), c.p.judge.p.age, fmt_kas(c.at_stake as i128));
+    } else {
+        println!("the stake goes on signing and is not withdrawn until the charge is settled. Contest it with judge stake accepted {} DAA before it lands (`charge contest`): a verdict takes no more of the stake than the NO side had at risk, and pays you a tenth of that.", c.p.judge.p.age);
+    }
     println!("{PRICE_RULE}");
     finish(a, "charge: a stake's key signed a false price", &b, &keys, net, &mut node)
 }
@@ -972,7 +1040,7 @@ pub fn charge_contest_cmd(a: &Args) -> R<()> {
 /// `charge answer`: judge stake joins the trailing side of a charge's dispute. The charge is shown to be one of the
 /// committee's (among the holds of the stake given), which is what a trace is for a claim of the oracle family.
 pub fn charge_answer_cmd(a: &Args) -> R<()> {
-    only(a, &["dispute", "charge", "side", "stake", "committee", "exit", "member", "before", "later"])?;
+    only(a, &["dispute", "charge", "side", "stake", "committee", "exit", "member", "before", "later", "seal"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let ch = charge_of(a, "charge", &mut node, net)?;
@@ -987,14 +1055,24 @@ pub fn charge_answer_cmd(a: &Args) -> R<()> {
     let before = if a.has("before") { hex32(a.need("before")?)? } else { NO_HOLD };
     let later = later_of(a)?;
     let hold = if a.has("exit") {
-        exit_of(a, "exit", &mut node, net)?.s.hold
+        let x = exit_of(a, "exit", &mut node, net)?;
+        if ch.s.p.struck {
+            seal_for(a, &Staked::Exit(&x), cid.as_bytes(), &ch.s.committee_id, &mut node, net)?;
+        }
+        x.s.hold
     } else if a.has("committee") {
         let r = committee_of(a, "committee", &mut node, net)?;
-        r.s.holds[member_of(a, &r.s, &ch.s.stake_key)?]
+        let i = member_of(a, &r.s, &ch.s.stake_key)?;
+        if ch.s.p.struck {
+            seal_for(a, &Staked::Member(&r, i), cid.as_bytes(), &ch.s.committee_id, &mut node, net)?;
+        }
+        r.s.holds[i]
     } else {
         return Err("give the stake the charge is held by (--committee R.json [--member I], or --exit E.json): it shows the charge to be the committee's own, and no stake should judge another".into());
     };
-    hold_without(&hold, &cid.as_bytes(), &before, &later).map_err(|x| format!("REFUSED: {x}: this is not a charge the committee wrote against that stake (or give --before and --later: `charge hold-witness`)"))?;
+    if !ch.s.p.struck {
+        hold_without(&hold, &cid.as_bytes(), &before, &later).map_err(|x| format!("REFUSED: {x}: this is not a charge the committee wrote against that stake (or give --before and --later: `charge hold-witness`)"))?;
+    }
     let sd = match a.need("side")? {
         "yes" => kpf_protocol::judge::YES,
         "no" => kpf_protocol::judge::NO,
@@ -1003,7 +1081,7 @@ pub fn charge_answer_cmd(a: &Args) -> R<()> {
     let stakes = a.all("stake").into_iter().map(|p| crate::ocmds::stake_at(p, &mut node, net)).collect::<R<Vec<_>>>()?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, n) = kpf_protocol::oracle_build::deposit(&d, sd, &stakes, &fu, &fk, rate(a)?, &kpf_protocol::oracle_build::Trust::Untraced).map_err(e)?;
-    println!("the charge: {} signed {} KAS for the time {} of market {} (a charge of the committee's own: it is among that stake's holds)", to_hex(&ch.s.stake_key), fmt_kas(ch.s.price as i128), ch.s.t0, &to_hex(&ch.s.market)[..16]);
+    println!("the charge: {} signed {} KAS for the time {} of market {} (a charge of the committee's own: {})", to_hex(&ch.s.stake_key), fmt_kas(ch.s.price as i128), ch.s.t0, &to_hex(&ch.s.market)[..16], if ch.s.p.struck { "its seal stands under the committee's id" } else { "it is among that stake's holds" });
     println!("after the answer: {} leads, YES {} KAS, NO {} KAS", if n.side == kpf_protocol::judge::YES { "YES" } else { "NO" }, fmt_kas(n.yes as i128), fmt_kas(n.no as i128));
     if n.side != sd {
         let (mine, theirs) = if sd == kpf_protocol::judge::YES { (n.yes, n.no) } else { (n.no, n.yes) };
@@ -1118,7 +1196,7 @@ fn later_of(a: &Args) -> R<Later> {
 /// waiting at the node that spends what it spends (the node's `submitTransactionReplacement`; a higher `--fee-rate`
 /// than that one's).
 pub fn charge_settle_cmd(a: &Args) -> R<()> {
-    only(a, &["charge", "committee", "exit", "member", "before", "later", "replace"])?;
+    only(a, &["charge", "committee", "exit", "member", "before", "later", "seal", "replace"])?;
     if a.has("replace") && !a.has("fee-rate") {
         return Err("--replace: give --fee-rate N, above the rate of the waiting transaction it replaces (the node takes a replacement only where it pays more a gram)".into());
     }
@@ -1134,21 +1212,22 @@ pub fn charge_settle_cmd(a: &Args) -> R<()> {
     } else {
         0
     };
+    if ch.s.p.struck {
+        return struck_settle(a, &ch, lock, net, &mut node);
+    }
+    if a.has("seal") {
+        return Err("--seal is of a charge of a committee whose charges have one (`committee create --struck`): this charge is shown by --before and --later".into());
+    }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     const WITNESS: &str = " (a stake held for several charges is settled with --before and --later: `charge hold-witness`)";
-    let (b, out, record) = if a.has("exit") {
+    let (b, out) = if a.has("exit") {
         let x = exit_of(a, "exit", &mut node, net)?;
-        charge_settle_record(&Staked::Exit(&x), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
+        charge_settle(&Staked::Exit(&x), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
     } else {
         let r = committee_of(a, "committee", &mut node, net)?;
         let i = member_of(a, &r.s, &ch.s.stake_key)?;
-        charge_settle_record(&Staked::Member(&r, i), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
+        charge_settle(&Staked::Member(&r, i), &ch, &before, &later, lock, &fu, &fk, rate(a)?).map_err(|x| format!("{x}{WITNESS}"))?
     };
-    // (Decisions 204 and 228 of docs/DESIGN-STAKE-CAP.md: the committee whose slash writes the record of an emptied
-    // member writes it here, out of the burn, as an output of the committee's id; its file is written with the others.)
-    if let Some(r) = record {
-        println!("the committee's record of the emptied stake is written (1 KAS of the burn): the market {}, from DAA {} to DAA {}; every frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck --record FILE`, or the loop's job void)", &to_hex(&r.market)[..16], r.first, r.end);
-    }
     match out {
         Settled::Slashed { stake, taken, reward, burned } if taken == stake => println!("slashed: the stake of {} KAS is gone: {} KAS and the bond to the charge's author, {} KAS burned", fmt_kas(stake as i128), fmt_kas(reward as i128), fmt_kas(burned as i128)),
         Settled::Slashed { stake, taken, reward, burned } => println!("slashed: {} KAS of the stake of {} KAS (a verdict takes no more than its NO side had at risk: {} KAS): {} KAS and the bond to the charge's author, {} KAS burned; the stake keeps {} KAS (and its other holds, if it has any)", fmt_kas(taken as i128), fmt_kas(stake as i128), fmt_kas(ch.s.clock as i128), fmt_kas(reward as i128), fmt_kas(burned as i128), fmt_kas((stake - taken) as i128)),
@@ -1158,8 +1237,30 @@ pub fn charge_settle_cmd(a: &Args) -> R<()> {
     finish(a, "charge settle", &b, &keys, net, &mut node)
 }
 
+/// `charge settle` of a charge of the struck family (docs/DESIGN-PQ.md 3.7): beside its seal, whatever else is open on the
+/// stake. The record a refuted one writes has its file with the others.
+fn struck_settle(a: &Args, ch: &OLive<Charge>, lock: u64, net: Network, node: &mut N) -> R<()> {
+    if a.has("before") || a.has("later") {
+        return Err("--before and --later are of the committees whose charges are a chain of holds: a charge of this committee is shown by its seal, found at the node or given (--seal FILE)".into());
+    }
+    let cid = ch.id.ok_or("the charge has no covenant id")?.as_bytes();
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let (b, out) = if a.has("exit") {
+        let x = exit_of(a, "exit", node, net)?;
+        let seal = seal_for(a, &Staked::Exit(&x), cid, &ch.s.committee_id, node, net)?;
+        charge_end(&Staked::Exit(&x), ch, &seal, lock, &fu, &fk, rate(a)?).map_err(e)?
+    } else {
+        let r = committee_of(a, "committee", node, net)?;
+        let i = member_of(a, &r.s, &ch.s.stake_key)?;
+        let seal = seal_for(a, &Staked::Member(&r, i), cid, &ch.s.committee_id, node, net)?;
+        charge_end(&Staked::Member(&r, i), ch, &seal, lock, &fu, &fk, rate(a)?).map_err(e)?
+    };
+    println!("{}", ended_said(&out, ch));
+    finish(a, "charge settle", &b, &keys, net, node)
+}
+
 /// `charge hold-witness`: what shows one charge to be among a stake's holds, from the ids of its unsettled charges in the
-/// order they were made.
+/// order they were made (of a committee whose charges have no seal: `committee create` without --struck).
 pub fn hold_witness_cmd(a: &Args) -> R<()> {
     a.only(&["ids", "of"])?;
     let ids: Vec<[u8; 32]> = a.need("ids")?.split(',').filter(|x| !x.is_empty()).map(hex32).collect::<R<_>>()?;
@@ -2555,7 +2656,7 @@ pub(crate) fn party_keys(c: &CObj) -> Vec<[u8; 32]> {
         CObj::Charge(w) => vec![w.stake_key, w.pay_key],
         CObj::Cross(x) => vec![x.a_key, x.b_key],
         CObj::PendingX(w) => vec![w.a_key, w.b_key, w.proposer],
-        CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) => vec![],
+        CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) | CObj::Seal(_) => vec![],
     }
 }
 
@@ -2576,7 +2677,7 @@ fn charge_state(w: &Charge, born: Option<u64>, t: Option<i64>, me: Option<[u8; 3
         CHARGE_PENDING => {
             let Some(b) = born else { return false };
             let end = b as i64 + w.p.daa;
-            println!("  it waits for a contest until DAA {end} (`charge contest`, with judge stake accepted at least {} DAA before DAA {b})", w.p.judge.p.age);
+            println!("  it waits for a contest until DAA {end} (`charge contest`, with judge stake accepted at least {} DAA before DAA {b}{})", w.p.judge.p.age, if w.p.struck { format!(", one of at least {} KAS", fmt_kas(w.at_stake as i128)) } else { String::new() });
             if t.is_some_and(|t| t >= end) {
                 println!("ACT: nobody contested it: the hold can be ended (`charge settle`); its bond is burned");
                 return true;
@@ -2598,7 +2699,7 @@ fn charge_state(w: &Charge, born: Option<u64>, t: Option<i64>, me: Option<[u8; 3
             true
         }
         CHARGE_REFUTED => {
-            println!("ACT: slash the stake (`charge settle`): the verdict takes up to {} KAS, what its NO side had at risk. (If the stake is gone, slashed whole by another charge, nothing is left to settle and the bond stays in the charge.)", fmt_kas(w.clock as i128));
+            println!("ACT: slash the stake (`charge settle`): the verdict takes up to {} KAS, what its NO side had at risk. {}", fmt_kas(w.clock as i128), if w.p.struck { "The membership ends and the committee's record of the price is written." } else { "(If the stake is gone, slashed whole by another charge, nothing is left to settle and the bond stays in the charge.)" });
             true
         }
         CHARGE_LAPSED => {
@@ -2607,6 +2708,15 @@ fn charge_state(w: &Charge, born: Option<u64>, t: Option<i64>, me: Option<[u8; 3
         }
         _ => false,
     }
+}
+
+/// What an exit of the struck family says besides: which times it can be charged for, and with what a contest.
+fn exit_said(x: &Exit) -> String {
+    if !x.charge.struck {
+        return String::new();
+    }
+    let t = x.terms();
+    format!("; it can be charged for prices of DAA {} to {}, a contest of at least {} KAS; {} charge(s) open; 1 KAS of it stays until its release whatever is taken", t.first, x.until, fmt_kas(t.base.min(x.amount) as i128), t.open)
 }
 
 /// `inspect` of a committee object.
@@ -2633,7 +2743,7 @@ pub fn inspect_committee(a: &Args, c: &CObj, rs: &[u8], file: Option<&ObjFile>, 
                 println!("  member {i:>2}  {} KAS  key {}", fmt_kas(s.weight as i128), to_hex(&s.key));
             }
         }
-        CObj::Exit(x) => println!("{} KAS to {} from DAA {} (`member withdraw`){}", fmt_kas(x.amount as i128), p2pk_address(&x.key, net), x.release, if x.hold == NO_HOLD { "" } else { "; HELD for a charge: not withdrawn until its charges are settled" }),
+        CObj::Exit(x) => println!("{} KAS to {} from DAA {} (`member withdraw`){}{}", fmt_kas(x.amount as i128), p2pk_address(&x.key, net), x.release, if x.held() { "; HELD for a charge: not withdrawn until its charges are settled" } else { "" }, exit_said(x)),
         CObj::Charge(w) => {
             charge_state(w, file.and_then(|f| f.daa), None, None, net);
         }
@@ -2656,7 +2766,8 @@ pub fn inspect_committee(a: &Args, c: &CObj, rs: &[u8], file: Option<&ObjFile>, 
             }
         }
         CObj::DayNote(n) => println!("the committee {}'s price of the market {} at the day DAA {}: {} KAS (band {} to {}, spread {} bp); kept for good", &to_hex(&n.committee)[..16], &to_hex(&n.market)[..16], n.day, fmt_kas(n.price as i128), fmt_kas(n.lo as i128), fmt_kas(n.hi as i128), n.spread),
-        CObj::Struck(r) => println!("the committee's record of an emptied member: its notes of the market {} are not to be trusted from DAA {} to DAA {}; a frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck`); kept for good", &to_hex(&r.market)[..16], r.first, r.end),
+        CObj::Seal(x) => println!("the committee's seal of the charge {}, of the stake whose join spent the committee's output of DAA {}: under the committee's id it shows that the committee wrote that charge; it leaves with it (`charge settle`), and becomes the committee's record where the price was refuted (docs/DESIGN-PQ.md 3.7)", to_hex(&x.charge), x.born),
+        CObj::Struck(r) => println!("the committee's record of a refuted price: its notes of the market {} are not to be trusted from DAA {} to DAA {}; a frozen statement of a position with a leg of that market whose time lies there is voided by it (`statement void-struck`); kept for good", &to_hex(&r.market)[..16], r.first, r.end),
     }
     if let Some(f) = file {
         println!("utxo {}:{}  {} KAS  DAA {}  covenant id {}", f.op.transaction_id, f.op.index, fmt_kas(f.amount as i128), crate::cmds::daa_str(f.daa), crate::cmds::short_hash(&f.covenant_id));
@@ -2703,7 +2814,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             CObj::Charge(w) => mine(&[w.stake_key, w.pay_key]),
             CObj::Cross(x) => mine(&[x.a_key, x.b_key]),
             CObj::PendingX(w) => mine(&[w.a_key, w.b_key, w.proposer]),
-            CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) => me.is_none(),
+            CObj::DayTable(_) | CObj::DayNote(_) | CObj::Struck(_) | CObj::Seal(_) => me.is_none(),
         };
         if !relevant {
             continue;
@@ -2756,7 +2867,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     act += 1;
                 }
             }
-            CObj::Exit(x) if x.hold != NO_HOLD => {
+            CObj::Exit(x) if x.held() => {
                 println!("an exit of {} KAS released at DAA {}, HELD for a charge: it is not withdrawn until its charges are settled (`charge settle`)", fmt_kas(x.amount as i128), x.release);
                 if me == Some(x.key) {
                     println!("ACT: your stake on its way out is charged. If the signed price was true, answer its contest on YES with aged judge stake (`charge answer --exit`): a contest nobody answers within a round is a verdict against you");
@@ -2775,7 +2886,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     show_committee(&l, t);
                 }
                 // Review C5 (C5-F1): a contest nobody answers is a verdict, so a member must learn that it is charged.
-                for (i, s) in r.members.iter().enumerate().filter(|(i, _)| r.holds[*i] != NO_HOLD) {
+                for (i, s) in r.members.iter().enumerate().filter(|(i, _)| r.held(*i)) {
                     println!("member {i:>2} is HELD for a charge: its stake is not withdrawn until its charges are settled");
                     if me == Some(s.key) {
                         println!("ACT: your member is charged. Find the charge (the transaction that last spent the committee wrote it); if the signed price was true, answer its contest on YES with aged judge stake (`charge answer`): a contest nobody answers within a round is a verdict against you");
@@ -2818,7 +2929,8 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             }
             CObj::DayTable(d) => println!("a day table of DAA {}{}", d.day, if t.is_some_and(|t| t >= d.retire_from()) { ": it can be retired (`day retire`)" } else { "" }),
             CObj::DayNote(n) => println!("a day note of DAA {}: {} KAS", n.day, fmt_kas(n.price as i128)),
-            CObj::Struck(r) => println!("a record of an emptied member: the market {} from DAA {} to DAA {}", &to_hex(&r.market)[..16], r.first, r.end),
+            CObj::Struck(r) => println!("a record of a refuted price: the market {} from DAA {} to DAA {}", &to_hex(&r.market)[..16], r.first, r.end),
+            CObj::Seal(x) => println!("the seal of the charge {}", to_hex(&x.charge)),
         }
     }
     if act > 0 {

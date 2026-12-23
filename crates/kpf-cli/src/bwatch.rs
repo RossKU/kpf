@@ -553,6 +553,10 @@ struct Runtime {
     /// one round each spent the committee's output, and all but one were refused): the next send of the round spends it,
     /// waiting at the node, in place of the output the chain lists.
     committees: RefCell<HashMap<[u8; 32], (u64, OLive<kpf_protocol::committee::Committee>)>>,
+    /// The exits of the struck family as the loop's own last send of the round wrote them, by the committee's id and what
+    /// tells the stake (decision 339 of docs/DESIGN-PQ.md), with the round, as `committees`.
+    #[allow(clippy::type_complexity)]
+    exits: RefCell<HashMap<([u8; 32], i64), (u64, OLive<kpf_protocol::committee::Exit>)>>,
     /// The members of a lie the loop did not charge for want of a judge stake to contest them, as said (decision 252):
     /// an alarm once a process, a plain line after.
     charges_told: RefCell<HashSet<String>>,
@@ -1972,7 +1976,7 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         }
     }
     let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
-    let mut read: Vec<([u8; 32], Vec<kpf_protocol::post::Record>, Option<OLive<kpf_protocol::committee::Committee>>)> = vec![];
+    let mut read: Vec<([u8; 32], Vec<kpf_protocol::post::Record>, Option<crate::cfollow::Followed>)> = vec![];
     let mut followed: Vec<([u8; 32], crate::cfollow::Followed)> = vec![];
     // (The committee is followed on chain where a price is owed of its posts; for a price a note proves, the tables given
     // are what the loop holds, and the committee followed by another price of it.)
@@ -2050,7 +2054,7 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
                         }
                     }
                 }
-                None => read.push((leg.committee, records, f.and_then(|f| f.c.clone()))),
+                None => read.push((leg.committee, records, f.cloned())),
             }
         }
         if !proved {
@@ -2114,12 +2118,13 @@ fn posted_from(n: &mut crate::node::Node<crate::node::WsTransport>, net: Network
 
 /// Item 4 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: two prices of one key for one market and time among the posts and
 /// the notes' attests read (`posts_pass`; each signed price once, two identical signatures no proof), proof against it
-/// (`KpfCommittee.forfeit`, `KpfExit.forfeit`: anyone, no judge). The two signed prices are written into the folder
+/// (`KpfCommittee.forfeit`, `KpfExit.forfeit`: anyone, no judge; a stake of the struck family is charged in its exit all
+/// the same after it). The two signed prices are written into the folder
 /// (`proof-KEY-T0-a.json`, `-b.json`, as `price sign` writes one); the forfeit is sent where the
 /// loop holds the committee's file (`--committee FILE`) and the key is a member's, or an unbonding stake's file
 /// (`--exit FILE`) of that key; once, a mark in the folder saying it was sent.
 #[allow(clippy::too_many_arguments)]
-fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, followed: Option<&OLive<kpf_protocol::committee::Committee>>) {
+fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, followed: Option<&crate::cfollow::Followed>) {
     for (a, b) in kpf_protocol::post::twice(committee, records) {
         let (pa, pb) = match crate::posts::proof_files(&w.dir, committee, &a, &b) {
             Ok(x) => x,
@@ -2133,6 +2138,13 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
             continue;
         }
         println!("TWO PRICES: the key {} posted {} and {} KAS for the market {} at DAA {}: proof against it ({}, {})", to_hex(&a.sp.key), fmt_kas(a.sp.price as i128), fmt_kas(b.sp.price as i128), &to_hex(&a.market)[..16], a.sp.t0, pa.display(), pb.display());
+        // (Decision 338 of docs/DESIGN-PQ.md: a stake forfeited or slashed before keeps 1 KAS in its exit, which no
+        // forfeit takes; it can still be charged there.)
+        if followed.is_some_and(|f| f.nothing_to_forfeit(&a.sp.key)) {
+            println!("the key {} holds no member, and 1 KAS is left in its exit: nothing more to forfeit", &to_hex(&a.sp.key)[..16]);
+            let _ = std::fs::write(&mark, format!("{now}\n"));
+            continue;
+        }
         let r = (|| -> R<bool> {
             let coin = coin_of(w, pool)?;
             let rate = crate::ocmds::rate(&w.a)?;

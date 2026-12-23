@@ -11,8 +11,10 @@
 //!   judge stake of the loop's (of `--judge-stake FILE`, or one its pools paid back into its folder) of at least that
 //!   member's stake, aged, is left to contest it, the stake held for that charge (decision 252: a charge nobody contests
 //!   lapses and burns its bond); each contested with its stake a minute after it lands.
-//! - job decide: a contested charge of the loop's decided at its round's end, and a decided one settled (the slash of
-//!   a committee that writes the record of an emptied member writes it into the folder), a charge of the loop's nobody
+//!   A liar that holds no member is charged in its exit, read from the chain (decision 339 of docs/DESIGN-PQ.md).
+//! - job decide: a contested charge of the loop's decided at its round's end, whoever contested it (`adopted`), and a
+//!   decided one settled beside its seal, against the member or its exit (the record its slash writes has its file in
+//!   the folder), a charge of the loop's nobody
 //!   contested settled lapsed once its window passed; each a minute after the charge's landing (decisions 237, 245);
 //!   after a verdict, the pool pays the loop's receipts that won back as free judge stakes, and a pool all of whose
 //!   receipts are paid is closed, its base back to the funder (decision 251).
@@ -30,7 +32,8 @@
 //! left to it, said in a plain line (decision 253).
 
 use super::*;
-use kpf_protocol::committee::{Charge, Committee, CHARGE_CONTESTED, CHARGE_PENDING, CHARGE_LAPSED, CHARGE_REFUTED, CHARGE_UPHELD, NO_HOLD, NO_LATER};
+use crate::cfollow::Followed;
+use kpf_protocol::committee::{Charge, Committee, Exit, Seal, CHARGE_CONTESTED, CHARGE_LAPSED, CHARGE_PENDING, CHARGE_REFUTED, CHARGE_UPHELD, NO_HOLD, NO_LATER};
 use kpf_protocol::committee_build::{self as cb, CObj, Staked};
 use kpf_protocol::hold::W_MAX;
 use kpf_protocol::judge::{JudgeMarket, Js, STATUS_RECEIPT, STATUS_RESOLVED};
@@ -128,7 +131,10 @@ pub(super) fn duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[En
     // (Decision 249 of docs/DESIGN-STAKE-CAP.md, live run 57: the folder's charges and stakes listed at the node once a
     // round, in one request, where each file was asked alone, twice a round.)
     if w.jobs.contains(&"charge") || w.jobs.contains(&"decide") {
-        let objs = cobjs(w, node);
+        let mut objs = cobjs(w, node);
+        if adopted(w, node, &objs, now) {
+            objs = cobjs(w, node);
+        }
         // (Decision 250, live run 58: the one file given was a contest's receipt, and the loop said only that no file was
         // free, round after round. The loop's first round says each file given that it cannot open a contest with.)
         if w.jobs.contains(&"charge") && w.rt.round.get() <= 1 && w.a.has("judge-stake") {
@@ -234,6 +240,8 @@ pub(super) struct Held<'a> {
     pub(super) f: &'a crate::files::ObjFile,
     pub(super) lib: [u8; 32],
     pub(super) fr: kpf_protocol::hold::Frozen,
+    /// The committees and markets of its legs: whose records void it (`records_read`).
+    pub(super) legs: Vec<([u8; 32], [u8; 32])>,
     #[allow(clippy::type_complexity)]
     pub(super) record: Box<dyn Fn(&[(String, OLive<kpf_protocol::hold::Struck>)]) -> Option<(String, OLive<kpf_protocol::hold::Struck>, Shown)> + 'a>,
     #[allow(clippy::type_complexity)]
@@ -253,6 +261,14 @@ fn voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
                 f: &en.l.f,
                 lib: en.l.lib,
                 fr: en.l.obj.frozen()?,
+                legs: match &en.l.obj {
+                    BilateralObj::Frozen { of, .. } => match of.as_ref() {
+                        BilateralObj::Statement { on, .. } => on.legs.iter().map(|l| (l.committee, l.market)).collect(),
+                        BilateralObj::Either(EitherObj::Statement { on, .. }) => on.x.legs.iter().map(|l| (l.committee, l.market)).collect(),
+                        _ => vec![],
+                    },
+                    _ => vec![],
+                },
                 record: Box::new(move |recs| crate::hold_cmds::record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
                 void: Box::new(move |node, s, rec, shown, landed, coin| {
                     let (b, made) = crate::hold_cmds::void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;
@@ -276,6 +292,9 @@ pub(super) fn held_voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUt
         return;
     }
     let mut recs = records(w, node);
+    if w.jobs.contains(&"void") && records_read(w, node, &held, &recs, now) {
+        recs = records(w, node);
+    }
     for h in held {
         let fr = h.fr;
         // (Decision 236 of docs/DESIGN-STAKE-CAP.md, live run 56: the loop's own freeze is written at its send, of no
@@ -344,6 +363,44 @@ pub(super) fn held_voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUt
     }
 }
 
+/// How often the loop looks on chain for a record another key's slash wrote while a frozen statement waits for one.
+const RECORDS_EVERY: u64 = 20;
+
+/// The records of the committees of the frozen statements `held` that the folder holds none for (`recs`), read from the
+/// chain, whoever sent the slashes that wrote them (decision 339 of docs/DESIGN-PQ.md, which closes decision 232's gap):
+/// their files written into the folder, as `charge settle` writes one. The committees are followed in the loop's first
+/// round and every `RECORDS_EVERY` after. Whether one was written.
+fn records_read(w: &Watch, node: &mut N, held: &[Held], recs: &[(String, OLive<kpf_protocol::hold::Struck>)], now: i64) -> bool {
+    if w.rt.round.get() % RECORDS_EVERY != 1 {
+        return false;
+    }
+    let Some(n) = node.as_mut() else { return false };
+    let mut ids: Vec<[u8; 32]> = held.iter().filter(|h| (h.record)(recs).is_none()).flat_map(|h| h.legs.iter().map(|(c, _)| *c)).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
+    let mut wrote = false;
+    for id in ids {
+        let f = crate::cfollow::follow(n, w.net, &w.dir, &id, &anchors, &[], now.max(0) as u64);
+        for r in f.records.iter().filter(|r| !recs.iter().any(|(_, x)| x.op == r.op)) {
+            let o = OObj::C(CObj::Struck(r.s));
+            let file = crate::files::ObjFile { op: r.op, amount: r.value, daa: Some(r.daa), covenant_id: r.id.unwrap_or_default(), redeem: o.redeem() };
+            let p = object_path(w, &r.op, &o);
+            if !p.exists() && write_json(&p, &crate::ocmds::obj_file_json(&file, &o, w.net)).is_ok() {
+                println!("void: a record of the committee {} read from the chain (the market {}, DAA {} to {}): {}", &to_hex(&id)[..16], &to_hex(&r.s.market)[..16], r.s.first, r.s.end, p.display());
+                wrote = true;
+            }
+        }
+    }
+    wrote
+}
+
+/// The file of the object `o` standing at `op` in the loop's folder, named as the commands name what they write.
+fn object_path(w: &Watch, op: &TransactionOutpoint, o: &OObj) -> PathBuf {
+    let tag: String = op.transaction_id.to_string().chars().take(8).collect();
+    w.dir.join(format!("{tag}-out{}-{}.json", op.index, o.kind().replace(' ', "-")))
+}
+
 /// A statement that stands again on a position of the loop's keys, the other side's, judged WRONG (`why`) by its family's
 /// judging at the feed alone (decision 254), of any family (decision 265): frozen before its stater may apply it, F of
 /// its bond back to the funder, its legs' committees and markets (`legs`) marked "lie seen" with the tolerance `g_bps`;
@@ -367,7 +424,7 @@ pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path:
     let r = (|| -> R<()> {
         let s = script(w, &lib, "KpfStmtHold", node).map_err(|x| format!("{x} (a library of 90 names or fewer holds no hold: decision 225)"))?;
         let coin = coin_for(w, pool, st.bond + 2 * kpf_protocol::thin::ORACLE_FEE)?;
-        println!("freeze: {path} stood again WRONG ({why}): frozen with F {} KAS back to the funder before its stater may apply it (DAA {from}); a record of an emptied member voids it, else it thaws in thirty days", fmt_kas(st.bond as i128));
+        println!("freeze: {path} stood again WRONG ({why}): frozen with F {} KAS back to the funder before its stater may apply it (DAA {from}); a record of a refuted price voids it, else it thaws in thirty days", fmt_kas(st.bond as i128));
         freeze(node, &s, landed, &coin)
     })();
     if let Err(x) = r {
@@ -509,6 +566,24 @@ fn marker(w: &Watch, name: String) -> PathBuf {
     w.dir.join(name)
 }
 
+/// The stake a charge of the loop's names (decision 339 of docs/DESIGN-PQ.md): a member's place, or an exit known of the
+/// struck family.
+enum At {
+    Member(usize),
+    Exit(OLive<Exit>),
+}
+
+/// The stake of the key `key` that a signed price of the time `t0` charges, and what a contest of that charge must bring
+/// (`atStake`): a member's place whose signature counts at that time, the lowest bar first (a key may hold two), else an
+/// exit whose signature counted there.
+fn stake_of(c: &Committee, exits: &[OLive<Exit>], key: &[u8; 32], t0: i64) -> Option<(At, i64)> {
+    let place = (0..c.members.len()).filter(|i| c.members[*i].taken() && c.members[*i].key == *key).filter_map(|i| Some((i, c.charged_at(i, t0).ok()?))).min_by_key(|(_, bar)| *bar);
+    if let Some((i, bar)) = place {
+        return Some((At::Member(i), bar));
+    }
+    exits.iter().filter(|x| x.s.key == *key).filter_map(|x| Some((x, x.s.charged_at(t0).ok()?))).min_by_key(|(_, bar)| *bar).map(|(x, bar)| (At::Exit(x.clone()), bar))
+}
+
 /// Job charge (with `posts_pass`): the members whose signed price of a lie seen of `committee` (`records`: its posts and
 /// the notes' attests read this round) lies beyond the feed by more than the tolerance, each charged once, the charge's
 /// bond the funder's and its author the funder (a refuted charge pays it the bond and a tenth). The committee is the one
@@ -516,21 +591,28 @@ fn marker(w: &Watch, name: String) -> PathBuf {
 ///
 /// Decision 252 of docs/DESIGN-STAKE-CAP.md (live run 58: three charges and one judge stake, live run 57's receipt, so
 /// none contested; 3 KAS of bonds burned): a member is charged only where a free judge stake of the loop's, aged, of at
-/// least its stake and held for no other charge of the loop's, is left to contest it, and that stake is held for it until
-/// its contest. The heaviest liars first, the members whose emptying ends the lie (5.8), each with the least stake that
-/// fits it; a member left uncharged is said, with what ends the lie.
+/// least what a contest of it must bring and held for no other charge of the loop's, is left to contest it, and that
+/// stake is held for it until its contest. The heaviest liars first, the members whose emptying ends the lie (5.8), each
+/// with the least stake that fits it; a member left uncharged is said, with what ends the lie.
+///
+/// Decision 339 of docs/DESIGN-PQ.md: a liar that holds no member any more (it left, was outbid, forfeited itself or was
+/// slashed on another market) is charged in its exit, where no record holds the lie yet: one record voids it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, followed: Option<&OLive<Committee>>) {
+pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, known: Option<&Followed>) {
     if !w.jobs.contains(&"charge") {
         return;
     }
+    let followed = known.and_then(|f| f.c.as_ref());
     for l in lies(w, now).into_iter().filter(|l| l.committee == *committee) {
         let Some(feed) = lines(w, &l.market, i64::MAX, l.t0) else {
             alarms.push(format!("a lie seen on the market {} at DAA {}: no reading of that time in the feed log, so no member is charged", &to_hex(&l.market)[..16], l.t0));
             continue;
         };
-        // (The members whose signed price of the lie lies beyond the feed and that are not charged yet.)
-        let mut liars: Vec<(&kpf_protocol::post::Record, usize, i64, PathBuf)> = vec![];
+        let exits: Vec<OLive<Exit>> = known.map(|f| f.exits.iter().map(|x| exit_now(w, x)).collect()).unwrap_or_default();
+        let mut covered: Option<bool> = None;
+        // (The members whose signed price of the lie lies beyond the feed and that are not charged yet: the signature,
+        // the stake it charges, the bar of its contest, the member's weight (none of an exit), and the mark.)
+        let mut liars: Vec<(&kpf_protocol::post::Record, At, i64, i64, PathBuf)> = vec![];
         for r in records.iter().filter(|r| r.market == l.market && r.sp.t0 == l.t0) {
             let off = feed.iter().all(|f| *f > 0 && ((r.sp.price - f).abs() as i128) * 10_000 > (l.g_bps + w.margin_bps) as i128 * *f as i128);
             if !off {
@@ -544,35 +626,45 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
                 alarms.push(format!("the member {} signed {} KAS of the market {} at DAA {}, beyond the feed: it is not charged, the committee is not followed (give --committee FILE)", &to_hex(&r.sp.key)[..16], fmt_kas(r.sp.price as i128), &to_hex(&l.market)[..16], l.t0));
                 continue;
             };
-            let Some(i) = c.s.members.iter().position(|m| m.taken() && m.key == r.sp.key) else {
-                gone_member(w, node, &r.sp.key, &l, alarms);
-                continue;
-            };
-            liars.push((r, i, c.s.members[i].weight, mark));
+            match stake_of(&c.s, &exits, &r.sp.key, l.t0) {
+                Some((At::Member(i), bar)) => liars.push((r, At::Member(i), bar, c.s.members[i].weight, mark)),
+                Some((at, bar)) if !*covered.get_or_insert_with(|| known.is_some_and(|f| f.records.iter().any(|r| holds_lie(&r.s, &l))) || record_of(w, node, &l).is_some()) => liars.push((r, at, bar, 0, mark)),
+                _ => gone_member(w, node, &r.sp.key, &l, alarms),
+            }
         }
         let Some(c) = followed else { continue };
         if liars.is_empty() {
             continue;
         }
-        liars.sort_by_key(|(_, i, wt, _)| (std::cmp::Reverse(*wt), *i));
-        let weights: Vec<i64> = liars.iter().map(|(_, _, wt, _)| *wt).collect();
+        // (The heaviest members first, of one weight by their places; the exits last.)
+        liars.sort_by_key(|(r, at, bar, wt, _)| (std::cmp::Reverse(*wt), std::cmp::Reverse(*bar), if let At::Member(i) = at { *i } else { usize::MAX }, r.sp.key));
+        let weights: Vec<i64> = liars.iter().map(|(_, _, _, wt, _)| *wt).filter(|wt| *wt > 0).collect();
         let (to_empty, _) = crate::risk_cmds::to_empty_of(&c.s, &weights);
-        let jm = c.s.p.charge.judge;
+        let p = c.s.p.charge;
+        let jm = p.judge;
         let objs = cobjs(w, node);
         let (mut free, said) = openers(w, node, &objs);
         free.retain(|o| held_for(w, &o.s.op, now).is_none());
         let mut cur = chained(w, c);
         let (mut charged, mut short) = (0usize, vec![]);
-        for (r, i, wt, mark) in liars {
-            let Some(k) = fitting(&free, &jm, wt, now) else {
-                short.push((i, wt));
+        for (r, at, bar, _, mark) in liars {
+            let who = match &at {
+                At::Member(i) => format!("member {i}"),
+                At::Exit(x) => format!("the exit {}:{}", &x.op.transaction_id.to_string()[..16], x.op.index),
+            };
+            let Some(k) = fitting(&free, &jm, bar, now) else {
+                short.push(format!("{who} ({} KAS)", fmt_kas(bar as i128)));
                 continue;
             };
             let opener = free.remove(k);
             let res = (|| -> R<OSigned> {
-                let coin = coin_for(w, pool, c.s.p.charge.bond + KAS_MARGIN)?;
-                let (b, ch, cid) = cb::charge(&Staked::Member(&cur, i), &l.market, &r.sp, w.funder, &[coin], &w.funder, crate::ocmds::rate(&w.a)?).map_err(e)?;
-                println!("charge: member {i} ({}) signed {} KAS of the market {} at DAA {}, beyond the feed: charged with a bond of {} KAS (the charge {}); its contest, a minute after it lands, takes the judge stake {} ({} KAS), held for it (decision 252)", &to_hex(&r.sp.key)[..16], fmt_kas(r.sp.price as i128), &to_hex(&l.market)[..16], l.t0, fmt_kas(ch.p.bond as i128), &to_hex(&cid.as_bytes())[..16], opener.path, fmt_kas(opener.s.value as i128));
+                let coin = coin_for(w, pool, p.bond + kpf_protocol::hold::RECORD_VALUE + KAS_MARGIN)?;
+                let stake = match &at {
+                    At::Member(i) => Staked::Member(&cur, *i),
+                    At::Exit(x) => Staked::Exit(x),
+                };
+                let (b, ch, cid) = cb::charge(&stake, &l.market, &r.sp, w.funder, &[coin], &w.funder, crate::ocmds::rate(&w.a)?).map_err(e)?;
+                println!("charge: {who} ({}) signed {} KAS of the market {} at DAA {}, beyond the feed: charged with a bond of {} KAS (the charge {}); its contest, a minute after it lands, takes the judge stake {} ({} KAS), held for it (decision 252)", &to_hex(&r.sp.key)[..16], fmt_kas(r.sp.price as i128), &to_hex(&l.market)[..16], l.t0, fmt_kas(ch.p.bond as i128), &to_hex(&cid.as_bytes())[..16], opener.path, fmt_kas(opener.s.value as i128));
                 let sg = sent_c(w, node, "charge create (the loop's job charge)", &b, now, &mut vec![], false)?;
                 let _ = std::fs::write(&mark, format!("{}\n", to_hex(&cid.as_bytes())));
                 let _ = std::fs::write(held_mark(w, &opener.s.op), format!("{} {}\n", to_hex(&cid.as_bytes()), now + ch.p.daa + 2 * LANDED_DEPTH));
@@ -588,11 +680,11 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
                 // (Decision 253: the committee's output spent by a send of the loop's own still waiting, of an earlier
                 // round: charged once that one has landed, said in a plain line.)
                 Err(x) if own_waits(&x) => {
-                    println!("charge: member {i} is charged once the loop's own transaction that spends the committee's output lands: {x}");
+                    println!("charge: {who} is charged once the loop's own transaction that spends its stake's output lands: {x}");
                     free.push(opener);
                 }
                 Err(x) => {
-                    alarms.push(format!("the charge of the member {} (a lie of DAA {}) was not sent: {x}", &to_hex(&r.sp.key)[..16], l.t0));
+                    alarms.push(format!("the charge of the key {} ({who}, a lie of DAA {}) was not sent: {x}", &to_hex(&r.sp.key)[..16], l.t0));
                     free.push(opener);
                 }
             }
@@ -600,9 +692,9 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
         if short.is_empty() {
             continue;
         }
-        let who: Vec<String> = short.iter().map(|(i, wt)| format!("member {i} ({} KAS)", fmt_kas(*wt as i128))).collect();
-        let line = format!("the lie of DAA {} on the market {}: {} not charged: no free judge stake of the loop's, aged {} DAA and at least the member's stake, is left to contest it, and a charge nobody contests lapses and burns its bond of {} KAS (decision 252 of docs/DESIGN-STAKE-CAP.md). {to_empty} member(s) emptied end the lie (5.8), {charged} charged this round. Give --judge-stake FILE (`charge stake`, aged before the charge), or charge and contest by hand (`charge create`, `charge contest`){}", l.t0, &to_hex(&l.market)[..16], who.join(", "), jm.p.age, fmt_kas(c.s.p.charge.bond as i128), if said.is_empty() { String::new() } else { format!("; of the files given: {}", said.join("; ")) });
-        let key = format!("{}-{}-{}", to_hex(&l.market), l.t0, who.join(","));
+        let who = short.join(", ");
+        let line = format!("the lie of DAA {} on the market {}: {who} not charged: no free judge stake of the loop's, aged {} DAA and at least what a contest must bring{}, is left to contest it, and a charge nobody contests lapses and burns its bond of {} KAS (decision 252 of docs/DESIGN-STAKE-CAP.md). {to_empty} member(s) emptied end the lie (5.8), {charged} charged this round{}. Give --judge-stake FILE (`charge stake`, aged before the charge), or charge and contest by hand (`charge create`, `charge contest`){}", l.t0, &to_hex(&l.market)[..16], jm.p.age, if p.struck { " (what the member joined with, in brackets)" } else { " (the member's stake, in brackets)" }, fmt_kas(p.bond as i128), if p.struck { "; one refuted charge writes the record that voids its frozen statements" } else { "" }, if said.is_empty() { String::new() } else { format!("; of the files given: {}", said.join("; ")) });
+        let key = format!("{}-{}-{who}", to_hex(&l.market), l.t0);
         if w.rt.charges_told.borrow_mut().insert(key) {
             alarms.push(line);
         } else {
@@ -611,22 +703,29 @@ pub(super) fn charge_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, comm
     }
 }
 
-/// Decision 258 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 8: member 1, emptied in lie 1 and still in its epoch's
-/// table, signed lie 4, and the loop alarmed each round "charge its exit by hand", which an emptied member has not): the
-/// key `key` signed the lie `l` and holds no member of the committee followed. Said once a process: where a record of the
-/// folder (or of `--sync-dir`) of the lie's committee and market, standing, holds its time, that record voids the lie's
-/// frozen statements and there is nothing more to take from the key (a plain line); else an alarm that says both cases
-/// (an emptied member: nothing to take, a record of another charge of the lie is had by charging its other signers; a
-/// member that left: its exit charged by hand).
+/// Whether the record `r` is of the lie's committee and market and holds its time.
+fn holds_lie(r: &kpf_protocol::hold::Struck, l: &Lie) -> bool {
+    r.committee == l.committee && r.market == l.market && (r.first..=r.end).contains(&l.t0)
+}
+
+/// The record of the folder or of `--sync-dir` that stands and holds the lie `l`, with its file.
+fn record_of(w: &Watch, node: &mut N, l: &Lie) -> Option<(String, OLive<kpf_protocol::hold::Struck>)> {
+    records(w, node).into_iter().find(|(_, r)| holds_lie(&r.s, l))
+}
+
+/// Decision 258 of docs/DESIGN-STAKE-CAP.md (live run 59, finding 8): the key `key` signed the lie `l`, holds no member of
+/// the committee followed, and no exit of it is charged (`stake_of`: none is known whose signature counted then, or a
+/// record holds the lie already). Said once a process: where a record of the folder (or of `--sync-dir`) of the lie's
+/// committee and market, standing, holds its time, a plain line, since that record voids the lie's frozen statements;
+/// else an alarm that says what is left to do by hand.
 fn gone_member(w: &Watch, node: &mut N, key: &[u8; 32], l: &Lie, alarms: &mut Vec<String>) {
     if !w.rt.charges_told.borrow_mut().insert(format!("gone-{}-{}-{}", to_hex(key), to_hex(&l.market), l.t0)) {
         return;
     }
     let who = &to_hex(key)[..16];
-    let covered = records(w, node).into_iter().find(|(_, r)| r.s.committee == l.committee && r.s.market == l.market && r.s.first <= l.t0 && l.t0 <= r.s.end);
-    match covered {
-        Some((p, r)) => println!("charge: the key {who} signed the lie of DAA {} and holds no member now: the record {p} (DAA {} to {}) holds that time, so every frozen statement of the lie on the market {} is voided beside it (the job void), and an emptied member has nothing more to take: no charge (decision 258)", l.t0, r.s.first, r.s.end, &to_hex(&l.market)[..16]),
-        None => alarms.push(format!("the key {who} signed the lie of DAA {} and holds no member now, and no record of the folder holds that time: emptied, it has nothing to take, and a record of this lie is had by charging its other signers that still hold a member; left, its exit is charged by hand (`charge create --exit FILE --signed-price FILE`). Said once (decision 258 of docs/DESIGN-STAKE-CAP.md)", l.t0)),
+    match record_of(w, node, l) {
+        Some((p, r)) => println!("charge: the key {who} signed the lie of DAA {} and holds no member now: the record {p} (DAA {} to {}) holds that time, so every frozen statement of the lie on the market {} is voided beside it (the job void), and what is left of its stake signs no more: no charge (decision 258)", l.t0, r.s.first, r.s.end, &to_hex(&l.market)[..16]),
+        None => alarms.push(format!("the key {who} signed the lie of DAA {} and holds no member now, no record of the folder holds that time, and no exit of it whose signature counted then is known to the loop (it reads those the node still gives): its exit is charged by hand (`charge create --exit FILE --signed-price FILE`), or a record of this lie is had by charging its other signers. Said once (decision 258 of docs/DESIGN-STAKE-CAP.md)", l.t0)),
     }
 }
 
@@ -643,9 +742,24 @@ fn chained(w: &Watch, c: &OLive<Committee>) -> OLive<Committee> {
     w.rt.committees.borrow().get(&id.as_bytes()).filter(|(r, _)| *r == w.rt.round.get()).map(|(_, x)| x.clone()).unwrap_or_else(|| c.clone())
 }
 
-/// The committee the signed send `sg` wrote, spending `before`: kept as the round's (`chained`), and given back.
+/// The exit `x` as the loop's own sends of this round left it, else as the chain lists it.
+fn exit_now(w: &Watch, x: &OLive<Exit>) -> OLive<Exit> {
+    let Some(id) = x.id else { return x.clone() };
+    w.rt.exits.borrow().get(&(id.as_bytes(), x.s.terms().born)).filter(|(r, _)| *r == w.rt.round.get()).map(|(_, y)| y.clone()).unwrap_or_else(|| x.clone())
+}
+
+/// The committee the signed send `sg` wrote, spending `before`: kept as the round's (`chained`), and given back; an exit
+/// of the struck family it wrote is kept too (`exit_now`).
 fn chain_kept(w: &Watch, sg: &OSigned, before: &OLive<Committee>) -> Option<OLive<Committee>> {
     let id = before.id?;
+    for (k, o, h) in &sg.created {
+        if let OObj::C(CObj::Exit(x)) = o {
+            if x.charge.struck {
+                let live = OLive { s: *x, value: sg.tx.outputs[*k].value, id: Some(*h), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: *k as u32 }, daa: 0 };
+                w.rt.exits.borrow_mut().insert((h.as_bytes(), x.terms().born), (w.rt.round.get(), live));
+            }
+        }
+    }
     let (k, s) = sg.created.iter().find_map(|(k, o, h)| match o {
         OObj::C(CObj::Committee(s)) if *h == id => Some((*k, *s)),
         _ => None,
@@ -750,8 +864,8 @@ fn live_c<T>(f: &crate::files::ObjFile, s: T) -> OLive<T> {
 
 /// Job charge: each pending charge of the loop's (its author the funder) contested once with a judge stake the loop
 /// holds free (`openers`: of `--judge-stake FILE`, or of its folder, decision 251), of the charge's judge block, aged
-/// before the charge and at least the member's stake: the one held for that charge where there is one, else the least
-/// that fits of those held for none (decision 252).
+/// before the charge and at least the stake charged: the one held for that charge where there is one, else the least that
+/// fits of those held for none (decision 252). A charge somebody else contested first is followed (`adopted`).
 #[allow(clippy::too_many_arguments)]
 fn contests(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, crate::files::ObjFile, OObj)], now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
     let mut free: Option<(Vec<Opener>, Vec<String>)> = None;
@@ -823,6 +937,93 @@ fn own_spending(w: &Watch, op: &TransactionOutpoint, now: i64) -> Option<(String
             (spends && now < at + REPLACE_DAA).then(|| (v.get("txid").and_then(Value::as_str).unwrap_or("").to_string(), at))
         })
         .max_by_key(|(_, at)| *at)
+}
+
+/// Decision 339 of docs/DESIGN-PQ.md: the loop's charges that somebody else moved (a liar contests its own charge first, a
+/// staker answers it, anyone delivers a verdict) are followed by their covenant id, in one request for all of them: what
+/// a transaction made of each (`committee_read::charge_step`: the contested charge, the dispute, the receipts, the
+/// decided charge, the pool) is written into the folder as the commands write it, and the job decide goes on from there.
+/// Before, the loop looked for the charge at the address it knew, did not find it, and delivered no verdict. `objs`: the
+/// folder's charges and stakes that stand. Whether a file was written.
+fn adopted(w: &Watch, node: &mut N, objs: &[(String, crate::files::ObjFile, OObj)], now: i64) -> bool {
+    let Some(n) = node.as_mut() else { return false };
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return false };
+    let mut ids: Vec<[u8; 32]> = vec![];
+    for p in rd.flatten().map(|x| x.path().display().to_string()).filter(|p| p.ends_with("-charge.json")) {
+        let Ok(f) = crate::files::ObjFile::load(&p) else { continue };
+        let Ok(OObj::C(CObj::Charge(ch))) = OObj::decode(&f.redeem) else { continue };
+        let cid = f.covenant_id;
+        if ch.pay_key != w.funder || cid == kaspa_consensus_core::Hash::default() || ids.contains(&cid.as_bytes()) || ended_mark(w, &cid.as_bytes()).exists() {
+            continue;
+        }
+        // (It stands as the folder knows it, and with its dispute where it has one.)
+        let stands = objs.iter().find_map(|(_, g, o)| match o {
+            OObj::C(CObj::Charge(c)) if g.covenant_id == cid => Some(c.status),
+            _ => None,
+        });
+        let disputed = objs.iter().any(|(_, g, o)| g.covenant_id == cid && matches!(o, OObj::Stake(s) if s.status == kpf_protocol::judge::STATUS_DISPUTE));
+        if stands.is_some_and(|s| s != CHARGE_CONTESTED || disputed) || own_spending(w, &f.op, now).is_some() {
+            continue;
+        }
+        ids.push(cid.as_bytes());
+    }
+    if ids.is_empty() {
+        return false;
+    }
+    let Ok(listed) = n.under(&ids, &[], None) else { return false };
+    let mut wrote = false;
+    for id in ids {
+        let under: Vec<_> = listed.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(id)).collect();
+        // (Nothing under its id: settled, or not landed yet; not asked again once an hour passed since the loop sent it.)
+        if under.is_empty() {
+            let sent = objs_sent(w, &id);
+            if sent.is_none_or(|at| now > at + ENDED_AFTER) {
+                let _ = std::fs::write(ended_mark(w, &id), "nothing under its id\n");
+            }
+            continue;
+        }
+        let mut txs: Vec<(u64, kaspa_consensus_core::tx::TransactionId)> = under.iter().map(|u| (u.daa, u.op.transaction_id)).collect();
+        txs.sort_unstable_by_key(|(d, t)| (*d, t.to_string()));
+        txs.dedup();
+        for (daa, txid) in txs {
+            let Ok(Some(t)) = n.accepted_at(daa, &txid) else { continue };
+            for (k, o) in kpf_protocol::committee_read::charge_step(&t.tx, &t.landed, &t.amounts) {
+                let op = TransactionOutpoint { transaction_id: txid, index: k };
+                let Some(u) = under.iter().find(|u| u.op == op) else { continue };
+                let p = object_path(w, &op, &o);
+                if p.exists() {
+                    continue;
+                }
+                let f = crate::files::ObjFile { op, amount: u.amount, daa: Some(u.daa), covenant_id: kaspa_consensus_core::Hash::from_bytes(id), redeem: o.redeem() };
+                if write_json(&p, &crate::ocmds::obj_file_json(&f, &o, w.net)).is_ok() {
+                    println!("charge: {} of the loop's charge {}, which another's transaction {} wrote, read from the chain: {}", match &o { OObj::C(_) => "the state", _ => "the judge's object" }, &to_hex(&id)[..16], &txid.to_string()[..16], p.display());
+                    wrote = true;
+                }
+            }
+        }
+    }
+    wrote
+}
+
+/// How long after the loop sent a charge nothing under its id says it ended: an hour.
+const ENDED_AFTER: i64 = 36_000;
+
+/// The mark of a charge of the loop's under whose id nothing stands any more.
+fn ended_mark(w: &Watch, cid: &[u8; 32]) -> PathBuf {
+    marker(w, format!("charge-ended-{}.sent", &to_hex(cid)[..16]))
+}
+
+/// The DAA the loop sent the charge of id `cid` at, where the folder's records of its sends say it (`CSENT`, by the
+/// charge file's transaction).
+fn objs_sent(w: &Watch, cid: &[u8; 32]) -> Option<i64> {
+    let rd = std::fs::read_dir(&w.dir).ok()?;
+    rd.flatten()
+        .map(|x| x.path().display().to_string())
+        .filter(|p| p.ends_with("-charge.json"))
+        .filter_map(|p| crate::files::ObjFile::load(&p).ok())
+        .filter(|f| f.covenant_id.as_bytes() == *cid)
+        .filter_map(|f| own_c(w, &f.op.transaction_id.to_string()).map(|c| c.at))
+        .max()
 }
 
 /// Job decide, after a verdict (decision 251 of docs/DESIGN-STAKE-CAP.md, live run 58: a contest's stake stayed a
@@ -911,6 +1112,11 @@ fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, cr
             // it, "usable from DAA 654460280 (now 654460279)". Built once the score is past it.)
             let at = kpf_protocol::oracle_build::resolve_from(&dispute) as i64 + 1;
             if now < at {
+                // (Somebody answered, and YES leads: the verdict will uphold the price unless NO is raised by hand.)
+                if dispute.s.side == kpf_protocol::judge::YES && w.rt.charges_told.borrow_mut().insert(format!("answered-{}-{}", f.covenant_id, dispute.s.round)) {
+                    let need = ch.p.judge.p.need(dispute.s.yes).map(|n| n - dispute.s.no).unwrap_or(0);
+                    alarms.push(format!("the charge {p} was answered: YES leads with {} KAS against {} on NO, and the price is upheld from DAA {at} unless {} KAS more of aged judge stake join NO before it (`charge answer --dispute {dp} --charge {p} --side no --stake FILE`)", fmt_kas(dispute.s.yes as i128), fmt_kas(dispute.s.no as i128), fmt_kas(need as i128)));
+                }
                 retry.push(at as u64);
                 continue;
             }
@@ -968,8 +1174,9 @@ fn decides(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, objs: &[(String, cr
     }
 }
 
-/// The settle of a decided charge of the loop's, against its member in the committee followed on chain (the anchors
-/// of `--committee FILE`). `Ok(false)`: not now.
+/// The settle of a decided charge of the loop's, against its stake in the committee followed on chain (the anchors
+/// of `--committee FILE`): its member, or of the struck family its exit, whatever else is open on it (decisions 330 and
+/// 339 of docs/DESIGN-PQ.md). `Ok(false)`: not now.
 #[allow(clippy::too_many_arguments)]
 fn settle(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, p: &str, ch: &OLive<Charge>, now: i64, retry: &mut Vec<u64>) -> R<bool> {
     let Some(n) = node.as_mut() else { return Ok(false) };
@@ -979,18 +1186,47 @@ fn settle(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, p: &str, ch: &OLive<
     // (Decision 253, live runs 57 and 58: the second settle of a round spent the committee's output the first spent;
     // it goes on the committee the first wrote, waiting at the node.)
     let c = chained(w, &c);
+    let cid = ch.idb();
+    if ch.s.p.struck {
+        let mut exits: Vec<OLive<Exit>> = followed.exits.iter().map(|x| exit_now(w, x)).collect();
+        // (An exit a slash of this round wrote, not on chain yet.)
+        exits.extend(w.rt.exits.borrow().iter().filter(|((id, _), (r, _))| *id == ch.s.committee_id && *r == w.rt.round.get()).map(|(_, (_, x))| x.clone()).filter(|x| !exits.iter().any(|y| y.op == x.op)).collect::<Vec<_>>());
+        let places = (0..c.s.members.len()).filter(|i| c.s.members[*i].taken() && c.s.members[*i].key == ch.s.stake_key).map(|i| (At::Member(i), Staked::Member(&c, i).seal(cid)));
+        let left = exits.iter().filter(|x| x.s.key == ch.s.stake_key).map(|x| (At::Exit(x.clone()), Staked::Exit(x).seal(cid)));
+        let cands: Vec<(At, Seal)> = places.chain(left).filter_map(|(at, s)| Some((at, s?))).collect();
+        let mut found = None;
+        for (at, s) in cands {
+            if let Some(seal) = crate::ccmds::seal_standing(n, &ch.s.committee_id, s, w.net)? {
+                found = Some((at, seal));
+                break;
+            }
+        }
+        let Some((at, seal)) = found else {
+            return Err("no stake the loop knows of the charged key holds it (its seal is found by the member's place or by an exit the node still gives the transaction of): settled by hand (`charge settle --charge FILE --exit FILE --node URL`)".into());
+        };
+        let coin = coin_for(w, pool, KAS_MARGIN)?;
+        let stake = match &at {
+            At::Member(i) => Staked::Member(&c, *i),
+            At::Exit(x) => Staked::Exit(x),
+        };
+        let (b, out) = cb::charge_end(&stake, ch, &seal, now.max(0) as u64, &[coin], &w.funder, crate::ocmds::rate(&w.a)?).map_err(e)?;
+        println!("settle: the charge {p} {}: {}", match &at { At::Member(i) => format!("of member {i}"), At::Exit(_) => "in the member's exit".into() }, crate::ccmds::ended_said(&out, ch));
+        let sg = sent_c(w, node, "charge settle (the loop's job decide)", &b, now, retry, true)?;
+        chain_kept(w, &sg, &c);
+        let _ = std::fs::write(ended_mark(w, &cid), "settled\n");
+        return Ok(true);
+    }
     let Some(i) = c.s.members.iter().position(|m| m.taken() && m.key == ch.s.stake_key) else {
         return Err("the charged key holds no member now: its exit is settled by hand (`charge settle --exit FILE`)".into());
     };
-    let cid = ch.idb();
     let (a, later) = if c.s.holds[i] == kpf_protocol::committee::hold_add(&NO_HOLD, &cid) {
         (NO_HOLD, NO_LATER)
     } else {
         return Err(format!("the member is held for other charges too: give its witness by hand (`charge hold-witness`, then `charge settle --charge {p} --before HEX --later ID,ID`)"));
     };
     let coin = coin_for(w, pool, KAS_MARGIN)?;
-    let (b, out, rec) = cb::charge_settle_record(&Staked::Member(&c, i), ch, &a, &later, now.max(0) as u64, &[coin], &w.funder, crate::ocmds::rate(&w.a)?).map_err(e)?;
-    println!("settle: the charge {p}: {out:?}{}", rec.map(|r| format!("; the committee's record of the emptied member is written (the market {}, DAA {} to {}): every frozen statement of that market and span is voided by the job void", &to_hex(&r.market)[..16], r.first, r.end)).unwrap_or_default());
+    let (b, out) = cb::charge_settle(&Staked::Member(&c, i), ch, &a, &later, now.max(0) as u64, &[coin], &w.funder, crate::ocmds::rate(&w.a)?).map_err(e)?;
+    println!("settle: the charge {p}: {out:?} (this committee's slash writes no record)");
     let sg = sent_c(w, node, "charge settle (the loop's job decide)", &b, now, retry, true)?;
     chain_kept(w, &sg, &c);
     Ok(true)

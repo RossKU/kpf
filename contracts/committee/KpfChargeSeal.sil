@@ -1,0 +1,49 @@
+pragma silverscript ^0.1.0;
+
+// KpfChargeSeal is the committee's seal of one charge: an output under the
+// committee's id that names the charge's id and the stake charged. Only the
+// `charge` of KpfCommitteeStruck and of KpfExitStruck writes one, beside the
+// charge. So a charge whose seal stands under the committee's id is one the
+// committee wrote against that stake, whatever other charges the stake has.
+// The stake itself keeps only their count.
+//
+// Entries:
+//   settle(cb)
+//       Anyone, beside the charge at input `cb`, which leaves for good in the
+//       same transaction (KpfChargeStruck.settle, the one entry of the charge
+//       that writes no output of its id). That entry asks the slash or the
+//       clear of the stake, which holds every output of the committee's id.
+//       At a slash the seal's coin is the committee's record (KpfStruck).
+//
+// State: push(charge), push8(born).
+// Design: docs/DESIGN-PQ.md, 3.7.
+contract KpfChargeSeal(byte[32] CHARGE_TPL, int CHARGE_PRE, int CHARGE_SUF, byte[32] init_charge, int init_born) {
+    byte[32] charge = init_charge;
+    int born = init_born;
+
+    // The length of the charge's state (KpfChargeStruck).
+    int constant CHARGE_STATE_LEN = 284;
+
+    entry settle(byte[8] cb) {
+        int c = int(cb);
+        require(c >= 0);
+        require(c < tx.inputs.length);
+        require(c != this.activeInputIndex);
+
+        // The charge. It is the only input of its id and nothing of the id is
+        // written.
+        require(OpInputCovenantId(c) == charge);
+        require(OpCovInputCount(charge) == 1);
+        require(OpCovOutputCount(charge) == 0);
+
+        // Its script. The judge's pool stands under the same id and closes
+        // with no output of it too, so the input is held to the charge's
+        // template.
+        int sz = CHARGE_PRE + CHARGE_STATE_LEN + CHARGE_SUF;
+        int base = OpTxInputScriptSigLen(c) - sz;
+        byte[] rs = OpTxInputScriptSigSubstr(c, base, base + sz);
+        require(tx.inputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        require(blake3(byte[](CHARGE_PRE as byte[8]) + rs.slice(0, CHARGE_PRE) + byte[](CHARGE_SUF as byte[8]) + rs.slice(CHARGE_PRE + CHARGE_STATE_LEN, sz)) == CHARGE_TPL);
+        require(born >= 0);
+    }
+}

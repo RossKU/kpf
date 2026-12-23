@@ -19,14 +19,19 @@
 //! Live run W3 (members given a committee file 182 epochs old read every block of their log for it, 27 minutes a round)
 //! and live run 46 (a roll landed after the loop's log was read, and its tables were never known) read a log of the
 //! chain; no log is kept now.
+//!
+//! Of a committee of the struck family (docs/DESIGN-PQ.md 3.7, decision 339) the exits and the records that stand under
+//! the id are known the same way, whoever wrote them: a liar that left, was outbid, forfeited itself or was slashed is
+//! charged and settled in its exit, and a statement is voided beside a record another's slash wrote.
 
 use std::path::{Path, PathBuf};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionId, TransactionOutpoint};
-use kpf_protocol::committee::{Committee, EpochTable};
+use kpf_protocol::committee::{Committee, EpochTable, Exit};
 use kpf_protocol::committee_build::CObj;
-use kpf_protocol::committee_read::{call, step, Step};
+use kpf_protocol::committee_read::{call, exit_step, records_again, step, Step};
 use kpf_protocol::error::{from_hex, to_hex};
+use kpf_protocol::hold::Struck;
 use kpf_protocol::network::{p2sh_address, Network};
 use kpf_protocol::oracle_build::OLive;
 use serde_json::{json, Value};
@@ -60,6 +65,9 @@ pub(crate) struct Followed {
     pub c: Option<OLive<Committee>>,
     /// The epoch tables of the rolls read (one output each), but those retired long since.
     pub tables: Vec<OLive<EpochTable>>,
+    /// The exits and the records of the struck family that stood under its id at the last full follow (`follow`).
+    pub exits: Vec<OLive<Exit>>,
+    pub records: Vec<OLive<Struck>>,
     /// What the round says of it.
     pub said: Vec<String>,
     /// The newest output known was seen standing at the node this round: the committee is followed to the present. Not
@@ -68,6 +76,13 @@ pub(crate) struct Followed {
 }
 
 impl Followed {
+    /// Whether the key `key` holds no member and its exits known of the struck family hold what no forfeit takes (1 KAS
+    /// each: decision 338 of docs/DESIGN-PQ.md).
+    pub(crate) fn nothing_to_forfeit(&self, key: &[u8; 32]) -> bool {
+        let mut mine = self.exits.iter().filter(|x| x.s.key == *key).peekable();
+        self.c.as_ref().is_some_and(|c| !c.s.members.iter().any(|m| m.taken() && m.key == *key)) && mine.peek().is_some() && mine.all(|x| x.s.forfeit().is_err())
+    }
+
     /// The member table of the committee followed, as a table of its present epoch that names no payee: no table that
     /// stands, but what a day table or an epoch table of the same members is looked for by where no roll of them was
     /// read (`ccmds::day_table_found` and `posts::table_for` try every member's key as the payee: live run 46).
@@ -141,6 +156,16 @@ fn load(dir: &Path, id: &[u8; 32]) -> (Followed, Vec<String>, Vec<Unread>) {
             f.tables.push(OLive { s, value, id: Some(h), op, daa });
         }
     }
+    for x in v.get("exits").and_then(Value::as_array).into_iter().flatten() {
+        if let Some((CObj::Exit(s), op, value, daa)) = live_from(x) {
+            f.exits.push(OLive { s, value, id: Some(h), op, daa });
+        }
+    }
+    for x in v.get("records").and_then(Value::as_array).into_iter().flatten() {
+        if let Some((CObj::Struck(s), op, value, daa)) = live_from(x) {
+            f.records.push(OLive { s: Struck { committee: *id, ..s }, value, id: Some(h), op, daa });
+        }
+    }
     let read = v.get("read").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let unread = v.get("unread").and_then(Value::as_array).into_iter().flatten().filter_map(Unread::of).collect();
     (f, read, unread)
@@ -153,6 +178,8 @@ fn save(dir: &Path, id: &[u8; 32], f: &Followed, read: &[String], unread: &[Unre
         "committeeId": to_hex(id),
         "committee": f.c.as_ref().map(|c| live_json(c, CObj::Committee(c.s).redeem())),
         "tables": f.tables.iter().map(|t| live_json(t, CObj::EpochTable(t.s).redeem())).collect::<Vec<_>>(),
+        "exits": f.exits.iter().map(|x| live_json(x, CObj::Exit(x.s).redeem())).collect::<Vec<_>>(),
+        "records": f.records.iter().map(|x| live_json(x, x.s.script())).collect::<Vec<_>>(),
         "read": read[keep..],
         "unread": unread.iter().map(Unread::json).collect::<Vec<_>>(),
     });
@@ -217,13 +244,35 @@ fn learn(f: &mut Followed, more: Vec<OLive<EpochTable>>) {
     }
 }
 
+/// The exits and the records under the id `id` that `tx`, landed at `daa`, wrote: the committee's step `s` where it took
+/// one, an exit's, or a record written again. Whether each stands is the listing's to say.
+fn learn_stakes(f: &mut Followed, s: Option<&Step>, tx: &Transaction, id: &[u8; 32], daa: u64) {
+    let h = kaspa_consensus_core::Hash::from_bytes(*id);
+    let at = |k: u32| (tx.outputs[k as usize].value, TransactionOutpoint { transaction_id: tx.id(), index: k });
+    let x = if s.is_none() { exit_step(tx, id) } else { None };
+    for (e, k) in s.and_then(|s| s.exit).into_iter().chain(x.as_ref().and_then(|x| x.after)).filter(|(e, _)| e.charge.struck) {
+        let (value, op) = at(k);
+        if !f.exits.iter().any(|y| y.op == op) {
+            f.exits.push(OLive { s: e, value, id: Some(h), op, daa });
+        }
+    }
+    for (r, k) in s.and_then(|s| s.record).into_iter().chain(x.and_then(|x| x.record)).chain(records_again(tx, id)) {
+        let (value, op) = at(k);
+        if !f.records.iter().any(|y| y.op == op) {
+            f.records.push(OLive { s: r, value, id: Some(h), op, daa });
+        }
+    }
+}
+
 /// What the committee's transaction `tx`, landed at `daa`, its inputs landed at `landed`, teaches (live run 46): the
 /// tables it wrote, learned; and the step before it, where it is not the one a walk back ends at (`stop`, of the epoch
 /// `floor`), `WALK_BACK_MAX` back at the most, and its tables may still serve, put to be read by the landing the
 /// committee's input of `tx` shows. The step it read, where it is one.
 #[allow(clippy::too_many_arguments)]
 fn read_step(f: &mut Followed, unread: &mut Vec<Unread>, tx: &Transaction, daa: u64, landed: &[Option<u64>], id: &[u8; 32], stop: &str, floor: i64, depth: usize, now: u64) -> Option<Step> {
-    let s = step(tx, id)?;
+    let s = step(tx, id, landed);
+    learn_stakes(f, s.as_ref(), tx, id, daa);
+    let s = s?;
     learn(f, tables_of(&s, tx, id, daa));
     let Some((j, prev)) = tx.inputs.iter().enumerate().find(|(_, i)| call(&i.signature_script).is_some()).map(|(j, i)| (j, i.previous_outpoint)) else { return Some(s) };
     let txid = prev.transaction_id.to_string();
@@ -358,8 +407,10 @@ pub(crate) fn follow<T: Transport>(n: &mut Node<T>, _net: Network, dir: &Path, i
     if cur.is_some() {
         f.c = cur;
     }
-    // (A table long retired is forgotten.)
+    // (A table long retired is forgotten, and an exit or a record that no longer stands.)
     f.tables.retain(|t| kept(&t.s, now));
+    f.exits.retain(|x| stands_now(&x.op));
+    f.records.retain(|x| stands_now(&x.op));
     save(dir, id, &f, &read, &unread);
     f
 }

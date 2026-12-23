@@ -272,7 +272,7 @@ pub fn top_up_tx(l: &LCommittee, i: usize, amount: i64, tweak: impl FnOnce(&mut 
 
 pub fn leave_tx(l: &LCommittee, i: usize, signer: &Keypair, tweak: impl FnOnce(&mut Vec<TransactionOutput>)) -> T {
     let mut r = l.s;
-    let e = Exit { key: r.members[i].key, amount: r.members[i].weight, release: l.s.release(), hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
+    let e = Exit { key: r.members[i].key, amount: r.members[i].weight, release: l.s.release(), until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
     r.members[i] = Member::EMPTY;
     let mut outs = vec![
         out((l.value as i64 - e.amount) as u64, committee_spk(&r), bind(0, RID)),

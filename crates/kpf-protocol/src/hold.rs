@@ -1,5 +1,5 @@
 //! The hold of a statement that stands again until the committee's judge can speak (docs/DESIGN-STAKE-CAP.md, 5 and
-//! "As built"): `KpfStmtHold`'s freeze, void and thaw, and the committee's record of an emptied member (`KpfStruck`)
+//! "As built"): `KpfStmtHold`'s freeze, void and thaw, and the committee's record of a refuted price (`KpfStruck`)
 //! that a void reads. The model holds each to the script's arithmetic; the builders write what the script asks.
 //!
 //! - **The freeze** (decision 202): anyone, with F at least the statement's bond, of a statement that stands again; the
@@ -98,7 +98,7 @@ impl Frozen {
     }
 }
 
-/// The committee's record of an emptied member (`KpfStruck`): an output under the committee's id, of a market and the
+/// The committee's record of a refuted price (`KpfStruck`): an output under the committee's id, of a market and the
 /// window [first, end] in which the committee's notes of that market are not to be trusted (decision 204).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Struck {
@@ -109,15 +109,6 @@ pub struct Struck {
 }
 
 impl Struck {
-    /// The window a slash that empties a stake writes (decision 204, review R4): its end `at + span`, the last time the
-    /// stake's signature counts (a member's: its committee's `from` and an epoch less one, the end of the tables of its
-    /// last roll, decision 261; an exit's: the decided charge's landing, no span); the first the charged price's time,
-    /// or the end less `W_MAX` where that is later.
-    pub fn of_slash(committee: [u8; 32], market: [u8; 32], charged: i64, at: i64, span: i64) -> Struck {
-        let end = at + span;
-        Struck { committee, market, first: charged.max(end - W_MAX), end }
-    }
-
     /// The record a redeem script is, of its pinned template: its market and window (its committee zero: the id it is
     /// under, which its script does not hold). `None`: another script.
     pub fn of_script(redeem: &[u8]) -> Option<Struck> {

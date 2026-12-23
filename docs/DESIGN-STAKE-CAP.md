@@ -6,7 +6,10 @@ decisions 217 to 226), the committee's record and the tool are built ("As built,
 decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`, `docs/LIVE-58.md`) and what
 the runs found is built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249;
 "As built, after live run 58", 250 to 254; "As built, after live run 59", 255 to 261; "As built, after live run 60",
-262 to 265).
+262 to 265). **The record as first built could be escaped by any liar** (`docs/DESIGN-PQ.md` 2.3): it now hangs on the
+verdict, in a new committee family ("As built, the record on the verdict", decisions 330 to 340, numbered there). Where
+5.3, 5.8, 9 and the older "As built" sections say that only a slash that empties a member writes a record, that section
+holds.
 `docs/PRINCIPLES.md` holds over this page. It answers CJ16 of `docs/THREAT_MODEL-WHOLE.md` with X-5 and CJ1, and reads
 CJ2, CJ3, CJ13, CJ15 and X-10 beside them. Decisions continue the numbering from 200 (section 11).
 
@@ -56,9 +59,9 @@ second. A **round trip** is one close of a faced position and its entry again.
       not disputed again **[R7, R10]**;
    2. in that period anyone **freezes** it with a bond F of at least the statement's bond; frozen, it waits W_max =
       **30 days** (25,920,000 DAA) **[R5]**;
-   3. a refuted charge **whose slash empties its member** writes a **struck record** under the committee's id, out of
-      what the slash burns: the charged market, the charged price's time t_first and t_end, the last time the emptied
-      member's signature counts (decision 261), the span at most W_max **[R4, R12]**;
+   3. **every refuted charge** ends its member's place and writes a **struck record** under the committee's id: the
+      charged market, the charged price's time t_first and t_end, the last time the member's signature counts (decision
+      261); a contest of a charge brings at least what the member joined with **[R4, R12; decisions 330 to 340]**;
    4. anyone **voids** a frozen statement of a position with a leg of that committee and market whose time lies in
       [t_first, t_end]: the position as it was, the stater's bond to the stater, **the kept bond to the side the
       statement was against**, F to the freezer **[R1]**;
@@ -67,14 +70,18 @@ second. A **round trip** is one close of a faced position and its entry again.
       the apply a quarter of the bond goes to the stater and the rest to the copy, as built less the answerer's
       quarter; at a void all of it to the side the statement was against **[R1, R9]**;
    7. an option leg is dropped from a merged position only once a statement has entered it again at its day **[R2]**.
-5. **What a lie then takes** from a side that watches: **nothing**, wherever the liars are emptied below the quorum by
-   refuted charges within 30 days, **whatever the gross**; they lose what the verdicts slash. The condition is the
-   judge's, as in every design: for each liar to be emptied (one where the quorum is held exactly; more where liars are
-   to spare: 5.8), the honest side opens a charge with aged judge stake at least that member's stake and above 0.8 of
-   what the liars bring against it **[R6]**. What is left: (i) a side that does not watch, which any lying
-   counterparty reaches, committee or not; (ii) the band (CJ2): a price within g is never charged, up to about g more
-   a close, 50 bp of the notional; (iii) a judge the liars outweigh: all of it 30 days later, and the freezers' bonds;
-   (iv) under a speaking committee, a side's own shield of 1.2, as built **[R3]**.
+5. **What a lie then takes** from a side that watches: **nothing**, wherever **one** of the liars that signed it is
+   charged and refuted within 30 days, **whatever the gross** and whatever the liars do with their stakes; they lose
+   what the verdicts slash. **This is true of a committee of `committee create --struck` made from 23 December 2026 on,
+   and of no other.** Of every committee before it, those the live runs 56 to 60 used included, it was not: a liar left
+   no record by a proof against itself, a second charge, a charge of its own or a contest of its own, and its lie was
+   paid after 30 days (`docs/DESIGN-PQ.md` 2.3; run at the engine). The condition is the judge's, as in every design:
+   the honest side opens a charge of one liar with one aged judge stake of at least what that member joined with, and
+   above 0.8 of what the liars bring against it **[R6]**; that voids the lie. To end the lying, as many are emptied as
+   5.8 counts. What is left: (i) a side that does not watch, which any lying counterparty reaches, committee or not;
+   (ii) the band (CJ2): a price within g is never charged, up to about g more a close, 50 bp of the notional; (iii) a
+   judge the liars outweigh, or liars that each joined with more than any aged judge stake there is: all of it 30 days
+   later, and the freezers' bonds; (iv) under a speaking committee, a side's own shield of 1.2, as built **[R3]**.
 6. **What the honest pay**: a statement disputed and answered RIGHT waits up to one dispute period more (60 s; nothing
    more where the answer landed early, as built) **[R10]**; a griefer holds an honest winner 30 days for its dispute
    bond and a freeze bond, both then the winner's or the copy's; a side that freezes a lie has its bond locked 13 to
@@ -234,6 +241,9 @@ and the apply race, and the apply waits the period of 5.1. A liar that freezes i
 the kept bond does not follow `back` (5.4).
 
 ### 5.3 The struck record
+
+(As first built, 20 to 21 December 2026. "As built, the record on the verdict" replaces "where the slash empties the
+member", the cut to W_max, and the burn the record comes out of.)
 
 A refuted charge is settled by the committee's `slash` (or its exit's) with `KpfCharge.settle`. The charge's state holds
 the signed price's committee, market and time (`KpfCommitteeDay.sil` 405-407); the slash reads it (420). New: **where
@@ -402,7 +412,8 @@ No script reads any of it.
 2. **A liar freezes its own statement**: frozen is frozen; any record voids it, and the kept bond goes to the side the
    statement was against, not to `back` **[R1]**.
 3. **A forged record**: refused by the covenant id (the leg's committee) and the pinned template. **A bought record**:
-   only a slash that empties a member writes one, so it costs a member's whole stake, nine tenths burned **[R4]**. **A
+   it costs what a member joined with, nine tenths burned (eight, of a stake of 10 KAS), the least stake at the least,
+   and then 1 KAS for each further market of that membership; none of a time before the join **[R4; decision 335]**. **A
    real record read as something else** (STAKE S8): `KpfCharge.settle` names the committee by an input of its id whose
    signature script has a `slash`'s or a `clear`'s length and tag (`KpfCharge.sil` 254-261); `KpfStruck`'s entries take
    lengths and tags no `slash` or `clear` has (decision 207), and every reader of the committee's id (`KpfFeePay`, which
@@ -413,8 +424,8 @@ No script reads any of it.
    decisions 68 and 69): copies **[R12]**.
 5. **A liar that leaves**: a charge needs a member or an exit. A committee that writes day tables keeps an exit of 30
    days and two epochs; the plain committee's is raised to a day at the least (decision 207) **[R8]**.
-6. **A partial slash** writes no record (5.3); the member keeps signing; another charge, with NO at its whole stake,
-   empties it.
+6. **A partial slash** (as first built it wrote no record and the member kept signing): every refuted charge now ends the
+   membership and writes its record (decision 332).
 7. **A judge the liars outweigh**: everything at W_max, and the freezers' bonds go to the liars' staters. Shown.
 8. **The band**: 5.9 (ii).
 9. **Honest statements in a record's window**: one frozen there is voided too and restated; only a frozen one, so only
@@ -1327,3 +1338,78 @@ its void shows taken by the engine).
 (259); the thaw on testnet-10; a send of the committee family on the committee the loop's own earlier send spent goes a
 round later (said); a first roll by m = 0 (a script change, 263: not made); `market risk` and `DIR/listing.json` of
 frozen options and tokens (265). The live run of 262 to 265 is the next one.
+
+## As built, the record on the verdict (23 December 2026)
+
+Built from `main` at `d11f9b8c`: decision 309 of `docs/DESIGN-PQ.md` as its attack changed it (3.7 there, decisions 330
+to 340, which are numbered and argued there). A new committee family in the place of the one of 20 December: no
+committee is moved over, and no older form of it is kept (a committee of `--struck` made before is operated by a build
+of `d11f9b8c`: decision 225's rule). The library, the epoch tables, the day tables and the record's own script are as
+they were, so the libraries that stand read this committee's prices and its records. **Not run on testnet-10.** Decision
+310 (a committee's end) is not built: it waits for the founder.
+
+**What was wrong**, run at the engine on the scripts as they were (`auditSC_struck.rs` in the commit `e0e3eea8`, one
+test each): the four ways past the record and its price (`docs/DESIGN-PQ.md` 2.3), all five as read; and three more (A1
+to A3 there): a member emptied on another market before the lie, a stake topped up after it, a window that begins after
+a lie of an old day. So 0.5 was not true of any committee that ran.
+
+**The scripts** (pinned in `contracts/artifacts/committee-struck/`; the committee and its exit are shorter than before,
+the chain of hashes, its witness of 288 bytes and the two kinds of slash gone):
+
+| Script | Bytes (m) | What |
+|---|---|---|
+| `KpfCommitteeStruck` | 17,647 to 15,172 | a member's 32 bytes hold its stake's terms in the place of its holds (`first`, `born`, `base`, `open`); `charge` writes the seal and refuses a time its signature does not count at; `slash` ends the membership, writes the exit and the record, always; `forfeit` leaves an exit; `topUp` to twice `base` |
+| `KpfExitStruck` | 4,964 to 3,567 | the terms and `until` in its state (200 bytes, 191 before); it goes on after a forfeit and a slash with 1 KAS at the least, to its release |
+| `KpfChargeStruck` | 1,859 (`KpfCharge` as compiled for it 1,819) | a source of its own: `KpfCharge` whose contest asks an opener of at least `atStake` and whose settle knows the new signature scripts by length and tag |
+| `KpfChargeSeal` | 210 (new) | the committee's seal of a charge: spent beside the charge's settle alone |
+
+| Transaction (m, at the engine, `auditSC_struck.rs`, bonds of 5 KAS) | Bytes, before | Bytes | Compute mass | Storage mass |
+|---|---|---|---|---|
+| a roll (four epoch tables of 1 KAS) | 24,969 | 22,494 | 28,204 | 160,742 |
+| a charge of a member, its seal with it | 19,838 | 17,491 | 23,561 | 48,742 |
+| a charge of an exit (of 1 KAS, what a liar left) | | 5,885 | 10,055 | 87,923 |
+| the contest | | 12,286 | 18,956 | 89,191 |
+| the slash of a member: its exit and the record | 20,454 | 21,474 | 27,674 | 83,153 |
+| the slash of an exit: the record | 7,684 | 6,402 | 9,932 | 82,058 |
+| a forfeit, its exit with it | | 19,289 | 26,459 | 41,376 |
+| an upheld charge cleared; a lapsed one of an exit | | 17,876; 6,263 | 22,266; 9,063 | 2,030; 41,193 |
+| a member leaves; an exit withdrawn | | 19,112; 3,947 | 24,912; 5,667 | 4,075; 756 |
+
+A slash of a member carries the exit's script (3,366 bytes) where it carried the witness of the holds. Its two outputs
+of 1 KAS under the committee's id weigh 40,000 grams of storage mass each; the last member's slash, with a third, weighs
+121,000, which a node of v2.3.0 relays (it refuses only what passes a block's 500,000). The deepest stack: the
+committee's slash 110, its exit's 57, the charge's contest 58, of 244.
+
+**What is built**
+
+- **The model** (`kpf_protocol::committee`): `StakeTerms`, `Seal`, `Taken`, `forfeit_struck`, `Committee::{charged_at,
+  slash_struck, clear_struck, forfeit_exit, join_at}`, `Exit::{charged_at, slash_struck, clear_struck, held}` and
+  `until`; the plain and the day family as they were. **The builders** (`committee_build`): `charge` writes the seal;
+  `charge_end` settles beside it (`charge_settle` stays the other families'). The sender of a slash makes a burn of less
+  than 0.1 KAS that much: a liar cannot choose a stake whose slash weighs more than a block takes. **The readers**
+  (`committee_read`): a step's exit and record, `exit_step`, `records_again`, and `charge_step` (what a contest, a
+  deposit or a verdict of anybody's made of a charge).
+- **The loop** (`bwatch_hold.rs`, `cfollow.rs`; decision 339): the committee's exits and records known from the chain by
+  its id; a liar charged at the stake its price was signed with, its exit where it holds no member and no record holds
+  the lie; a charge somebody else contested, answered or decided followed by its covenant id, and an alarm where YES
+  leads; a charge settled beside its seal against the member or its exit, whatever else is open; a record another's
+  slash wrote read from the chain for a frozen statement (closes decision 232's gap); no forfeit sent of an exit of 1
+  KAS.
+- **The command line**: `charge create` (the seal's coin, the times it takes), `charge contest` (the bar), `charge
+  answer` and `charge settle` (the seal found at the node, or `--seal FILE`), `member forfeit`, `member join`, `member
+  top-up`, `committee show` (each member's terms), `market risk` (the bar of a contest, the price of a record, a judge
+  stake too small for a member).
+- **Tests**: `auditSC_struck.rs` (24, at the engine): each way past the record above, run and here refused or a record
+  that voids the frozen lie; each output of a slash and of a forfeit changed and refused; the seal of another charge, of
+  another stake or under another id, and the seal spent beside the contest, the verdict, the judge's pool closing or a
+  record read; the honest paths. `record_cli.rs` (4): the loop charging liars that all forfeited themselves, the loop on a charge its liar
+  contested first and charged twice after, a frozen lie voided beside a record another key's slash wrote, and the
+  command line. The older suites hold the new scripts (`live56_cli` to `live60_cli`, `bilateral5_cli`).
+
+**What stays open, and what it costs**: a judge the liars outweigh; a member that joined with more than any aged judge
+stake (`market risk` warns); a record a standing member buys for its least stake (CJ19); an exit held past its release
+at 11 KAS an hour; an ex-member's lie about a day signed in the last two epochs before its exit's release. The 90 KAS an
+hour that held a slash off is gone.
+
+**Not built, still**: the loop raises no NO stake where a charge is answered on YES (it alarms, `charge answer` by
+hand); the loop's settle of an exit whose transaction the node no longer gives (by hand, `--exit FILE`); decision 310.

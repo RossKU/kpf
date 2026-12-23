@@ -50,7 +50,7 @@ fn the_states_are_the_models_bytes() {
     let t = EpochTable { members: f.members, total: f.total(), from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] };
     assert_eq!(EpochTable::decode_state(&t.state_bytes()).unwrap(), t);
     assert_eq!(t.state_bytes().len(), EPOCH_TABLE_STATE_LEN);
-    let e = Exit { key: [9; 32], amount: 5, release: 77, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
+    let e = Exit { key: [9; 32], amount: 5, release: 77, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
     assert_eq!(Exit::decode_state(&e.state_bytes()).unwrap(), e);
     println!(
         "scripts: KpfCommittee {} bytes, KpfEpochTable {} bytes, KpfExit {} bytes",
@@ -357,7 +357,7 @@ fn a_epoch_table_retires_a_window_after_its_end() {
 
 #[test]
 fn an_exit_pays_its_key_once_released() {
-    let e = Exit { key: x(&member_kp(1)), amount: 22 * KAS, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
+    let e = Exit { key: x(&member_kp(1)), amount: 22 * KAS, release: 6_500, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
     let l = Live { op: outpoint(3), value: (22 * KAS) as u64, daa: 0, id: Some(RID), s: e };
     must("at 6,500", &withdraw_tx(&l, 6_500, |_| {}));
     refused("at 6,499", &withdraw_tx(&l, 6_499, |_| {}), 0);
@@ -508,7 +508,7 @@ fn a_member_that_signed_two_prices_for_one_price_is_slashed_by_anyone() {
 #[test]
 fn a_stake_on_its_way_out_is_slashed_by_the_same_proof() {
     let k1 = member_kp(1);
-    let e = Exit { key: x(&k1), amount: 22 * KAS, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
+    let e = Exit { key: x(&k1), amount: 22 * KAS, release: 6_500, until: 0, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
     let l = Live { op: outpoint(3), value: (22 * KAS) as u64, daa: 0, id: Some(RID), s: e };
     let burn = e.forfeit().unwrap();
     assert_eq!(burn, 22 * KAS - 22 * KAS / 10);

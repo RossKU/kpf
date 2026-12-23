@@ -568,7 +568,7 @@ fn record_spk(w: &Charged) -> kaspa_consensus_core::tx::ScriptPublicKey {
         kpf_protocol::oracle_build::OObj::C(kpf_protocol::committee_build::CObj::Committee(c)) => c.from,
         o => panic!("{} is a {}", w.held, o.kind()),
     };
-    kpf_protocol::tx::p2sh_spk(&Struck::of_slash(w.cid, w.mid, 30_500, from - 1, w.epoch).script())
+    kpf_protocol::tx::p2sh_spk(&Struck { committee: w.cid, market: w.mid, first: 30_500, end: from + w.epoch - 1 }.script())
 }
 
 // ------------------------------------------------------------------------------------------- the tests
@@ -655,11 +655,11 @@ fn the_settle_binds_a_deep_landing_and_replaces_a_stuck_one() {
     let first = sent_by(&st, "submitTransaction").into_iter().find(|(_, t)| spends(t, &op));
     let (at, s1) = first.expect("the settle sent");
     assert!(at >= 30_761 + 600, "THE CORRECTION: the settle waits until the charge's landing is a minute deep: sent at {at}");
-    assert_eq!(s1.outputs[2].script_public_key, record_spk(&w), "the record: its window is the committee's, not the landing's (decision 261)");
+    assert_eq!(s1.outputs[3].script_public_key, record_spk(&w), "the record: its window is the committee's, not the landing's (decision 261)");
     let replaced: Vec<(u64, Transaction)> = sent_by(&st, "submitTransactionReplacement").into_iter().filter(|(_, t)| spends(t, &op)).collect();
     let (rat, s2) = replaced.first().cloned().expect("THE CORRECTION: the stuck settle replaced");
     assert!(rat >= at + 600, "replaced a minute after the stuck one was sent: {rat}");
-    assert_eq!(s2.outputs[2].script_public_key, record_spk(&w), "the same record");
+    assert_eq!(s2.outputs[3].script_public_key, record_spk(&w), "the same record");
     assert!(landed(&st, &s2) && !landed(&st, &s1), "the replacement landed, the stuck one never");
     drop(w.h);
 }
@@ -681,7 +681,7 @@ fn a_charge_nobody_contested_is_settled_lapsed() {
     assert!(settle.as_ref().is_some_and(|(at, _)| *at >= 30_600 + 600), "THE CORRECTION: the lapsed charge settled: {:?}", settle.as_ref().map(|(at, _)| at));
     let (_, t) = settle.unwrap();
     let burn = kpf_protocol::tx::p2sh_spk(&[0x6a]);
-    assert!(t.outputs.iter().any(|o| o.script_public_key == burn && o.value == 5 * KAS), "its bond of 5 KAS burned");
+    assert!(t.outputs.iter().any(|o| o.script_public_key == burn && o.value == 6 * KAS), "its bond of 5 KAS and its seal's coin burned");
     assert!(landed(&st, &t), "landed");
     drop(w.h);
 }

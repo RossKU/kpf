@@ -1597,6 +1597,13 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[OEntry],
                 f: &en.l.f,
                 lib: en.l.lib,
                 fr: en.l.obj.frozen()?,
+                legs: match &en.l.obj {
+                    OptionObj::Frozen { of, .. } => match of.as_ref() {
+                        OptionObj::Statement { on, .. } => on.legs.iter().map(|l| (l.committee, l.market)).collect(),
+                        _ => vec![],
+                    },
+                    _ => vec![],
+                },
                 record: Box::new(move |recs| crate::hold_cmds::option_record_for(&en.l.obj, recs).map(|(p, r, s)| (p.to_string(), r.clone(), s))),
                 void: Box::new(move |node, s, rec, shown, landed, coin| {
                     let (b, made) = crate::hold_cmds::option_void_built(&en.l, s, rec, shown, landed, payer(w, coin))?;
