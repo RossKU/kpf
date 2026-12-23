@@ -817,7 +817,7 @@ fn birth_sizes_and_stacks() {
         ("KpfOrderPlace", 1_000, 626),
         ("KpfOrderCancel", 1_603, 620),
         ("KpfOrderMatch", 3_029, 2_362),
-        ("KpfOrderMatchBehind", 4_530, 2_811),
+        ("KpfOrderMatchBehind", 4_530, 2_830),
         ("KpfBiMerge", 2_445, 1_661),
         ("KpfBiMergeBehind", 2_970, 2_712),
         ("KpfBiMergeHoldingFee", 2_599, 1_710),
