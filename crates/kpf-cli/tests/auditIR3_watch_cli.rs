@@ -533,7 +533,7 @@ fn ir3_3_a_dismissed_dispute_does_not_stop_the_watch_refused() {
     let (dd, said) = m.h.build(&m.b, &["statement", "dismiss", "--statement", &late, "--script", &copy]);
     assert!(said.contains("dismissed: the dispute landed after the last time to dispute; the statement stands again"), "{said}");
     let again = m.h.obj(&dd, "bilateral-statement", 31_705);
-    assert!(read(&again)["by"].as_array().is_some_and(|v| v.iter().any(|x| x == "KpfStmtDisputePoint")), "the file says what wrote it");
+    assert!(read(&again)["by"].as_array().is_some_and(|v| v.iter().any(|x| x == "KpfStmtDisputeDismiss")), "the file says what wrote it");
     std::fs::create_dir_all(format!("{}/spent", m.w)).unwrap();
     std::fs::rename(&close, format!("{}/spent/close.json", m.w)).unwrap();
     std::fs::copy(&again, format!("{}/again.json", m.w)).unwrap();
@@ -783,6 +783,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

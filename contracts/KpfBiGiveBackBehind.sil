@@ -1,0 +1,191 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiGiveBackBehind gives back a position of 249 bytes whose mark stood and
+// that nobody applied: anyone's, one step of the price grid after it could
+// first be applied. The position is written again as the statement binds it,
+// but for the stater's time. It serves every statement whose first entry is
+// flag 3, of one leg, of several and of an option: each apply of one
+// (KpfBiApplyWithdrawBehind, KpfBiApplyWithdrawLegsBehind and
+// KpfBiApplyWithdrawOptionBehind) gives the position back itself where the
+// mark cannot be paid.
+//
+// Entries:
+//   back(who, ageb, slotLen, fixed, moving, kind, t0, arg, outs, bond, stater,
+//        maxDelay, held, ender)
+//       Anyone, and nobody signs. `fixed` is the hash of the position's fixed
+//       part, `arg` that of what is stated, and `ender` is paid ENDER_PAY of
+//       the bond.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// State: a statement of kind 2 or 3 whose first output is flag 3.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.4, and docs/DESIGN-SPLIT.md.
+contract KpfBiGiveBackBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    // The price grid: one step of it is how long a stood mark stands at its
+    // price before anyone gives it back.
+    int constant GRID = 100;
+    // A max delay of this or more marks a statement that stands again.
+    int constant LATE_AGAIN = 499999999999;
+    // What whoever gives back a stood mark after its grid step is paid of the
+    // stater's bond (as KpfStmtVoid pays whoever ends a late statement).
+    int constant ENDER_PAY = 10000000;
+    // Where the moving part of the position has the stater's time.
+    int constant ATIME_AT = 166;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The statement. The object at input j holds the mark the arguments name,
+    // of the position `position`, and it stood: it landed at its time t0 or
+    // later, within the max delay, and a dispute period has passed since,
+    // read from the lock time, unless it landed late. A statement that stands
+    // again waits a dispute period from it (KpfStmtApply's tests). What it
+    // returns is the first time it could be applied. It is of kind 2, or of
+    // kind 3 (a step, docs/DESIGN-LAYOUT-W3.md, 2.3), and its first entry is
+    // flag 3: a whole liquidation, of kind 3 too, writes a note of flag 0 that
+    // KpfStmtApply applies, and is never given back here.
+    function stood(int j, byte[] rs, byte[32] position, int kind, int t0, byte[32] arg, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
+        require(kind == 2 || kind == 3);
+        require(outs.slice(0, 1) == byte[](0x03));
+        require(blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(blake2b(outs)) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        int landed = OpTxInputDaaScore(j);
+        require(landed >= t0);
+        require(landed - t0 <= maxDelay);
+        int lateness = maxDelay;
+        if (maxDelay >= LATE_AGAIN) { lateness = maxDelay - LATE_AGAIN; }
+        int first = landed;
+        if (landed < t0 + lateness + disputePeriod || maxDelay >= LATE_AGAIN) { first = landed + disputePeriod; }
+        require(tx.daa >= first);
+        return first;
+    }
+
+    // The position given back: as the statement binds it, with the stater's
+    // time written again as t0, the max delay, a dispute period and one more,
+    // made odd, where the statement wrote it: at the side whose key is the
+    // stater's and whose time is the statement's (t0 and twice the longest a
+    // statement lives, and one). A stranger's statement wrote none, and none
+    // is written (docs/DESIGN-LAYOUT-W3.md, 2.3 and 4.3). It is the first
+    // output of the id, holding what the position held.
+    function givenBack(int c, byte[] rs, int slotLen, byte[32] fixed, byte[] mv, byte[32] stater, int t0, int held) {
+        int at = 0;
+        int bt = t0 + 2 * (iAt(mv, 94) + 2 * iAt(mv, 103)) + 1;
+        if (mv.slice(1, 33) == byte[](stater) && iAt(mv, ATIME_AT) == bt) { at = ATIME_AT; }
+        if (mv.slice(34, 66) == byte[](stater) && iAt(mv, ATIME_AT + 9) == bt) { at = ATIME_AT + 9; }
+        byte[] back = mv;
+        if (at > 0) {
+            int w = t0 + iAt(mv, 94) + iAt(mv, 103) + 1;
+            if (w % 2 == 0) { w = w + 1; }
+            back = mv.slice(0, at) + byte[](w as byte[8]) + mv.slice(at + 8, 249);
+        }
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + back)) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= held);
+    }
+
+    // The kept bond. A statement that stands again holds what an answer kept
+    // of the disputer's bond, above what it held and the bond. A quarter of
+    // the bond of it is the stater's and the rest the copy's: (q, rest).
+    function keptOf(int j, int held, int bond, int maxDelay) : (int, int) {
+        int rest = 0;
+        if (maxDelay >= LATE_AGAIN) {
+            rest = tx.inputs[j].value - held - bond;
+            if (rest < 0) { rest = 0; }
+        }
+        int q = bond / 4;
+        if (q > rest) { q = rest; }
+        return (q, rest - q);
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee and `more`, and the library has as many outputs as inputs.
+    function goesOn(int more) {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + more);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, int kind, int t0, byte[32] arg, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        byte[] wh = who.slice(0, 8);
+        int j = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
+        byte[] rs = slotOf(j, slotLen);
+
+        // The statement, stood, and one grid step since it could first be
+        // applied: its price is the time t0's, and nobody holds
+        // it open beyond that.
+        byte[] mv = byte[](moving);
+        int first = stood(j, rs, blake2b(p33(fixed) + mv), kind, t0, arg, outs, bond, stater, iAt(mv, 103), maxDelay, held);
+        require(tx.daa >= first + GRID);
+
+        // The position given back, the only object of the id. The stater has
+        // its bond less ENDER_PAY and its quarter of a kept bond at the last
+        // output, and the ender ENDER_PAY at the one before.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        givenBack(OpCovOutputIdx(id, 0), rs, slotLen, fixed, mv, stater, t0, held);
+        require(bond >= ENDER_PAY + ENDER_PAY);
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m - 1 >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
+        (int kq, int kr) = keptOf(j, held, bond, maxDelay);
+        require(tx.outputs[m].value >= bond - ENDER_PAY + kq);
+        require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
+        require(tx.outputs[m - 1].value >= ENDER_PAY);
+        goesOn(kr);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
+    }
+}

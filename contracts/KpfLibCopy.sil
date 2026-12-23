@@ -42,9 +42,9 @@ contract KpfLibCopy(int init_version) {
 
         // One input. The three places name the same input, which is not this
         // one. So nothing else is spent beside this script by its leave.
-        int c = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] wh = who.slice(0, 8);
+        int c = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
         require(c >= 0);
         require(c < tx.inputs.length);
         require(c != self);
@@ -139,6 +139,7 @@ contract KpfLibCopy(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

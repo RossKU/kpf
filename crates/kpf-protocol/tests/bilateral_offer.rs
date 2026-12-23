@@ -88,7 +88,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -165,7 +165,7 @@ fn world() -> W {
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), m1, m2 }
@@ -193,6 +193,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
 }
 fn accepted(b: &OBuilt, keys: &KeySet) -> bool {
@@ -1041,7 +1043,7 @@ fn offer_forms_apart() {
         refused_at(&format!("KpfOfferPlaceBilateral.cancel shown {what}"), &swap_in(&w, &cn, 0, &h), &w.keys, 1);
     }
     for (name, entry) in [("KpfOfferTakeBilateral", "take")] {
-        let c = kpf_protocol::bilateral_artifacts::base(name).expect("pinned");
+        let c = kpf_protocol::split::base_of(name, entry).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         let typed: Vec<&str> = c.entries[entry].params.iter().filter(|p| matches!(p.ty, silverscript_abi::TypeArtifact::FixedBytes { len: 183 })).map(|p| p.name.as_str()).collect();
         assert_eq!(typed, vec!["moving"], "{name}: its moving part typed 183");
@@ -1058,13 +1060,13 @@ fn offer_library() {
     // (59 since 8 December 2026, nothing of the 171 family; 124 before; 60 with the companion of a mark; 55 since one book a market.)
     // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 61 with token collateral, T1; 64 with T2;
     // 66 and 67 with T3, at which 6 KAS a copy no longer fits a block.)
-    assert_eq!(bilateral_lib_names().len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: 78 with the seven of options (O1) and the four of O2, 79 with the sort's out (S1) of the review line joined, 83 with the four of O3a, 86 with the three of O3b");
-    assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
+    assert_eq!(bilateral_lib_names().len(), 132);
+    assert!(BILATERAL.contains(&"KpfOfferTakeBilateral") && kpf_protocol::split::is_source("KpfOfferPlaceBilateral"));
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64, "(86 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 8.53 KAS: 9 KAS a copy (8.27 for the 83 before O3b, 7.91 and 8 KAS for the 79 before O3a, 7.82 for the 78 before the review line was joined, 7.47 for the 74 before O2; 6.84 and 7 KAS for the 67 before O1; (6.58 for the 64 before T3, 6.31 for the 61 before T2; 6 for the 56 before token collateral)");
+    assert_eq!(bilateral_lib_copy_least(1), 13 * KAS as u64, "145 x 4 x 10^12 / 450,000 is 12.89 KAS: 13 KAS a copy");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
     // (Of the 79 since the review line was joined, 7 KAS a copy no longer fits a block; 8 KAS does.)
-    for (value, within) in [(11, true), (9, true), (8, false), (7, false), (6, false)] {
+    for (value, within) in [(14, true), (13, true), (11, false), (9, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {
@@ -1073,22 +1075,16 @@ fn offer_library() {
         }
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }
-    let sizes: Vec<usize> = BILATERAL[12..14].iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [6_520, 925], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
+    let sizes: Vec<usize> = ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"].iter().map(|n| kpf_protocol::split::most_len(n)).collect();
+    assert_eq!(sizes, [2_453, 830], "the compiled sizes, the longest part of the first (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
     let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferPlaceBilateral", "replace", 7), ("KpfOfferPlaceBilateral", "placeMany", 6), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
     for (n, entry, count) in args {
-        let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
+        let c = kpf_protocol::split::base_of(n, entry).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
     }
-    for (n, entries) in [("KpfOfferPlaceBilateral", 6), ("KpfOfferTakeBilateral", 2)] {
-        let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
-        assert_eq!(c.contracts.values().next().expect("one contract").entries.len(), entries, "{n}");
-        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
-        assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
-    }
     let mut copy = w.script("KpfLibCopy");
-    for (i, n) in BILATERAL[12..].iter().enumerate() {
+    for (i, n) in ["KpfOfferPlaceOne", "KpfOfferPlaceMany", "KpfOfferReplaceNotes", "KpfOfferCancelNote", "KpfOfferRefundNote", "KpfOfferTakeBilateral"].iter().enumerate() {
         let b = bilateral_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w.f, 1_710 + i as u32))).expect("copies");
         let sg = ok(&format!("copies of {n}"), &b, &w.keys);
         let made = bilateral_lib_scripts(&sg.tx, 6_200);

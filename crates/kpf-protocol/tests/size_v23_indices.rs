@@ -60,7 +60,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -81,7 +81,7 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = big(&f, 1, 2_000 * KAS as u64);
-    let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, f, keys, lib, scripts, oid: Hash::from_bytes([0x62; 32]), market }

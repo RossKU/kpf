@@ -351,8 +351,15 @@ pub fn risk_args(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8], hd: &cra
     if several(on) {
         v.push(iv(on.shape()));
     }
-    v.extend([bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec())]);
+    v.extend([bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec()), bv(crate::option_stmt::search_proof(on, kind, t0, said).unwrap_or_default())]);
     v
+}
+
+/// The companion a statement of `kind` saying `said` on `on` is answered beside: the part that finds what the end reads
+/// of it (docs/DESIGN-SPLIT.md), of a whole liquidation the one a proof is shown to where there is one.
+pub fn risk_script(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> &'static str {
+    let source = if several(on) { "KpfBiRiskOptionLegs" } else { "KpfBiRiskOption" };
+    crate::split::risk_part(source, kind, said, crate::option_stmt::search_proof(on, kind, t0, said).is_some())
 }
 
 /// Whether a statement on `on` is answered beside the companion of several legs (`KpfBiRiskOptionLegs`, step O2), by
@@ -607,7 +614,7 @@ pub fn option_match_behind_as(lib: &[u8; 32], series: &[u8], long: &OLive<crate:
     d.finish()
 }
 
-/// `KpfOrderMatchBehindOption.end` of a holder's series' order that names a reserve (input 0; `series` its 228 bytes):
+/// `KpfOrderEndHeldOption.end` of a holder's series' order that names a reserve (input 0; `series` its 228 bytes):
 /// its owner's end (`by_owner`, signed, at any time; a writer's is firm: `option_order_end_firm_tx`), or anyone's at its expiry
 /// (the sender keeping one min fill's share of the tip). The script is input 1. Output 0 the owner, all the order holds
 /// less the sender's part; output 1 the copy. Returns what the sender keeps.
@@ -620,9 +627,9 @@ pub fn option_order_end_tx(lib: &[u8; 32], series: &[u8], order: &OLive<crate::e
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "series' order naming a reserve", 0)?;
     let mut args = head(0);
-    args.extend([bv(series.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec()), bv(o.numbers()), bv(vec![0; 203])]);
+    args.extend([bv(series.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec()), bv(o.numbers())]);
     args.push(if by_owner { Arg::Sig(o.owner) } else { bv(vec![]) });
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderMatchBehindOption", "end", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderEndHeldOption", "end", args)?;
     d.payout(order.value as i64 - k, &o.owner, "the order, back to its owner");
     keep_out(&mut d, script, 1, lid)?;
     d.lock(from.max(0) as u64);
@@ -734,13 +741,14 @@ pub fn option_match_written_as(lib: &[u8; 32], series: &[u8], long: &OLive<crate
     d.finish()
 }
 
-/// `KpfOrderMatchBehindOption.end` of a writer's series' order naming its reserve, firm (decision 103): input 0 the
-/// order, 1 the match's copy, 2 its reserve (shown, written again as it was), 3 a copy of `KpfResTakeOption` (its
-/// `release`); output 0 the owner, 1 and 3 the copies again, 2 the reserve. By its owner (`by_owner`, signed) from
+/// `KpfOrderEndFirmOption.end` of a writer's series' order naming its reserve, firm (decision 103): input 0 the order, 1
+/// the end's copy (`end`), 2 its reserve (shown, written again as it was), 3 a copy of `KpfResTakeOption` (its
+/// `release`), 4 a copy `script` of the match (its `stand`); output 0 the owner, 1, 3 and 4 the copies again, 2 the
+/// reserve. By its owner (`by_owner`, signed) from
 /// `order_end_firm`'s time, or by anyone from its expiry and that time, the sender keeping one min fill's share of the
 /// tip. Returns what the sender keeps.
 #[allow(clippy::too_many_arguments)]
-pub fn option_order_end_firm_tx(lib: &[u8; 32], series: &[u8], order: &OLive<crate::either::EitherOrder>, script: &LibScript, reserve: &OLive<crate::reserve::Reserve>, take: &LibScript, by_owner: bool, p: Payer) -> Result<(OBuilt, i64)> {
+pub fn option_order_end_firm_tx(lib: &[u8; 32], series: &[u8], order: &OLive<crate::either::EitherOrder>, script: &LibScript, reserve: &OLive<crate::reserve::Reserve>, take: &LibScript, end: &LibScript, by_owner: bool, p: Payer) -> Result<(OBuilt, i64)> {
     let o = &order.s;
     if blake2b(series) != o.tpl || series.len() != 228 {
         return invalid("the series shown is not the order's");
@@ -755,13 +763,16 @@ pub fn option_order_end_firm_tx(lib: &[u8; 32], series: &[u8], order: &OLive<cra
     let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(series.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec()), bv(o.numbers()), bv([r.s.fixed_hash().to_vec(), r.s.moving()].concat())];
     args.push(if by_owner { Arg::Sig(o.owner) } else { bv(vec![]) });
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderMatchBehindOption", "end", args)?;
+    args.push(iv(4));
+    let (_, lid) = copy_in(&mut d, lib, end, "KpfOrderEndBehind", "end", args)?;
     let id = slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "the writer's reserve", 0)?;
     let (_, tlid) = copy_in(&mut d, lib, take, "KpfResTakeOption", "release", vec![iv(1), iv(2)])?;
+    copy_in(&mut d, lib, script, "KpfOrderMatchBehindOption", "stand", vec![iv(0)])?;
     d.payout(order.value as i64 - k, &o.owner, "the order, back to its owner");
-    keep_out(&mut d, script, 1, lid)?;
+    keep_out(&mut d, end, 1, lid)?;
     d.out(r.value, hash_spk(lib, &r.s.hash()), Some((2, id)), "the writer's reserve, as it was", None);
     keep_out(&mut d, take, 3, tlid)?;
+    keep_out(&mut d, script, 4, lid)?;
     d.lock(from.max(0) as u64);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, k))
@@ -799,7 +810,7 @@ pub fn option_mark_apply_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionB
     d.finish()
 }
 
-/// `KpfBiApplyWithdrawOptionBehind.back`: one grid step after the holder's mark `obj` could first be applied, anyone
+/// `KpfBiGiveBackBehind.back` of an option position: one grid step after the holder's mark `obj` could first be applied, anyone
 /// gives the position back whatever the reserve holds, `ender` paid 0.1 KAS of the stater's bond. No reserve is shown.
 pub fn option_mark_back_tx(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
@@ -810,8 +821,8 @@ pub fn option_mark_back_tx(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBi
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "the holder's mark", 0)?;
     let mut args = head(0);
-    args.extend([iv(on.base), bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawOptionBehind", "back", args)?;
+    args.extend([bv(on.fixed_hash().to_vec()), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.arg().to_vec()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
+    let (_, lid) = copy_in(&mut d, lib, script, crate::either_build::GIVE_BACK, "back", args)?;
     d.lock(lock.max(0) as u64);
     d.out(c.held as u64, hash_spk(lib, &crate::option_behind::given_back(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
     let (kq, kr) = c.kept_split(obj.value as i64);

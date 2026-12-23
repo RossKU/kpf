@@ -61,7 +61,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -72,10 +72,9 @@ fn world() -> W {
     world_of(&tb::bilateral_lib_names())
 }
 
-/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
-/// family's fifty-seven and the eight shared scripts no live object reaches).
+/// The world on a test's library that holds the 171 family's scripts beside the live ones (`fixtures::names_with_left`).
 fn world_before() -> W {
-    world_of(&tb::bilateral_lib_names_before())
+    world_of(&kpf_protocol::fixtures::names_with_left())
 }
 
 fn world_of(names: &[&'static str]) -> W {
@@ -86,10 +85,10 @@ fn world_of(names: &[&'static str]) -> W {
     }
     let funds = vec![fund(xk(&f), 1)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
-    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_500 * 100_000_000, ..u.clone() }).collect();
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
-    let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
+    let scripts = kpf_protocol::fixtures::scripts_with_left(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, genesis: gs.tx, scripts, rid: Hash::from_bytes([0x52; 32]) }
 }
 
@@ -129,6 +128,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
 }
 /// The engine refuses it: an input's script fails, and no transaction-level rule but the mass of failing inputs.
@@ -594,8 +595,10 @@ fn two_forms_apart() {
     let mut taken = BTreeSet::new();
     let mut listed = BTreeSet::new();
     let (mut runs, mut checked) = (0, 0);
-    // (Every script a library of the live forms may hold: the 59, and the 65 of one written before 8 December 2026.)
-    for name in tb::bilateral_lib_known() {
+    // (Every script of a library of the live forms, and the 65 no live library holds.)
+    for name in tb::bilateral_lib_names().into_iter().chain(kpf_protocol::fixtures::left_names()) {
+        // (A part of a source of several scripts takes what its source does: docs/DESIGN-SPLIT.md.)
+        let src = kpf_protocol::split::whole_of(name);
         let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
         let c = base.contracts.values().next().expect("one contract");
         for (entry, e) in &c.entries {
@@ -608,16 +611,16 @@ fn two_forms_apart() {
                 if len == Some(183) {
                     // (A merge shows two positions: `moving1` and `moving2`: docs/DESIGN-STEP2-LEGS.md 3.2; the sort's out
                     // two, `mp` and `mq`: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
-                    assert!((BILATERAL.contains(&name) || kpf_protocol::token_artifacts::TOKEN.contains(&name) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(&name) || kpf_protocol::option_artifacts::OPTION.contains(&name) || kpf_protocol::option_artifacts::OPTION_LEGS.contains(&name) || kpf_protocol::silence_artifacts::SILENCE.contains(&name)) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee", "KpfBiMergeOption"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str())) || (name == "KpfBiOut" && ["mp", "mq"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
-                    taken.insert(format!("{name}.{entry}"));
+                    assert!((BILATERAL.contains(&name) || kpf_protocol::split::is_source(src) || kpf_protocol::token_artifacts::TOKEN.contains(&name) || kpf_protocol::token_artifacts::TOKEN_WITHDRAW.contains(&name) || kpf_protocol::option_artifacts::OPTION.contains(&name) || kpf_protocol::option_artifacts::OPTION_LEGS.contains(&name) || kpf_protocol::silence_artifacts::SILENCE.contains(&name)) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee", "KpfBiMergeOption"].contains(&src) && ["moving1", "moving2"].contains(&p.name.as_str())) || (name == "KpfBiOut" && ["mp", "mq"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
+                    taken.insert(format!("{src}.{entry}"));
                 }
                 // The lengths of the four forms the parameter takes.
                 let takes: Vec<usize> = match len {
                     Some(l) if [138, 171, 180, 183].contains(&l) => vec![l],
                     Some(_) => continue,
                     None if p.name == "moving" => {
-                        let (_, l) = LISTED.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}.{entry} takes a moving part of any length, and LISTED does not say which"));
-                        listed.insert(name);
+                        let (_, l) = LISTED.iter().find(|(n, _)| *n == src).unwrap_or_else(|| panic!("{name}.{entry} takes a moving part of any length, and LISTED does not say which"));
+                        listed.insert(src);
                         l.to_vec()
                     }
                     None => {
@@ -1517,7 +1520,7 @@ fn bilateral_library() {
     // (Without the 171 family since 8 December 2026: 59, 124 before. docs/DESIGN-RESERVE-SOUND.md, "As built, the live
     // library without the 171 family". 55 since one book a market (60 before it): docs/DESIGN-ONE-BOOK.md. 56 since build
     // LEGS, the apply of a mark of several legs: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS". 57 with the sort's out, S1, on the review line; 61 with token collateral, T1; 64 with T2.)
-    assert_eq!(bilateral_lib_names().len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: 67, the seven of options (O1), the four of O2, the four of O3a, the three of O3b and the sort's out (S1, of the review line joined)");
+    assert_eq!(bilateral_lib_names().len(), 132);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)
@@ -1525,7 +1528,7 @@ fn bilateral_library() {
     let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");
     let names: Vec<&str> = kpf_protocol::thin_build::lib_scripts(&g.tx, 6_000).iter().map(|s| s.s).collect();
     assert!(BILATERAL.iter().all(|n| !names.contains(n)), "a default library holds none of the five");
-    let sizes: Vec<usize> = BILATERAL[..5].iter().map(|n| code_of(n).expect("pinned").len()).collect();
+    let sizes: Vec<usize> = BILATERAL[..5].iter().map(|n| kpf_protocol::split::most_len(n)).collect();
     // (`KpfOrderPlace` is 842 bytes since step 2: its anchor's tag, 28, is a push where 7 was an opcode; 854 since several
     // legs, its ways 11 and 12. `KpfOrderMatch` is 3,061 since several legs: the orders' marks and the least dispute
     // period: docs/DESIGN-STEP2-LEGS.md 3.1.)
@@ -1536,9 +1539,9 @@ fn bilateral_library() {
     // docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": each side's birth of its order's seed and landing in place of the
     // prices promised, the seed the order's twelfth number: `KpfOrderPlace` 1,018, `KpfOrderMatch` 3,022,
     // `KpfOrderCancel` 1,647.)
-    assert_eq!(sizes, [795, 2_485, 1_213, 452, 329], "the compiled sizes");
+    assert_eq!(sizes, [626, 2_362, 390, 285, 2_456], "the compiled sizes");
     for &n in &BILATERAL[..5] {
-        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
+        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, kpf_protocol::split::most_len(n));
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
     }
     let mut copy = w.script("KpfLibCopy");
@@ -1575,7 +1578,7 @@ fn bilateral_paid_beside_a_payer() {
     x.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfObject"), redeem: kit.object(&w.lib, &l.s.hash()), entry: "go", args: vec![iv(a as i64 + 1), iv(0)] });
     x.input_labels.push("order".into());
     let off = w.script("KpfOrderCancel");
-    let code = code_of("KpfOrderCancel").expect("pinned").to_vec();
+    let code = code_of("KpfOrderCancelOwner").expect("pinned").to_vec();
     let o = &l.s;
     let mut args = vec![who(a as i64, a as i64, a as i64), bv(&sm8(0)), iv(kit.object_len() as i64), bv(&o.tpl), bv(&o.owner), bv(&[0u8; 32])];
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
@@ -1583,7 +1586,7 @@ fn bilateral_paid_beside_a_payer() {
     args.push(Arg::Sig(o.owner));
     x.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(off.op, vec![], 0, 0));
     x.entries.push(UtxoEntry::new(off.value, kaspa_txscript::pay_to_script_hash_script(&code), off.daa, false, off.id));
-    x.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfOrderCancel"), redeem: code.clone(), entry: "cancel", args });
+    x.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfOrderCancelOwner"), redeem: code.clone(), entry: "cancel", args });
     x.input_labels.push("KpfOrderCancel".into());
     let pay = x.tx.outputs.pop().expect("the note's key, last");
     let pay_label = x.output_labels.pop().expect("a label");
@@ -1635,7 +1638,7 @@ fn bilateral_sizes() {
     // landings read and carried into what rests, the price held to the resting order's limit). Build BIRTH: a match
     // 4,614, the script 56 bytes less; then a placement 2,111, the order's seed, and a match 4,681, two orders of twelve
     // numbers, each side's birth of its order's seed and landing chained into what rests.)
-    assert_eq!(sizes, [1_862, 4_092, 1_457, 1_476]);
+    assert_eq!(sizes, [1_670, 3_923, 1_372, 1_409]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

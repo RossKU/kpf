@@ -34,6 +34,33 @@ as an input of the library's id (`ta`, `tb`: 1 and 2 after the match's own copy)
 range or id of their own to hold. A place of `who` is still eight bytes, and the place `k` of `KpfObject` is still held
 to 0, 1 or 2: a place past the 24 bytes would read the age that follows them.
 
+**One script a call** (docs/DESIGN-SPLIT.md). A name of this page is a file of `contracts/`. Where that file has
+several entries, or branches that no one transaction runs together, the library holds a script of each (a part), and
+the file's own name is no script's. A part takes the arguments written here in the same order, does all the checks of
+its source, and refuses what another part takes:
+
+| Source | Its scripts, and the call each takes |
+|---|---|
+| `KpfOfferPlaceBilateral` | `KpfOfferPlaceOne` (`place`), `KpfOfferPlaceMany` (`placeMany`), `KpfOfferReplaceNotes` (`replace`), `KpfOfferCancelNote` (`cancel`), `KpfOfferRefundNote` (`refund`) |
+| `KpfOrderCancel` | `KpfOrderCancelOwner` (`cancel`), `KpfOrderCancelRefund` (`refund`) |
+| `KpfStmtDisputePoint` | `KpfStmtDisputeOpen` (`dispute`), `KpfStmtDisputeLapse` (`lapse`), `KpfStmtDisputeDismiss` (`dismiss`) |
+| `KpfStmtApply` | `KpfStmtApplyPaid` (every entry after the first a payment), `KpfStmtApplyVault` (the note of a vault among them) |
+| `KpfBiState` | `KpfBiStateWithdraw` (kind 2, nothing cut), `KpfBiStateClose` (a close, or a liquidation of the whole), `KpfBiStateCut` (a part, a step, a leg out); through a ticket `KpfBiStateTicketClose` (kind 4), `KpfBiStateTicketCut` (kind 2) |
+| `KpfBiStateBehind` | `KpfBiStateMarkBehind` (a mark, a part, a step), `KpfBiStateCloseBehind`; through a ticket `KpfBiStateTicketMarkBehind`, `KpfBiStateTicketCloseBehind` |
+| `KpfBiStateLegsBehind` | `KpfBiStateMarkLegsBehind`, `KpfBiStateCloseLegsBehind`; through a ticket `KpfBiStateTicketLegsBehind` |
+| `KpfBiStateOption` | `KpfBiStateWithdrawOption` (kind 2, or a step), `KpfBiStateCloseOption`; through a ticket `KpfBiStateTicketOption` |
+| `KpfBiStateOptionBehind` | the holder behind: `KpfBiStateChangeHeldOption` (the writer's withdrawal, a step), `KpfBiStateCloseHeldOption`; the writer behind: `KpfBiStateMarkWrittenOption`, `KpfBiStateCloseWrittenOption` |
+| `KpfBiStateNoPrice`, `KpfBiStateNoPriceBehind` | of one leg `KpfBiStateNoPriceOne`, `KpfBiStateNoPriceOneBehind`; of several `KpfBiStateNoPriceLegs`, `KpfBiStateNoPriceLegsBehind` |
+| `KpfResApplyLeftBilateral` | `KpfResApplyLeftOneLeg`, `KpfResApplyLeftNoLeg` (a note of no leg: a claim, coins brought) |
+| `KpfResApplyLeftManyBilateral` | `KpfResApplyLeftTwoLegs`, `KpfResApplyLeftMoreLegs` |
+| `KpfResApplyLeftFeeBilateral` | `KpfResApplyLeftFeeOneLeg`, `KpfResApplyLeftFeeLegs` |
+| `KpfBiApplyWithdrawLegsBehind` | `KpfBiApplyWithdrawTwoLegsBehind`, `KpfBiApplyWithdrawMoreLegsBehind` |
+| `KpfResWithdrawBilateral` | `KpfResWithdrawOwner` (`withdraw`), `KpfResWithdrawUncall` (`back`) |
+| `KpfBiMergeOption` | `KpfBiMergeOptionTwo` (`merge`), `KpfBiMergeOptionDrop` (`drop`) |
+| `KpfOrderMatchBehindOption` | `KpfOrderMatchHeldOption` (`match`), `KpfOrderMatchWrittenOption` (`write`) |
+| `KpfOrderEndBehind` | `KpfOrderEndFirmBehind` (terms of 201 bytes), `KpfOrderEndFirmOption` (a series' 228) |
+| `KpfBiRiskOption`, `KpfBiRiskOptionLegs` | `...Plain` (a withdrawal of nothing cut, a close), `...Cut` (a part, a step), `...Search` (a whole liquidation, what its search finds shown by `proof`), `...All` (the same with every cut tried, `proof` empty) |
+
 ## The moving part
 
 171 bytes for a reserve-backed position (legacy: side A is paid as far as its reserve holds) and for a reserve (of
@@ -205,8 +232,8 @@ the leg's.
 
 One form for every order of a market (`docs/DESIGN-ONE-BOOK.md`), a side in the position or behind a reserve, with a
 holding fee or without. `KpfOrderPlace` writes it; `KpfOrderMatch` (two sides in the position), `KpfOrderMatchBehind`
-(a side behind, and the firm end of an order that names a reserve), `KpfResTakeLeg` and `KpfOrderCancel` open it. Its
-state is
+(a side behind), `KpfOrderEndBehind` (the firm end of an order that names a reserve), `KpfResTakeLeg` and
+`KpfOrderCancel` open it. Its state is
 
 `blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee) + push8(first) + push8(seed))`,
 
@@ -233,6 +260,14 @@ before build BIRTH: no script of this build writes or opens them.
 | `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most, and a fee only on a market whose limit is 10^14 sompi or below): resting (it landed first by its first landing, the long at one DAA score), the fee the match writes, and its `price` the price; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
 | `first` | its first landing: 0 where `KpfOrderPlace` wrote it (the order's own output lands first, and the matches read its landing); what rests of an order after a match carries the landing of the order it is a part of (its own `first` where above zero, else its output's landing), so a part never changes which order rests (review IR20-1). Not below zero |
 | `seed` | 8 bytes, any: the owner's where `KpfOrderPlace` wrote it (the tool draws them at random), under the owner's signature; what rests of an order after a match carries, as its seed, its side's birth in that match (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"). No script reads it as a number |
+
+**The firm end of an order that names a reserve** (`KpfOrderEndBehind.end(who, ageb, slotLen, tpl, owner, sid, f,
+rshown(203), s, m)`; of a market's book, its terms 201 bytes, and of a series', 228): the order at `who[0]`, its reserve
+at `who[1]` (its state shown, of the owner and the id, a dispute period of nothing, written again as it was, the id's one
+output), a copy of the take at `who[2]` (written again) and a copy of the match at input `m`, both of the library's id.
+No sooner than the order's landing and 1,200 DAA and twice `QUIET` after the reserve, the two copies and this one landed:
+the owner's signature at any time from then, anyone from the order's expiry, keeping one min fill's share of the tip.
+The match's copy runs its entry `stand(nothing)`: one number, no object named, the copy written again with the fee.
 
 The terms, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the
@@ -657,11 +692,17 @@ leg. It is applied by `KpfBiApplyWithdrawLegsBehind`, with the reserve behind:
   each its net's part of what its legs were entered at rounded up, would ask `x G / (sum we + 1)` of free coins, G the
   reserve's loss by the prices, or beyond the legs' floor its whole loss less the lesser of the fees' bound and the
   floor's part of the entries where larger.
-- `back(...)`: as `KpfBiApplyWithdrawBehind.back`, the position's fixed part with `i9(34)`.
+- Given back a grid step after its first time by `KpfBiGiveBackBehind`, below.
 - A step of several legs (kind 3, flag 3) is applied as a part of the side in the position, the fee its amount to the
   stater with its bond.
 - Outputs: 0 the position, 1 the copy, 2 the reserve; a part of the side behind pays the side in the position its margin
   on the cut units at the output before the stater's; the stater its amount and bond at the last.
+
+**The give-back of a mark that stood** (`KpfBiGiveBackBehind.back(who, ageb, slotLen, fixed(32), moving(249), kind, t0,
+arg(32), outs, bond, stater, maxDelay, held, ender)`), of the three forms of a mark behind a reserve (one leg, several,
+an option's): one grid step (100 DAA) after it could first be applied, anyone writes the position again as the mark
+binds it, its stater's side's time written, `ender` paid 0.1 KAS of the bond and the stater the rest. `fixed` is the
+position's fixed part's hash and `arg` the hash of what was said: it reads nothing of the legs, and no reserve is shown.
 
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
@@ -826,6 +867,12 @@ rate and at the line's, o's the same, W of s, of a cut s's line after u and u - 
 s, of a whole liquidation of one leg) and `fine` (the row's price above nothing); s the side said. It takes a position of
 one leg, or none with no row.
 
+**The proof of `found`** (docs/DESIGN-SPLIT.md, 5), the last argument of the companion that checks one (`...Search`);
+empty for the others. Where a cut restores s: 32 bytes, four numbers: of one leg the corner (0 to 2, 3 the cut of one
+unit, 4 of all but one), the place beside it (-1 to 2) and two of nothing; of several, the leg (from 0), the corner (0 to
+4, 5 and 6 those two cuts), the place and one of nothing. Where none does: four weights of 0 to 2^30 a leg, 32 bytes a leg
+in the legs' order (any for a leg that has ended or is of one unit), the first two together no more than 2^30.
+
 ## A position of options of several legs (step O2)
 
 Design: `docs/DESIGN-OPTIONS.md` (3.4 and "As built, O2"). `KpfBiMergeOption` writes it from two positions of both margins
@@ -872,10 +919,10 @@ output holds B's margin and one least (`BEHIND_LEAST`, 1 KAS) for A. The leg is 
 
 **The match** shows the series' 228 bytes, the holder's owner, reserve and twelve numbers, the writer's owner and
 twelve numbers: the holder's order brings the premium `x n` at the scale and one least out of its margin (what rests of
-it keeps a least or more), the writer its share; the asks and the base as O1's; no take, no rest and no quiet. Its `end`
-(`end(who, ageb, slotLen, tpl(228), owner, sid, f, s)`) ends a series' order that names a reserve: its owner's signature
-at any time of a holder's (direction 1), from its landing and 1,200 DAA of a writer's; anyone from its expiry, keeping
-one min fill's share of the tip. The owner is paid at the order's index; nothing of the id is written.
+it keeps a least or more), the writer its share; the asks and the base as O1's; no take, no rest and no quiet.
+`KpfOrderEndHeldOption` (`end(who, ageb, slotLen, tpl(228), owner, sid, f, s)`) ends a holder's order (direction 1) that
+names a reserve: its owner's signature at any time; anyone from its expiry, keeping one min fill's share of the tip. The
+owner is paid at the order's index; nothing of the id is written.
 
 **A statement** (`state(who, ageb, slotLen, moving(249), kind, t0, said, outs, stater, base, form(122), leg, s)`): the
 writer's withdrawal (kind 2, one row, no cut, an amount of 0.1 KAS or more): `outs` the position as it is bound, B's
@@ -927,11 +974,8 @@ landing at the least, asking the maintenance at the most; the position output th
 the row the series' (or one of no market); the gate (the row at K + x of a call, K of a put; every other row at its
 entries) and F with the option's floor covered by what the reserve holds less what it owes, the premium among it.
 
-**The end of a writer's order naming its reserve** (`end(who, ageb, slotLen, tpl, owner, sid, f, rshown(203), s)`): firm,
-as `KpfOrderMatchBehind.end`: its reserve at `who[1]` (its state shown, of the owner and the id, a dispute period of
-nothing, written again as it was, the id's one output), a copy of `KpfResTakeOption` at `who[2]` (written again), no
-sooner than the order's landing and 1,200 DAA and twice `QUIET` after the reserve, the take's copy and this copy
-landed. A holder's order's `end` is O3a's, `rshown` 203 zero bytes.
+**The end of a writer's order naming its reserve** is `KpfOrderEndBehind`'s of a series' 228 bytes ("An order of a
+market's one book"), beside a copy of `KpfResTakeOption` and one of `KpfOrderMatchBehindOption.write`'s script.
 
 **A statement** (`state(who, ageb, slotLen, moving(249), kind, t0, said, outs, stater, base, form(122), leg, rfixed,
 rmoving(171), s)`), `who[1]` the writer's reserve shown (`who[2]` repeats it; both `who[0]` where none), written again
@@ -954,8 +998,7 @@ outputs 0 the position, 1 the copy, 2 the reserve, the stater its amount and bon
 states the holder's gain and the leg entered again at its price with the line worthless, the reserve not called,
 holding what it owes and F after it (the option's floor at its old ê out, at its new in) and passing the test of its
 other rows; its held and basis less the gain, its row's entries by the move of ê n. Else given back with the stater's
-time. `back(who, ageb, slotLen, base, terms, root, moving, t0, said, outs, bond, stater, maxDelay, held, ender)` one grid
-step after its first time.
+time. `KpfBiGiveBackBehind` gives it back one grid step after its first time.
 
 **The note's payer** (`KpfResApplyLeftOptionBilateral.apply(who, ageb, slotLen, terms, rows, gbook, moving, leg(138), r,
 key, asked)`): inputs 0 the reserve, 1 the copy, 2 the note; outputs 0 the reserve, 1 the copy, then the claim; the key

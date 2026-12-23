@@ -101,7 +101,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -119,10 +119,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -166,7 +166,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
@@ -904,8 +904,8 @@ fn the_floor_is_never_touched_at_random_with_fees() {
 fn sizes_and_stacks() {
     // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held. Those of review
     // IR25: KpfBiAnswerWithdrawBehind 4,512 to 4,535, a trace not the position's read no further.)
-    for (name, len) in [("KpfBiStateBehind", 3_137), ("KpfBiAnswerWithdrawBehind", 2_775), ("KpfBiApplyWithdrawBehind", 4_485)] {
-        let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
+    for (name, len) in [("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_950), ("KpfBiAnswerWithdrawBehind", 2_582), ("KpfBiApplyWithdrawBehind", 3_322)] {
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }

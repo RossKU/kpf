@@ -302,10 +302,29 @@ fn reads_of(a: &Args, legs: &Legs, net: Network) -> R<Vec<(String, String)>> {
     if matches!(legs.form, Form::Behind { both: true }) && marks && !a.has("settle-script") {
         names.push("KpfResSettleBilateral");
     }
-    for n in names {
+    // (Of a statement's source, the parts this command may run: docs/DESIGN-SPLIT.md.)
+    for n in names.into_iter().flat_map(|n| parts_run(a, n)) {
         add(p2sh_address(tb::code_of(n).map_err(|x| x.to_string())?, net), format!("the copies of {n}"));
     }
     Ok(out)
+}
+
+/// The parts of the statement script `source` that the command `a` may run: a ticket's or a side's own, and of these the
+/// close's, the withdrawal's, or, of a liquidation or what cuts a leg, each that may be.
+fn parts_run(a: &Args, source: &'static str) -> Vec<&'static str> {
+    let parts = kpf_protocol::split::parts_of(source);
+    let cuts = ["cut", "leg", "market", "units"].iter().any(|f| a.has(f));
+    let some: Vec<&'static str> = parts
+        .iter()
+        .copied()
+        .filter(|p| p.contains("Ticket") == a.has("execute"))
+        .filter(|p| match a.command.as_str() {
+            "position close" | "position exit" if !cuts => p.contains("Close"),
+            "position withdraw" | "position mark" if !cuts => p.contains("Withdraw") || p.contains("Mark"),
+            _ => true,
+        })
+        .collect();
+    if some.is_empty() { parts } else { some }
 }
 
 /// The command `a` with the reading `r`: of its time (`--t0`), at its prices: `--price` of a position of one market;

@@ -159,7 +159,7 @@ impl World {
         vec![fund(xk(k), self.n, 1_000)]
     }
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
 }
 

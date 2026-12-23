@@ -27,7 +27,7 @@ use silverscript_abi::SilAbiArtifact;
 /// 2.2 and 2.3), then the two twins of a holding fee that follow a position (docs/DESIGN-SWITCHES.md, B.9's first piece;
 /// its match is `KpfOrderMatch` since one book), then the merge's twin and the net's (its piece 6), then the sort's out
 /// (`OUT`).
-pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
+pub const BILATERAL: [&str; 16] = ["KpfOrderPlace", "KpfOrderMatch", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
 
 /// The sort's out (docs/DESIGN-SORT-LIVE.md, 12.2 and "As built, S1"): a participant in the middle of two positions of
 /// both margins in the position, of one leg each, leaves, and its two counterparties face each other. A library written
@@ -35,20 +35,17 @@ pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCa
 pub const OUT: [&str; 1] = ["KpfBiOut"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/bilateral/manifest.json");
-const TEXTS: [(&str, &str); 19] = [
+const TEXTS: [(&str, &str); 16] = [
     ("KpfOrderPlace", include_str!("../../../contracts/artifacts/bilateral/KpfOrderPlace.json")),
     ("KpfOrderMatch", include_str!("../../../contracts/artifacts/bilateral/KpfOrderMatch.json")),
-    ("KpfOrderCancel", include_str!("../../../contracts/artifacts/bilateral/KpfOrderCancel.json")),
     ("KpfBiDeposit", include_str!("../../../contracts/artifacts/bilateral/KpfBiDeposit.json")),
     ("KpfBiCloseBoth", include_str!("../../../contracts/artifacts/bilateral/KpfBiCloseBoth.json")),
-    ("KpfBiState", include_str!("../../../contracts/artifacts/bilateral/KpfBiState.json")),
     ("KpfBiAnswerWithdraw", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerWithdraw.json")),
     ("KpfBiAnswerClose", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerClose.json")),
     ("KpfBiAnswerPrice", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerPrice.json")),
     ("KpfBiHandOver", include_str!("../../../contracts/artifacts/bilateral/KpfBiHandOver.json")),
     ("KpfBiMerge", include_str!("../../../contracts/artifacts/bilateral/KpfBiMerge.json")),
     ("KpfBiNet", include_str!("../../../contracts/artifacts/bilateral/KpfBiNet.json")),
-    ("KpfOfferPlaceBilateral", include_str!("../../../contracts/artifacts/bilateral/KpfOfferPlaceBilateral.json")),
     ("KpfOfferTakeBilateral", include_str!("../../../contracts/artifacts/bilateral/KpfOfferTakeBilateral.json")),
     ("KpfBiAnswerRowHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerRowHoldingFee.json")),
     ("KpfBiAnswerPriceHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerPriceHoldingFee.json")),

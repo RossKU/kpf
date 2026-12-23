@@ -69,7 +69,6 @@ contract KpfResSettleBilateral(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -92,9 +91,9 @@ contract KpfResSettleBilateral(int init_version) {
 
         // The reserve, at the three places of `who`. The statement at input j
         // is read and not named: KpfBiApplyWithdrawBehind names it.
-        int k = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] wh = who.slice(0, 8);
+        int k = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
         require(k != j);
         byte[] ks = slotOf(k, slotLen);
         byte[] rs = slotOf(j, slotLen);
@@ -267,6 +266,7 @@ contract KpfResSettleBilateral(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

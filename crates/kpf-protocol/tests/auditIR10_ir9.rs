@@ -91,7 +91,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self, name: &str) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == name).collect();
@@ -107,9 +107,9 @@ impl W {
         [&self.a, &self.b, &self.c, &self.d, &self.f].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -129,7 +129,7 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, genesis_storage: gs.mass.storage, most: RefCell::new(Default::default()) }
@@ -158,6 +158,8 @@ fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
     SEEN.with(|m| m.borrow().get(sid).cloned())
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: refused at {:?} {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.tx_errors);
@@ -186,7 +188,7 @@ fn at_lock(b: &OBuilt, t: u64) -> OBuilt {
 }
 /// The input of `b` that runs `name` (the first).
 fn input_of(b: &OBuilt, name: &str) -> usize {
-    b.input_labels.iter().position(|l| l == name).unwrap_or_else(|| panic!("no input runs {name}"))
+    b.input_labels.iter().position(|l| l == name || kpf_protocol::split::part(l).is_some_and(|p| p.source == name)).unwrap_or_else(|| panic!("no input runs {name}"))
 }
 
 /// The registry's outputs that landed: a transaction lands where the engine takes it and none of the objects it spends
@@ -238,7 +240,8 @@ fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Ke
     let terms = shown(&o.s.tpl);
     let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
-    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let end = w.script("KpfOrderEndFirmBehind");
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, end: &end, terms: &terms });
     let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     if checked {
         eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
@@ -254,7 +257,8 @@ fn refund_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Ke
     let terms = shown(&o.s.tpl);
     let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
-    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let end = w.script("KpfOrderEndFirmBehind");
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, end: &end, terms: &terms });
     let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     eb::refund_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
 }
@@ -660,7 +664,7 @@ fn ir10_1_a_jam_of_the_copies_ends_in_no_cancel() {
     assert_eq!(db.tx.lock_time, 8_210, "the copy's quiet");
     let fc = coin(&w.b, k + 15);
     let terms = shown(&bo.s.tpl);
-    let cb = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], terms: &terms }), &m2, w.payer(&w.b, &fc)).expect("B's cancel on the other copy");
+    let cb = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], end: &w.script("KpfOrderEndFirmBehind"), terms: &terms }), &m2, w.payer(&w.b, &fc)).expect("B's cancel on the other copy");
     assert_eq!(cb.tx.lock_time, 8_230, "the copy's quiet twice");
     refused("B's cancel at 8,200, its firm time, its copy written at 8,190", &at_lock(&cb, 8_200), &w.keys, 1);
     refused("B's cancel at 8,229", &at_lock(&cb, 8_229), &w.keys, 1);
@@ -672,10 +676,10 @@ fn ir10_1_a_jam_of_the_copies_ends_in_no_cancel() {
     assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
     // A cancel beside a take's copy written at 8,190 waits as long; beside copies quiet since the genesis, the firm time.
     let (_, _, t1) = jam(&w, &ts[0], k + 16, 8_190);
-    let ct = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &t1, terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside a take's copy written at 8,190");
+    let ct = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &t1, end: &w.script("KpfOrderEndFirmBehind"), terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside a take's copy written at 8,190");
     assert_eq!(ct.tx.lock_time, 8_230);
     refused("B's cancel at 8,229 beside the take's copy written at 8,190", &at_lock(&ct, 8_229), &w.keys, 1);
-    let quiet = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside quiet copies");
+    let quiet = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], end: &w.script("KpfOrderEndFirmBehind"), terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside quiet copies");
     assert_eq!(quiet.tx.lock_time, 8_200, "the firm time alone");
     let sg = ok("B's cancel at 8,200 beside copies quiet since the genesis", &quiet, &w.keys);
     w.stack_of("KpfOrderMatchBehind", &sg);
@@ -683,7 +687,7 @@ fn ir10_1_a_jam_of_the_copies_ends_in_no_cancel() {
     assert!(end_stack < 230, "the end's stack {end_stack}");
     println!("a jam of every copy of the match through 8,190: D's match valid from 8,210, B's cancel from 8,230; the firm end, its reserve and two copies shown: {} bytes, {} priority mass, {} KAS of fee, its deepest stack {end_stack} of 244", sg.mass.size, sg.mass.priority_mass, kas(sg.fee as i64));
     // A copy of another script in the take's place: the builder refuses it (the script holds the take's address).
-    assert!(eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ms[0], terms: &terms }), &ms[1], w.payer(&w.b, &fc)).is_err(), "the builder holds the take to KpfResTakeLeg");
+    assert!(eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ms[0], end: &w.script("KpfOrderEndFirmBehind"), terms: &terms }), &ms[1], w.payer(&w.b, &fc)).is_err(), "the builder holds the take to KpfResTakeLeg");
 }
 
 // ---------------------------------------------------------------- IR10-2: an expired order behind a reserve

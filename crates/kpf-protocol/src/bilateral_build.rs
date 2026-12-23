@@ -22,11 +22,11 @@ use crate::state::sm8;
 use crate::committee::blake2b;
 use crate::cross::XLeg;
 use crate::thin::{leg_bytes, ORACLE_FEE};
-use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
+use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
 use crate::bilateral::{anchor_bilateral_hash, both_paid, is_step, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, fee_leg_bytes};
-use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL, OUT};
+use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
     Arg::V(ArtifactValue::Int(v))
@@ -38,7 +38,7 @@ fn bv(b: Vec<u8>) -> Arg {
 
 /// The bytes of a script of a library with the fourteen: the default library's, or one of the fourteen.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
-    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).or_else(|| crate::option_artifacts::script(name)).or_else(|| crate::silence_artifacts::script(name)).or_else(|| crate::hold_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
+    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).or_else(|| crate::token_artifacts::script(name)).or_else(|| crate::option_artifacts::script(name)).or_else(|| crate::silence_artifacts::script(name)).or_else(|| crate::hold_artifacts::script(name)).or_else(|| crate::split::script(name)).ok_or_else(|| Error::Invalid(if crate::split::is_source(name) { format!("{name} is a source of several scripts and none itself: {}", crate::split::PARTS.iter().filter(|p| p.source == name).map(|p| p.name).collect::<Vec<_>>().join(", ")) } else { format!("{name} is not a script of a library with bilateral positions") }))
 }
 
 /// The address of a script of such a library (the same in every library).
@@ -54,185 +54,34 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 /// "As built, the live library without the 171 family").
 pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfStmtDispute", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose"];
 
-/// The scripts of a library of the live forms, in the order its genesis writes them: the ten shared scripts a live
-/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position (the sort's out the
-/// last: docs/DESIGN-SORT-LIVE.md, "As built, S1") and the twenty-eight of a reserve on either side, then the five of
-/// token collateral on the form of both margins in the position (`token_artifacts::TOKEN`, docs/DESIGN-TOKEN-LIVE.md,
-/// "As built, T1") and the three of the 249 form (`token_artifacts::TOKEN_BEHIND`, "As built, T2"), and the two of a
-/// withdrawal of a token position of both margins (`token_artifacts::TOKEN_WITHDRAW`, "As built, T3") and the hand-over
-/// of a token position of the 249 form (`token_artifacts::TOKEN_HAND`), then the seven of options on the form of both
-/// margins (`option_artifacts::OPTION`, docs/DESIGN-OPTIONS.md, "As built, O1") and the four of merges of options and
-/// their legs (`option_artifacts::OPTION_LEGS`, "As built, O2"), then the four of the holder behind its reserve
-/// (`option_artifacts::OPTION_BEHIND`, "As built, O3a") and the three of the writer behind (`option_artifacts::
-/// OPTION_WRITER`, "As built, O3b"), then the four of the committee's silence (`silence_artifacts::SILENCE`,
-/// docs/DESIGN-SILENCE.md, "As built"), then the hold of a statement that stands again (`hold_artifacts::HOLD`,
-/// docs/DESIGN-STAKE-CAP.md, "As built"): 91 since the hold (90 since the silence, 86 since O3b, 83 since O3a; 79 since the review line, the out among them, was joined
-/// to O2; 78 before, 74 before O2, 67 before O1, 66 before the hand-over, 64 before T3, 61 before T2; the review line's
-/// own was 62). Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without
-/// the 171 family").
+/// The scripts of a library of the live forms, in the order its genesis writes them: the shared scripts a live object
+/// reaches (`SHARED` less `LEFT_SHARED`), those of both margins in the position (`BILATERAL`) and of a reserve on either
+/// side (`EITHER`), of token collateral (`token_artifacts`), of options (`option_artifacts`), of the committee's silence
+/// and of the hold; then the parts of the sources compiled into several scripts and the two the split made
+/// (`split::names`, docs/DESIGN-SPLIT.md): 132 names.
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).chain(crate::silence_artifacts::SILENCE.iter()).chain(crate::hold_artifacts::HOLD.iter()).copied().collect()
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the hold of a statement that stands again
-/// (docs/DESIGN-STAKE-CAP.md, "As built"): one written before it (of 90 or fewer) freezes nothing.
-pub fn lib_has_hold(scripts: &[LibScript]) -> bool {
-    crate::hold_artifacts::HOLD.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the four of the committee's silence (docs/DESIGN-SILENCE.md,
-/// "As built"): one written before them (of 86 or fewer) takes no statement of no price.
-pub fn lib_has_silence(scripts: &[LibScript]) -> bool {
-    crate::silence_artifacts::SILENCE.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the three of O3b (docs/DESIGN-OPTIONS.md, "As built, O3b"):
-/// one written before them holds no option position with the writer behind its reserve.
-pub fn lib_has_option_writer(scripts: &[LibScript]) -> bool {
-    crate::option_artifacts::OPTION_WRITER.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the four of O3a (docs/DESIGN-OPTIONS.md, "As built, O3a"):
-/// one written before them (of 79 or fewer) holds no option position with the holder behind its reserve.
-pub fn lib_has_option_behind(scripts: &[LibScript]) -> bool {
-    crate::option_artifacts::OPTION_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the four of O2 (docs/DESIGN-OPTIONS.md, "As built, O2"): one
-/// written before them (of 74 or fewer) merges no position of options and holds none of several legs.
-pub fn lib_has_option_legs(scripts: &[LibScript]) -> bool {
-    crate::option_artifacts::OPTION_LEGS.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the seven of options (docs/DESIGN-OPTIONS.md, "As built,
-/// O1"): one written before them (of 67 or fewer) holds no option position.
-pub fn lib_has_option(scripts: &[LibScript]) -> bool {
-    crate::option_artifacts::OPTION.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
-/// the default library's 75 (the eighteen shared and the 171-byte family's fifty-seven), then the nineteen and the
-/// thirty (124; 122 before the two of a mark, and fewer before: `bilateral_lib_check`), without the companion of a mark
-/// with both sides behind, which came after (`SETTLE_BEHIND`), the apply of a mark of several legs, after that
-/// (`LEGS_BEHIND`), and the sort's out (`OUT`). The 75 are the last of `SCRIPTS`: with the feature
-/// `legacy` it holds the thin position family's twenty-six before them (review IR10-8).
-pub fn bilateral_lib_names_before() -> Vec<&'static str> {
-    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter().filter(|n| !OUT.contains(n))).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the companion of a mark with both sides behind
-/// (`KpfResSettleBilateral`): one written before it (the 59 of 8 December 2026, or the 124 before) marks a position of one
-/// side behind alone.
-pub fn lib_has_settle(scripts: &[LibScript]) -> bool {
-    crate::either_artifacts::SETTLE_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the apply of a mark of several legs behind a reserve
-/// (`KpfBiApplyWithdrawLegsBehind`, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"): one written before it marks a
-/// position of one leg alone.
-pub fn lib_has_legs(scripts: &[LibScript]) -> bool {
-    crate::either_artifacts::LEGS_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the sort's out (`KpfBiOut`, docs/DESIGN-SORT-LIVE.md, "As
-/// built, S1"): one written before it re-pairs no position.
-pub fn lib_has_out(scripts: &[LibScript]) -> bool {
-    OUT.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the five of token collateral (docs/DESIGN-TOKEN-LIVE.md, "As
-/// built, T1"): one written before them takes no token leg.
-pub fn lib_has_token(scripts: &[LibScript]) -> bool {
-    crate::token_artifacts::TOKEN.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the three of token collateral on the 249 form
-/// (docs/DESIGN-TOKEN-LIVE.md, "As built, T2"): one written before them (T1's, of 61) takes no token leg on a position of
-/// a side behind its reserve.
-pub fn lib_has_token_behind(scripts: &[LibScript]) -> bool {
-    crate::token_artifacts::TOKEN_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the two of a withdrawal of a token position of both margins
-/// (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"): one written before them (T2's, of 64) withdraws nothing from a token
-/// position.
-pub fn lib_has_token_withdraw(scripts: &[LibScript]) -> bool {
-    crate::token_artifacts::TOKEN_WITHDRAW.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the hand-over of a token position of the 249 form
-/// (docs/DESIGN-TOKEN-LIVE.md, "As built, T3", T3.3): one written before it (of 66 or fewer) hands over no token position
-/// of that form.
-pub fn lib_has_token_hand(scripts: &[LibScript]) -> bool {
-    crate::token_artifacts::TOKEN_HAND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// The scripts a library of the live forms written before 8 December 2026 holds and a new one does not, in that genesis'
-/// order: the 171-byte family's fifty-seven and `LEFT_SHARED` (65). A library holds all of them or none; no command
-/// spends a copy of one.
-pub fn lib_left_names() -> Vec<&'static str> {
-    SCRIPTS[SCRIPTS.len() - 75..].iter().copied().filter(|n| LEFT_SHARED.contains(n) || crate::backed_artifacts::is_backed(n)).collect()
-}
-
-/// Every script a library of the live forms may hold, one written before 8 December 2026 or a new one: a reader knows
-/// a copy under a library's id by these (`bilateral_lib_names`, then `lib_left_names`).
-pub fn bilateral_lib_known() -> Vec<&'static str> {
-    let mut v = bilateral_lib_names();
-    v.extend(lib_left_names());
-    v
-}
-
-/// Whether a library (by the scripts its genesis wrote) was written before 8 December 2026, with the 65 of
-/// `lib_left_names`.
-pub fn lib_has_left(scripts: &[LibScript]) -> bool {
-    lib_left_names().iter().all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the nineteen of a reserve on either side; one written before
-/// them has none, and its objects stay under it. (The companion of a mark with both sides behind is not asked:
-/// `lib_has_settle`; nor the apply of a mark of several legs: `lib_has_legs`.)
-pub fn lib_has_either(scripts: &[LibScript]) -> bool {
-    crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n)).all(|n| scripts.iter().any(|s| s.s == *n))
-}
-
-/// The two twins of a holding fee a library needs for a fee leg of both margins in the position (docs/DESIGN-SWITCHES.md,
-/// B.9's first piece; its match is `KpfOrderMatch` since one book a market, docs/DESIGN-ONE-BOOK.md): a library of 92
-/// and later has them, one of 89 written before them has none.
-pub const FEE_TWINS: [&str; 2] = ["KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
-
-/// The twin of a merge of a position with a holding fee (B.9, piece 6): a library of 93 has it, one of 92 or 89 written
-/// before it has none.
-pub const MERGE_TWIN: &str = "KpfBiMergeHoldingFee";
-
-/// The twin of a net of a position with a holding fee (docs/DESIGN-SWITCHES.md, its section on the net's twin): a
-/// library of 94 has it, one of 93, 92 or 89 written before it has none.
-pub const NET_TWIN: &str = "KpfBiNetHoldingFee";
-
-/// Whether a library (by the scripts its genesis wrote) has the net's twin.
-pub fn lib_has_net_fee(scripts: &[LibScript]) -> bool {
-    scripts.iter().any(|s| s.s == NET_TWIN)
-}
-
-/// Whether a library (by the scripts its genesis wrote) has the three twins of a holding fee.
-pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
-    FEE_TWINS.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).chain(crate::silence_artifacts::SILENCE.iter()).chain(crate::hold_artifacts::HOLD.iter()).copied().chain(crate::split::names()).collect()
 }
 
 /// The scripts of which a library's genesis of one copy each writes four (review IR3-4): the dispute, which every
-/// dispute of both bilateral forms spends, and the statement of the form of both margins, so that one copy held by a
-/// waiting transaction holds no watch's duty behind it.
-pub const FOUR_COPIES: [&str; 2] = ["KpfStmtDisputePoint", "KpfBiState"];
+/// dispute of both forms spends, and the two a watch states with on the form of both margins, a liquidation of the whole
+/// and a step, so that one copy held by a waiting transaction holds no watch's duty behind it.
+pub const FOUR_COPIES: [&str; 3] = ["KpfStmtDisputeOpen", "KpfBiStateClose", "KpfBiStateCut"];
 
-/// The scripts of which the exit asks four copies (docs/DESIGN-EXIT-ONE.md, 2.9, "As built"): the two statements of the
-/// 249 form, so that a stop lands within its max delay on one of four, and the offer's script, which places, replaces and
-/// cancels every ticket, so that four users' tickets move in each block. Since review IR22-6 the applies the W3 set runs
-/// through as well: `KpfStmtApply`, which applies every statement of the 183 form that stood (every step, part, close
-/// and withdrawal), and the two applies of a mark behind a reserve, `KpfBiApplyWithdrawBehind` and
-/// `KpfBiApplyWithdrawLegsBehind` (every mark, part and step behind a reserve, applied within one grid step or given back
-/// by anyone). `KpfBiState` has four from the genesis (`FOUR_COPIES`). The genesis holds no more (with three more of
-/// each of the first three its storage mass is 523,603 grams, above a block's 500,000): `library copy` writes three
-/// more of each after it (`bilateral_lib_copy`, k = 3), one transaction a script; no compiled byte moves.
-pub const EXIT_COPIES: [&str; 6] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
+/// The scripts of which four copies are kept besides (docs/DESIGN-EXIT-ONE.md, 2.9; review IR22-6): what is stated
+/// through a ticket, and every statement on a position of the 249 form, so that a stop lands within its max delay on one
+/// of four; a ticket's placement, replacement and cancel, so that four users' tickets move in each block; the applies
+/// every statement that stood goes through, the applies of a mark behind a reserve and its give-back; and the lapse and
+/// the dismissal of a dispute, which stood four copies strong while they were one script with the dispute. Each was a
+/// part of a script of which four copies stood before the split (docs/DESIGN-SPLIT.md). The genesis holds one copy of
+/// each (its storage mass takes no more): `library create` writes three more of each after it (`bilateral_lib_copy`,
+/// k = 3), one transaction a script.
+pub const EXIT_COPIES: [&str; 20] = [
+    "KpfBiStateWithdraw", "KpfBiStateTicketClose", "KpfBiStateTicketCut", "KpfBiStateMarkBehind", "KpfBiStateCloseBehind", "KpfBiStateTicketMarkBehind", "KpfBiStateTicketCloseBehind", "KpfBiStateMarkLegsBehind", "KpfBiStateCloseLegsBehind", "KpfBiStateTicketLegsBehind",
+    "KpfOfferPlaceOne", "KpfOfferReplaceNotes", "KpfOfferCancelNote",
+    "KpfStmtApplyPaid", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawTwoLegsBehind", "KpfBiApplyWithdrawMoreLegsBehind", "KpfBiGiveBackBehind",
+    "KpfStmtDisputeLapse", "KpfStmtDisputeDismiss",
+];
 
 /// The sort's out, of which `library create` writes three more copies after the genesis as it writes those of
 /// `EXIT_COPIES` (docs/DESIGN-SORT-LIVE.md 12.7, IR18-4): K's signature covers the copy's outpoint, so with one copy
@@ -311,16 +160,15 @@ pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_va
     Ok((b, id))
 }
 
-/// The name of the script an output pays to, if it pays to one a library of the live forms may hold (one written before
-/// 8 December 2026 among them: `bilateral_lib_known`).
+/// The name of the script an output pays to, if it pays to one of a library of the live forms.
 fn bilateral_script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
-    bilateral_lib_known().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
+    bilateral_lib_names().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
 }
 
 /// `lib_check` for a library of the live forms: every output under the id is one of its scripts (or the fee pool the
-/// payload names), every one of the 59 is there (fewer in one written before the later scripts of the live forms), the
-/// 65 of `lib_left_names` all (a library written before 8 December 2026) or none, two copies of `KpfPriceCite`, and the
-/// id is these outputs'.
+/// payload names), every script of `bilateral_lib_names` is there, two copies of `KpfPriceCite` and of `KpfResTakeLeg`
+/// among them, and the id is these outputs'. A library of other scripts (one written before a script was added, split or
+/// compiled again) is refused: a library is read only by the tool of its own scripts' bytes.
 pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let bound: Vec<(u32, &kaspa_consensus_core::tx::TransactionOutput)> = tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(i, o)| (i as u32, o)).collect();
     let first = bound.first().and_then(|(_, o)| o.covenant).ok_or_else(|| Error::Invalid("the transaction writes no output under a covenant id: not a library's genesis".into()))?;
@@ -349,133 +197,10 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts as this tool compiles them. Either whoever can spend it can take every object of this library, or the library was written by another version of this tool, whose scripts' bytes differ (the 59 written on 8 December 2026 holds older bytes of KpfBiStateBehind, KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind): a library is read only by the tool of its own scripts' bytes, so its positions are operated and closed with that version of the tool, and new ones are entered in a library this tool wrote (`library create`)")),
         }
     }
-    // (A library of 89, written before the three twins of a holding fee, has none of them: its objects stay under it, and
-    // a fee book is not of it. Of the three, all or none. docs/DESIGN-SWITCHES.md, "As built, Part B".)
-    // (A library of 92 has the three and not the merge's twin; one of 93 the merge's and not the net's. Each later twin
-    // only with those before it.)
-    let fee = |n: &&str| FEE_TWINS.contains(n) || *n == MERGE_TWIN || *n == NET_TWIN;
-    let none_of_fee = !seen.iter().any(fee);
-    let no_merge = !seen.contains(MERGE_TWIN);
-    let no_net = !seen.contains(NET_TWIN);
-    if no_merge && !no_net {
-        return invalid("the library has the net's twin of a holding fee and not the merge's: an object in it could not be merged");
-    }
-    // (A library written before the nineteen of a reserve on either side has none of them; of the nineteen, all or none, and
-    // two copies of the take where they are: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9 and RE-10.)
-    // (A library of 113 written before the six twins of a holding fee on that form has none of them; of the six, all or
-    // none, and two copies of the fee's take where they are: docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee".)
-    let either = |n: &&str| crate::either_artifacts::EITHER.contains(n);
-    let either_fee = |n: &&str| crate::either_artifacts::FEE_TWINS_BEHIND.contains(n);
-    let none_of_either = !seen.iter().any(either);
-    let none_of_either_fee = !seen.iter().any(either_fee);
-    // (A library of 119 written before the two of a hand-over and an offered side on that form has none of them; of
-    // the two, both or none: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered side". The third,
-    // `KpfResTakeHandOver`, is retired by rebuild D: docs/DESIGN-RESERVE-SOUND.md, 4.6.)
-    let either_hand = |n: &&str| crate::either_artifacts::HAND_OVER_BEHIND.contains(n);
-    let none_of_either_hand = !seen.iter().any(either_hand);
-    // (A library written before a reserve of this form could be called has not its pay:
-    // docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again".)
-    let either_call = |n: &&str| crate::either_artifacts::CALL_BEHIND.contains(n);
-    let none_of_either_call = !seen.iter().any(either_call);
-    // (A library written before the two of a mark on that form has neither: docs/DESIGN-MARK-LIVE.md, "As built, step
-    // 1". Of the two, both or none.)
-    let either_mark = |n: &&str| crate::either_artifacts::MARK_BEHIND.contains(n);
-    let none_of_either_mark = !seen.iter().any(either_mark);
-    // (A library written before the companion of a mark with both sides behind (the 59 of 8 December 2026, the 124 and
-    // fewer before) has it not: docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind".)
-    let either_settle = |n: &&str| crate::either_artifacts::SETTLE_BEHIND.contains(n);
-    let none_of_either_settle = !seen.iter().any(either_settle);
-    // (A library written before the apply of a mark of several legs behind a reserve has it not:
-    // docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
-    let either_legs = |n: &&str| crate::either_artifacts::LEGS_BEHIND.contains(n);
-    let none_of_either_legs = !seen.iter().any(either_legs);
-    // (A library written before the sort's out has it not: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
-    let out = |n: &&str| OUT.contains(n);
-    let none_of_out = !seen.iter().any(out);
-    // (A library written before the five of token collateral has none of them: docs/DESIGN-TOKEN-LIVE.md, "As built,
-    // T1". Of the five, all or none; and none in a library written before 8 December 2026, whose `KpfStmtState`
-    // writes notes no token script holds.)
-    let token = |n: &&str| crate::token_artifacts::TOKEN.contains(n);
-    let none_of_token = !seen.iter().any(token);
-    // (A library written before the three of the 249 form (T1's, of 61) has none of them: docs/DESIGN-TOKEN-LIVE.md, "As
-    // built, T2". Of the three, all or none, and only beside the five.)
-    let token_behind = |n: &&str| crate::token_artifacts::TOKEN_BEHIND.contains(n);
-    let none_of_token_behind = !seen.iter().any(token_behind);
-    if !none_of_token_behind && none_of_token {
-        return invalid("the library has the scripts of token collateral on the 249 form and none of the five of T1: such a library holds the five and the three");
-    }
-    // (A library written before the two of a withdrawal of a token position (T2's, of 64) has neither:
-    // docs/DESIGN-TOKEN-LIVE.md, "As built, T3". Of the two, both or none, and only beside the eight.)
-    let token_withdraw = |n: &&str| crate::token_artifacts::TOKEN_WITHDRAW.contains(n);
-    let none_of_token_withdraw = !seen.iter().any(token_withdraw);
-    if !none_of_token_withdraw && (none_of_token || none_of_token_behind) {
-        return invalid("the library has the scripts of a withdrawal of a token position and not the eight of T1 and T2: such a library holds the eight and the two");
-    }
-    // (A library written before the hand-over of a token position of the 249 form (of 66 or fewer) has it not; it comes
-    // only beside the ten.)
-    let token_hand = |n: &&str| crate::token_artifacts::TOKEN_HAND.contains(n);
-    let none_of_token_hand = !seen.iter().any(token_hand);
-    if !none_of_token_hand && (none_of_token || none_of_token_behind || none_of_token_withdraw) {
-        return invalid("the library has the hand-over of a token position and not the ten of T1, T2 and T3.1: such a library holds the ten and the hand-over");
-    }
-    // (A library written before the seven of options (of 67 or fewer) has none of them: docs/DESIGN-OPTIONS.md, "As built,
-    // O1". Of the seven, all or none, and only beside the eleven of token collateral.)
-    let option = |n: &&str| crate::option_artifacts::OPTION.contains(n);
-    let none_of_option = !seen.iter().any(option);
-    if !none_of_option && (none_of_token || none_of_token_behind || none_of_token_withdraw || none_of_token_hand) {
-        return invalid("the library has the scripts of options and not the eleven of token collateral: such a library holds the eleven and the seven");
-    }
-    // (A library written before the four of O2 (of 74 or fewer) has none of them: docs/DESIGN-OPTIONS.md, "As built,
-    // O2". Of the four, all or none, and only beside the seven.)
-    let option_legs = |n: &&str| crate::option_artifacts::OPTION_LEGS.contains(n);
-    let none_of_option_legs = !seen.iter().any(option_legs);
-    if !none_of_option_legs && none_of_option {
-        return invalid("the library has the scripts of merges of options and not the seven of options: such a library holds the seven and the four");
-    }
-    // (A library written before the four of O3a (of 79 or fewer) has none of them: docs/DESIGN-OPTIONS.md, "As built,
-    // O3a". Of the four, all or none, and only beside the eleven of O1 and O2.)
-    let option_behind = |n: &&str| crate::option_artifacts::OPTION_BEHIND.contains(n);
-    let none_of_option_behind = !seen.iter().any(option_behind);
-    if !none_of_option_behind && (none_of_option || none_of_option_legs) {
-        return invalid("the library has the scripts of options with the holder behind its reserve and not the eleven of O1 and O2: such a library holds the eleven and the four");
-    }
-    // (A library written before the three of O3b (of 83 or fewer) has none of them: docs/DESIGN-OPTIONS.md, "As built,
-    // O3b". Of the three, all or none, and only beside the fifteen of O1, O2 and O3a.)
-    let option_writer = |n: &&str| crate::option_artifacts::OPTION_WRITER.contains(n);
-    let none_of_option_writer = !seen.iter().any(option_writer);
-    if !none_of_option_writer && (none_of_option || none_of_option_legs || none_of_option_behind) {
-        return invalid("the library has the scripts of options with the writer behind its reserve and not the fifteen of O1, O2 and O3a: such a library holds the fifteen and the three");
-    }
-    // (A library written before the four of the committee's silence (of 86 or fewer) has none of them:
-    // docs/DESIGN-SILENCE.md, "As built". Of the four, all or none, and only beside the eighteen of O1 to O3b.)
-    let silence = |n: &&str| crate::silence_artifacts::SILENCE.contains(n);
-    let none_of_silence = !seen.iter().any(silence);
-    // (A library written before the hold (of 90 or fewer) has none of it: docs/DESIGN-STAKE-CAP.md, "As built". It is
-    // only beside the four of the silence.)
-    let hold = |n: &&str| crate::hold_artifacts::HOLD.contains(n);
-    let none_of_hold = !seen.iter().any(hold);
-    if !none_of_hold && none_of_silence {
-        return invalid("the library has the hold of a statement that stands again and not the four of the committee's silence: such a library holds the four and the hold");
-    }
-    if !none_of_silence && (none_of_option || none_of_option_legs || none_of_option_behind || none_of_option_writer) {
-        return invalid("the library has the scripts of the committee's silence and not the eighteen of O1 to O3b: such a library holds the eighteen and the four");
-    }
-    // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
-    // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
-    // the live library without the 171 family".)
-    let left = lib_left_names();
-    if left.iter().any(|n| seen.contains(n)) {
-        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw || !none_of_token_hand || !none_of_option || !none_of_option_legs || !none_of_option_behind || !none_of_option_writer || !none_of_silence || !none_of_hold {
-            return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral or of options: such a library holds none of them");
-        }
-        if let Some(m) = left.iter().find(|n| !seen.contains(*n)) {
-            return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
-        }
-    }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_out && out(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n)) && !(none_of_option_legs && option_legs(n)) && !(none_of_option_behind && option_behind(n)) && !(none_of_option_writer && option_writer(n)) && !(none_of_silence && silence(n)) && !(none_of_hold && hold(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n)) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
-    if !none_of_either && takes < 2 {
+    if takes < 2 {
         return invalid("the library has one copy of KpfResTakeLeg: a match of two sides behind runs two");
     }
     if cites < 2 {
@@ -542,7 +267,10 @@ pub(crate) fn slot_in<T>(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<T>, h: &[u8
 
 /// A copy of the script `name` as the next input, running `entry`. Returns its index and the library's id.
 pub(crate) fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static str, entry: &'static str, args: Vec<Arg>) -> Result<(usize, Hash)> {
-    if script.s != name || script.id.map(|h| h.as_bytes()) != Some(*lib) {
+    // (Of a source compiled into several scripts, `name` is the source's and the copy one of the part this call runs.)
+    let script = &crate::split::resolved(script, name, entry, &args)?;
+    let name = script.s;
+    if script.id.map(|h| h.as_bytes()) != Some(*lib) {
         return invalid(format!("the script given is not a copy of {name} in this library"));
     }
     let code = code_of(name)?.to_vec();
@@ -557,7 +285,9 @@ pub(crate) fn keep_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash)
 
 /// `keep_out` with `more` in the copy besides the fee (a kept bond's rest at an apply: decision 206).
 pub(crate) fn keep_out_with(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash, more: i64) -> Result<()> {
-    let i = d.out(script.value + (ORACLE_FEE + more) as u64, bilateral_script_spk(script.s)?, Some((at as u16, lid)), script.s, None);
+    // (The script the input of that index spends: of a source of several scripts, the part this call ran.)
+    let (spk, label) = (d.spk_in(at)?, d.label_in(at));
+    let i = d.out(script.value + (ORACLE_FEE + more) as u64, spk, Some((at as u16, lid)), &label, None);
     if i != at {
         return invalid("the copy of the script is not written at its own index");
     }
@@ -810,7 +540,8 @@ pub fn bilateral_registry_anchors(tx: &Transaction, lib: &[u8; 32], daa: u64) ->
 
 /// The copy goes on at output 1, holding the oracle fee and `more` (what an answer leaves of the bonds).
 pub(crate) fn keep_with(d: &mut ODraft, script: &LibScript, lid: Hash, more: i64) -> Result<()> {
-    let i = d.out(script.value + (ORACLE_FEE + more) as u64, bilateral_script_spk(script.s)?, Some((1, lid)), script.s, None);
+    let (spk, label) = (d.spk_in(1)?, d.label_in(1));
+    let i = d.out(script.value + (ORACLE_FEE + more) as u64, spk, Some((1, lid)), &label, None);
     if i != 1 {
         return invalid("the copy of the script is not written at its own index");
     }

@@ -110,7 +110,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -156,7 +156,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x54; 32]), market, members, table, chain: RefCell::new(vec![]), most: RefCell::new(HashMap::new()) }
@@ -181,7 +181,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
         if l.starts_with("Kpf") && l != "KpfObject" {
             let (_, d) = stack::deepest_at(&sg, i);
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -755,7 +755,7 @@ fn sizes_and_stacks_p1() {
     the_counter_margins_scale_up_in(&w);
     the_other_side_not_below_its_line_in(&w);
     for (name, was) in BEFORE {
-        let now = tb::code_of(name).map(|c| c.len()).unwrap_or(0);
+        let now = kpf_protocol::split::most_len(name);
         let d = w.most.borrow().get(name).copied();
         println!("{name}: {was} -> {now} bytes ({:+}); deepest stack here {d:?} of 244", now as i64 - was as i64);
         assert!(d.is_some(), "{name}: run on a path of this file");
@@ -765,7 +765,7 @@ fn sizes_and_stacks_p1() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
     let most = w.most.borrow();
-    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(45), Some(65), Some(25)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiState 131 before build OUT, docs/DESIGN-LEG-OUT.md; 127 and 121 before build STEP, docs/DESIGN-LAYOUT-W3.md 2; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
+    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(40), Some(55), Some(22)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiState 131 before build OUT, docs/DESIGN-LEG-OUT.md; 127 and 121 before build STEP, docs/DESIGN-LAYOUT-W3.md 2; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
 }
 
 #[allow(unused)]

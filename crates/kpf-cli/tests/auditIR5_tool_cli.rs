@@ -484,7 +484,7 @@ fn ir5_1_one_dispute_taken_first_drops_the_chain_refused() {
     // Another watcher D's dispute of each of the first two lies, built from the lie's file at the command line: the one
     // of the lie the loop disputes first wins its race.
     let d = m.h.key("d");
-    let copies = m.h.objs(&m.lib, "script-KpfStmtDisputePoint", 30_050);
+    let copies = m.h.objs(&m.lib, "script-KpfStmtDisputeOpen", 30_050);
     let mut theirs = vec![];
     for (k, dir) in [&d1, &d2].into_iter().enumerate() {
         let file = m.h.obj(dir, "bilateral-statement", 31_010);
@@ -714,6 +714,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

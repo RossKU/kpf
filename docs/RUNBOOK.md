@@ -54,9 +54,9 @@ alone spends most of its seconds starting).
    `kpf node daa --listen --every 20`. It writes `DIR/oracle.jsonl`, a line a reading with its tick: that is what
    `--feed-log` and `--next-grid` read (a log of its own for each market), and `DIR/price.txt`, which `--price-file` reads.
 4. The library and registry you are given: `kpf library check --lib GENESIS-tx.json --registry REGISTRY-tx.json` (a
-   genesis that wrote one output more makes every object anybody's: F4; it says how many scripts the genesis writes, 62
-   today: a library written before a feature holds fewer or older scripts and does not take it: the sort's out, token
-   collateral, the leg out); `kpf library status --lib GENESIS-tx.json --node URL` says the live copies of each script.
+   genesis that wrote one output more makes every object anybody's: F4; it says how many scripts the genesis writes, 132
+   today; a library is read only by the tool of its own scripts' bytes, so one written before is refused: its positions
+   are operated and closed with that version of the tool); `kpf library status --lib GENESIS-tx.json --node URL` says the live copies of each script.
    The default library (`library create` with no `--form`) is the 171 family's: refused.
 5. Your folder of the chain: `kpf registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL
    [--market M.json ...]`; a folder begun from another's: `--begin-from OTHERDIR` (nothing of it believed: 15.24a). The
@@ -176,9 +176,9 @@ unverified).
 
 **Setting up.**
 1. A library and a bilateral registry, once: `kpf library create --form bilateral [--anchors N] [--carrier KAS]
-   [--no-copies]` (the genesis is near a block's limit, 7 KAS a copy at the least: `DESIGN-LEG-OUT.md`, "As built",
-   correction 1). It then writes three more copies each of seven scripts (`KpfOfferPlaceBilateral`, `KpfStmtApply`, the
-   state and apply scripts of a side behind, `KpfBiOut`), so that four of each stand at once; `--no-copies` leaves them to
+   [--no-copies]` (the genesis is near a block's limit, 13 KAS a copy at the least, 1,872 KAS in all:
+   `DESIGN-SPLIT.md`, 3). It then writes three more copies each of twenty-one scripts (what a ticket and a statement behind
+   a reserve run, a side's own withdrawal, `KpfBiOut`), so that four of each stand at once; `--no-copies` leaves them to
    `library copy --lib GENESIS-tx.json --copy NAME --count 3` and prints them. The loop's job `exits` alarms while fewer
    than four copies stand (`library status`). `library create --form bilateral --lib GENESIS-tx.json` writes a registry
    of an existing library.
@@ -218,8 +218,7 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   notional that stays, the rest of that margin paid to it); `--take KAS` is out of your margin (by default all above its
   floor on what stays). Refused of one leg, above the most, and where either side stands below its line; it ends your own
   tickets. Behind a reserve: two to four legs, one side behind, one leg a row, no two legs of one market (net them first:
-  `leg net`); with both sides behind, or five or six legs, close the whole. A library written before the leg out (11
-  December 2026) does not take it.
+  `leg net`); with both sides behind, or five or six legs, close the whole.
 - Liquidate the other side: `kpf position liquidate --position FILE --side OTHER --feed-log FEED` (your key alone). By
   default a STEP: the least cut of one leg that leaves the side at its floor on what stays, your margin on the cut paid to
   you, the position going on (your next step from t0 + 701); `--leg K` steps leg K; `--whole` ends the position and is
@@ -288,8 +287,7 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
 4. Disputing: `kpf statement dispute --statement FILE (--point N | --price KAS | --price-note FILE)` (posts the stater's
    bond). Where the point is an end or a row, answer it wrong yourself at once, `kpf statement answer --statement FILE
    --at N`: the half of the liar's bond goes to whoever answers first (N4). A wrong price point waits for the stater's
-   citation; unanswered for a period (a price point: `P_PRICE`, 1,800 DAA at the least, of a library written after 7
-   December 2026), `kpf statement lapse --statement FILE` (both bonds back).
+   citation; unanswered for a period (a price point: `P_PRICE`, 1,800 DAA at the least), `kpf statement lapse --statement FILE` (both bonds back).
 5. Letting it pass: a right statement is applied by anyone after its period.
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand `kpf
    statement answer --statement FILE` (the end or a row); a price asks the committee's price note: section 6.2. You have
@@ -334,7 +332,7 @@ five.
 one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one (of both
 margins in the position), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
 is not made where it would end a ticket the loop would not place again (one placed without `--dir`, one with a time, or
-the job `exits` off), nor, in a library written before the leg out, across markets where a stop keeps nothing. A
+the job `exits` off). A
 delegate never liquidates, offers, sets off, takes or marks. The loop judges a price at the feed's line of the statement's
 own time, 16 basis points beyond the tolerance; it reads the objects of your folder and their spenders, not the whole
 registry (keep DIR from each position's birth); a disputed price of your own statement alarms with the commands to cite

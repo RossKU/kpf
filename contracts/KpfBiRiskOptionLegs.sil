@@ -22,8 +22,16 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a position of both margins with option legs, 183 bytes.
 // Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 2.6, 2.7, 3.4.
-contract KpfBiRiskOptionLegs(int init_version) {
+contract KpfBiRiskOptionLegs(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases and the weights of a proof, as KpfBiRiskOption's.
+    int constant PLAIN = 1;
+    int constant CUT = 2;
+    int constant SEARCH = 3;
+    int constant ALL = 4;
+    int constant WHOLE = 1073741824;
+    int constant SLACK = 32;
 
     int constant BPS = 10000;
     // The mark of an option position's fixed part.
@@ -51,6 +59,9 @@ contract KpfBiRiskOptionLegs(int init_version) {
     // What is kept of a leg, and of a group, 8 bytes each number.
     int constant LEG_LEN = 208;
     int constant GROUP_LEN = 56;
+    // Where a leg's numbers say that it is unended and the day it ended at:
+    // after what the cuts read of it, where there is any.
+    int constant ENDED_AT = 96 + 48 * ((CASE + 2) / 4);
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -193,21 +204,56 @@ contract KpfBiRiskOptionLegs(int init_version) {
         int su = 0;
         if (sg * (pu - kk) > 0) { su = 1; }
         byte[] cf = gx.slice(0, 0);
-        for (v, 0, 2, 2) {
-            int sv = s + v * (3 - s - s);
-            int g = ga;
-            if (sv == 2) { g = 0 - ga; }
-            byte[] c = byte[]((0 - g) as byte[8]) + byte[](g as byte[8]) + byte[](0 as byte[8]) + byte[](g as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
-            if (oc != 0) {
-                c = byte[]((sa * sg) as byte[8]) + byte[]((0 - sl * sg) as byte[8]) + byte[]((sg * (sl - sa)) as byte[8]) + byte[]((0 - su * sg) as byte[8]) + byte[]((sg * (su - sa)) as byte[8]) + byte[](0 as byte[8]);
-                if (hs == sv) { c = byte[]((0 - ln * sg) as byte[8]) + byte[]((ln * sg) as byte[8]) + byte[](0 as byte[8]) + byte[]((ln * sg) as byte[8]) + byte[](0 as byte[8]) + byte[]((sg * (sa - ln)) as byte[8]); }
+        if (CASE != PLAIN) {
+            for (v, 0, 2, 2) {
+                int sv = s + v * (3 - s - s);
+                int g = ga;
+                if (sv == 2) { g = 0 - ga; }
+                byte[] c = byte[]((0 - g) as byte[8]) + byte[](g as byte[8]) + byte[](0 as byte[8]) + byte[](g as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+                if (oc != 0) {
+                    c = byte[]((sa * sg) as byte[8]) + byte[]((0 - sl * sg) as byte[8]) + byte[]((sg * (sl - sa)) as byte[8]) + byte[]((0 - su * sg) as byte[8]) + byte[]((sg * (su - sa)) as byte[8]) + byte[](0 as byte[8]);
+                    if (hs == sv) { c = byte[]((0 - ln * sg) as byte[8]) + byte[]((ln * sg) as byte[8]) + byte[](0 as byte[8]) + byte[]((ln * sg) as byte[8]) + byte[](0 as byte[8]) + byte[]((sg * (sa - ln)) as byte[8]); }
+                }
+                cf = cf + c;
             }
-            cf = cf + c;
         }
-        return gx + gy + byte[](los as byte[8]) + byte[](loo as byte[8]) + byte[](ns as byte[8]) + byte[](size as byte[8]) + byte[](sc as byte[8]) + byte[](a as byte[8]) + byte[](kk as byte[8]) + byte[](pl as byte[8]) + byte[](pu as byte[8]) + byte[]((1 - ended) as byte[8]) + byte[](dk as byte[8]) + gx.slice(24, 40) + byte[](los as byte[8]) + gy.slice(16, 32) + byte[](loo as byte[8]) + cf;
+        byte[] kept = byte[]((1 - ended) as byte[8]) + byte[](dk as byte[8]);
+        if (CASE != PLAIN) { kept = byte[](size as byte[8]) + byte[](sc as byte[8]) + byte[](a as byte[8]) + byte[](kk as byte[8]) + byte[](pl as byte[8]) + byte[](pu as byte[8]) + byte[]((1 - ended) as byte[8]) + byte[](dk as byte[8]) + gx.slice(24, 40) + byte[](los as byte[8]) + gy.slice(16, 32) + byte[](loo as byte[8]) + cf; }
+        return gx + gy + byte[](los as byte[8]) + byte[](loo as byte[8]) + byte[](ns as byte[8]) + kept;
     }
 
-    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, int shape, byte[183] moving, int kind, int t0, byte[] said) {
+    // The weight's share of v, out of WHOLE, rounded towards nothing.
+    function share(int v, int p) : int {
+        int d = (v / WHOLE) * p + ((v % WHOLE) * p) / WHOLE;
+        return d;
+    }
+
+    // What a cut of c units leaves short, the numbers of leg `d` and of its
+    // group `g` read from what is kept of them: the group's two losses with
+    // the rest of it, the lines' part above what the pot cannot pay (`be`
+    // without the leg), and the fee of the cut.
+    function shortAt(byte[] d, byte[] g, int c, int be, int liq) : (int, int, int, int) {
+        int m = int(byte[8](d.slice(0, 8))) - c;
+        int sc = int(byte[8](d.slice(8, 16)));
+        int wa = 0;
+        { wa = quoteAt(m, sc, int(byte[8](d.slice(16, 24)))); }
+        int wk = 0;
+        { wk = quoteAt(m, sc, int(byte[8](d.slice(24, 32)))); }
+        int wl = 0;
+        { wl = quoteAt(m, sc, int(byte[8](d.slice(32, 40)))); }
+        int wu = 0;
+        { wu = quoteAt(m, sc, int(byte[8](d.slice(40, 48)))); }
+        int n = int(byte[8](g.slice(32, 40))) - int(byte[8](d.slice(112, 120))) * wa;
+        int x = n - int(byte[8](g.slice(0, 8))) + int(byte[8](d.slice(64, 72))) - int(byte[8](d.slice(128, 136))) * wk - int(byte[8](d.slice(120, 128))) * wl;
+        int y = n - int(byte[8](g.slice(8, 16))) + int(byte[8](d.slice(72, 80))) - int(byte[8](d.slice(144, 152))) * wk - int(byte[8](d.slice(136, 144))) * wu;
+        int e = be - int(byte[8](d.slice(80, 88))) + int(byte[8](d.slice(152, 160))) * (wa - wk);
+        int w = 0;
+        { w = quoteAt(c, sc, int(byte[8](d.slice(16, 24)))); }
+        int fee = (w / BPS) * liq + ((w % BPS) * liq) / BPS;
+        return (x, y, e, fee);
+    }
+
+    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, int shape, byte[183] moving, int kind, int t0, byte[] said, byte[] proof) {
         require(version == 1);
         byte[] tb = byte[](terms);
 
@@ -228,6 +274,11 @@ contract KpfBiRiskOptionLegs(int init_version) {
             u = int(byte[8](said.slice(108, 116)));
             kc = int(byte[8](said.slice(100, 108)));
         }
+        if (CASE == PLAIN) { require(kind != 3); }
+        if (CASE == SEARCH || CASE == ALL) { require(kind == 3); }
+        if (CASE == CUT) { require(u != 0); }
+        if (CASE != CUT) { require(u == 0); }
+        if (CASE != SEARCH) { require(proof.length == 0); }
         if (kc < 1 || kc > lc) { kc = 1; }
         int dueS = 0;
         int ups = 0;
@@ -285,7 +336,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
                 // one day too.
                 for (j, 0, i, LEGS_MAX) {
                     byte[] e = seen.slice(90 * j, 90 * j + 90);
-                    if (e.slice(0, 66) == mc && e.slice(74, 90) == lr.slice(144, 160)) {
+                    if (e.slice(0, 66) == mc && e.slice(74, 90) == lr.slice(ENDED_AT, ENDED_AT + 16)) {
                         if (int(byte[8](e.slice(66, 74))) != a) { bad = 1; }
                     }
                 }
@@ -298,14 +349,14 @@ contract KpfBiRiskOptionLegs(int init_version) {
                 if (mc != sm.slice(pi, pi + 66)) {
                     { flush = groupOf(gs); }
                     acc = byte[]((int(byte[8](acc.slice(0, 8))) + int(byte[8](flush.slice(56, 64)))) as byte[8]) + byte[]((int(byte[8](acc.slice(8, 16))) + int(byte[8](flush.slice(40, 48)))) as byte[8]) + byte[]((int(byte[8](acc.slice(16, 24))) + int(byte[8](flush.slice(64, 72)))) as byte[8]) + byte[]((int(byte[8](acc.slice(24, 32))) + int(byte[8](flush.slice(48, 56)))) as byte[8]) + acc.slice(32, 64);
-                    flush = flush.slice(0, GROUP_LEN);
+                    if (CASE != PLAIN) { flush = flush.slice(0, GROUP_LEN); }
                     gs = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
                 }
-                gsum = gsum + flush;
-                seen = seen + mc + byte[](a as byte[8]) + lr.slice(144, 160);
+                if (CASE != PLAIN) { gsum = gsum + flush; }
+                seen = seen + mc + byte[](a as byte[8]) + lr.slice(ENDED_AT, ENDED_AT + 16);
                 gs = byte[]((int(byte[8](gs.slice(0, 8))) + int(byte[8](lr.slice(8, 16)))) as byte[8]) + byte[]((int(byte[8](gs.slice(8, 16))) + int(byte[8](lr.slice(16, 24)))) as byte[8]) + byte[]((int(byte[8](gs.slice(16, 24))) + int(byte[8](lr.slice(24, 32)))) as byte[8]) + byte[]((int(byte[8](gs.slice(24, 32))) + int(byte[8](lr.slice(32, 40)))) as byte[8]) + byte[]((int(byte[8](gs.slice(32, 40))) + int(byte[8](lr.slice(40, 48)))) as byte[8]) + byte[]((int(byte[8](gs.slice(40, 48))) + int(byte[8](lr.slice(48, 56)))) as byte[8]) + byte[]((int(byte[8](gs.slice(48, 56))) + int(byte[8](lr.slice(56, 64)))) as byte[8]) + byte[]((int(byte[8](gs.slice(56, 64))) + int(byte[8](lr.slice(64, 72)))) as byte[8]) + byte[]((int(byte[8](gs.slice(64, 72))) + int(byte[8](lr.slice(0, 8)))) as byte[8]);
                 acc = acc.slice(0, 32) + byte[]((int(byte[8](acc.slice(32, 40))) + int(byte[8](lr.slice(72, 80)))) as byte[8]) + byte[]((int(byte[8](acc.slice(40, 48))) + int(byte[8](lr.slice(80, 88)))) as byte[8]) + byte[]((int(byte[8](acc.slice(48, 56))) + int(byte[8](lr.slice(88, 96)))) as byte[8]) + byte[]((int(byte[8](acc.slice(56, 64))) * (1 - bad)) as byte[8]);
-                dsc = dsc + lr.slice(96, 152) + byte[]((gsum.length / GROUP_LEN) as byte[8]) + lr.slice(160, 304);
+                if (CASE != PLAIN) { dsc = dsc + lr.slice(96, 152) + byte[]((gsum.length / GROUP_LEN) as byte[8]) + lr.slice(160, 304); }
                 at = byte[]((int(byte[8](at.slice(0, 8))) + len) as byte[8]) + byte[]((int(byte[8](at.slice(8, 16))) / 2) as byte[8]);
             }
 
@@ -314,7 +365,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
                 byte[] f = tb.slice(0, 0);
                 { f = groupOf(gs); }
                 acc = byte[]((int(byte[8](acc.slice(0, 8))) + int(byte[8](f.slice(56, 64)))) as byte[8]) + byte[]((int(byte[8](acc.slice(8, 16))) + int(byte[8](f.slice(40, 48)))) as byte[8]) + byte[]((int(byte[8](acc.slice(16, 24))) + int(byte[8](f.slice(64, 72)))) as byte[8]) + byte[]((int(byte[8](acc.slice(24, 32))) + int(byte[8](f.slice(48, 56)))) as byte[8]) + acc.slice(32, 64);
-                gsum = gsum + f.slice(0, GROUP_LEN);
+                if (CASE != PLAIN) { gsum = gsum + f.slice(0, GROUP_LEN); }
             }
 
             // The binding. The legs fold to the root, and `h` is the hash of
@@ -364,7 +415,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
         // less u and less u - 1. Of o, the same less u. Only the leg's group
         // changes. An ended leg cuts nothing of R.
         byte[] cut = byte[]((rsn + es0) as byte[8]) + byte[]((rsn + es0) as byte[8]) + byte[]((int(byte[8](acc.slice(24, 32))) + eo0) as byte[8]);
-        if (u != 0) {
+        if (CASE == CUT) {
             byte[] d = dsc.slice(LEG_LEN * (kc - 1), LEG_LEN * kc);
             byte[] g = gsum.slice(GROUP_LEN * int(byte[8](d.slice(56, 64))), GROUP_LEN * int(byte[8](d.slice(56, 64))) + GROUP_LEN);
             if (int(byte[8](d.slice(48, 56))) == 1) {
@@ -405,7 +456,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
         // two prices are equal, where each is nothing, where the lines' part
         // meets what the pot cannot pay and where the fee meets its least.
         int fnd = 0;
-        if (kind == 3 && u == 0) {
+        if (CASE == ALL) {
             int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
             int most = 0;
             { most = rateDown(wmax, liq); }
@@ -497,6 +548,104 @@ contract KpfBiRiskOptionLegs(int init_version) {
             }
         }
 
+        // The proof, of a whole liquidation, as KpfBiRiskOption's. That a cut
+        // restores s: leg p0, its corner p1 of the five or an end, and p2
+        // beside it. That none does: the weights of each leg, one after the
+        // other, for a leg that has ended or is of one unit any.
+        if (CASE == SEARCH) {
+            require(int(found) == 0 || int(found) == 1);
+            fnd = int(found);
+            byte[] pf = proof;
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            int most = 0;
+            { most = rateDown(wmax, liq); }
+            int be = esk - ups;
+            if (fnd == 1) {
+                require(pf.length == 32);
+                int k = int(byte[8](pf.slice(0, 8)));
+                int q = int(byte[8](pf.slice(8, 16)));
+                int p2 = int(byte[8](pf.slice(16, 24)));
+                require(k >= 0);
+                require(k < lc);
+                require(p2 >= 0 - 1);
+                require(p2 <= 2);
+                byte[] d = dsc.slice(LEG_LEN * k, LEG_LEN * k + LEG_LEN);
+                byte[] g = gsum.slice(GROUP_LEN * int(byte[8](d.slice(56, 64))), GROUP_LEN * int(byte[8](d.slice(56, 64))) + GROUP_LEN);
+                require(int(byte[8](d.slice(48, 56))) == 1);
+                int size = int(byte[8](d.slice(0, 8)));
+                int l0 = int(byte[8](g.slice(32, 40))) - int(byte[8](g.slice(0, 8)));
+                int u0 = int(byte[8](g.slice(32, 40))) - int(byte[8](g.slice(8, 16)));
+                int cm = size;
+                int cn = l0 - u0;
+                int cd = int(byte[8](d.slice(72, 80))) - int(byte[8](d.slice(64, 72)));
+                if (q == 1) {
+                    cn = l0;
+                    cd = 0 - int(byte[8](d.slice(64, 72)));
+                }
+                if (q == 2) {
+                    cn = u0;
+                    cd = 0 - int(byte[8](d.slice(72, 80)));
+                }
+                if (q == 3) {
+                    cn = be;
+                    cd = int(byte[8](d.slice(80, 88)));
+                }
+                if (q == 4) {
+                    cm = int(byte[8](d.slice(8, 16)));
+                    cn = FEE_MIN * BPS;
+                    cd = liq * int(byte[8](d.slice(16, 24)));
+                }
+                int c = 0;
+                { c = corner(cm, cn, cd); }
+                c = c + p2;
+                if (q == 5) { c = 1; }
+                if (q == 6) { c = size - 1; }
+                require(c >= 1);
+                require(c < size);
+                (int x, int y, int e, int fee) = shortAt(d, g, c, be, liq);
+                if (y > x) { x = y; }
+                if (x < 0) { x = 0; }
+                if (e < 0) { e = 0; }
+                if (fee < FEE_MIN) { fee = FEE_MIN; }
+                if (fee > most) { fee = most; }
+                require(dueS - rsn + int(byte[8](g.slice(40, 48))) - fee >= x + e);
+            } else {
+                require(pf.length == 32 * lc);
+                for (k, 0, lc, LEGS_MAX) {
+                    byte[] d = dsc.slice(LEG_LEN * k, LEG_LEN * k + LEG_LEN);
+                    int size = int(byte[8](d.slice(0, 8)));
+                    if (int(byte[8](d.slice(48, 56))) == 1 && size > 1) {
+                        byte[] g = gsum.slice(GROUP_LEN * int(byte[8](d.slice(56, 64))), GROUP_LEN * int(byte[8](d.slice(56, 64))) + GROUP_LEN);
+                        int p0 = int(byte[8](pf.slice(32 * k, 32 * k + 8)));
+                        int p1 = int(byte[8](pf.slice(32 * k + 8, 32 * k + 16)));
+                        int p2 = int(byte[8](pf.slice(32 * k + 16, 32 * k + 24)));
+                        int p3 = int(byte[8](pf.slice(32 * k + 24, 32 * k + 32)));
+                        require(p0 >= 0);
+                        require(p1 >= 0);
+                        require(p0 + p1 <= WHOLE);
+                        require(p2 >= 0);
+                        require(p2 <= WHOLE);
+                        require(p3 >= 0);
+                        require(p3 <= WHOLE);
+                        int fl = FEE_MIN;
+                        if (fl > most) { fl = most; }
+                        fl = fl - dueS + rsn - int(byte[8](g.slice(40, 48)));
+                        for (z, 0, 2, 2) {
+                            int c = 1 + z * (size - 2);
+                            (int x, int y, int e, int fee) = shortAt(d, g, c, be, liq);
+                            int by = fl;
+                            if (p3 > 0) {
+                                require(FEE_MIN <= most);
+                                require(fee <= most);
+                                by = by + share(fee - FEE_MIN, p3);
+                            }
+                            require(share(x, p0) + share(y, p1) + share(e, p2) + by > SLACK);
+                        }
+                    }
+                }
+            }
+        }
+
         // The head. Each number is the one found here.
         require(int(lsq) == int(byte[8](acc.slice(0, 8))) + es0);
         require(int(lsn) == rsn + es0);
@@ -526,6 +675,7 @@ contract KpfBiRiskOptionLegs(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

@@ -53,7 +53,6 @@ contract KpfFeePay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABL
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -88,9 +87,9 @@ contract KpfFeePay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABL
         require(int(ageb) >= 0);
 
         // One object. The three places name the same input.
-        int j = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] wh = who.slice(0, 8);
+        int j = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
 
         // The fee pool. It is the library's, for the committee `rid`.
         feePool(j, slotLen, rid, floor);

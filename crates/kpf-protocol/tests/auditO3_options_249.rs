@@ -101,7 +101,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name} is not in the library"))
     }
     fn k(&self) -> u32 {
         let mut n = self.n.borrow_mut();
@@ -126,6 +126,8 @@ impl W {
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept, and the
     /// transaction's size and masses, each within the standard compute mass.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -134,7 +136,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -163,10 +165,9 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { outpoint: op(1), amount: 2_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert!(tb::lib_has_option(&scripts) && tb::lib_has_option_legs(&scripts) && tb::lib_has_option_behind(&scripts) && tb::lib_has_option_writer(&scripts), "the library holds the eleven of options, the four of O3a and the three of O3b");
     W { a, b, c, f, keys, lib, scripts, market, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -301,12 +302,12 @@ fn behind_entry() {
     // The holder's order ended by its owner before its expiry: no reserve is spent by its match, so no rule holds it.
     let held = holder_order(s.hash(), &w.a, sid, n, x, 6 * KAS, 9_000);
     let f = w.coin(LANDED);
-    let (b, k) = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderMatchBehindOption"), true, w.payer(&f)).expect("the owner's end");
+    let (b, k) = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderEndHeldOption"), true, w.payer(&f)).expect("the owner's end");
     assert_eq!(k, 0);
     w.ok("a holder's order naming a reserve ended by its owner", &b);
     // By anyone at its expiry.
     let f = w.coin(LANDED);
-    let (b, _) = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderMatchBehindOption"), false, w.payer(&f)).expect("anyone's end");
+    let (b, _) = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderEndHeldOption"), false, w.payer(&f)).expect("anyone's end");
     assert_eq!(b.tx.lock_time, 9_000);
     w.ok("a holder's order naming a reserve ended by anyone at its expiry", &b);
     let mut early = b.clone();
@@ -316,7 +317,7 @@ fn behind_entry() {
     let writer = EitherOrder { direction: 2, ..held };
     assert!(obh::order_end(&writer, 6 * KAS, LANDED as i64, true).is_err(), "a writer's order's end is firm");
     let f = w.coin(LANDED);
-    let mut tx = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderMatchBehindOption"), true, w.payer(&f)).expect("the holder's end").0;
+    let mut tx = ob::option_order_end_tx(&w.lib, &s.bytes(), &live(&w, held, 6 * KAS), &w.script("KpfOrderEndHeldOption"), true, w.payer(&f)).expect("the holder's end").0;
     tx = set_object(&w, &tx, 0, &writer.hash());
     w.refused("a writer's order ended as a holder's, no reserve shown", &tx);
 }
@@ -504,9 +505,9 @@ fn behind_bond() {
 #[test]
 fn behind_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a)");
-    assert_eq!(&names[79..83], &kpf_protocol::option_artifacts::OPTION_BEHIND, "the four of O3a");
-    assert_eq!(&names[83..86], &kpf_protocol::option_artifacts::OPTION_WRITER, "the three of O3b before the four of the silence");
+    assert_eq!(names.len(), 132);
+    assert!(kpf_protocol::option_artifacts::OPTION_BEHIND.iter().all(|n| names.contains(n)), "a library of the live forms holds them");
+    assert!(kpf_protocol::option_artifacts::OPTION_WRITER.iter().all(|n| names.contains(n)), "a library of the live forms holds them");
     for n in kpf_protocol::option_artifacts::OPTION_BEHIND.iter().chain(kpf_protocol::option_artifacts::OPTION_WRITER.iter()).chain(["KpfBiRiskOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption"].iter()) {
         println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));
     }
@@ -635,14 +636,14 @@ fn writer_entry() {
     // reserve and the copies), not a DAA before; by anyone at its expiry, a minute after its rest.
     let order = live(&w, o, BEHIND_LEAST + KAS);
     let f = w.coin(LANDED);
-    let (b, k) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, true, w.payer(&f)).expect("the owner's firm end");
+    let (b, k) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, &w.script("KpfOrderEndFirmOption"), true, w.payer(&f)).expect("the owner's firm end");
     assert_eq!((b.tx.lock_time, k), (LANDED + 1_200, 0));
     w.ok("a writer's order naming its reserve ended by its owner after its open minute", &b);
     let mut early = b.clone();
     early.tx.lock_time = LANDED + 1_199;
     w.refused("a writer's order ended by its owner within its open minute", &early);
     let f = w.coin(LANDED);
-    let (b, _) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, false, w.payer(&f)).expect("anyone's firm end");
+    let (b, _) = ob::option_order_end_firm_tx(&w.lib, &s.bytes(), &order, &w.script("KpfOrderMatchBehindOption"), &r, &take, &w.script("KpfOrderEndFirmOption"), false, w.payer(&f)).expect("anyone's firm end");
     assert_eq!(b.tx.lock_time, LANDED + 1_200);
     w.ok("a writer's order naming its reserve ended by anyone at its expiry", &b);
 }
@@ -711,7 +712,7 @@ fn writer_mark() {
     w.ok("A's mark writing the exercised line given back", &b);
     // Anyone gives a stood mark back one grid step after it could first be applied, not before.
     let f = w.coin(T0 as u64 + 1_000);
-    let b = ob::option_mark_back_tx(&w.lib, &obj, &bound, &s.tk, &w.script("KpfBiApplyWithdrawOptionBehind"), xk(&w.c), w.payer(&f)).expect("the give-back");
+    let b = ob::option_mark_back_tx(&w.lib, &obj, &bound, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.c), w.payer(&f)).expect("the give-back");
     w.ok("A's mark given back by anyone after its grid step", &b);
     let mut early = b.clone();
     early.tx.lock_time -= 1;

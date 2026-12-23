@@ -12,12 +12,10 @@ use std::sync::OnceLock;
 use silverscript_abi::SilAbiArtifact;
 
 /// The four, in the order a library's genesis writes them.
-pub const SILENCE: [&str; 4] = ["KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice"];
+pub const SILENCE: [&str; 2] = ["KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/silence/manifest.json");
-const TEXTS: [(&str, &str); 4] = [
-    ("KpfBiStateNoPrice", include_str!("../../../contracts/artifacts/silence/KpfBiStateNoPrice.json")),
-    ("KpfBiStateNoPriceBehind", include_str!("../../../contracts/artifacts/silence/KpfBiStateNoPriceBehind.json")),
+const TEXTS: [(&str, &str); 2] = [
     ("KpfBiStateNoPriceOptionBehind", include_str!("../../../contracts/artifacts/silence/KpfBiStateNoPriceOptionBehind.json")),
     ("KpfBiAnswerNoPrice", include_str!("../../../contracts/artifacts/silence/KpfBiAnswerNoPrice.json")),
 ];

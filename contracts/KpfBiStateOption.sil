@@ -23,8 +23,15 @@ pragma silverscript ^0.1.0;
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-OPTIONS.md, 2.4 to 2.7 and 3.1.
-contract KpfBiStateOption(int init_version) {
+contract KpfBiStateOption(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A withdrawal, a part among them, or a step, and a close or a
+    // whole liquidation, each stated by a side's own key. Then what is stated
+    // through the side's exit note.
+    int constant WITHDRAWAL = 1;
+    int constant CLOSE = 2;
+    int constant TICKET = 3;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -91,7 +98,6 @@ contract KpfBiStateOption(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -153,6 +159,9 @@ contract KpfBiStateOption(int init_version) {
         // The kind. A withdrawal is 2, a liquidation 3 and a close 4.
         require(kind >= 2);
         require(kind <= 4);
+        if (CASE == WITHDRAWAL) { require(kind != 4); }
+        if (CASE == CLOSE) { require(kind != 2); }
+        if (CASE == TICKET) { require(kind != 3); }
 
         // The time. It is a time of the price grid, and it has come.
         require(t0 >= 0);
@@ -193,18 +202,23 @@ contract KpfBiStateOption(int init_version) {
         // liquidation is the other side's. Its time has come. `wAt` is where
         // the time the statement writes stands: the stater's own, or none.
         int who2 = side;
-        if (kind == 3) { who2 = 3 - side; }
+        if (CASE != TICKET) {
+            if (kind == 3) { who2 = 3 - side; }
+        }
         int keyAt = 33 * who2 - 32;
         int timeAt = ATIME_AT + 9 * (who2 - 1);
         require(t0 >= iAt(mv, timeAt));
         int wAt = timeAt;
         int held = tx.inputs[j].value;
         int nn = 0;
-        if (jn == j) {
+        if (CASE == TICKET) { nn = 1; }
+        if (nn == 0) {
+            require(jn == j);
             require(mv.slice(keyAt, keyAt + 32) == byte[](stater));
         } else {
+            require(jn != j);
+
             // A ticket, as KpfBiState's. Its leg k is of 111 or 138 bytes.
-            require(kind != 3);
             require(OpInputCovenantId(jn) == OpInputCovenantId(j));
             byte[] xb = xn;
             int kx = iAt(xb, 40);
@@ -254,7 +268,6 @@ contract KpfBiStateOption(int init_version) {
             if (kind == 4) {
                 require(outs.slice(outs.length - 41, outs.length) == byte[](0x01) + byte[](stater) + xb.slice(32, 40));
             }
-            nn = 1;
         }
 
         // The outputs. `outs` is one to four entries of 41 bytes.
@@ -307,8 +320,19 @@ contract KpfBiStateOption(int init_version) {
         // margin on the cut: its end holds it exactly.
         int u = iAt(said, 108);
         int step = 0;
-        if (kind == 3 && skip == 0 && u != 0) { step = 1; }
-        if (kind == 2 || step == 1) {
+        int whole = 0;
+        if (CASE == WITHDRAWAL) {
+            if (kind == 3) {
+                require(u != 0);
+                step = 1;
+            }
+        }
+        if (CASE == CLOSE) {
+            whole = 1;
+            require(kind == 4 || skip != 0 || u == 0);
+        }
+        if (CASE == TICKET) { whole = kind / 4; }
+        if (whole == 0) {
             require(said.length >= 228);
             require(skip == 0);
             byte[] row = said.slice(said.length - 112, said.length);
@@ -396,6 +420,7 @@ contract KpfBiStateOption(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

@@ -96,7 +96,7 @@ fn a_fee_mark_is_given_back_after_its_grid_step() {
     let (d, out) = h.build(&b, &["position", "mark", "--position", &pos, "--price", "9", "--t0", &t0.to_string(), "--reserve", &r2, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("side A pays 0.1 KAS") && out.contains("is paid 10.1 KAS"), "{out}");
     let mark = h.obj(&d, "either-statement", t0 + 10);
-    let (d, out) = h.build(&c, &["statement", "apply", "--statement", &mark, "--give-back", "--script", &s(&h, "KpfBiApplyWithdrawBehind")]);
+    let (d, out) = h.build(&c, &["statement", "apply", "--statement", &mark, "--give-back", "--script", &s(&h, "KpfBiGiveBackBehind")]);
     assert!(out.contains("give back") && out.contains(&format!("DAA {}", t0 + 710)) && out.contains(&format!("as DAA {}", t0 + 701)), "{out}");
     let back = h.obj(&d, "either-position", t0 + 720);
     assert_eq!(read(&back)["either"], "position");
@@ -275,6 +275,11 @@ impl H {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).map(|p| p.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

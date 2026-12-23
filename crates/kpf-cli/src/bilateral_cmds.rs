@@ -609,10 +609,8 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
     v
 }
 
-/// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined, the sort's out among its own 62; 74 before O2, 67 before O1, 66 before the hand-over of T3, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
-/// 171-byte family's fifty-seven, or the 89, 92, 93, 94, 113, 119, 121 or 122 of one written before the twins of a holding fee
-/// or the scripts of a reserve on either side) and nothing else
+/// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read
+/// and held to every script of the live library (`bilateral_lib_names`) and nothing else under its id
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
@@ -626,15 +624,92 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let tx = tx_file(v)?;
     let id = tb::bilateral_lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
     let made = tb::bilateral_lib_scripts(&tx, 0);
-    let (fee, merge, net_fee) = (tb::lib_has_fee(&made), made.iter().any(|s| s.s == tb::MERGE_TWIN), tb::lib_has_net_fee(&made));
-    // (A library with the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
-    // (Counted as written: a library written before the later scripts of that form has fewer of them.)
-    // (Of a library written before 8 December 2026, the 171-byte family's fifty-seven and eight shared scripts among them,
-    // which no command spends.)
-    let written = made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len();
-    let before = if tb::lib_has_left(&made) { " (written before 8 December 2026: with the 171-byte family's fifty-seven and eight shared scripts, which no command spends)" } else { "" };
-    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{before}{}", to_hex(&id), written, if net_fee { "" } else if merge { " (written before the net's twin: a position with a holding fee is not netted in it)" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
+    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id", to_hex(&id), made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len());
     Ok(id)
+}
+
+/// What a builder returns of a transaction it built: the transaction alone, or first of what it says besides.
+pub(crate) trait Built {
+    fn built(&self) -> &OBuilt;
+}
+impl Built for OBuilt {
+    fn built(&self) -> &OBuilt {
+        self
+    }
+}
+impl<A> Built for (OBuilt, A) {
+    fn built(&self) -> &OBuilt {
+        &self.0
+    }
+}
+impl<A, B> Built for (OBuilt, A, B) {
+    fn built(&self) -> &OBuilt {
+        &self.0
+    }
+}
+impl<A, B, C> Built for (OBuilt, A, B, C) {
+    fn built(&self) -> &OBuilt {
+        &self.0
+    }
+}
+impl<T: Built> Built for Option<T> {
+    fn built(&self) -> &OBuilt {
+        self.as_ref().expect("a transaction is built, or the command is refused before").built()
+    }
+}
+
+/// The part of `source` a call runs (docs/DESIGN-SPLIT.md): the call built once on a copy named by the source, which a
+/// builder takes as a copy of whichever part its arguments are, and what it built read back. Nothing of it is sent.
+pub(crate) fn part_run<T: Built>(lib: &[u8; 32], source: &'static str, call: impl Fn(&LibScript) -> kpf_protocol::error::Result<T>) -> R<&'static str> {
+    part_of_built(source, &call(&no_copy(source, Some(lib))).map_err(e)?)
+}
+
+/// A copy named by `source` that stands nowhere: of the library `lib`, what a call is built on to see which part it runs;
+/// of none, what no builder takes.
+fn no_copy(source: &'static str, lib: Option<&[u8; 32]>) -> LibScript {
+    OLive { s: source, value: tb::bilateral_lib_copy_least(1), id: lib.map(|l| kaspa_consensus_core::Hash::from_bytes(*l)), op: TransactionOutpoint { transaction_id: Default::default(), index: u32::MAX }, daa: 0 }
+}
+
+fn part_of_built<T: Built>(source: &'static str, t: &T) -> R<&'static str> {
+    copies_spent(&t.built().tx).into_iter().chain(copies_planned(t.built())).find(|n| kpf_protocol::split::whole_of(n) == source).ok_or_else(|| format!("the call runs no script of {source}"))
+}
+
+/// The scripts whose copies a transaction not signed yet spends, by the outputs it writes them again at.
+fn copies_planned(b: &OBuilt) -> Vec<&'static str> {
+    let names = tb::bilateral_lib_names();
+    b.tx.outputs.iter().filter(|o| o.covenant.is_some()).filter_map(|o| names.iter().copied().find(|n| tb::bilateral_script_spk(n).is_ok_and(|s| s == o.script_public_key))).collect()
+}
+
+/// A copy of the part of `source` that the call runs (`part_run`), as `script_in` finds it. Where the builder refuses the
+/// call, a copy of no library: the command's own call, right after, is refused the same, in the command's words.
+pub(crate) fn part_in<T: Built>(a: &Args, lib: &[u8; 32], source: &'static str, node: &mut N, net: Network, call: impl Fn(&LibScript) -> kpf_protocol::error::Result<T>) -> R<LibScript> {
+    match call(&no_copy(source, Some(lib))) {
+        Ok(t) => script_in(a, lib, part_of_built(source, &t)?, node, net),
+        Err(_) => Ok(no_copy(source, None)),
+    }
+}
+
+/// The copies the transactions of one command spend one after the other: each found the first time it is asked for, and
+/// after that as the transaction before left it (written again at its own index, in no block yet).
+#[derive(Default)]
+pub(crate) struct Copies(Vec<LibScript>);
+
+impl Copies {
+    pub(crate) fn copy(&mut self, a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
+        if let Some(c) = self.0.iter().find(|c| c.s == name) {
+            return Ok(c.clone());
+        }
+        let c = script_in(a, lib, name, node, net)?;
+        self.0.push(c.clone());
+        Ok(c)
+    }
+    /// The copies `tx` wrote again, taken from now on.
+    pub(crate) fn sent(&mut self, tx: &Transaction) {
+        for c in tb::bilateral_lib_scripts(tx, 0) {
+            self.0.retain(|x| x.s != c.s);
+            self.0.push(c);
+        }
+    }
 }
 
 /// The copy of `name` in the library `lib`: the file `--script`, or a copy found at the node.
@@ -647,7 +722,17 @@ pub(crate) fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut
 /// that the node does not hold gives way to one found there, said in one line, as an anchor does (live run 54, its third
 /// finding: every use of a copy writes it again, so a copy's file is stale after the next use of it by anyone).
 pub(crate) fn script_in_as(a: &Args, lib: &[u8; 32], name: &'static str, flag: &str, node: &mut N, net: Network) -> R<LibScript> {
-    let Some(path) = a.get(flag) else { return script_at_node(lib, name, flag, node, net, "") };
+    let Some(given) = a.get(flag) else { return script_at_node(lib, name, flag, node, net, "") };
+    // (`--script FILE,FILE...`: a command that runs copies of several scripts one after the other is given one of each,
+    // and each is known by its own bytes.)
+    let path = match given.split(',').collect::<Vec<_>>().as_slice() {
+        [one] => *one,
+        many => match many.iter().copied().find(|p| read_json(p).ok().and_then(|v| ObjFile::from_json(&v).ok()).is_some_and(|f| tb::code_of(name).is_ok_and(|c| f.redeem == c))) {
+            Some(p) => p,
+            None if node.is_some() => return script_at_node(lib, name, flag, node, net, ""),
+            None => return Err(format!("--{flag} gives no copy of {name} (this command's script)")),
+        },
+    };
     match script_file_in(path, flag, lib, name, node, net)? {
         Some(c) => Ok(c),
         None => {
@@ -906,9 +991,11 @@ pub(crate) fn bilateral_files(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
                 (*i, o.kind().replace(' ', "-"), v)
             }
             Made2::Script(i, n) => {
+                // (Of a source of several scripts, the part this transaction ran: the one the output pays to.)
+                let n = kpf_protocol::split::written(tx, *i, n);
                 let mut v = file_of(tx.id(), None, tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
                 v["kind"] = Value::from("library script");
-                v["script"] = Value::from(*n);
+                v["script"] = Value::from(n);
                 v["library"] = Value::from(to_hex(lib));
                 (*i, format!("script-{n}"), v)
             }
@@ -931,7 +1018,7 @@ pub(crate) fn bilateral_files(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
 /// The names of the library's scripts whose copies `tx` spends (each input whose last push is a script's code), in the
 /// order of its inputs.
 pub(crate) fn copies_spent(tx: &Transaction) -> Vec<&'static str> {
-    let names = tb::bilateral_lib_known();
+    let names = tb::bilateral_lib_names();
     tx.inputs.iter().filter_map(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned())).filter_map(|last| names.iter().copied().find(|n| tb::code_of(n).ok() == Some(&last[..]))).collect()
 }
 
@@ -959,7 +1046,31 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
     r.map(|_| paths)
 }
 
-/// `library create --form bilateral`: a library of the live forms' 86 scripts, then a registry of `--anchors` under it,
+/// The library's scripts by what they are of, for a reader: a source of several scripts by its name, its parts after it.
+fn families() -> Vec<(&'static str, Vec<String>)> {
+    use kpf_protocol::{either_artifacts as ei, hold_artifacts as ho, option_artifacts as op, silence_artifacts as si, split, token_artifacts as to};
+    let live = tb::bilateral_lib_names();
+    let own = |v: &[&'static str]| -> Vec<String> { v.iter().filter(|n| live.contains(n)).map(|n| n.to_string()).collect() };
+    let mut parts: Vec<String> = vec![];
+    for s in split::PARTS.iter().map(|p| p.source) {
+        let line = format!("{s} ({})", split::PARTS.iter().filter(|p| p.source == s).map(|p| p.name).collect::<Vec<_>>().join(", "));
+        if !parts.contains(&line) {
+            parts.push(line);
+        }
+    }
+    vec![
+        ("shared", own(&kpf_protocol::thin_artifacts::SHARED)),
+        ("both margins in the position", own(&kpf_protocol::bilateral_artifacts::BILATERAL)),
+        ("a reserve on either side", own(&ei::EITHER)),
+        ("token collateral", own(&[&to::TOKEN[..], &to::TOKEN_BEHIND, &to::TOKEN_WITHDRAW, &to::TOKEN_HAND].concat())),
+        ("options", own(&[&op::OPTION[..], &op::OPTION_LEGS, &op::OPTION_BEHIND, &op::OPTION_WRITER].concat())),
+        ("a committee that says nothing, and the hold", own(&[&si::SILENCE[..], &ho::HOLD].concat())),
+        ("one script a call, by the source it is of", parts),
+        ("ends beside them", own(&split::OWN)),
+    ]
+}
+
+/// `library create --form bilateral`: a library of the live forms' scripts, then a registry of `--anchors` under it,
 /// paid by the genesis' change. With `--lib GENESIS-tx.json`: a registry of that library alone.
 pub fn lib_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked", "no-copies"])?;
@@ -981,11 +1092,14 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more): the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind; docs/DESIGN-LAYOUT-W3.md, the apply of a mark of several legs), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, one book a market: docs/DESIGN-ONE-BOOK.md; KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md), and the five of token collateral on the form of both margins (KpfBiDepositToken, KpfBiStateToken, KpfBiAnswerCloseToken, KpfBiAnswerPriceToken, KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\") and the three of the 249 form (KpfBiDepositTokenBehind, KpfBiStateTokenBehind, KpfBiAnswerCloseTokenBehind: \"As built, T2\"), the three of T3 and the seven of options on the form of both margins (KpfOrderMatchOption, KpfBiStateOption, KpfBiAnswerRowOption, KpfBiAnswerPriceOption, KpfBiRiskOption, KpfBiAnswerCloseOption, KpfBiAnswerWithdrawOption: docs/DESIGN-OPTIONS.md, \"As built, O1\") and the four of merges of options and their several legs (KpfBiMergeOption, KpfBiRiskOptionLegs, KpfBiAnswerCloseOptionLegs, KpfBiAnswerWithdrawOptionLegs: \"As built, O2\") and the four of the holder behind its reserve (KpfOrderMatchBehindOption, KpfBiStateOptionBehind, KpfBiAnswerCloseOptionBehind, KpfBiAnswerWithdrawOptionBehind: \"As built, O3a\"); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts, {} KAS a copy, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more); one script a call: docs/DESIGN-SPLIT.md):", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        for (what, names) in families() {
+            println!("  {what}: {}", names.join(", "));
+        }
         // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {
-            println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral, every statement on a 249 position through one of its state script, every statement of the 183 form that stood through one of KpfStmtApply and every mark, part and step behind a reserve through one of its apply, one a block a copy (review IR22-6). Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
+            println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel, every statement on a 249 position, every statement of the 183 form that stood and every mark, part and step behind a reserve goes through a copy of its own script, one a block a copy (review IR22-6). Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
             for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
                 println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
             }
@@ -1020,7 +1134,7 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
     let spk = kpf_protocol::tx::p2pk_spk(&fk);
     let change_of = |tx: &Transaction| -> Vec<KeyUtxo> { tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect() };
     let mut funds = change_of(&registry.tx);
-    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral, every statement on a 249 position through one of its state script, every statement of the 183 form that stood through one of KpfStmtApply and every mark, part and step behind a reserve through one of its apply (review IR22-6), one a block a copy, so four of each stand at once (KpfBiState has four from the genesis); and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
+    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel, every statement on a 249 position, every statement of the 183 form that stood and every mark, part and step behind a reserve goes through a copy of its own script (review IR22-6), one a block a copy, so four of each stand at once (KpfBiState has four from the genesis); and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
     for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
         if funds.is_empty() {
             return Err(format!("the copies of {name} were not written: the funder has no coin left (`library copy --lib GENESIS-tx.json --copy {name} --count 3` writes them)"));
@@ -1947,15 +2061,16 @@ pub fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
 /// by its owner's key (`by_owner`) or by anyone after its end. Of a market's order (`cancel_cmd`) and of a series' order
 /// (`option_cmds`: live run 44, its eighth finding).
 pub(crate) fn order_ended(a: &Args, by_owner: bool, net: Network, node: &mut N, l: &Loaded, o: BilateralOrder) -> R<()> {
-    let script = script_in(a, &l.lib, "KpfOrderCancel", node, net)?;
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
         let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
         let b = if by_owner {
+            let script = script_in(a, &l.lib, "KpfOrderCancelOwner", node, net)?;
             let b = tb::bilateral_cancel(&l.lib, &live(&l, o), &script, p).map_err(e)?;
             println!("all it holds, {} KAS, back to its owner {}", fmt_kas(l.f.amount as i128), p2pk_address(&o.owner, net));
             b
         } else {
+            let script = script_in(a, &l.lib, "KpfOrderCancelRefund", node, net)?;
             let (b, to_owner, k) = tb::bilateral_refund(&l.lib, &live(&l, o), &script, p).map_err(e)?;
             println!("its owner is paid {} KAS; the sender keeps {} KAS of its tip", fmt_kas(to_owner as i128), fmt_kas(k as i128));
             b
@@ -2361,7 +2476,6 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         let d = x.time_of(stater).unwrap_or(0) - t0;
         return Err(format!("REFUSED: side {} states nothing of a time before DAA {} (its last statement's time and twice the longest a statement lives): {d} DAA after this one, about {} s. Nothing is sent", side_word(stater), x.time_of(stater).unwrap_or(0), d / 10 + 1));
     }
-    let script = script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let stater_key = x.key_of(stater).ok_or("a side is a or b")?;
     if !keys.has(&stater_key) {
@@ -2394,6 +2508,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             if amount > max {
                 return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut at {} KAS (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), fmt_kas(amount as i128)));
             }
+            let script = script_in(a, &l.lib, "KpfBiStateCut", &mut node, net)?;
             tb::bilateral_part_leg(&l.lib, &pos, &script, side, amount, k, cut, &prices, t0, pay).map_err(e)?
         }
         KIND_POSITION_WITHDRAW => {
@@ -2401,9 +2516,10 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
             println!("side {} withdraws {} KAS (the most it withdraws at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
             println!("{}", tickets_ended(side, false));
+            let script = script_in(a, &l.lib, "KpfBiStateWithdraw", &mut node, net)?;
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
         }
-        KIND_POSITION_LIQUIDATE => liquidated(a, &x, &l.lib, &pos, &script, side, &prices, t0, pay)?,
+        KIND_POSITION_LIQUIDATE => liquidated(a, &x, &l.lib, &pos, &mut node, net, side, &prices, t0, pay)?,
         KIND_POSITION_CLOSE if out_leg.is_some() => {
             let k = out_leg.unwrap_or(1);
             let max = x.take_max_out_at(side, &prices, t0, k);
@@ -2415,11 +2531,13 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             if amount > max {
                 return Err(format!("REFUSED: side {} takes out at most {} KAS with leg {k} out (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(max as i128), fmt_kas(amount as i128)));
             }
+            let script = part_in(a, &l.lib, "KpfBiState", &mut node, net, |s| tb::bilateral_leg_out(&l.lib, &pos, s, side, amount, k, &prices, t0, pay))?;
             let (b, st, tk) = tb::bilateral_leg_out(&l.lib, &pos, &script, side, amount, k, &prices, t0, pay).map_err(|m| format!("REFUSED: {m}. Nothing is sent"))?;
             out_told(&x, side, k, amount, max, &prices, t0, &st);
             (b, st, tk)
         }
         _ => {
+            let script = part_in(a, &l.lib, "KpfBiState", &mut node, net, |s| tb::bilateral_close(&l.lib, &pos, s, side, &prices, t0, pay))?;
             let (b, st, tk, end) = tb::bilateral_close(&l.lib, &pos, &script, side, &prices, t0, pay).map_err(e)?;
             println!("the position ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + pos.value as i64 - x.pot()) as i128));
             (b, st, tk)
@@ -2489,7 +2607,7 @@ pub const STEP_TICKETS: &str = "TICKETS: a step writes the stepping side's time 
 /// does or the least fee allows it; `--leg K` the least step of leg K; `--whole` the whole, refused where a step of any
 /// leg restores (its end would be answered WRONG: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2).
 #[allow(clippy::too_many_arguments)]
-fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, script: &LibScript, side: i64, prices: &[i64], t0: i64, pay: Payer) -> R<(OBuilt, Statement, PosWithdraw)> {
+fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, node: &mut N, net: Network, side: i64, prices: &[i64], t0: i64, pay: Payer) -> R<(OBuilt, Statement, PosWithdraw)> {
     let held = pos.value as i64;
     let rows = x.trace_at(prices, t0);
     let below = rows.last().is_some_and(|l| x.below_line(side, l));
@@ -2502,16 +2620,21 @@ fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, s
             let (_, kd) = kpf_protocol::bilateral::deepest_step_at(&x.legs, &rows);
             return Err(format!("REFUSED: a step of leg {kd} restores side {} (docs/DESIGN-LAYOUT-W3.md 2.1 and \"STEP-LEGS\", SL.2: the whole is refused where a step of any leg restores): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", side_word(side)));
         }
+        let script = &part_in(a, lib, "KpfBiState", node, net, |s| tb::bilateral_liquidate(lib, pos, s, side, prices, t0, pay))?;
         let (b, st, tk, end) = tb::bilateral_liquidate(lib, pos, script, side, prices, t0, pay).map_err(e)?;
         whole_told(&end);
         return Ok((b, st, tk));
     }
     let (b, st, tk, end) = if a.has("leg") {
         let k = part_leg(a, x)?;
-        let (b, st, tk) = tb::bilateral_step(lib, pos, script, side, k, prices, t0, pay).map_err(|m| format!("REFUSED: leg {k}: {m}. Nothing is sent"))?;
+        let refused = |m: String| format!("REFUSED: leg {k}: {m}. Nothing is sent");
+        let script = &part_in(a, lib, "KpfBiState", node, net, |s| tb::bilateral_step(lib, pos, s, side, k, prices, t0, pay)).map_err(refused)?;
+        let (b, st, tk) = tb::bilateral_step(lib, pos, script, side, k, prices, t0, pay).map_err(e).map_err(refused)?;
         (b, st, tk, None)
     } else {
-        tb::bilateral_liq_or_step(lib, pos, script, side, prices, t0, pay).map_err(e)?.ok_or("REFUSED: the side is not below its line. Nothing is sent")?
+        let of = |s: &LibScript| tb::bilateral_liq_or_step(lib, pos, s, side, prices, t0, pay)?.ok_or_else(|| kpf_protocol::error::Error::Invalid("REFUSED: the side is not below its line. Nothing is sent".into()));
+        let script = part_in(a, lib, "KpfBiState", node, net, of)?;
+        of(&script).map_err(e)?
     };
     match end {
         Some(end) => {
@@ -2606,10 +2729,10 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         let c = vec![band; on.legs.len()];
         on.wrong_point_band(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0, spread).ok_or(format!("REFUSED: at this price the statement is the rule's (within the tolerance against its stater and within {spread} basis points in its favour, of every price the band holds): a dispute would be answered right and lose its bond"))?
     };
-    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
+    let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (a price point waits P_PRICE, the members' time to post)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
@@ -2705,9 +2828,9 @@ pub fn apply_cmd(a: &Args) -> R<()> {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
     let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a withdrawal's or an end's")?;
-    let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
+    let script = script_in(a, &l.lib, kpf_protocol::split::apply_part(&st.outs.bytes()), &mut node, net)?;
     let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
@@ -2784,7 +2907,6 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a.need("statement")?, &mut node, net)?;
     let q = q.ok_or("the statement is not disputed: it is applied (statement apply)")?;
-    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
     // (`KpfStmtDisputePoint.lapse` takes a point no younger than its age, `Pointed::lapse_age`: the period, or P_PRICE of a
@@ -2804,10 +2926,12 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     // (A lapse races the stater's answer from the moment it may be sent. A late dispute is never lapsed: a dismiss races
     // an answer alone, and one that does not land costs nothing, so it is signed at the relay floor. Review T35-1.)
     let (b, made, title) = if dismiss {
+        let script = script_in(a, &l.lib, "KpfStmtDisputeDismiss", &mut node, net)?;
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
         (b, BilateralObj::Statement { on, st: st.again(), said }, "statement dismiss")
     } else {
+        let script = script_in(a, &l.lib, "KpfStmtDisputeLapse", &mut node, net)?;
         let b = tb::bilateral_lapse(&l.lib, &obj, &script, p).map_err(e)?;
         println!("lapsed: nobody answered; the position again, its stater's cooldown written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
         (b, BilateralObj::Position(on), "statement lapse")
@@ -2908,7 +3032,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     part.check_signed().map_err(|x| format!("REFUSED: {x}"))?;
     let keys = crate::keys::keyset(&a.all("key"))?;
     let pool: Vec<BilateralObj> = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| BilateralObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<BilateralObj>>>()).unwrap_or(Ok(vec![]))?;
-    let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| tb::bilateral_lib_known().into_iter().find(|n| tb::bilateral_script_spk(n).ok().as_ref() == Some(spk));
+    let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| tb::bilateral_lib_names().into_iter().find(|n| tb::bilateral_script_spk(n).ok().as_ref() == Some(spk));
     let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| hash_spk(&lib, &o.hash()) == *spk);
     println!("== key sign (the writer calls it {:?}; what follows is read from the transaction)", v["title"].as_str().unwrap_or(""));
     if part.tx.inputs.len() != part.entries.len() {
@@ -3600,7 +3724,6 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
     if let Some(p) = a.get("withdraw-script") {
         s.set("script", p);
     }
-    let script = script_in(&s, lib, "KpfBiState", node, net)?;
     let id = sg.tx.id();
     let o = &sg.tx.outputs[0];
     let pos = OLive { s: y.clone(), value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 0 }, daa: 0 };
@@ -3610,6 +3733,7 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
         println!("--withdraw-surplus: the net left the funder no change to pay the withdrawal's bond and fee: position withdraw it. Nothing more is sent");
         return Ok(());
     }
+    let script = script_in(&s, lib, "KpfBiStateWithdraw", node, net)?;
     let (b, st, tk) = match tb::bilateral_withdraw(lib, &pos, &script, side, amount, prices, t0, Payer { funds: &change, change_to: fk, rate: rate(a)? }) {
         Ok(t) => t,
         Err(m) => {
@@ -4247,16 +4371,17 @@ pub fn offer_place_cmd(a: &Args) -> R<()> {
     if anchor.id != Some(l.f.covenant_id) {
         return Err("REFUSED: the anchor is not of the position's registry: the note would stand under another id, and no taking reads it".into());
     }
-    let script = script_in(a, &l.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     // (Review T34-2: a note of this side that stands in --dir is cancelled first, the placement chained on what the
     // cancel leaves: a re-strike sets a note aside and a later withdrawal at the entries brings it back, at its price.)
-    let (fu, script) = match a.get("dir") {
-        Some(dir) => cancel_standing(a, net, &mut node, &l, &x, side, dir, &keys, fu, script)?,
+    let mut copies = Copies::default();
+    let fu = match a.get("dir") {
+        Some(dir) => cancel_standing(a, net, &mut node, &l, &x, side, dir, &keys, fu, &mut copies)?,
         None => {
             println!("NOTE: no --dir: a note of this side placed before is not looked for. It stands (or stands aside, to be taken again at its price where the position comes back to the root it was of) until `offer cancel` or a refund ends it");
-            (fu, script)
+            fu
         }
     };
+    let script = copies.copy(a, &l.lib, "KpfOfferPlaceOne", &mut node, net)?;
     let b = tb::bilateral_offer_place(&l.lib, &anchor, &script, &o, value as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let other = 3 - side;
     println!("offered: side {} of the position for {} KAS, to {}; the taker keeps {} KAS of the note's {} KAS", side_word(side), fmt_kas(o.price as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, fmt_kas(gift as i128), fmt_kas(value as i128));
@@ -4286,7 +4411,7 @@ pub fn offer_place_cmd(a: &Args) -> R<()> {
 /// `KpfOfferPlaceBilateral` it wrote. Returns the coins and the copy the next transaction goes on with. A cancel the
 /// script refuses (the note's key is not given) is said and left.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, x: &Bilateral, side: i64, dir: &str, keys: &kpf_protocol::tx::KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, x: &Bilateral, side: i64, dir: &str, keys: &kpf_protocol::tx::KeySet, fu: Vec<KeyUtxo>, copies: &mut Copies) -> R<Vec<KeyUtxo>> {
     let objs = loaded_in(dir, node, net)?;
     let key = x.key_of(side).ok_or("a side is a or b")?;
     let positions: Vec<&Bilateral> = objs.iter().filter_map(|(_, o)| if let BilateralObj::Position(y) = &o.obj { Some(y) } else { None }).collect();
@@ -4298,26 +4423,26 @@ pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, 
         .filter(|(_, o, n)| n.key == key && n.side == side && o.lib == l.lib && o.f.covenant_id == l.f.covenant_id && (n.of_position(x) || !positions.iter().any(|y| n.of_position(y))))
         .collect();
     let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
-    let (mut fu, mut script) = (fu, script);
+    let mut fu = fu;
     for (path, o, n) in standing {
         if !keys.has(&n.key) {
             println!("a note of this side stands ({path}), and its key is not given: it is not cancelled");
             continue;
         }
         println!("a note of this side stands ({path}, for {} KAS{}): it is cancelled before another is placed (review T34-2)", fmt_kas(n.price as i128), if n.of_position(x) { "" } else { ", set aside: of no position of the folder" });
+        let script = copies.copy(a, &l.lib, "KpfOfferCancelNote", node, net)?;
         let b = tb::bilateral_offer_cancel(&l.lib, &live(o, n), &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         let sg = b.sign(keys).map_err(e)?;
         sent(a, "offer cancel", &sg, net, node, &l.lib, &[Made2::Script(1, "KpfOfferPlaceBilateral")])?;
         let id = sg.tx.id();
         let spk = kpf_protocol::tx::p2pk_spk(&fk);
         fu = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
-        let c = &sg.tx.outputs[1];
-        script = OLive { s: "KpfOfferPlaceBilateral", value: c.value, id: c.covenant.map(|b| b.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 1 }, daa: 0 };
+        copies.sent(&sg.tx);
         if fu.is_empty() {
             return Err("the cancel left the funder no coin to place the note with: place it again".into());
         }
     }
-    Ok((fu, script))
+    Ok(fu)
 }
 
 /// `offer take` of a bilateral position (2.3, 4.3, 6.3): the funder, the newcomer, takes the side `--offer` offers of
@@ -4409,7 +4534,6 @@ pub fn offer_end_cmd(a: &Args, by_leaver: bool) -> R<()> {
     let net = opts(a, &["offer", "script"])?;
     let mut node = connect(a)?;
     let (l, o) = offer_at(a.need("offer")?, &mut node, net)?;
-    let script = script_in(a, &l.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
         let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -4417,10 +4541,12 @@ pub fn offer_end_cmd(a: &Args, by_leaver: bool) -> R<()> {
             if !keys.has(&o.key) {
                 return Err(format!("REFUSED: a note is cancelled by its leaver's key ({}), which is not given (--funder, or --key)", p2pk_address(&o.key, net)));
             }
+            let script = script_in(a, &l.lib, "KpfOfferCancelNote", node, net)?;
             let b = tb::bilateral_offer_cancel(&l.lib, &live(&l, o), &script, p).map_err(e)?;
             println!("all it holds, {} KAS, back to its leaver {}: nobody takes the side by it", fmt_kas(l.f.amount as i128), p2pk_address(&o.key, net));
             b
         } else {
+            let script = script_in(a, &l.lib, "KpfOfferRefundNote", node, net)?;
             let (b, to_key, k) = tb::bilateral_offer_refund(&l.lib, &live(&l, o), &script, p).map_err(e)?;
             println!("its leaver is paid {} KAS; the sender keeps {} KAS", fmt_kas(to_key as i128), fmt_kas(k as i128));
             b

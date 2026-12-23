@@ -8,6 +8,9 @@ pragma silverscript ^0.1.0;
 // outputs of a withdrawal or a step are held to what its end computes from its
 // last row. Nothing else stated is computed here.
 //
+// The library holds five scripts of this source, one a case. Each refuses the
+// statements of the other four.
+//
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, xn, s)
@@ -27,8 +30,17 @@ pragma silverscript ^0.1.0;
 // docs/DESIGN-LAYOUT-W3.md, 2, 3.1 and 4, and docs/DESIGN-LEG-OUT.md, 2 to 4.
 // Rationale: docs/spec/scripts/KpfBiState.md, "What the script is, and its
 // entries".
-contract KpfBiState(int init_version) {
+contract KpfBiState(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A withdrawal of the whole, a close or a whole liquidation, and
+    // a part, a step or a leg out, each stated by a side's own key. Then a
+    // close and a part or a leg out stated through the side's exit note.
+    int constant WITHDRAWAL = 1;
+    int constant CLOSE = 2;
+    int constant CUT = 3;
+    int constant TICKET_CLOSE = 4;
+    int constant TICKET_CUT = 5;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -97,7 +109,6 @@ contract KpfBiState(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -159,6 +170,10 @@ contract KpfBiState(int init_version) {
         // The kind. A withdrawal is 2, a liquidation 3 and a close 4.
         require(kind >= 2);
         require(kind <= 4);
+        if (CASE == WITHDRAWAL || CASE == TICKET_CUT) { require(kind == 2); }
+        if (CASE == CLOSE) { require(kind != 2); }
+        if (CASE == CUT) { require(kind != 4); }
+        if (CASE == TICKET_CLOSE) { require(kind == 4); }
 
         // The form. The position is shown by its terms and the root of its
         // legs, which close its fixed part. No statement shows a leg
@@ -206,7 +221,9 @@ contract KpfBiState(int init_version) {
         // least, and two at the least where lo is 1, as 3 / (lo + 2) is 1
         // where lo is 0 or 1 and 0 above. A position has six legs at the most,
         // so (lo + 5) / 6 is 1 where lo names a leg and 0 where it names none.
-        int lo = iAt(said, 16) * ((4 - kind) / 2);
+        int lo = 0;
+        if (CASE == CUT || CASE == TICKET_CUT) { lo = iAt(said, 16) * ((4 - kind) / 2); }
+        if (CASE == WITHDRAWAL) { require(iAt(said, 16) == 0); }
         require(lo >= 0);
         require(iAt(mv, 157) % 1000 >= lo + 3 / (lo + 2));
 
@@ -215,16 +232,22 @@ contract KpfBiState(int init_version) {
         // has come. `wAt` is where the time the statement writes stands: the
         // stater's own, or none (0).
         int who2 = side;
-        if (kind == 3) { who2 = 3 - side; }
+        if (CASE == CLOSE || CASE == CUT) {
+            if (kind == 3) { who2 = 3 - side; }
+        }
         int keyAt = 33 * who2 - 32;
         int timeAt = ATIME_AT + 9 * (who2 - 1);
         require(t0 >= iAt(mv, timeAt));
         int wAt = timeAt;
         int held = tx.inputs[j].value;
         int nn = 0;
-        if (jn == j) {
+        if (CASE == TICKET_CLOSE || CASE == TICKET_CUT) { nn = 1; }
+        if (nn == 0) {
+            require(jn == j);
             require(mv.slice(keyAt, keyAt + 32) == byte[](stater));
         } else {
+            require(jn != j);
+
             // A ticket (docs/DESIGN-LAYOUT-W3.md, 4): a close (kind 4) or a
             // part (kind 2) of the side, its exit note at the second place, an
             // object of the position's script under the position's id. `xn`
@@ -238,7 +261,6 @@ contract KpfBiState(int init_version) {
             // direction, not its place) and the two keeps: no units, entries,
             // margins or place, so that the ticket follows its position through
             // another key's part and a merge that moves the leg.
-            require(kind != 3);
             require(OpInputCovenantId(jn) == OpInputCovenantId(j));
             byte[] xb = xn;
             int kx = iAt(xb, 40);
@@ -262,7 +284,7 @@ contract KpfBiState(int init_version) {
             int q = iAt(form, G_AT) / 2;
             int a = iAt(said, 4 + 112 * kx) * BPS;
             int kp = 0;
-            if (kind == 2) {
+            if (CASE == TICKET_CUT) {
                 require(iAt(said, 8) == iAt(xb, 32));
                 if (lo > 0) {
                     require(lo == kx);
@@ -298,10 +320,9 @@ contract KpfBiState(int init_version) {
             // The statement holds the position's coins alone, and the note is
             // written again: a void, a wrong answer or a lapse gives back the
             // position as it was, and the note its user's.
-            if (kind == 4) {
+            if (CASE == TICKET_CLOSE) {
                 require(outs.slice(outs.length - 41, outs.length) == byte[](0x01) + byte[](stater) + xb.slice(32, 40));
             }
-            nn = 1;
         }
 
         // The outputs. `outs` is one to four entries of 41 bytes.
@@ -386,12 +407,23 @@ contract KpfBiState(int init_version) {
         // piece least, and the count of the position after is one less. Its
         // units are B's in the leg, below nothing where A is long, so u is
         // their size.
-        int u = iAt(said, 108);
-        if (lo > 0 && u < 0) { u = 0 - u; }
-        require(u != 0 || lo == 0);
+        int u = 0;
+        if (CASE == CUT || CASE == TICKET_CUT) {
+            u = iAt(said, 108);
+            if (lo > 0 && u < 0) { u = 0 - u; }
+            require(u != 0 || lo == 0);
+        }
+        if (CASE == WITHDRAWAL) { require(iAt(said, 108) == 0); }
+        if (CASE == CLOSE) { require(kind == 4 || iAt(said, 16) != 0 || iAt(said, 108) == 0); }
         int step = 0;
-        if (kind == 3 && iAt(said, 16) == 0 && u != 0) { step = 1; }
-        if (kind == 2 || step == 1) {
+        if (CASE == CUT) {
+            require(u != 0);
+            if (kind == 3) {
+                require(iAt(said, 16) == 0);
+                step = 1;
+            }
+        }
+        if (CASE != CLOSE && CASE != TICKET_CLOSE) {
             require(said.length >= 228);
             byte[] row = said.slice(said.length - 112, said.length);
             int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
@@ -451,7 +483,9 @@ contract KpfBiState(int init_version) {
                 aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 183);
             }
             int fp = f + step * amount;
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 157) + byte[]((iAt(aft, 157) - (lo + 5) / 6) as byte[8]) + aft.slice(165, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))));
+            byte[] last = mv.slice(0, 0);
+            if (CASE != WITHDRAWAL) { last = (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))); }
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 157) + byte[]((iAt(aft, 157) - (lo + 5) / 6) as byte[8]) + aft.slice(165, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + last);
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }
@@ -474,6 +508,7 @@ contract KpfBiState(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

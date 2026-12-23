@@ -94,12 +94,15 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
 
 /// The firm end of an order that names a reserve (review IR10-1): what its cancel and its refund at the expiry run
 /// beside. Its reserve, shown and written again as it was; a copy of `KpfResTakeLeg`, as a take of it runs one; and the
-/// order's terms whole (201 bytes). The end runs in a copy of `KpfOrderMatchBehind`, whose own copy, the take's and the
-/// reserve each stood `2 x QUIET_DAA` unspent: a jam of what a take spends ends in no cancel and no refund.
+/// order's terms whole (201 bytes). The end runs in a copy of its own script (`end`, of `KpfOrderEndFirmBehind`), beside
+/// a copy of the match that goes on as it is; that copy, the take's and the reserve each stood `2 x QUIET_DAA` unspent: a
+/// jam of what a take spends ends in no cancel and no refund.
 #[derive(Clone, Copy, Debug)]
 pub struct Firm<'a> {
     pub reserve: &'a OLive<Reserve>,
     pub take: &'a LibScript,
+    /// A copy of the end's own script.
+    pub end: &'a LibScript,
     pub terms: &'a [u8],
 }
 
@@ -109,7 +112,7 @@ pub const MATCH_BEHIND: (&str, &str) = ("KpfOrderMatchBehind", "KpfResTakeLeg");
 /// The cancel of an order of tag 32 by its owner; all it holds to the owner at output 0. An order of a side in the
 /// position is cancelled by `KpfOrderCancel.cancel` (`script` a copy of it, `firm` none). An order that names a
 /// reserve is firm (reviews IR9-1 and IR10-1): `firm` holds its reserve, a copy of the take and its terms, and
-/// `script` is a copy of `KpfOrderMatchBehind`, which runs `end` (`firm_end`).
+/// `script` is a copy of `KpfOrderMatchBehind`, shown to have stood (`firm_end`).
 pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     held_firm(order, firm)?;
     cancel_behind_as(lib, order, firm, script, p)
@@ -157,10 +160,11 @@ fn refund_part(o: &EitherOrder, value: i64) -> i64 {
     ((o.tip / left) * u + ((o.tip % left) * u) / left).min(value - crate::reserve::NOTE_MIN).max(0)
 }
 
-/// The firm end of an order that names a reserve, in a copy `script` of `KpfOrderMatchBehind` (review IR10-1): its owner's
-/// cancel, or with `refund` (the sender's part) anyone's refund at its expiry. Input 0 the order, 1 the match's copy, 2
-/// the reserve, 3 the take's copy (its `release`); output 0 the owner, 1 and 3 the copies again, 2 the reserve as it
-/// was. The lock time is `refundable_from` or `firm_from` of the four landings.
+/// The firm end of an order that names a reserve, in a copy of `KpfOrderEndFirmBehind` beside the copy `script` of
+/// `KpfOrderMatchBehind` (review IR10-1): its owner's cancel, or with `refund` (the sender's part) anyone's refund at its
+/// expiry. Input 0 the order, 1 the end's copy, 2 the reserve, 3 the take's copy (its `release`), 4 the match's (its
+/// `stand`); output 0 the owner, 1, 3 and 4 the copies again, 2 the reserve as it was. The lock time is
+/// `refundable_from` or `firm_from` of the landings of the order, its reserve, the match's copy and the take's.
 fn firm_end(lib: &[u8; 32], order: &OLive<EitherOrder>, f: &Firm, script: &LibScript, refund: Option<i64>, p: Payer) -> Result<OBuilt> {
     let o = &order.s;
     let (mname, tname) = MATCH_BEHIND;
@@ -171,13 +175,16 @@ fn firm_end(lib: &[u8; 32], order: &OLive<EitherOrder>, f: &Firm, script: &LibSc
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(f.terms.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec()), bv(o.numbers()), bv([r.s.fixed_hash().to_vec(), r.s.moving()].concat())];
     // (The owner's signature for a cancel; nothing for a refund.)
     args.push(if refund.is_some() { bv(vec![]) } else { Arg::Sig(o.owner) });
-    let (_, lid) = copy_in(&mut d, lib, script, mname, "end", args)?;
+    args.push(iv(4));
+    let (_, lid) = copy_in(&mut d, lib, f.end, "KpfOrderEndBehind", "end", args)?;
     let id = slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "reserve", 0)?;
     let (_, tlid) = copy_in(&mut d, lib, f.take, tname, "release", vec![iv(1), iv(2)])?;
+    copy_in(&mut d, lib, script, mname, "stand", vec![iv(0)])?;
     d.payout(order.value as i64 - refund.unwrap_or(0), &o.owner, "the order, back to its owner");
-    keep_out(&mut d, script, 1, lid)?;
+    keep_out(&mut d, f.end, 1, lid)?;
     d.out(r.value, hash_spk(lib, &r.s.hash()), Some((2, id)), "reserve", None);
     keep_out(&mut d, f.take, 3, tlid)?;
+    keep_out(&mut d, script, 4, lid)?;
     let copies = [script.daa as i64, f.take.daa as i64];
     let from = match refund {
         Some(_) => refundable_from(order.daa as i64, r.daa as i64, &copies, o.expiry).unwrap_or(0),
@@ -705,7 +712,10 @@ pub fn apply_mark_both_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, t
     d.finish()
 }
 
-/// `KpfBiApplyWithdrawBehind.back` (review IR11-1): one grid step after the mark `obj` could first be applied, anyone
+/// The script that gives back a mark nobody applied, of every position of the 249 form.
+pub const GIVE_BACK: &str = "KpfBiGiveBackBehind";
+
+/// `KpfBiGiveBackBehind.back` (review IR11-1): one grid step after the mark `obj` could first be applied, anyone
 /// gives the position back whatever the reserve holds, `ender` paid `MARK_ENDER_PAY` of the stater's bond. No reserve
 /// is shown. Output 0 the position given back, 1 the copy; the ender at the one before the last, the stater the last.
 pub fn give_back_mark(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
@@ -723,8 +733,8 @@ pub fn give_back_mark_at(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
     let mut args = head(0);
-    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
-    let (_, lid) = copy_in(&mut d, lib, script, apply_of(on), "back", args)?;
+    args.extend([bv(on.fixed().to_vec()), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.arg().to_vec()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
+    let (_, lid) = copy_in(&mut d, lib, script, GIVE_BACK, "back", args)?;
     d.lock(lock.max(0) as u64);
     d.out(c.held as u64, hash_spk(lib, &crate::either::mark_given_back_by(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
     let (kq, kr) = c.kept_split(obj.value as i64);

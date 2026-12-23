@@ -809,7 +809,9 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
             if body.starts_with("release(") {
                 assert!(body.starts_with("release(int l, int k) {"), "{name}: release takes the input that names the copy and the place");
                 let lines: Vec<&str> = body.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).collect();
-                assert_eq!(lines, RELEASE, "{name}: release is not the six lines");
+                // (The library's scripts name the place once: docs/DESIGN-SPLIT.md, 2.)
+                let at: Vec<&str> = [&RELEASE[..5], &["int at = 1 + 8 * k;", "require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));"]].concat();
+                assert!(lines == RELEASE || lines == at, "{name}: release is not its lines: {lines:?}");
                 has_release = true;
                 releases += 1;
                 continue;

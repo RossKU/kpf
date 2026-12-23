@@ -117,7 +117,7 @@ pub(super) fn builtin_return_type(name: &str) -> Option<TypeRef> {
 pub(super) fn constructor_return_type(name: &str) -> Option<TypeRef> {
     Some(match name {
         "ScriptPubKeyP2PK" => byte_array(ArrayDim::Fixed(36)),
-        "ScriptPubKeyP2SH" | "ScriptPubKeyP2SHFromRedeemScript" => byte_array(ArrayDim::Fixed(37)),
+        "ScriptPubKeyP2SH" | "ScriptPubKeyP2SHFromRedeemScript" | super::short_forms::P2SH => byte_array(ArrayDim::Fixed(37)),
         _ => return None,
     })
 }
@@ -126,7 +126,7 @@ pub(super) fn constructor_parameters(name: &str) -> Option<Vec<(&'static str, Ty
     Some(match name {
         "ScriptPubKeyP2PK" => vec![("publicKey", scalar(TypeBase::Pubkey))],
         "ScriptPubKeyP2SH" => vec![("scriptHash", byte_array(ArrayDim::Fixed(32)))],
-        "ScriptPubKeyP2SHFromRedeemScript" => vec![("redeemScript", byte_array(ArrayDim::Dynamic))],
+        "ScriptPubKeyP2SHFromRedeemScript" | super::short_forms::P2SH => vec![("redeemScript", byte_array(ArrayDim::Dynamic))],
         _ => return None,
     })
 }

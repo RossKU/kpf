@@ -40,13 +40,20 @@ fn a_statement_of_no_price_from_the_command_line() {
         assert!(said.contains("not submitted"), "{said}");
         (format!("{out}/dry-run"), said)
     };
-    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+    let one = |dir: &str, kind: &str, daa: u64| -> String {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with(&want)).unwrap_or_else(|| panic!("no {kind} in {dir}"));
         let mut v = read(&f.display().to_string());
         v["daa"] = json!(daa);
         std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         f.display().to_string()
+    };
+    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        let of = kind.strip_prefix("script-").unwrap_or(kind);
+        let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+        let kinds: Vec<String> = if kpf_protocol::split::is_source(of) { kpf_protocol::split::PARTS.iter().filter(|p| p.source == of && there(p.name)).map(|p| format!("script-{}", p.name)).collect() } else { vec![kind.to_string()] };
+        kinds.iter().map(|kind| one(dir, kind, daa)).collect::<Vec<_>>().join(",")
     };
     // A committee that writes day tables, a market of it (Q a day by default), a library of the live forms of 90.
     let genesis = h.p("committee.json");
@@ -60,7 +67,7 @@ fn a_statement_of_no_price_from_the_command_line() {
     assert!(far.contains("REFUSED: --fallback-daa 30000000: Q above thirty days"), "{far}");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--fallback-daa", "30000000", "--force", "--out", &h.p("far.json")]);
     let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(said.contains("91 scripts") && said.contains("9 KAS a copy"), "{said}");
+    assert!(said.contains("132 scripts") && said.contains("13 KAS a copy"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
     anchors.sort();

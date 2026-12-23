@@ -460,9 +460,9 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiApplyWithdrawLegsBehind") {
                 v.extend(mark_legs_applied_of(p, &[&[l][..], others].concat()));
             }
-            // (A firm order's end, in a copy of the match, shows the reserve it names and writes it again as it was: reviews
-            // IR9-1 and IR10-1; of a series' book too, `KpfOrderMatchBehindOption.end`, decision 121.)
-            if name == "KpfOrderMatchBehind" || name == "KpfOrderMatchBehindOption" {
+            // (A firm order's end shows the reserve it names and writes it again as it was: reviews IR9-1 and IR10-1; of a
+            // series' book too, decision 121.)
+            if name == "KpfOrderEndBehind" {
                 v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
             }
             // (Decision 121: an option statement of the cell b showing it (`KpfBiStateOptionBehind`: the holder's mark, a
@@ -837,7 +837,7 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Either, st: &Statement
         return Ok(pt);
     }
     let lib = l.lib;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, pt, &super::hint_249(on, st, pt), payer(w, coin)).map_err(e)?;
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
@@ -929,7 +929,7 @@ pub(crate) fn row_answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OL
 }
 
 /// A mark that stood (docs/DESIGN-MARK-LIVE.md, "As built, step 1"): one grid step after it could first be applied, a
-/// loop that is not its stater's gives it back, paid from the stater's bond (`KpfBiApplyWithdrawBehind.back`, no reserve
+/// loop that is not its stater's gives it back, paid from the stater's bond (`KpfBiGiveBackBehind`, no reserve
 /// shown; review IR11-1); before it, or by its stater's loop, it is applied with the reserve behind as the folder holds
 /// it (`apply`: whole where that reserve pays it, the position given back otherwise).
 #[allow(clippy::too_many_arguments)]
@@ -937,9 +937,8 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
     let lib = en.l.lib;
     let first = ei::mark_first(st, landed as i64);
     let obj = OLive { daa: landed, ..live(&en.l, *st) };
-    let s = script(w, &lib, eb::apply_of(on), node)?;
     if on.mark_both() {
-        return apply_mark_both(w, node, pool, all, en, on, st, tk, &obj, &s, first, now, mine);
+        return apply_mark_both(w, node, pool, all, en, on, st, tk, &obj, first, now, mine);
     }
     let (_, q) = on.mark_sides().ok_or("a mark of step 1 has one side behind")?;
     let reserve = reserve_in(all, &on.sid_of(q));
@@ -949,13 +948,16 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
             return Err(format!("the reserve behind ({}) is not in the folder: the mark is given back by anyone from DAA {}", &to_hex(&on.sid_of(q))[..16], first + ei::MARK_STANDS_DAA));
         }
         let c = coin_of(w, pool)?;
+        let s = script(w, &lib, eb::GIVE_BACK, node)?;
         let b = eb::give_back_mark(&lib, &obj, on, tk, &s, w.funder, payer(w, &c)).map_err(e)?;
         println!("give back: {} stood at its price past its grid step (DAA {}): the position again, the funder paid {} KAS of the stater's bond (review IR11-1)", en.path, first + ei::MARK_STANDS_DAA, fmt_kas(ei::MARK_ENDER_PAY as i128));
-        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))), None), Made2::Script(1, eb::apply_of(on))]).map(|_| ());
+        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))), None), Made2::Script(1, eb::GIVE_BACK)]).map(|_| ());
     }
     let (ren, r, seed) = reserve.ok_or("the reserve")?;
     let c = coin_of(w, pool)?;
     // (Several legs, build LEGS: KpfBiApplyWithdrawLegsBehind, each leg in its own row of the reserve.)
+    let part = crate::bilateral_cmds::part_run(&lib, eb::apply_of(on), |s| if on.x.legs.len() >= 2 { eb::apply_mark_legs_behind(&lib, &obj, on, tk, &live(&ren.l, r), s, payer(w, &c)) } else { eb::apply_mark_behind(&lib, &obj, on, tk, &live(&ren.l, r), s, payer(w, &c)) })?;
+    let s = script(w, &lib, part, node)?;
     let built = if on.x.legs.len() >= 2 { eb::apply_mark_legs_behind(&lib, &obj, on, tk, &live(&ren.l, r), &s, payer(w, &c)) } else { eb::apply_mark_behind(&lib, &obj, on, tk, &live(&ren.l, r), &s, payer(w, &c)) };
     let (b, ma) = built.map_err(e)?;
     if ma.whole {
@@ -973,7 +975,7 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
 /// the apply is refused (the receiving reserve called or short of its floors) or a reserve is not in the folder, paying
 /// its own funder.
 #[allow(clippy::too_many_arguments)]
-fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], en: &Entry, on: &Either, st: &Statement, tk: &PosWithdraw, obj: &OLive<Statement>, s: &LibScript, first: i64, now: i64, mine: bool) -> R<()> {
+fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], en: &Entry, on: &Either, st: &Statement, tk: &PosWithdraw, obj: &OLive<Statement>, first: i64, now: i64, mine: bool) -> R<()> {
     let lib = en.l.lib;
     let late = now >= first + ei::MARK_STANDS_DAA;
     let (ra, rb) = (reserve_in(all, &on.sid_of(SIDE_A)), reserve_in(all, &on.sid_of(SIDE_B)));
@@ -983,17 +985,18 @@ fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
     };
     if late && (!mine || refused.is_some()) {
         let c = coin_of(w, pool)?;
-        let b = eb::give_back_mark(&lib, obj, on, tk, s, w.funder, payer(w, &c)).map_err(e)?;
+        let s = script(w, &lib, eb::GIVE_BACK, node)?;
+        let b = eb::give_back_mark(&lib, obj, on, tk, &s, w.funder, payer(w, &c)).map_err(e)?;
         println!("give back: {} stood at its price past its grid step (DAA {}){}: the position again, the funder paid {} KAS of the stater's bond (review IR11-1)", en.path, first + ei::MARK_STANDS_DAA, refused.as_ref().map(|y| format!(", its apply refused ({y})")).unwrap_or_default(), fmt_kas(ei::MARK_ENDER_PAY as i128));
-        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))), None), Made2::Script(1, eb::GIVE_BACK)]).map(|_| ());
     }
     if let Some(y) = refused {
         return Err(format!("the mark {} of both sides behind is not applied ({y}): it is given back by anyone from DAA {}", en.path, first + ei::MARK_STANDS_DAA));
     }
     let ((ea, a, sa), (eb_, b, sb)) = (ra.ok_or("A's reserve")?, rb.ok_or("B's reserve")?);
-    let settle = script(w, &lib, "KpfResSettleBilateral", node)?;
+    let (s, settle) = (script(w, &lib, eb::apply_of(on), node)?, script(w, &lib, "KpfResSettleBilateral", node)?);
     let c = coin_of(w, pool)?;
-    let (bt, mb) = eb::apply_mark_both(&lib, obj, on, tk, &live(&ea.l, a), &live(&eb_.l, b), s, &settle, payer(w, &c)).map_err(e)?;
+    let (bt, mb) = eb::apply_mark_both(&lib, obj, on, tk, &live(&ea.l, a), &live(&eb_.l, b), &s, &settle, payer(w, &c)).map_err(e)?;
     let ma = &mb.ma;
     if ma.whole {
         println!("apply: the mark {} of both sides behind stood; applied: reserve {} pays {} KAS into reserve {}", en.path, &to_hex(&ma.reserve.sid)[..16], fmt_kas(ma.moved.abs() as i128), &to_hex(&mb.settled.sid)[..16]);
@@ -1193,7 +1196,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         continue;
                     }
                     let r = coin_of(w, pool).and_then(|c| {
-                        let s = script(w, &en.l.lib, "KpfStmtApply", node)?;
+                        let s = script(w, &en.l.lib, kpf_protocol::split::apply_part(&st.outs.bytes()), node)?;
                         let b = tb::bilateral_apply(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
                         println!("apply: {} stood its dispute period: its note of reserve {} written, to be applied to that reserve", en.path, &to_hex(&note.sid)[..16]);
                         send(w, node, "statement apply", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Note { n: *note, legs: on.x.legs.clone(), fees: on.x.fees.clone() }), None), Made2::Script(1, "KpfStmtApply")]).map(|_| ())
@@ -1218,13 +1221,14 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                             continue;
                         }
                         let r = coin_of(w, pool).and_then(|c| {
-                            let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;
                             let obj = OLive { daa: landed, ..live(&en.l, *q) };
                             if late {
+                                let s = script(w, &en.l.lib, "KpfStmtDisputeDismiss", node)?;
                                 let b = tb::bilateral_dismiss(&en.l.lib, &obj, &s, w.funder, payer(w, &c)).map_err(e)?;
                                 println!("dismiss: the dispute of {} landed after the last time to dispute", en.path);
                                 send(w, node, "statement dismiss", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Statement { on: on.clone(), st: st.again(), said: said.clone(), note: *note }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
                             } else {
+                                let s = script(w, &en.l.lib, "KpfStmtDisputeLapse", node)?;
                                 let b = tb::bilateral_lapse(&en.l.lib, &obj, &s, payer(w, &c)).map_err(e)?;
                                 println!("lapse: nobody answered the point {} of {} within the period: the position again, both bonds back", q.point, en.path);
                                 send(w, node, "statement lapse", b, Some(Bound::Race), &en.l.lib, &[Made2::Obj(0, either(EitherObj::Position(on.clone())), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
@@ -1361,7 +1365,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     }
                 };
                 let r = coin_of(w, pool).and_then(|c| {
-                    let s = script(w, &ren.l.lib, eb::payer_of_fees(legs.len(), fees), node)?;
+                    let part = crate::bilateral_cmds::part_run(&ren.l.lib, eb::payer_of_fees(legs.len(), fees), |s| eb::apply_behind_fees_as(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), legs, fees, &ap, s, payer(w, &c)))?;
+                    let s = script(w, &ren.l.lib, part, node)?;
                     let b = eb::apply_behind_fees_as(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), legs, fees, &ap, &s, payer(w, &c)).map_err(e)?;
                     println!("apply-note: {} to the reserve {}: it pays {} KAS{}", en.path, &to_hex(&n.sid)[..16], fmt_kas(ap.paid as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, a claim to the key", fmt_kas(c.asked as i128))).unwrap_or_default());
                     let sg_tx_at = |b: &kpf_protocol::oracle_build::OBuilt, h: &[u8; 32]| b.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&ren.l.lib, h));
@@ -1503,7 +1508,7 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
         let BilateralObj::Either(o) = &en.l.obj else { continue };
         let r = match o {
             EitherObj::Reserve { r, seed } if r.called != 0 && w.me.contains(&r.owner) && ei::brought_back(r).is_ok() => coin_of(w, pool).and_then(|coin| {
-                let s = script(w, &en.l.lib, "KpfResWithdrawBilateral", node)?;
+                let s = script(w, &en.l.lib, "KpfResWithdrawUncall", node)?;
                 let (b, next) = eb::back_behind(&en.l.lib, &live(&en.l, *r), &s, payer(w, &coin)).map_err(e)?;
                 println!("back: reserve {} holds what its claims ask and no share was paid: not called again, its claims paid whole", &to_hex(&r.sid)[..16]);
                 send(w, node, "reserve back", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: next, seed: *seed }), None), Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
@@ -2036,10 +2041,11 @@ fn refund_expired(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<Key
             return Err(format!("no copy of {mname} and of {tname} that stood {} DAA unspent is free this moment", 2 * ei::QUIET_DAA));
         };
         let rlive = live(&ren.l, rs);
-        let (b, k) = eb::refund_behind(&lib, &live(&en.l, *o), Some(&eb::Firm { reserve: &rlive, take: &ts, terms: &terms }), &ms, payer(w, &c)).map_err(e)?;
+        let end = script(w, &lib, "KpfOrderEndFirmBehind", node)?;
+        let (b, k) = eb::refund_behind(&lib, &live(&en.l, *o), Some(&eb::Firm { reserve: &rlive, take: &ts, end: &end, terms: &terms }), &ms, payer(w, &c)).map_err(e)?;
         println!("refund: the order {} behind the reserve {} that you face expired at DAA {} and is {why}: refunded, so that nobody matches it later once the market moves (its owner paid all it holds but {} KAS, your share of its tip)", en.path, &to_hex(&o.sid)[..16], o.expiry, fmt_kas(k as i128));
         let seed = reserve_in(all, &o.sid).map(|x| x.2).unwrap_or([0; 32]);
-        send(w, node, "order refund (an expired order behind a reserve you face)", b, None, &lib, &[Made2::Script(1, mname), Made2::Obj(2, either(EitherObj::Reserve { r: rs, seed }), None), Made2::Script(3, tname)]).map(|_| ())
+        send(w, node, "order refund (an expired order behind a reserve you face)", b, None, &lib, &[Made2::Script(1, "KpfOrderEndFirmBehind"), Made2::Obj(2, either(EitherObj::Reserve { r: rs, seed }), None), Made2::Script(3, tname), Made2::Script(4, mname)]).map(|_| ())
     });
     match r {
         Ok(()) => state.taking.push((hex, REFUND.to_string(), now, 0, 0)),
@@ -2054,7 +2060,7 @@ const REFUND: &str = "refund";
 /// firm for no time (review IR9-4): the loop takes it off the round it finds its aim gone or no longer off the market.
 fn cancel_mine(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, men: &Entry, m: &EitherOrder, why: &str) -> R<()> {
     let c = coin_of(w, pool)?;
-    let s = script(w, &men.l.lib, "KpfOrderCancel", node)?;
+    let s = script(w, &men.l.lib, "KpfOrderCancelOwner", node)?;
     let b = eb::cancel_behind(&men.l.lib, &live(&men.l, *m), None, &s, payer(w, &c)).map_err(e)?;
     println!("take: your crossing order {} is cancelled, all it holds back to its key: {why}", men.path);
     send(w, node, "order cancel (the exposure rule's taker)", b, None, &men.l.lib, &[Made2::Script(1, "KpfOrderCancel")]).map(|_| ())
@@ -2488,10 +2494,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2559,10 +2565,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2585,7 +2591,7 @@ mod tests {
         let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
         let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
         assert_eq!(pt, 0, "named at point 0, its end WRONG: {why}");
-        for n in ["KpfStmtDisputePoint", "KpfBiAnswerCloseBehind", "KpfStmtAnswerRow"] {
+        for n in ["KpfStmtDisputeOpen", "KpfBiAnswerCloseBehind", "KpfStmtAnswerRow"] {
             w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), script(n)));
         }
         let o = &sg.tx.outputs[0];
@@ -2624,10 +2630,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2652,7 +2658,7 @@ mod tests {
         let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
         let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
         assert_eq!(pt, 0, "its end WRONG: {why}");
-        for n in ["KpfStmtDisputePoint", "KpfBiAnswerCloseBehind", "KpfStmtAnswerRow"] {
+        for n in ["KpfStmtDisputeOpen", "KpfBiAnswerCloseBehind", "KpfStmtAnswerRow"] {
             w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), script(n)));
         }
         let o = &sg.tx.outputs[0];
@@ -2679,10 +2685,10 @@ mod tests {
         for k in [&a, &f] {
             keys.add_keypair(*k);
         }
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let r = ei::reserve_opened(terms, xk(&a), 50 * KAS, 1_000).seeded(&[0x31; 32], &[0x53; 32]);
         let id = Hash::from_bytes([0x84; 32]);
@@ -2708,10 +2714,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2748,7 +2754,7 @@ mod tests {
             assert!(made.iter().any(|(i, o)| *i == 2 && *o == BilateralObj::Either(EitherObj::Reserve { r: ma.reserve, seed: [0x31; 32] })), "{what}: the reserve after: {made:?}");
         }
         // The give-back after the grid step, read from the statement.
-        let bb = eb::give_back_mark(&lib, &stmt, &on, &tk, &script("KpfBiApplyWithdrawBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), 4)])).expect("a give-back");
+        let bb = eb::give_back_mark(&lib, &stmt, &on, &tk, &script("KpfBiGiveBackBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), 4)])).expect("a give-back");
         let bsg = bb.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&bsg.tx, &bsg.entries).is_ok(), "the give-back is taken");
         let made = made_of(&bsg.tx, &ls, &[], &[]).expect("the give-back is read");
@@ -2771,10 +2777,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2799,7 +2805,7 @@ mod tests {
             let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW, SIDE_B, T0, &xk(by));
             let o = &ss.tx.outputs[0];
             let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, daa: (T0 + 10) as u64 };
-            let bb = eb::give_back_mark(&lib, &stmt, &on, &tk, &script("KpfBiApplyWithdrawBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), k + 1)])).expect("a give-back");
+            let bb = eb::give_back_mark(&lib, &stmt, &on, &tk, &script("KpfBiGiveBackBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), k + 1)])).expect("a give-back");
             let bsg = bb.sign(&keys).expect("signed");
             assert!(kpf_protocol::verify::verify(&bsg.tx, &bsg.entries).is_ok(), "{who}: the give-back is taken");
             let ls = Loaded { f: crate::files::ObjFile { op: stmt.op, amount: stmt.value, daa: Some(stmt.daa), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &st.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Statement { on: on.clone(), st, said: tk.said(), note: ei::NO_NOTE }), v: serde_json::json!({}) };
@@ -2823,10 +2829,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let ra0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2889,10 +2895,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let ra0 = ei::reserve_opened(terms, xk(&a), 200 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -2984,10 +2990,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -3029,10 +3035,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 12 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
@@ -3087,10 +3093,10 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 12 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 12 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);

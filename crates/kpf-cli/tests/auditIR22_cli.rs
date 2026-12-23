@@ -154,7 +154,7 @@ impl Story {
 }
 
 /// A folder of the library's copies that stands for a library written before the leg out (docs/DESIGN-LEG-OUT.md, 13,
-/// question 10): each copy of `KpfBiState` of other bytes than this tool's (a library written before holds its own
+/// question 10): each copy of `KpfBiStateCut` of other bytes than this tool's (a library written before holds its own
 /// `KpfBiState`, which this tool does not take: review IR17-2), every other copy as it is.
 fn lib_before(s: &Story) -> String {
     let d = s.h.p("lib-before");
@@ -164,7 +164,7 @@ fn lib_before(s: &Story) -> String {
             Some(v) => v,
             None => continue,
         };
-        if f.to_string_lossy().ends_with("script-KpfBiState.json") {
+        if f.to_string_lossy().ends_with("script-KpfBiStateCut.json") {
             let r = format!("{}51", v["redeem"].as_str().unwrap());
             v["redeem"] = json!(r);
         }
@@ -876,7 +876,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("91 scripts") && out.contains("the sort's out (KpfBiOut"), "{out}");
+        assert!(out.contains("132 scripts") && out.contains("KpfBiOut"), "{out}");
         assert!(out.contains("3 more copies of KpfBiOut"), "library create writes three more copies of the out: {out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
@@ -918,6 +918,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

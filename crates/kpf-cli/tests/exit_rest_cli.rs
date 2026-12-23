@@ -446,23 +446,21 @@ fn the_indexer_tells_tickets_live_and_dead_beside_offered_sides() {
     assert!(std::fs::read_dir(&d2).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(&btx.id().to_string()[..8])), "its file written by the Indexer");
 }
 
-/// `library create` runs the three `library copy` transactions after the registry: five files of each of the exit's three
-/// scripts (the genesis' copy, the same written again beside the three, and the three), the registry still the second
-/// transaction written; the loop has no alarm of copies. `--no-copies` prints the three commands and writes none. Since
-/// S1 of the sort (docs/DESIGN-SORT-LIVE.md, "As built, S1") a fourth, of `KpfBiOut`, the same way; since review IR22-6
-/// three more, of the 183 form's apply and the two applies of a mark behind a reserve.
+/// `library create` runs the `library copy` transactions after the registry (twenty-one since the split,
+/// docs/DESIGN-SPLIT.md: `EXIT_COPIES` and the sort's out): five files of each of those scripts (the genesis' copy, the same written again beside the three, and the three), the registry still the second
+/// transaction written; the loop has no alarm of copies. `--no-copies` prints the commands and writes none.
 #[test]
 fn library_create_runs_the_three_copies_unless_told_not_to() {
     let mut h = H::new("rest-copies");
     let funder = h.key("funder");
     let (dir, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2"]);
-    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind", "KpfBiOut"] {
+    for name in kpf_protocol::bilateral_build::EXIT_COPIES.into_iter().chain(kpf_protocol::bilateral_build::SORT_COPIES) {
         assert!(out.contains(&format!("== library create --form bilateral: three more copies of {name} (KpfLibCopy)")), "{name}: {out}");
         assert_eq!(h.objs(&dir, &format!("script-{name}"), 30_050).len(), 5, "{name}: the genesis' copy, it again, and three");
     }
     assert!(out.contains("THE EXIT'S COPIES: three more of each") && !out.contains("kpf library copy --lib GENESIS-tx.json --copy"), "{out}");
     let txs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).collect();
-    assert_eq!(txs.len(), 9, "the genesis, the registry and seven copies: {txs:?}");
+    assert_eq!(txs.len(), 23, "the genesis, the registry and the twenty-one copies: {txs:?}");
     let checked = h.ok(&["library", "check", "--lib", txs[0], "--registry", txs[1]]);
     assert!(checked.contains("its genesis writes bilateral anchors of this library"), "the registry is still the second: {checked}");
     let w = h.p("loop");
@@ -474,12 +472,13 @@ fn library_create_runs_the_three_copies_unless_told_not_to() {
     assert!(!out.contains("fewer than 4 copies"), "{out}");
     // --no-copies: the three commands, no copy written, and the loop's alarm.
     let (dir, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2", "--no-copies"]);
-    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind", "KpfBiOut"] {
+    for name in kpf_protocol::bilateral_build::EXIT_COPIES.into_iter().chain(kpf_protocol::bilateral_build::SORT_COPIES) {
         assert!(out.contains(&format!("kpf library copy --lib GENESIS-tx.json --copy {name} --count 3")) && !out.contains("three more copies of"), "{name}: {out}");
         assert_eq!(h.objs(&dir, &format!("script-{name}"), 30_050).len(), 1);
     }
     let out = loop_out(&h, &dir);
-    assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateBehind (1), KpfBiStateLegsBehind (1), KpfOfferPlaceBilateral (1), KpfStmtApply (1), KpfBiApplyWithdrawBehind (1), KpfBiApplyWithdrawLegsBehind (1)"), "{out}");
+    let short = kpf_protocol::bilateral_build::EXIT_COPIES.map(|n| format!("{n} (1)")).join(", ");
+    assert!(out.contains(&format!("ALARM: the library has fewer than 4 copies of {short}")), "{out}");
 }
 
 /// docs/LIVE-38.md, "What the run found" 2: a ticket given an anchor another transaction spent (A's first order went
@@ -792,6 +791,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

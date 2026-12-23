@@ -885,12 +885,12 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
                         continue;
                     }
                     b.set("point", &point.to_string());
-                    copy(&mut b, "KpfStmtDisputePoint");
+                    copy(&mut b, "KpfStmtDisputeOpen");
                     ("statement dispute", dispute_cmd(&b))
                 } else {
                     let age = if landed < st.last_dispute() { st.dispute_period } else { 0 };
                     if !mine || !wanted.contains(&"apply") || now < landed + age + 2 { continue }
-                    copy(&mut b, "KpfStmtApply");
+                    copy(&mut b, kpf_protocol::split::apply_part(&st.outs.bytes()));
                     ("statement apply", apply_cmd(&b))
                 }
             }
@@ -902,7 +902,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
                     // (A dispute that landed after the last time to dispute neither lapses nor is answered: it is
                     // dismissed, at once. Review T22, A2.)
                     if !mine || !wanted.contains(&"dismiss") { continue }
-                    copy(&mut b, "KpfStmtDisputePoint");
+                    copy(&mut b, "KpfStmtDisputeDismiss");
                     ("statement dismiss", dismiss_cmd(&b))
                 } else if wanted.contains(&"answer") && computed_point(on, said, q.point) {
                     // (Step 1: a disputed end or row, of any statement of the registry, answered at once by the
@@ -916,7 +916,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
                         println!("keep: {name}, a statement of the funder's, is disputed at its price point {}: this loop answers no price (it asks a citation of DAA {}): by hand, `kpf price write --statement {path}` with the members' signed prices of that time, then `kpf statement answer --statement {path} --price-note NOTE --seed SEED --node URL`, before DAA {}, or it lapses and the bond is lost", q.point, q.st.t0, landed + q.st.dispute_period);
                     }
                     if !mine || !wanted.contains(&"lapse") || now < landed + q.st.dispute_period + 2 { continue }
-                    copy(&mut b, "KpfStmtDisputePoint");
+                    copy(&mut b, "KpfStmtDisputeLapse");
                     ("statement lapse", lapse_cmd(&b))
                 }
             }
@@ -4385,7 +4385,8 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     if pointed.is_some() {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
-    let s = script_of(a, &l.lib, "KpfStmtApply", &mut node, net)?;
+    let part = kpf_protocol::split::apply_part(&st.outs.bytes());
+    let s = script_of(a, &l.lib, part, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stated_apply(&l.lib, &alive(&l, st, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     // (A statement on a reserve whose tree has leaves: `--reserve`, the reserve's file, has them. They go on in the file
@@ -4408,7 +4409,7 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     if objs.iter().any(|o| matches!(o, PosObj::Left(_))) {
         println!("it writes ledger notes to the reserve: apply each (`kpf reserve apply-note --reserve FILE --ledger-note FILE`)");
     }
-    adone_with(a, "statement apply", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfStmtApply"], ledger.as_ref())
+    adone_with(a, "statement apply", &b, &keys, net, &mut node, &l.lib, &objs, &[part], ledger.as_ref())
 }
 
 /// `statement dispute`: the funder disputes one point of the statement `--statement`, with a bond as large as the
@@ -4432,13 +4433,13 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         };
         wrong_point(&on, &st, &said, &prices_of(a, n, "the statement")?)?.ok_or("REFUSED: at these prices the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
-    let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, q) = tb::point_dispute(&l.lib, &alive(&l, st, true)?, &s, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     bound(crate::fees::Bound::Land(st.last_dispute()));
     let o = PosObj::Pointed { on, q, said };
     show(&o, net);
-    adone(a, "statement dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtDisputePoint"])
+    adone(a, "statement dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtDisputeOpen"])
 }
 
 /// `statement lapse`: a disputed statement nobody answered within the dispute period: the object again. Both bonds
@@ -4450,7 +4451,7 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, on, st, _, pointed) = stated_of(a, &mut node, net)?;
     let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (statement apply)")?;
-    let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfStmtDisputeLapse", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_lapse(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     bound(crate::fees::Bound::Race);
@@ -4459,7 +4460,7 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     } else {
         println!("lapsed: the object again, and both bonds back");
     }
-    adone(a, "statement lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfStmtDisputePoint"])
+    adone(a, "statement lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfStmtDisputeLapse"])
 }
 
 /// `statement dismiss`: anyone (the funder) dismisses the dispute of the statement `--statement`, which landed after the
@@ -4471,12 +4472,12 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
     let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (statement apply)")?;
-    let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfStmtDisputeDismiss", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
     println!("dismissed: the dispute landed after the last time to dispute; the statement stands again (signed at the relay floor or --fee-rate: a dismiss loses nothing where it lands late)");
-    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfStmtDisputePoint"])
+    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfStmtDisputeDismiss"])
 }
 
 /// `statement void`: anyone (the funder) ends the statement `--statement`, which landed outside the max delay of its time

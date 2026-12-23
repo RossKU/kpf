@@ -288,10 +288,11 @@ fn call_in(sig: &[u8], names: &[&'static str]) -> Option<(&'static str, String, 
     let mut p = crate::thin_read::pushes(sig)?;
     let code = p.pop()?;
     let tag = p.pop()?;
-    let name = names.iter().copied().find(|n| crate::bilateral_build::code_of(n).ok() == Some(&code[..]))?;
+    // (A statement's source is compiled into a script a case: the source's name and the part's own bytes.)
+    let name = names.iter().flat_map(|n| crate::split::parts_of(n)).find(|n| crate::bilateral_build::code_of(n).ok() == Some(&code[..]))?;
     let abi = crate::thin_artifacts::base(name)?;
     let (entry, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
-    (e.params.len() == p.len()).then(|| (name, entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
+    (e.params.len() == p.len()).then(|| (crate::split::whole_of(name), entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
 }
 
 /// What a statement's own `state` transaction shows of the position it was stated on, held to that position: its fixed

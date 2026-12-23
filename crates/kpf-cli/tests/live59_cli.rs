@@ -765,7 +765,7 @@ fn decision_259_a_second_close_takes_another_copy() {
     let mut w = hold_world("live59-copies");
     let (a, b, f, market) = (w.a.clone(), w.b.clone(), w.funder.clone(), w.market.clone());
     let lib = Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() };
-    let (d, _) = w.h.build(&f, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfBiState", "--count", "2", "--scripts", &lib.dir]);
+    let (d, _) = w.h.build(&f, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfBiStateClose", "--count", "2", "--scripts", &lib.dir]);
     let copies = tx_in(&d);
     let p1 = p183(&mut w.h, &lib, &market, &a, &b, &f, 0);
     let p2 = p183(&mut w.h, &lib, &market, &a, &b, &f, 2);
@@ -775,7 +775,7 @@ fn decision_259_a_second_close_takes_another_copy() {
     add(&mut base, &ObjFile::load(&p1).unwrap(), 30_600);
     add(&mut base, &ObjFile::load(&p2).unwrap(), 30_600);
     let node = Node::start(31_010, base);
-    let at = |out: &str| -> String { out.lines().find_map(|l| l.strip_prefix("script KpfBiState: the copy at ")).map(|l| l.split(',').next().unwrap().to_string()).unwrap_or_else(|| panic!("no copy found at the node: {out}")) };
+    let at = |out: &str| -> String { out.lines().find_map(|l| l.strip_prefix("script KpfBiStateClose: the copy at ")).map(|l| l.split(',').next().unwrap().to_string()).unwrap_or_else(|| panic!("no copy found at the node: {out}")) };
     let (_, out1) = w.h.build_at(&b, 31_000, &["position", "close", "--position", &p1, "--side", "b", "--t0", "31000", "--price", "10", "--force", "--node", &node.url]);
     let (_, out2) = w.h.build_at(&b, 31_000, &["position", "close", "--position", &p2, "--side", "b", "--t0", "31000", "--price", "10", "--force", "--node", &node.url]);
     assert!(out2.contains("taken by another command of this machine within 30 s: one of the others is taken"), "THE CORRECTION: said: {out2}");
@@ -828,7 +828,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("91 scripts"), "{out}");
+        assert!(out.contains("132 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
@@ -865,6 +865,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

@@ -1,5 +1,5 @@
 //! Options, step O2 at the command line (docs/DESIGN-OPTIONS.md 3.4, "As built, O2"), offline: the covered call. A
-//! committee that writes day tables, a market of it and a library of the live forms (91 scripts). P writes Q 10 calls at
+//! committee that writes day tables, a market of it and a library of the live forms (132 scripts). P writes Q 10 calls at
 //! 11 (x 0.5) and is long 10 futures at 10 against Q; `position merge` makes the two one position of options (P side A,
 //! long and writing the call); P withdraws at 10 all above its floor W (19.25 KAS of 25), disputed at point 0 by Q and
 //! answered RIGHT by the end of several legs beside its companion. Refused: a futures position of a committee that writes
@@ -31,13 +31,20 @@ fn a_covered_call_merged_and_withdrawn() {
         assert!(said.contains("not submitted"), "{said}");
         (format!("{out}/dry-run"), said)
     };
-    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+    let one = |dir: &str, kind: &str, daa: u64| -> String {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with(&want)).unwrap_or_else(|| panic!("no {kind} in {dir}"));
         let mut v = read(&f.display().to_string());
         v["daa"] = json!(daa);
         std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         f.display().to_string()
+    };
+    let obj = |dir: &str, kind: &str, daa: u64| -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        let of = kind.strip_prefix("script-").unwrap_or(kind);
+        let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+        let kinds: Vec<String> = if kpf_protocol::split::is_source(of) { kpf_protocol::split::PARTS.iter().filter(|p| p.source == of && there(p.name)).map(|p| format!("script-{}", p.name)).collect() } else { vec![kind.to_string()] };
+        kinds.iter().map(|kind| one(dir, kind, daa)).collect::<Vec<_>>().join(",")
     };
     // A committee that writes day tables, a market of it, and a library of the live forms with its registry.
     let genesis = h.p("committee.json");
@@ -47,7 +54,7 @@ fn a_covered_call_merged_and_withdrawn() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, said) = built(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6", "--no-copies"]);
-    assert!(said.contains("91 scripts") && said.contains("KpfBiRiskOptionLegs"), "{said}");
+    assert!(said.contains("132 scripts") && said.contains("KpfBiRiskOptionLegs"), "{said}");
     let registry: String = said.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).nth(1).unwrap().to_string();
     let mut anchors: Vec<String> = std::fs::read_dir(&lib).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-bilateral-anchor.json")).collect();
     anchors.sort();

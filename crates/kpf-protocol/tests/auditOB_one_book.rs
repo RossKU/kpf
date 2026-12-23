@@ -78,7 +78,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -94,9 +94,9 @@ impl W {
         [&self.a, &self.b, &self.c, &self.f].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -116,7 +116,7 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..coin(&f, 1)[0] }];
-    let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x62; 32]), market, most: RefCell::new(Default::default()) }
@@ -132,6 +132,8 @@ fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     nth(sg, i, s, daa)
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: refused at {:?} {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.tx_errors);
@@ -600,12 +602,12 @@ fn ob_9_the_fee_bound_of_500_bp_a_day_and_one_past_it() {
 #[test]
 fn ob_8_sizes_and_stacks() {
     let w = world();
-    let len = |n: &str| tb::code_of(n).map(|c| c.len()).unwrap_or(0);
+    let len = |n: &str| kpf_protocol::split::most_len(n);
     // (Build BIRTH, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": the order's seed, its twelfth number, and each side's
     // birth of its order's seed and landing, chained into what rests, in place of the prices promised and of the
     // sentinels: KpfOrderPlace 1,000 to 1,018, KpfOrderCancel 1,603 to 1,647, KpfOrderMatch 3,029 to 3,022,
     // KpfOrderMatchBehind 4,530 to 4,594; KpfResTakeLeg reads the twelve numbers in the same 3,771.)
-    let sizes = [("KpfOrderPlace", 795), ("KpfOrderCancel", 1_213), ("KpfOrderMatch", 2_485), ("KpfOrderMatchBehind", 3_688), ("KpfResTakeLeg", 2_696)];
+    let sizes = [("KpfOrderPlace", 626), ("KpfOrderCancelOwner", 549), ("KpfOrderCancelRefund", 620), ("KpfOrderMatch", 2_362), ("KpfOrderMatchBehind", 2_811), ("KpfResTakeLeg", 2_408)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }
@@ -630,7 +632,7 @@ fn ob_8_sizes_and_stacks() {
     let take = w.takes().0;
     let terms = w.tpl().bytes();
     let f = coin(&w.c, 126);
-    let sg = ok("the firm end", &eb::cancel_behind(&w.lib, &ro, Some(&eb::Firm { reserve: &r.r, take: &take, terms: &terms }), &w.script("KpfOrderMatchBehind"), w.payer(&w.c, &f)).expect("a firm end"), &w.keys);
+    let sg = ok("the firm end", &eb::cancel_behind(&w.lib, &ro, Some(&eb::Firm { reserve: &r.r, take: &take, end: &w.script("KpfOrderEndFirmBehind"), terms: &terms }), &w.script("KpfOrderMatchBehind"), w.payer(&w.c, &f)).expect("a firm end"), &w.keys);
     let end = stack::deepest_at(&sg, 1).1;
     // (A match of two sides in the position, both resting a part; of two sides behind, a fee held.)
     let l = place_at(&w, &order(&w, &w.a, None, 1, 2 * n, P10, 40 * KAS, 300), 127, 6_000);
@@ -658,9 +660,9 @@ fn ob_8_sizes_and_stacks() {
     // BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderCancel 87 to 89, KpfOrderMatch 93 as it was, KpfOrderMatchBehind 117
     // to 119, KpfOrderPlace 76 to 77, the seed and the births in place of the prices promised and of the sentinels.)
     // (89, 93, 119, 77, 166 and the firm end 47 before the library was compiled for size, docs/SIZE-V23.md.)
-    let pinned = [("KpfOrderCancel", 31), ("KpfOrderMatch", 46), ("KpfOrderMatchBehind", 55), ("KpfOrderPlace", 32), ("KpfResTakeLeg", 41)];
+    let pinned = [("KpfOrderCancel", 31), ("KpfOrderMatch", 44), ("KpfOrderMatchBehind", 50), ("KpfOrderPlace", 24), ("KpfResTakeLeg", 38)];
     for (n, d) in pinned {
         assert_eq!(most.get(n).copied(), Some(d), "{n}'s deepest stack");
     }
-    assert_eq!(end, 22, "the firm end's deepest stack");
+    assert_eq!(end, 18, "the firm end's deepest stack");
 }

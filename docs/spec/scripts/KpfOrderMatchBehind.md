@@ -37,12 +37,13 @@ A leg with a fee carries it (the price's split product by `k`, never nothing and
 limit over 200 at the most) and its clock, the later of the two orders'
 landings; the tool refuses such a match more than a day after that (review T40-3).
 
-**The firm end** (`end`; reviews IR9-1, IR10-1 and IR10-2). An order that names a reserve ends here, not in
-`KpfOrderCancel`: the order at the first place (of these terms, shown whole, and its ten numbers), its reserve at
+**The firm end** (reviews IR9-1, IR10-1 and IR10-2; since the split, `docs/DESIGN-SPLIT.md`, decision 268, a script of its
+own, `KpfOrderEndBehind.end`, beside a copy of this script, which runs `stand` and is written again). An order that names
+a reserve ends there, not in `KpfOrderCancel`: the order at the first place (of these terms, shown whole, and its ten numbers), its reserve at
 the second (shown, of its owner, of a dispute period of nothing and of the order's `sid`, written again as it was, the
 id's one output), a copy of the take at the third (`TAKE_SPK`, its `release`, written again); two
-inputs of the id, one output. Its lock time is at least the order's landing and 1,200 DAA, the reserve's, this copy's
-and the take's landings and 40 (`either::firm_from`), and the expiry where it is a refund. With the owner's signature
+inputs of the id, one output. Its lock time is at least the order's landing and 1,200 DAA, the reserve's, its own
+copy's, the match's copy's and the take's landings and 40 (`either::firm_from`), and the expiry where it is a refund. With the owner's signature
 it is a cancel, all the order holds paid to the owner at its index; with none, a refund by anyone from the expiry, the
 sender keeping one min fill's share of the tip. Whoever spends every copy of what a take runs, or the reserve, to hold
 the takes back holds this end back too, and once it stops every take may land 20 DAA before the end may.
@@ -79,8 +80,8 @@ reserve is read for it (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH").
 
 **The quiet of the copies.** This copy and each take's stood `QUIET` unspent, as the reserve did. Whoever spends a copy
 just before the rest ends, and builds its own match on the copy written again, waits `QUIET` with every other taker, who
-sees that spend land. And an order behind a reserve, firm, ends here: its owner's cancel and anyone's refund at its
-expiry run in a copy of this script beside a copy of the take and its reserve, each `QUIET` twice unspent, so that
+sees that spend land. And an order behind a reserve is firm: its owner's cancel and anyone's refund at its
+expiry run beside a copy of this script, a copy of the take and its reserve, each `QUIET` twice unspent, so that
 whoever spends every copy of what a take runs, to hold the takes back, holds this end back too, and once it stops every
 take may land `QUIET` before the end may (`docs/RESEARCH-RESERVE-EXPOSURE.md`, its last section, "As built, the
 corrections of review IR10").
@@ -91,12 +92,9 @@ Entries:
   `who[0]` and the short one at `who[1]`. `lk` and `lsid` are the long's owner and reserve, and `lf` its twelve numbers
   after the reserve, pushes of 8 bytes. The same for the short. Units `n` are matched at the price `x`, the resting
   order's limit. `ta` and `tb` are the inputs of the takes for A and for B, read where that side is behind.
-- `end(who, ageb, slotLen, tpl, owner, sid, f, rshown, s)`. The firm end of an order of these terms that names a
-  reserve: the order at `who[0]`, its reserve at `who[1]` (`rshown` its 32 fixed bytes and its 171), a copy of the take
-  at `who[2]`. It runs no sooner than `REST` and `OPEN` after the order landed and `QUIET` twice after the reserve, this
-  copy and the take's did. Its owner signs (`s`) and is paid all the order holds (a cancel). Or `s` is nothing, and from
-  the order's expiry anyone sends it, keeping one min fill's share of the tip, the owner paid the rest, a note's least
-  at the least (a refund).
+- `stand(nothing)`. The copy stands beside the firm end of an order (`KpfOrderEndBehind`), which reads when it landed. It
+  names no object (its signature script begins with a number, so no object of any id opens for it), and it goes on as it
+  is, the fee more.
 - `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
 
 It reads two orders of tag 32. It writes the reserves first, by their takes, then the position, its moving part of 249

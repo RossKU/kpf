@@ -13,8 +13,8 @@ position (a bilateral position of 183 bytes); one side in the position and one b
 behind their own reserves (these two a position of 249 bytes, in three cells: A behind, B behind, both). One binary
 and one entrance serve them (`buy`, `sell`, `book` and `show`; `--reserve MY-RESERVE.json` is my side behind my
 own reserve, none is my side in the position; no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`, Part A). They stand in
-one library and its registry: `library create --form bilateral` writes the 122 scripts (the 75 every library wrote
-first, the 19 of both margins in the position and the 28 of a switch a side) and a bilateral registry, which has no
+one library and its registry: `library create --form bilateral` writes its 132 scripts (one a call of the sources of
+`contracts/`: `DESIGN-SPLIT.md`) and a bilateral registry, which has no
 fee pool. A holding fee is built on both, on **one book a market** (`DESIGN-ONE-BOOK.md`, 8 December 2026): every order
 carries its own fee number, what its side pays a day (500 bp at the most); the order that landed first rests and its number is the fee
 written (0: a position of no fee); a position with a fee is merged and netted, and a reserve that pays a fee holds
@@ -25,8 +25,7 @@ reserve: the reserve-backed position), its reserve, ledger notes, IOUs, vault no
 options, token legs, marks and parts, its default library (`library create` with no form) and its registry moved to
 `contracts/legacy/` on 7 December 2026 by the founder's decision, ahead of porting its features to the 249 form. Its
 words below are kept for the records and marked "(legacy)"; every command and flag of it answers one REFUSED line.
-The library of the live forms writes none of the family's scripts since 8 December 2026; one written before holds
-the fifty-seven, and no command spends them.
+The library of the live forms writes none of the family's scripts since 8 December 2026.
 
 ## The roles
 

@@ -344,7 +344,10 @@ fn head(age: u64, a: &ThinPosition) -> Vec<Arg> {
 /// Returns the object's covenant id and the library's.
 fn enter<T>(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<T>, o: TObj, script: &LibScript, name: &'static str, entry: &'static str, args: Vec<Arg>, age: u64) -> Result<(Hash, Hash)> {
     let id = obj.id.ok_or_else(|| Error::Invalid(format!("the {} carries no covenant id", o.kind())))?;
-    if script.s != name || script.id.map(|h| h.as_bytes()) != Some(*lib) {
+    // (Of a source compiled into several scripts, `name` is the source's and the copy one of the part this call runs.)
+    let script = &crate::split::resolved(script, name, entry, &args)?;
+    let name = script.s;
+    if script.id.map(|h| h.as_bytes()) != Some(*lib) {
         return invalid(format!("the script given is not a copy of {name} in the object's library"));
     }
     let lid = Hash::from_bytes(*lib);
@@ -366,7 +369,9 @@ pub fn oracle_fee_of(name: &str) -> i64 {
 
 /// Output 1: the script goes on, its copy holding the oracle fees and `more` than it did (what an entry leaves there).
 fn keep_with(d: &mut ODraft, script: &LibScript, lid: Hash, more: i64) -> Result<()> {
-    let i = d.out(script.value + (oracle_fee_of(script.s) + more) as u64, script_spk(script.s)?, Some((1, lid)), script.s, None);
+    // (The script input 1 spends: of a source of several scripts, the part this call ran.)
+    let (spk, label) = (d.spk_in(1)?, d.label_in(1));
+    let i = d.out(script.value + (oracle_fee_of(script.s) + more) as u64, spk, Some((1, lid)), &label, None);
     debug_assert_eq!(i, 1);
     Ok(())
 }
@@ -1563,7 +1568,9 @@ pub fn price_note_spk(n: &Note) -> ScriptPublicKey {
 
 /// A copy of the script `name` of the library `lib` as the next input, spent by `entry`.
 fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static str, entry: &'static str, args: Vec<Arg>) -> Result<(usize, Hash)> {
-    if script.s != name || script.id.map(|h| h.as_bytes()) != Some(*lib) {
+    let script = &crate::split::resolved(script, name, entry, &args)?;
+    let name = script.s;
+    if script.id.map(|h| h.as_bytes()) != Some(*lib) {
         return invalid(format!("the script given is not a copy of {name} in this library"));
     }
     let code = script_of(name)?.to_vec();

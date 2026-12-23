@@ -191,3 +191,31 @@ pub fn bid_of(m: &Market, maker: [u8; 32], price: i64) -> crate::kob::BidState {
 pub fn bid_escrow(b: &crate::kob::BidState, amount: i64) -> u64 {
     (b.used(amount) + 2 * b.delivery_carrier + b.used(b.min_fill) + 100_000_000) as u64
 }
+
+/// The scripts of the feature-less build that no library of the live forms holds: the 171-byte family's, and the eight
+/// shared ones no live object reaches (`LEFT_SHARED`).
+pub fn left_names() -> Vec<&'static str> {
+    let live = crate::bilateral_build::bilateral_lib_names();
+    let all = &crate::thin_artifacts::SCRIPTS;
+    all[all.len() - 78..].iter().copied().filter(|n| !live.contains(n)).collect()
+}
+
+/// The names of a test's library that holds, besides the live scripts of futures without a token, the scripts of
+/// `left_names`: for the engine tests of what each family refuses of the other's objects. No tool writes such a library,
+/// and none is read as one (`bilateral_lib_check`).
+pub fn names_with_left() -> Vec<&'static str> {
+    let of_futures = |n: &&str| !["Option", "Token", "NoPrice", "Hold"].iter().any(|w| n.contains(w)) || n.ends_with("HoldingFee") || n.ends_with("HoldingFeeBehind");
+    left_names().into_iter().chain(crate::bilateral_build::bilateral_lib_names().into_iter().filter(of_futures)).collect()
+}
+
+/// The copies of both kinds a genesis of `names_with_left` wrote.
+pub fn scripts_with_left(genesis: &kaspa_consensus_core::tx::Transaction, daa: u64) -> Vec<crate::thin_build::LibScript> {
+    let mut v = crate::bilateral_build::bilateral_lib_scripts(genesis, daa);
+    for name in left_names() {
+        let Ok(spk) = crate::thin_build::script_spk(name) else { continue };
+        for (i, o) in genesis.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk) {
+            v.push(crate::oracle_build::OLive { s: name, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: genesis.id(), index: i as u32 }, daa });
+        }
+    }
+    v
+}

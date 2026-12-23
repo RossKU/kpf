@@ -9,8 +9,8 @@ pragma silverscript ^0.1.0;
 // in this transaction, by a copy of KpfResTakeLeg that checks the reserve's
 // gate and the order's leave. The terms, the fee, the price and each side's
 // birth are KpfOrderMatch's. This copy and each take's stood QUIET unspent. An
-// order behind a reserve is firm: its cancel and its refund end it here, in a
-// copy of this script beside a copy of the take and its reserve.
+// order behind a reserve is firm: KpfOrderEndBehind ends it, beside a copy of
+// this script and a copy of the take that stood.
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, lsid, lf, sk, ssid, sf, n, x, ta, tb)
@@ -19,11 +19,8 @@ pragma silverscript ^0.1.0;
 //       `ssid` and `sf` the short's. Units n are matched at the price x. `ta`
 //       and `tb` place the takes among the inputs of this library's id, read
 //       where that side is behind.
-//   end(who, ageb, slotLen, tpl, owner, sid, f, rshown, s)
-//       The firm end of an order that names a reserve: the order is at who[0],
-//       its reserve at who[1] and a copy of the take at who[2]. The owner signs
-//       (s) for a cancel. Where s is nothing, anyone sends it from the order's
-//       expiry, for a refund.
+//   stand(nothing)
+//       The copy goes on as it is, shown beside KpfOrderEndBehind.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -90,12 +87,6 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     // The quiet of every output a take spends (KpfResTakeLeg): a copy of a
     // script that a match of a side behind runs stood this long unspent.
     int constant QUIET = 20;
-    // The exposure rule, as KpfResTakeLeg holds it: an order that names a
-    // reserve is taken REST after it landed and stays takeable OPEN after
-    // that, and is firm until then.
-    int constant REST = 600;
-    int constant OPEN = 600;
-    byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -114,7 +105,6 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -181,114 +171,6 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         require(r != j2);
         require(OpInputCovenantId(r) == id);
         return r;
-    }
-
-    // A signature of the whole transaction by `key`.
-    function signedBy(sig s, byte[] key) {
-        byte[] sb = byte[](s);
-        require(sb.length == 65);
-        require(sb[64] == SIGHASH_ALL);
-        require(checkSig(s, pubkey(byte[32](key))));
-    }
-
-    // The firm end of an order that names a reserve. The order is at the
-    // first place, of these terms and its twelve numbers f, naming the reserve
-    // sid of its owner. Its reserve is at the second place. Its state is the
-    // one its object carries, of the owner, of a dispute period of nothing and
-    // of the id sid. It is written again as it was, the one output of the id.
-    // A copy of the take is at the third place, of this library, written
-    // again. The order stood REST and OPEN, the reserve, this copy and the
-    // take's QUIET twice, and the lock time is e at the least. Returns the
-    // order's input.
-    function firmEnd(byte[24] who, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[108] f, byte[203] rshown, int e) : int {
-        int j = int(byte[8](who.slice(0, 8)));
-        int r = int(byte[8](who.slice(8, 16)));
-        int t = int(byte[8](who.slice(16, 24)));
-        require(j != r);
-        {
-            byte[] os = slotOf(j, slotLen);
-            require(orderHash(blake2b(byte[](tpl)), owner, sid, byte[](f)) == byte[32](os.slice(STATE_AT, STATE_AT + 32)));
-        }
-        byte[] z8 = byte[](0 as byte[8]);
-        require(byte[](sid) != z8 + z8 + z8 + z8);
-        byte[32] id = OpInputCovenantId(j);
-        {
-            byte[] rs = slotOf(r, slotLen);
-            byte[] h = byte[](rshown);
-            require(OpInputCovenantId(r) == id);
-            require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(byte[](0x20) + h));
-            require(h.slice(32, 65) == p33(owner));
-            require(h.slice(135, 143) == z8);
-            require(h.slice(170, 203) == p33(sid));
-        }
-        require(OpCovInputCount(id) == 2);
-        require(OpCovOutputCount(id) == 1);
-        int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == tx.inputs[r].scriptPubKey);
-        require(tx.outputs[c].value >= tx.inputs[r].value);
-
-        // The take's copy, which goes on.
-        int self = this.activeInputIndex;
-        byte[32] lib = OpInputCovenantId(self);
-        require(t != j);
-        require(t != r);
-        require(tx.inputs[t].scriptPubKey == byte[](TAKE_SPK));
-        require(OpInputCovenantId(t) == lib);
-        require(tx.outputs[t].scriptPubKey == tx.inputs[t].scriptPubKey);
-        require(OpOutputCovenantId(t) == lib);
-        require(tx.outputs[t].value >= tx.inputs[t].value);
-
-        // The time.
-        int at = OpTxInputDaaScore(j) + REST + OPEN;
-        int q = OpTxInputDaaScore(r);
-        if (OpTxInputDaaScore(t) > q) { q = OpTxInputDaaScore(t); }
-        if (OpTxInputDaaScore(self) > q) { q = OpTxInputDaaScore(self); }
-        if (q + QUIET + QUIET > at) { at = q + QUIET + QUIET; }
-        if (e > at) { at = e; }
-        require(tx.daa >= at);
-        return j;
-    }
-
-    entry end(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[108] f, byte[203] rshown, byte[] s) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-
-        // Who ends it. Its owner, signing the whole transaction (s): a cancel,
-        // all the order holds paid to it. Or anyone, with no signature, at the
-        // order's expiry, a time: a refund, the sender keeping one min fill's
-        // share of the tip, rounded down, a note's least left to the owner.
-        byte[] g = byte[](f);
-        int e = 0;
-        if (s.length == 0) {
-            e = int(byte[8](g.slice(73, 81)));
-            require(e > 0);
-            require(e < LOCK_TIME_THRESHOLD);
-        } else {
-            signedBy(sig(byte[65](s)), byte[](owner));
-        }
-        int j = firmEnd(who, slotLen, tpl, owner, sid, f, rshown, e);
-        int v = tx.inputs[j].value;
-        int k = 0;
-        if (s.length == 0) {
-            int left = int(byte[8](g.slice(10, 18)));
-            int tip = int(byte[8](g.slice(37, 45)));
-            require(left > 0);
-            require(left <= SIZE_MAX);
-            require(tip >= 0);
-            require(v >= NOTE_MIN);
-            int u = int(byte[8](g.slice(64, 72)));
-            if (u < 1) { u = 1; }
-            if (u > left) { u = left; }
-            k = (tip / left) * u + ((tip % left) * u) / left;
-            if (k > v - NOTE_MIN) { k = v - NOTE_MIN; }
-        }
-
-        // The owner is paid at the order's index.
-        require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(owner))));
-        require(tx.outputs[j].value >= v - k);
-
-        // The copy goes on.
-        goesOn();
     }
 
     entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[32] lsid, byte[108] lf, byte[32] sk, byte[32] ssid, byte[108] sf, int n, int x, int ta, int tb) {
@@ -600,6 +482,16 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         goesOn();
     }
 
+    // The copy stands beside the firm end of an order (KpfOrderEndBehind),
+    // which shows that it stood unspent. Anyone spends it so, and it goes on
+    // with its script, its id and the fee, as after any operation. Its
+    // signature script begins with a number, so it names no object.
+    entry stand(int nothing) {
+        require(version == 1);
+        require(nothing == 0);
+        goesOn();
+    }
+
     // The copy lets go of what gathered in it. A script of the library names
     // the copy at one of its places, as an object is named, and answers for the
     // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
@@ -612,6 +504,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

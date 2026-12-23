@@ -83,7 +83,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self, name: &str) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == name).collect();
@@ -99,9 +99,9 @@ impl W {
         [&self.a, &self.b, &self.c, &self.d, &self.f].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -121,7 +121,7 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, genesis_storage: gs.mass.storage, most: RefCell::new(Default::default()) }
@@ -150,6 +150,8 @@ fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
     SEEN.with(|m| m.borrow().get(sid).cloned())
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: refused at {:?} {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.tx_errors);
@@ -168,7 +170,7 @@ fn kas(s: i64) -> String {
     format!("{:.8}", s as f64 / KAS as f64)
 }
 fn eb_len(name: &str) -> usize {
-    kpf_protocol::bilateral_build::code_of(name).map(|c| c.len()).unwrap_or(0)
+    kpf_protocol::split::most_len(name)
 }
 /// `b` with its lock time `t`: the same transaction sent at another moment.
 fn at_lock(b: &OBuilt, t: u64) -> OBuilt {
@@ -178,7 +180,7 @@ fn at_lock(b: &OBuilt, t: u64) -> OBuilt {
 }
 /// The input of `b` that runs `name` (the first).
 fn input_of(b: &OBuilt, name: &str) -> usize {
-    b.input_labels.iter().position(|l| l == name).unwrap_or_else(|| panic!("no input runs {name}"))
+    b.input_labels.iter().position(|l| l == name || kpf_protocol::split::part(l).is_some_and(|p| p.source == name)).unwrap_or_else(|| panic!("no input runs {name}"))
 }
 
 /// The registry's outputs that landed: a transaction lands where the engine takes it and none of the objects it spends
@@ -230,7 +232,8 @@ fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Ke
     let terms = shown(&o.s.tpl);
     let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
-    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let end = w.script("KpfOrderEndFirmBehind");
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, end: &end, terms: &terms });
     let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     if checked {
         eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
@@ -870,8 +873,8 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (795, 2_696, 3_688), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20; build BIRTH: the order's seed, and the match behind writes each side's birth)");
-    assert_eq!(eb_len("KpfOrderCancel"), 1_213, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (626, 2_408, 2_811), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20; build BIRTH: the order's seed, and the match behind writes each side's birth)");
+    assert_eq!(eb_len("KpfOrderCancel"), 620, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {

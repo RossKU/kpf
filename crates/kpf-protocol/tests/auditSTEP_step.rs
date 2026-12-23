@@ -70,12 +70,12 @@ const BUDGET: usize = 230;
 // corrections of review IR24, the scale said and the cut held: KpfBiState 4,052 to 4,068, KpfBiStateBehind 4,531 to
 // 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
 // to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
-const STATE_LEN: usize = 2_743;
-const ANSWER_LEN: usize = 2_666;
-const CLOSE_LEN: usize = 2_979;
-const STATE_B_LEN: usize = 3_137;
-const ANSWER_B_LEN: usize = 2_775;
-const CLOSE_B_LEN: usize = 2_456;
+const STATE_LEN: usize = 2_183;
+const ANSWER_LEN: usize = 2_456;
+const CLOSE_LEN: usize = 2_680;
+const STATE_B_LEN: usize = 2_257;
+const ANSWER_B_LEN: usize = 2_582;
+const CLOSE_B_LEN: usize = 2_270;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -124,7 +124,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -150,7 +150,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -201,7 +201,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x5e; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
@@ -953,7 +953,7 @@ fn random_books() {
 #[test]
 fn sizes_and_stacks_step() {
     for (name, len) in [("KpfBiState", STATE_LEN), ("KpfBiAnswerWithdraw", ANSWER_LEN), ("KpfBiAnswerClose", CLOSE_LEN), ("KpfBiStateBehind", STATE_B_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_B_LEN), ("KpfBiAnswerCloseBehind", CLOSE_B_LEN)] {
-        let got = tb::code_of(name).expect("pinned").len();
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }

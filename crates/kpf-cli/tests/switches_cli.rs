@@ -98,7 +98,7 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
     for s in ["KpfOrderPlace", "KpfOrderMatch", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"] {
         h.obj(&lib, &format!("script-{s}"), 30_050);
     }
-    let script = |name: &str| files(&lib, &format!("-script-{name}.json"))[0].clone();
+    let script = |name: &str| kpf_protocol::split::PARTS.iter().filter(|p| p.source == name).map(|p| p.name.to_string()).chain((!kpf_protocol::split::is_source(name)).then(|| name.to_string())).map(|n| files(&lib, &format!("-script-{n}.json"))[0].clone()).collect::<Vec<_>>().join(",");
     let order = |h: &mut H, who: &str, way: &str, price: &str, units: &str, anchor: usize, daa: u64| -> String {
         let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", price, "--margin", "20", "--anchor", &anchors[anchor], "--registry", &registry, "--script", &script("KpfOrderPlace")]);
         h.obj(&dd, "bilateral-order", daa)
@@ -445,6 +445,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

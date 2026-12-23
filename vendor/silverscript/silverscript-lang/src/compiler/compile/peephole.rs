@@ -17,6 +17,10 @@
 //!   are `1ADD` and `1SUB`; `1 ROLL` is `SWAP` and `2 ROLL` is `ROT`; `0 ROLL`
 //!   and `TOALTSTACK FROMALTSTACK` do nothing; `SIZE 1 DIV` and `SIZE NIP 1
 //!   DIV` are `SIZE` and `SIZE NIP`; two pushes joined by `CAT` are one push.
+//! - A number held to a least and to a most, one after the other, is held to
+//!   both by one `WITHIN`; `0 NUMEQUAL` is `NOT`, `0 NUMNOTEQUAL` is
+//!   `0NOTEQUAL`, `0 x SUB` is `x NEGATE`, and `NOT IF` of a condition is
+//!   `NOTIF`.
 
 use kaspa_txscript::opcodes::codes::*;
 use kaspa_txscript::script_builder::ScriptBuilder;
@@ -212,6 +216,10 @@ fn fuse_pair(a: &Instr, b: &Instr) -> Option<Vec<Instr>> {
         (OpNumEqual, OpVerify) => vec![Instr::op(OpNumEqualVerify)],
         (OpCheckSig, OpVerify) => vec![Instr::op(OpCheckSigVerify)],
         (OpSwap, OpDrop) => vec![Instr::op(OpNip)],
+        (OpSwap, OpNip) => vec![Instr::op(OpDrop)],
+        (OpNumEqual, OpNot) => vec![Instr::op(OpNumNotEqual)],
+        (_, OpNumEqual) if a.small_number() == Some(0) => vec![Instr::op(OpNot)],
+        (_, OpNumNotEqual) if a.small_number() == Some(0) => vec![Instr::op(Op0NotEqual)],
         (OpToAltStack, OpFromAltStack) => vec![],
         (_, OpAdd) if a.small_number() == Some(1) => vec![Instr::op(Op1Add)],
         (_, OpSub) if a.small_number() == Some(1) => vec![Instr::op(Op1Sub)],
@@ -241,6 +249,12 @@ fn fuse_pairs(instrs: Vec<Instr>) -> (Vec<Instr>, bool) {
                 continue;
             }
         }
+        // A pushed number times one is that number.
+        if instr.opcode == OpMul && out.last().and_then(Instr::small_number) == Some(1) && out.len() >= 2 && number(&out[out.len() - 2]).is_some() {
+            out.pop();
+            changed = true;
+            continue;
+        }
         // Two pushes joined are one push of the joined bytes, where that fits
         // one push. (The constant parts of an address: 0x0000, OP_BLAKE2B,
         // 0x20 and the hash, OP_EQUAL.)
@@ -269,6 +283,158 @@ fn fuse_pairs(instrs: Vec<Instr>) -> (Vec<Instr>, bool) {
     (out, changed)
 }
 
+/// Whether an instruction leaves the VM's own true or false on top.
+fn is_condition(instr: &Instr) -> bool {
+    matches!(
+        instr.opcode,
+        OpEqual | OpNumEqual | OpNumNotEqual | OpLessThan | OpLessThanOrEqual | OpGreaterThan | OpGreaterThanOrEqual | OpBoolAnd | OpBoolOr
+            | OpWithin
+    )
+}
+
+/// The number a push of up to eight bytes holds, minimally encoded.
+fn number(instr: &Instr) -> Option<i64> {
+    let data = instr.pushed()?;
+    let n = deserialize_i64(&data).ok()?;
+    (serialize_i64(n, None).ok()?.as_slice() == data).then_some(n)
+}
+
+/// How an item is brought to the top at `at`: its depth, whether it stays where
+/// it was, and the instructions read.
+fn access(instrs: &[Instr], at: usize) -> Option<(i64, bool, usize)> {
+    match instrs.get(at)?.opcode {
+        OpDup => Some((0, true, 1)),
+        OpOver => Some((1, true, 1)),
+        OpSwap => Some((1, false, 1)),
+        OpRot => Some((2, false, 1)),
+        _ => {
+            let n = instrs[at].small_number().filter(|n| *n >= 0)?;
+            match instrs.get(at + 1)?.opcode {
+                OpPick => Some((n, true, 2)),
+                OpRoll => Some((n, false, 2)),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// `n CMP VERIFY` at `at`: the least it lets through (the first of the two), or
+/// one more than the most (the second).
+fn bound(instrs: &[Instr], at: usize) -> Option<(Option<i64>, Option<i64>)> {
+    if instrs.get(at + 2)?.opcode != OpVerify {
+        return None;
+    }
+    let n = number(&instrs[at])?;
+    match instrs[at + 1].opcode {
+        OpGreaterThanOrEqual => Some((Some(n), None)),
+        OpGreaterThan => Some((Some(n.checked_add(1)?), None)),
+        OpLessThan => Some((None, Some(n))),
+        OpLessThanOrEqual => Some((None, Some(n.checked_add(1)?))),
+        _ => None,
+    }
+}
+
+/// Two bounds of one item, one after the other, as one WITHIN. The first reads
+/// a copy of the item, the second a copy or the item itself. A bound of a copy
+/// followed by a WITHIN of the same item that holds as much is left out.
+fn fuse_bounds(instrs: Vec<Instr>) -> Vec<Instr> {
+    let mut out = Vec::with_capacity(instrs.len());
+    let mut i = 0;
+    while i < instrs.len() {
+        let implied = (|| {
+            let (depth, stays, n) = access(&instrs, i)?;
+            let first = bound(&instrs, i + n)?;
+            let at = i + n + 3;
+            let n2 = match access(&instrs, at) {
+                Some((d, _, n2)) if d == depth => n2,
+                _ if depth == 0 => 0,
+                _ => return None,
+            };
+            let (low, high) = (number(instrs.get(at + n2)?)?, number(instrs.get(at + n2 + 1)?)?);
+            let within = instrs.get(at + n2 + 2)?.opcode == OpWithin && instrs.get(at + n2 + 3)?.opcode == OpVerify;
+            let holds = match first {
+                (Some(least), None) => low >= least,
+                (None, Some(most)) => high <= most,
+                _ => false,
+            };
+            (stays && within && holds).then_some(at)
+        })();
+        if let Some(at) = implied {
+            i = at;
+            continue;
+        }
+        let fused = (|| {
+            let (depth, stays, n) = access(&instrs, i)?;
+            let first = bound(&instrs, i + n)?;
+            let second_at = i + n + 3;
+            // The item is where it was. On top, it is read by the bound itself.
+            let (n2, own) = match access(&instrs, second_at) {
+                Some((d, _, n2)) if stays && d == depth => (n2, false),
+                _ if stays && depth == 0 => (0, true),
+                _ => return None,
+            };
+            let second = bound(&instrs, second_at + n2)?;
+            let (low, high) = match (first, second) {
+                ((Some(low), None), (None, Some(high))) | ((None, Some(high)), (Some(low), None)) => (low, high),
+                _ => return None,
+            };
+            let push = |v: i64| {
+                let mut builder = ScriptBuilder::new();
+                builder.add_i64(v).ok()?;
+                let raw = builder.drain();
+                Some(Instr { opcode: raw[0], raw })
+            };
+            let mut run = if own { vec![] } else { instrs[second_at..second_at + n2].to_vec() };
+            run.extend([push(low)?, push(high)?, Instr::op(OpWithin), Instr::op(OpVerify)]);
+            let end = second_at + n2 + 3;
+            (encoded_len(&run) < encoded_len(&instrs[i..end])).then_some((run, end))
+        })();
+        match fused {
+            Some((run, end)) => {
+                out.extend(run);
+                i = end;
+            }
+            None => {
+                out.push(instrs[i].clone());
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// `0 x SUB` as `x NEGATE`, where x is an item of the stack, and `c NOT IF` as
+/// `c NOTIF`, where c is the VM's own true or false.
+fn fuse_runs(instrs: Vec<Instr>) -> Vec<Instr> {
+    let mut out: Vec<Instr> = Vec::with_capacity(instrs.len());
+    let mut i = 0;
+    while i < instrs.len() {
+        if instrs[i].small_number() == Some(0)
+            && let Some((depth, stays, n)) = access(&instrs, i + 1)
+            && depth >= 1
+            && instrs.get(i + 1 + n).is_some_and(|instr| instr.opcode == OpSub)
+        {
+            if stays {
+                out.extend(pick_instrs(depth - 1));
+            } else if depth > 1 {
+                out.push(push_of(&serialize_i64(depth - 1, None).expect("a depth")));
+                out.push(Instr::op(OpRoll));
+            }
+            out.push(Instr::op(OpNegate));
+            i += 2 + n;
+            continue;
+        }
+        if instrs[i].opcode == OpNot && instrs.get(i + 1).is_some_and(|instr| instr.opcode == OpIf) && out.last().is_some_and(is_condition) {
+            out.push(Instr::op(OpNotIf));
+            i += 2;
+            continue;
+        }
+        out.push(instrs[i].clone());
+        i += 1;
+    }
+    out
+}
+
 /// The entrypoint's bytecode with every rewrite applied until none applies.
 /// Bytecode that does not parse is returned as it is.
 pub(super) fn optimize(bytecode: &[u8]) -> Vec<u8> {
@@ -278,7 +444,7 @@ pub(super) fn optimize(bytecode: &[u8]) -> Vec<u8> {
     loop {
         let before = encoded_len(&instrs);
         let (fused, _) = fuse_pairs(rewrite_copy_runs(instrs));
-        instrs = fused;
+        instrs = fuse_bounds(fuse_runs(fused));
         if encoded_len(&instrs) >= before {
             break;
         }
@@ -397,6 +563,76 @@ mod tests {
         assert_eq!(optimize(&wide).len(), wide.len() - 1);
         assert!(run(0, &optimize(&wide)).is_err());
         assert!(run(0, &wide).is_err());
+    }
+
+    /// A script of numbers and its rewrite: the same stacks, or both fail.
+    fn same_on(numbers: &[i64], script: &[u8]) -> Vec<u8> {
+        let optimized = optimize(script);
+        let with = |script: &[u8]| {
+            let mut builder = ScriptBuilder::new();
+            for n in numbers {
+                builder.add_i64(*n).unwrap();
+            }
+            builder.add_ops(script).unwrap();
+            run(0, &builder.drain())
+        };
+        let (a, b) = (with(&optimized), with(script));
+        assert_eq!(a.is_ok(), b.is_ok(), "{numbers:?} {script:02x?} -> {optimized:02x?}");
+        if a.is_ok() {
+            assert_eq!(a, b, "{numbers:?} {script:02x?} -> {optimized:02x?}");
+        }
+        optimized
+    }
+
+    #[test]
+    fn two_bounds_of_an_item_are_one_within() {
+        for x in -2..12 {
+            // On top: a copy held to the least, the item to the most.
+            let top = [OpDup, Op0, OpGreaterThanOrEqual, OpVerify, Op9, OpLessThanOrEqual, OpVerify];
+            assert_eq!(same_on(&[7, x], &top), vec![Op0, Op10, OpWithin, OpVerify]);
+            // Deeper, the item stays or is moved, and the most comes first.
+            let kept = [Op2, OpPick, Op8, OpLessThan, OpVerify, Op2, OpPick, Op1, OpGreaterThan, OpVerify];
+            assert_eq!(same_on(&[x, 1, 2], &kept), vec![Op2, OpPick, Op2, Op8, OpWithin, OpVerify]);
+            let moved = [Op3, OpPick, Op1, OpGreaterThanOrEqual, OpVerify, Op3, OpRoll, Op8, OpLessThan, OpVerify];
+            assert_eq!(same_on(&[x, 1, 2, 3], &moved), vec![Op3, OpRoll, Op1, Op8, OpWithin, OpVerify]);
+            // Two leasts, or two items, are two checks.
+            let leasts = [OpDup, Op0, OpGreaterThanOrEqual, OpVerify, Op1, OpGreaterThan, OpVerify];
+            assert_eq!(same_on(&[x], &leasts).len(), leasts.len());
+            let two = [OpOver, Op0, OpGreaterThanOrEqual, OpVerify, OpDup, Op8, OpLessThan, OpVerify];
+            assert_eq!(same_on(&[x, 3], &two).len(), two.len());
+        }
+    }
+
+    #[test]
+    fn a_bound_a_within_holds_is_left_out() {
+        for x in -2..12 {
+            let kept = [OpDup, Op0, OpGreaterThanOrEqual, OpVerify, OpDup, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x], &kept), vec![OpDup, Op0, Op9, OpWithin, OpVerify]);
+            let last = [Op2, OpPick, Op10, OpLessThan, OpVerify, Op2, OpRoll, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x, 1, 2], &last), vec![OpRot, Op0, Op9, OpWithin, OpVerify]);
+            // One that holds more stays.
+            let more = [OpDup, Op3, OpGreaterThanOrEqual, OpVerify, OpDup, Op0, Op9, OpWithin, OpVerify];
+            assert_eq!(same_on(&[x], &more).len(), more.len());
+        }
+        assert_eq!(same_on(&[], &[0x01, 0x40, Op1, OpMul]), vec![0x01, 0x40]);
+        assert_eq!(same_on(&[5], &[Op1, OpMul]).len(), 2);
+    }
+
+    #[test]
+    fn nothing_and_not_have_their_own_forms() {
+        for x in -1..3 {
+            assert_eq!(same_on(&[x], &[Op0, OpNumEqual]), vec![OpNot]);
+            assert_eq!(same_on(&[x], &[Op0, OpNumNotEqual]), vec![Op0NotEqual]);
+            assert_eq!(same_on(&[x, 9], &[Op0, Op2, OpPick, OpSub]), vec![OpOver, OpNegate]);
+            assert_eq!(same_on(&[x, 9], &[Op0, OpOver, OpSub]), vec![OpDup, OpNegate]);
+            assert_eq!(same_on(&[x, 9], &[Op0, Op2, OpRoll, OpSub]), vec![OpSwap, OpNegate]);
+            assert_eq!(same_on(&[x, 9], &[Op0, OpSwap, OpSub]), vec![OpNegate]);
+            assert_eq!(same_on(&[1, x], &[Op1, OpNumEqual, OpNot, OpIf, Op1Add, OpEndIf]), vec![Op1, OpNumNotEqual, OpIf, Op1Add, OpEndIf]);
+            assert_eq!(same_on(&[1, x], &[Op1, OpLessThan, OpNot, OpIf, Op1Add, OpEndIf]), vec![Op1, OpLessThan, OpNotIf, Op1Add, OpEndIf]);
+            // Not of a number that no condition left stays.
+            assert_eq!(same_on(&[1, x], &[OpNot, OpIf, Op1Add, OpEndIf]).len(), 4);
+        }
+        assert_eq!(same_on(&[4, 5], &[OpSwap, OpNip]), vec![OpDrop]);
     }
 
     #[test]

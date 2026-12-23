@@ -25,6 +25,11 @@ fn main() {
                 println!("{} {f}", kpf_artifacts::size_of(std::path::Path::new(&f)));
             }
         }
+        Some("hex") => {
+            for f in std::env::args().skip(2) {
+                println!("{}", kpf_artifacts::hex_of(std::path::Path::new(&f)));
+            }
+        }
         _ => {
             eprintln!("usage: kpf-artifacts write | check | size FILE.sil ...");
             std::process::exit(2);

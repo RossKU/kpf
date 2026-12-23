@@ -103,7 +103,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name} is not in the library"))
     }
     fn k(&self) -> u32 {
         let mut n = self.n.borrow_mut();
@@ -127,6 +127,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack and the masses are kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -135,7 +137,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -193,10 +195,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { outpoint: op(1), amount: 3_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert!(tb::lib_has_silence(&scripts), "the library holds the four of the silence");
     W { a, b, c, f, keys, lib, scripts, market, members, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -765,14 +766,14 @@ fn members_post_time() {
 fn sizes_and_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 91, "the library of 91");
-    assert_eq!(&names[86..90], &kpf_protocol::silence_artifacts::SILENCE, "the four of the silence before the hold");
-    let len = |n: &str| tb::code_of(n).expect("a script").len();
-    let sizes: Vec<(&str, usize)> = kpf_protocol::silence_artifacts::SILENCE.iter().map(|n| (*n, len(n))).collect();
+    assert_eq!(names.len(), 132);
+    assert!(kpf_protocol::silence_artifacts::SILENCE.iter().all(|n| names.contains(n)), "a library of the live forms holds them");
+    let len = |n: &str| kpf_protocol::split::most_len(n);
+    let sizes: Vec<(&str, usize)> = ["KpfBiStateNoPriceOne", "KpfBiStateNoPriceLegs", "KpfBiStateNoPriceOneBehind", "KpfBiStateNoPriceLegsBehind", "KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice"].iter().map(|n| (*n, len(n))).collect();
     println!("the four's bytes: {sizes:?}; KpfStmtVoid {}", len("KpfStmtVoid"));
-    assert_eq!(sizes, vec![("KpfBiStateNoPrice", 4_446), ("KpfBiStateNoPriceBehind", 3_509), ("KpfBiStateNoPriceOptionBehind", 1_430), ("KpfBiAnswerNoPrice", 994)]);
-    assert_eq!(len("KpfStmtVoid"), 1_204);
-    assert_eq!(tb::bilateral_lib_copy_least(1), 9 * KAS as u64, "still 9 KAS a copy");
+    assert_eq!(sizes, vec![("KpfBiStateNoPriceOne", 1_699), ("KpfBiStateNoPriceLegs", 4_085), ("KpfBiStateNoPriceOneBehind", 1_833), ("KpfBiStateNoPriceLegsBehind", 3_244), ("KpfBiStateNoPriceOptionBehind", 1_264), ("KpfBiAnswerNoPrice", 949)]);
+    assert_eq!(len("KpfStmtVoid"), 1_051);
+    assert_eq!(tb::bilateral_lib_copy_least(1), 13 * KAS as u64);
     // The typical transactions, each within the standard compute mass (`ok` holds them to it).
     let x = pos_m(&w, 10 * SC, 6 * KAS);
     let s = Silent::of_bilateral(&x);

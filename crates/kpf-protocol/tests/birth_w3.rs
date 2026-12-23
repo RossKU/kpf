@@ -130,7 +130,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -152,7 +152,7 @@ fn world() -> W {
     let cid = Hash::from_bytes(CID);
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, most: RefCell::new(HashMap::new()) }
@@ -177,7 +177,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
         if l.starts_with("Kpf") && l != "KpfObject" {
             let (_, d) = stack::deepest_at(&sg, i);
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -814,19 +814,19 @@ fn birth_sizes_and_stacks() {
     birth_of_the_other_writers_in(&w);
     birth_merge_takes_the_later_in(&w);
     let sizes = [
-        ("KpfOrderPlace", 1_000, 795),
-        ("KpfOrderCancel", 1_603, 1_213),
-        ("KpfOrderMatch", 3_029, 2_485),
-        ("KpfOrderMatchBehind", 4_530, 3_688),
-        ("KpfBiMerge", 2_445, 1_832),
-        ("KpfBiMergeBehind", 2_970, 3_052),
-        ("KpfBiMergeHoldingFee", 2_599, 1_840),
-        ("KpfBiMergeHoldingFeeBehind", 3_111, 3_042),
-        ("KpfBiNet", 3_843, 2_376),
-        ("KpfBiNetHoldingFee", 6_902, 3_938),
+        ("KpfOrderPlace", 1_000, 626),
+        ("KpfOrderCancel", 1_603, 620),
+        ("KpfOrderMatch", 3_029, 2_362),
+        ("KpfOrderMatchBehind", 4_530, 2_811),
+        ("KpfBiMerge", 2_445, 1_661),
+        ("KpfBiMergeBehind", 2_970, 2_712),
+        ("KpfBiMergeHoldingFee", 2_599, 1_710),
+        ("KpfBiMergeHoldingFeeBehind", 3_111, 2_834),
+        ("KpfBiNet", 3_843, 2_166),
+        ("KpfBiNetHoldingFee", 6_902, 3_718),
     ];
     for (name, was, now) in sizes {
-        let len = tb::code_of(name).map(|c| c.len()).unwrap_or(0);
+        let len = kpf_protocol::split::most_len(name);
         println!("{name}: {was} -> {len} bytes ({:+}); deepest stack here {:?} of 244", len as i64 - was as i64, w.most.borrow().get(name));
         assert_eq!(len, now, "{name}: the pinned size");
     }
@@ -835,12 +835,11 @@ fn birth_sizes_and_stacks() {
     // KpfBiMergeBehind 188, KpfBiMergeHoldingFee 181, KpfBiMergeHoldingFeeBehind 197, KpfBiNet 148, KpfBiNetHoldingFee 184;
     // the two merges of the 249 form 192 and 202 since build STEP-LEGS, each position shown whole; 77, 89, 93, 119, 172,
     // 192, 181, 202, 136 and 171 before the library was compiled for size, docs/SIZE-V23.md.)
-    let stacks = [("KpfOrderPlace", 32usize), ("KpfOrderCancel", 26), ("KpfOrderMatch", 46), ("KpfOrderMatchBehind", 55), ("KpfBiMerge", 39), ("KpfBiMergeBehind", 52), ("KpfBiMergeHoldingFee", 37), ("KpfBiMergeHoldingFeeBehind", 49), ("KpfBiNet", 41), ("KpfBiNetHoldingFee", 55)];
+    let stacks = [("KpfOrderPlace", 24usize), ("KpfOrderCancel", 26), ("KpfOrderMatch", 44), ("KpfOrderMatchBehind", 50), ("KpfBiMerge", 38), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFee", 34), ("KpfBiMergeHoldingFeeBehind", 45), ("KpfBiNet", 40), ("KpfBiNetHoldingFee", 54)];
     let most = w.most.borrow().clone();
     println!("the deepest stacks here: {:?}", stacks.iter().map(|(n, _)| (*n, most.get(*n).copied())).collect::<Vec<_>>());
-    for (name, d) in stacks {
-        assert_eq!(most.get(name).copied(), Some(d), "{name}'s deepest stack on this file's paths");
-    }
+    let got: Vec<(&str, usize)> = stacks.iter().map(|(n, _)| (*n, most.get(*n).copied().unwrap_or(0))).collect();
+    assert_eq!(got, stacks.to_vec(), "the deepest stacks on this file's paths");
     for (name, d) in w.most.borrow().iter() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }

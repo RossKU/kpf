@@ -34,7 +34,7 @@ use kpf_protocol::exit::{self, ExitNote};
 use kpf_protocol::network::{p2pk_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive};
 use kpf_protocol::state::{BPS, LONG};
-use kpf_protocol::thin_build::{self as thb, LibScript, Payer};
+use kpf_protocol::thin_build::{self as thb, Payer};
 use kpf_protocol::tx::{KeySet, KeyUtxo};
 use serde_json::{json, Value};
 
@@ -619,27 +619,27 @@ fn tickets_of(a: &Args, pos: &Pos, side: i64, key: &[u8; 32], lib: &[u8; 32], no
 /// The tickets given cancelled, one transaction each, each chained on what the one before left (the funder's coins it
 /// paid back and the copy of `KpfOfferPlaceBilateral` it wrote). Returns the coins and the copy the next goes on with.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cancel_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], tickets: &[(String, Loaded, ExitNote, bool)], keys: &KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+pub(crate) fn cancel_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], tickets: &[(String, Loaded, ExitNote, bool)], keys: &KeySet, fu: Vec<KeyUtxo>, copies: &mut bc::Copies) -> R<Vec<KeyUtxo>> {
     let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
-    let (mut fu, mut script) = (fu, script);
+    let mut fu = fu;
     for (path, l, n, live) in tickets {
         if !keys.has(&n.key) {
             return Err(format!("REFUSED: a ticket is cancelled by its key ({}), which is not given (--funder, or --key)", p2pk_address(&n.key, net)));
         }
         println!("the ticket {path} ({}): cancelled, its {} KAS back to you", if *live { "live on this position" } else { "dead: of no position of the folder" }, fmt_kas(l.f.amount as i128));
+        let script = copies.copy(a, lib, "KpfOfferCancelNote", node, net)?;
         let b = tb::bilateral_offer_cancel(lib, &bc::live(l, n.offer()), &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         let sg = b.sign(keys).map_err(e)?;
         bc::sent(a, "position exit --cancel (KpfOfferPlaceBilateral.cancel)", &sg, net, node, lib, &[Made2::Script(1, "KpfOfferPlaceBilateral")])?;
         let id = sg.tx.id();
         let spk = kpf_protocol::tx::p2pk_spk(&fk);
         fu = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
-        let c = &sg.tx.outputs[1];
-        script = OLive { s: "KpfOfferPlaceBilateral", value: c.value, id: c.covenant.map(|b| b.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 1 }, daa: 0 };
+        copies.sent(&sg.tx);
         if fu.is_empty() {
             return Err("the cancel left the funder no coin to go on with: run the command again".into());
         }
     }
-    Ok((fu, script))
+    Ok(fu)
 }
 
 fn cancel_cmd(a: &Args, net: Network) -> R<()> {
@@ -663,9 +663,8 @@ fn cancel_cmd(a: &Args, net: Network) -> R<()> {
         println!("no ticket of side {}{} stands: nothing to cancel", side_word(side), k.map(|k| format!(" on leg {k}'s market")).unwrap_or_default());
         return Ok(());
     }
-    let script = bc::script_in(a, &l.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     let (_, keys, fu) = funding(a, net, &mut node)?;
-    cancel_tickets(a, net, &mut node, &l.lib, &tickets, &keys, fu, script)?;
+    cancel_tickets(a, net, &mut node, &l.lib, &tickets, &keys, fu, &mut bc::Copies::default())?;
     if let Some(dir) = a.get("dir") {
         // (The levels of the leg's market and the side's direction there; of every market and direction the side holds
         // where no leg is named. A position of one market keeps the levels of its net direction, as built.)
@@ -764,7 +763,7 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
     // on the other. The tool's guard of twins left with it: twins by descent (the sort's R and Q') fit one ticket of Y's
     // by design.)
     let lib = l.lib;
-    let mut script = bc::script_in(a, &lib, "KpfOfferPlaceBilateral", &mut node, net)?;
+    let mut copies = bc::Copies::default();
     let mut fu = fu;
     let mut standing = if a.has("dir") || a.has("ticket") { tickets_of(a, &pos, side, &key, &lib, &mut node, net)? } else { vec![] };
     // (One ticket a position side and leg identity, a market and direction (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket
@@ -783,7 +782,7 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
             // out, their coins moved; side {} is never without a ticket. More than three: the rest spent before.)
             let (first, rest) = standing.split_at(standing.len().min(3));
             if !rest.is_empty() {
-                (fu, script) = cancel_tickets(a, net, &mut node, &lib, rest, &keys, fu, script)?;
+                fu = cancel_tickets(a, net, &mut node, &lib, rest, &keys, fu, &mut copies)?;
             }
             println!("position exit: a ticket of side {} of {} ({})", side_word(side), path, pos.word());
             for line in ticket_told(&pos, side, &n, coins, cap, now_daa.unwrap_or(0)) {
@@ -791,7 +790,7 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
             }
             println!("--replace: ONE TRANSACTION (KpfOfferPlaceBilateral.replace): {} standing ticket(s) in, the new one out, their coins moved into it", first.len());
             let olds: Vec<(String, OLive<BilateralOffer>)> = first.iter().map(|(p, l, n, _)| (p.clone(), bc::live(l, n.offer()))).collect();
-            replace_tickets(a, net, &mut node, &lib, &olds, &[(n, coins)], &keys, fu, script)?;
+            replace_tickets(a, net, &mut node, &lib, &olds, &[(n, coins)], &keys, fu, &mut copies)?;
             if let (Some(dir), Some(lg)) = (a.get("dir"), long) {
                 if stop.is_some() || take.is_some() {
                     levels_set(Path::new(dir), Levels { market: leg.market, long: lg, stop: stop.unwrap_or(0), take: take.unwrap_or(0), fee, coins, stop_keep, take_keep })?;
@@ -803,7 +802,7 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
         return Err(format!("REFUSED: a ticket of side {} stands on this position ({}{}): one ticket a position side and market. --replace replaces it, --cancel cancels it", side_word(side), standing.iter().find(|t| t.3).map(|t| t.0.as_str()).unwrap_or(""), if markets_of(&x) > 1 { format!(", on leg {k}'s market and direction") } else { String::new() }));
     } else if !standing.is_empty() {
         println!("dead tickets of side {}'s key stand in the folder: cancelled first (review IR12-9: a dead note is only dormant)", side_word(side));
-        (fu, script) = cancel_tickets(a, net, &mut node, &lib, &standing, &keys, fu, script)?;
+        fu = cancel_tickets(a, net, &mut node, &lib, &standing, &keys, fu, &mut copies)?;
     }
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
     if anchor.id != Some(l.f.covenant_id) {
@@ -816,6 +815,7 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
     let o: BilateralOffer = n.offer();
     // (The leg and the keeps in the payload, where they are not of the whole of leg 1: anyone who would execute it reads
     // them there, docs/DESIGN-LAYOUT-W3.md 4.2.)
+    let script = copies.copy(a, &lib, "KpfOfferPlaceOne", &mut node, net)?;
     let b = tb::bilateral_offer_place_noted(&lib, &anchor, &script, &o, coins as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }, exit::ticket_payload(&[n])).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     bc::sent(a, "position exit: a ticket (KpfOfferPlaceBilateral.place)", &sg, net, &mut node, &lib, &[Made2::Obj(0, BilateralObj::Offer(o), None), Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
@@ -1156,12 +1156,13 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
         let (lf, hf) = exit::fills_at(n.lo, n.hi, x.t.g_bps);
         return Err(format!("REFUSED: the ticket's trigger does not hold at {} KAS (leg {}) and DAA {t0}: it fires at or below {} and at or above {} (half the tolerance past each level){}", fmt_kas(pk as i128), n.k, lf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), hf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), if n.after > 0 { format!(", or at the market from DAA {}", n.after) } else { String::new() }));
     }
-    let script = bc::script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
     // (A leg out through the ticket, docs/DESIGN-LEG-OUT.md 2.3: on a position of several legs a level that keeps nothing,
     // and the time, take the ticket's leg out, the position going on; on one leg they close it, as below.)
     if close && x.legs.len() >= 2 {
+        let rt = rate(a)?;
+        let script = bc::part_in(a, &l.lib, "KpfBiState", &mut node, net, |s| tb::bilateral_ticket_out(&l.lib, &bc::live(&l, x.clone()), &note, s, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rt }))?;
         let (b, st, tk) = tb::bilateral_ticket_out(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
         let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time, and so ends your tickets" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time; the side's tickets on the other legs stand" } else { "a key of neither side: it writes no time; the side's tickets on the other legs stand" };
         let paid = st.outs.list().iter().skip(1).filter(|o| Some(o.to) == x.key_of(3 - n.side)).map(|o| o.value).sum::<i64>();
@@ -1174,6 +1175,8 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     if let Some(keep) = part {
         // (A part through the ticket: leg k cut to the units the fired level keeps, its amount the ticket's fee, paid to
         // the stater out of the side's margin when the part is applied; the ticket written again, standing after it.)
+        let rt = rate(a)?;
+        let script = bc::part_in(a, &l.lib, "KpfBiState", &mut node, net, |s| tb::bilateral_ticket_part(&l.lib, &bc::live(&l, x.clone()), &note, s, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rt }))?;
         let (b, st, tk) = tb::bilateral_ticket_part(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
         let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time, and so ends your ticket" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time; the ticket stands" } else { "a key of neither side: it writes no time; the ticket stands" };
         let paid = st.outs.list().iter().skip(1).filter(|o| Some(o.to) == x.key_of(3 - n.side)).map(|o| o.value).sum::<i64>();
@@ -1182,6 +1185,8 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
         let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW, n.side, t0, &stater);
         return bc::sent(a, "position exit --execute (a ticket's part)", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState"), Made2::Obj(2, BilateralObj::Offer(n.offer()), None)]);
     }
+    let rt = rate(a)?;
+    let script = bc::part_in(a, &l.lib, "KpfBiState", &mut node, net, |s| tb::bilateral_exit(&l.lib, &bc::live(&l, x.clone()), &note, s, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rt }))?;
     let (b, st, tk, end) = tb::bilateral_exit(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
     let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
     println!("an exit of side {} at {} KAS (leg {}) through its ticket, stated by {} ({who}): A is paid {} KAS, B {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of side {}'s due, paid to you when the close is applied, and on no other end; the ticket is written again as it was (a void, a wrong answer or a lapse moves nothing of its user's)", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&stater, net), fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(st.bond as i128), fmt_kas(n.fee as i128), side_word(n.side));
@@ -1261,7 +1266,7 @@ pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, prices: &
 /// `news` (none to three, each with its coins) written in one transaction the key signs: a dead ticket's coins moved
 /// into the new one, or back to the key. Returns the funder's coins and the copy the next transaction goes on with.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn replace_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], olds: &[(String, OLive<BilateralOffer>)], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+pub(crate) fn replace_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], olds: &[(String, OLive<BilateralOffer>)], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, copies: &mut bc::Copies) -> R<Vec<KeyUtxo>> {
     let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
     let key = olds.first().map(|o| o.1.s.key).ok_or("no ticket to replace")?;
     if !keys.has(&key) {
@@ -1270,6 +1275,7 @@ pub(crate) fn replace_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 3
     let lo: Vec<OLive<BilateralOffer>> = olds.iter().map(|(_, o)| o.clone()).collect();
     let nw: Vec<(BilateralOffer, u64)> = news.iter().map(|(n, f)| (n.offer(), *f as u64)).collect();
     let notes: Vec<ExitNote> = news.iter().map(|(n, _)| *n).collect();
+    let script = copies.copy(a, lib, "KpfOfferReplaceNotes", node, net)?;
     let b = tb::bilateral_offer_replace_noted(lib, &lo, &nw, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }, exit::ticket_payload(&notes)).map_err(e)?;
     let sg = b.sign(keys).map_err(e)?;
     let mut made = vec![Made2::Script(1, "KpfOfferPlaceBilateral")];
@@ -1280,11 +1286,12 @@ pub(crate) fn replace_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 3
         println!("  {p}: spent by the replace");
     }
     bc::sent(a, "position exit: tickets replaced in one transaction (KpfOfferPlaceBilateral.replace)", &sg, net, node, lib, &made)?;
+    copies.sent(&sg.tx);
     chained(&sg, fk)
 }
 
 /// `KpfOfferPlaceBilateral.placeMany` (2.9): one to nine tickets of one key placed through one anchor in one transaction.
-pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, copies: &mut bc::Copies) -> R<Vec<KeyUtxo>> {
     let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
     let key = news.first().map(|n| n.0.key).ok_or("no ticket to place")?;
     if !keys.has(&key) {
@@ -1293,6 +1300,7 @@ pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], n
     let anchor = bc::anchor_bilateral_of(a, lib, node, net)?;
     let nw: Vec<(BilateralOffer, u64)> = news.iter().map(|(n, f)| (n.offer(), *f as u64)).collect();
     let notes: Vec<ExitNote> = news.iter().map(|(n, _)| *n).collect();
+    let script = copies.copy(a, lib, "KpfOfferPlaceMany", node, net)?;
     let b = tb::bilateral_offer_place_many_noted(lib, &anchor, &script, &nw, Payer { funds: &fu, change_to: fk, rate: rate(a)? }, exit::ticket_payload(&notes)).map_err(e)?;
     let sg = b.sign(keys).map_err(e)?;
     let mut made = vec![Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(nw.len() + 1, BilateralObj::Anchor, None)];
@@ -1300,6 +1308,7 @@ pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], n
         made.push(Made2::Obj(if k == 0 { 0 } else { k + 1 }, BilateralObj::Offer(*o), None));
     }
     bc::sent(a, &format!("position exit: {} ticket(s) placed in one transaction (KpfOfferPlaceBilateral.placeMany)", nw.len()), &sg, net, node, lib, &made)?;
+    copies.sent(&sg.tx);
     chained(&sg, fk)
 }
 
@@ -1322,9 +1331,8 @@ pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)
         }
         old.push((p.clone(), bc::live(&l, *o)));
     }
-    let script = bc::script_in(base, &lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     let (_, keys, fu) = funding(base, net, &mut node)?;
-    let (mut fu, mut script) = (fu, script);
+    let (mut fu, mut copies) = (fu, bc::Copies::default());
     let (mut oi, mut ni) = (0usize, 0usize);
     // (Of one key a transaction: the old and the new of the same key go together.)
     let massive = |x: &str| x.contains("storage mass");
@@ -1333,9 +1341,9 @@ pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)
         let o: Vec<(String, OLive<BilateralOffer>)> = old[oi..].iter().take_while(|x| x.1.s.key == key).take(3).cloned().collect();
         let mut k = news[ni..].iter().take_while(|x| x.0.key == key).take(3).count();
         loop {
-            match replace_tickets(base, net, &mut node, &lib, &o, &news[ni..ni + k], &keys, fu.clone(), script.clone()) {
+            match replace_tickets(base, net, &mut node, &lib, &o, &news[ni..ni + k], &keys, fu.clone(), &mut copies) {
                 Ok(next) => {
-                    (fu, script) = next;
+                    fu = next;
                     break;
                 }
                 Err(x) if massive(&x) && k > 0 => {
@@ -1352,9 +1360,9 @@ pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)
         let key = news[ni].0.key;
         let mut k = news[ni..].iter().take_while(|x| x.0.key == key).take(9).count();
         loop {
-            match place_many(base, net, &mut node, &lib, &news[ni..ni + k], &keys, fu.clone(), script.clone()) {
+            match place_many(base, net, &mut node, &lib, &news[ni..ni + k], &keys, fu.clone(), &mut copies) {
                 Ok(next) => {
-                    (fu, script) = next;
+                    fu = next;
                     break;
                 }
                 Err(x) if massive(&x) && k > 1 => {
@@ -1370,16 +1378,14 @@ pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)
 }
 
 /// The funder's coins and the copy of `KpfOfferPlaceBilateral` a transaction left (output 1), for the next.
-fn chained(sg: &kpf_protocol::oracle_build::OSigned, fk: [u8; 32]) -> R<(Vec<KeyUtxo>, LibScript)> {
+fn chained(sg: &kpf_protocol::oracle_build::OSigned, fk: [u8; 32]) -> R<Vec<KeyUtxo>> {
     let id = sg.tx.id();
     let spk = kpf_protocol::tx::p2pk_spk(&fk);
     let fu: Vec<KeyUtxo> = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
-    let c = &sg.tx.outputs[1];
-    let script = OLive { s: "KpfOfferPlaceBilateral", value: c.value, id: c.covenant.map(|b| b.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 1 }, daa: 0 };
     if fu.is_empty() {
         return Err("the transaction left the funder no coin to go on with: run the command again".into());
     }
-    Ok((fu, script))
+    Ok(fu)
 }
 
 /// Whether the reading `p` at `t0` crosses a level of the user's own ticket `n` (its own close needs no room past the
