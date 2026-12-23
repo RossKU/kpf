@@ -1729,6 +1729,170 @@ fn writer_reserve(w: &Watch, node: &mut N, sid: &[u8; 32]) -> Option<(OLive<kpf_
     None
 }
 
+// ---------------------------------------------------------------- the exit's tickets (decision 282 of docs/DESIGN-SPLIT.md)
+
+/// What duty 9 did of the tickets on option positions of both margins (`bwatch::exits`).
+#[derive(Default)]
+pub(super) struct TicketExits {
+    /// The tickets that fit an option position, or the position a standing or disputed option statement binds: not dead.
+    pub(super) live: HashSet<String>,
+    /// The tickets executed this round.
+    pub(super) spent: Vec<String>,
+    /// The tickets wanted: of each side of the loop's keys, a futures leg of a market and direction with none, at the
+    /// folder's levels; the renewal's name, whether the leg had one, and the position's file.
+    pub(super) wanted: Vec<(kpf_protocol::exit::ExitNote, i64, String, String)>,
+    /// The renewal names of the legs a ticket stands on.
+    pub(super) stand: Vec<String>,
+    pub(super) failed: Vec<String>,
+}
+
+/// The bonds the loop stakes on option statements through other keys' tickets, not yet applied (as `staked_on_exits`).
+pub(super) fn staked_on_exits(w: &Watch) -> i64 {
+    folder(w).0.iter().filter_map(|en| match &en.l.obj {
+        OptionObj::Statement { on, st, .. } => Some((on, st)),
+        OptionObj::Pointed { on, q, .. } => Some((on, &q.st)),
+        _ => None,
+    }).filter(|(on, st)| super::loop_key(w, &st.stater_key) && on.key_of(SIDE_A) != Some(st.stater_key) && on.key_of(SIDE_B) != Some(st.stater_key)).map(|(_, st)| st.bond).sum()
+}
+
+/// Duty 9 on the option positions of both margins: `tickets` are the folder's exit notes, by path. Each that fits one and
+/// whose trigger holds is executed through it: its leg out, a part of it, or the close of a position of one leg. Every
+/// leg is stated at its market's reading of one grid time, the ticket's market at the ticket's line where the reading is
+/// within the spread of it, and an option that ended at its day note's price. Another key's within `budget` KAS of bonds,
+/// by a key of no side; the loop's own by a key of no side, else by the funder's though a side's: no other statement
+/// takes one leg out of such a position. Then the legs of the loop's keys with no ticket, at the folder's levels.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::ExitNote)], levels: &[crate::exit_cmds::Levels], base: &[&str], bonds: &mut i64, budget: i64, now: i64) -> TicketExits {
+    use crate::exit_cmds as xc;
+    let mut r = TicketExits::default();
+    let (all, _) = folder(w);
+    let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
+    let positions: Vec<(&OEntry, &OptionBilateral)> = all.iter().filter_map(|en| if let OptionObj::Position(p) = &en.l.obj { (!p.behind()).then_some((en, p)) } else { None }).collect();
+    let bound: Vec<&OptionBilateral> = all.iter().filter_map(|en| match &en.l.obj { OptionObj::Statement { on, .. } | OptionObj::Pointed { on, .. } => Some(on), _ => None }).collect();
+    let mut closing: Vec<String> = vec![];
+    for (path, t) in tickets {
+        if bound.iter().any(|p| t.on_option(p).is_some()) {
+            r.live.insert(path.clone());
+        }
+        for (en, p) in &positions {
+            let Some(n) = t.on_option(p) else { continue };
+            r.live.insert(path.clone());
+            if closing.contains(&en.path) || r.spent.contains(path) || w.rt.spent.borrow().contains(&en.l.f.op) {
+                continue;
+            }
+            let k = n.k as usize - 1;
+            let legs: Vec<XLeg> = p.legs.iter().map(os::as_xleg).collect();
+            let (t0, mut read) = match super::readings_at(w, &legs, n.k as usize) {
+                Ok(Some(x)) => x,
+                Ok(None) => continue,
+                Err(why) => {
+                    println!("exits: the ticket {path} waits: {why}");
+                    continue;
+                }
+            };
+            if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(n.side).unwrap_or(0) {
+                continue;
+            }
+            // (An option that ended is stated at its day note's price.)
+            let mut without = None;
+            for (l, a) in p.legs.iter().zip(read.iter_mut()).filter(|(l, _)| l.is_option() && l.ended(t0)) {
+                match day_notes(w, l).first() {
+                    Some((_, note)) => *a = note.s.price,
+                    None => without = Some(l.day),
+                }
+            }
+            let g = p.x.t.g_bps;
+            let room = super::spread_known(w, &legs[k], g).0 - super::band_width_bps(w, &legs[k], t0);
+            let Some(at) = xc::executed_at(&n, read[k], t0, g, room) else { continue };
+            if let Some(day) = without {
+                println!("exits: the ticket {path} on {} waits: no day note of DAA {day} is in the folder, at whose price its ended option is stated", en.path);
+                continue;
+            }
+            let ended = |l: &Leg| l.is_option() && l.ended(t0);
+            let prices: Vec<i64> = p.legs.iter().zip(&read).map(|(l, a)| if l.market == p.legs[k].market && ended(l) == ended(&p.legs[k]) { at } else { *a }).collect();
+            let side_key = p.key_of(SIDE_A) == Some(w.funder) || p.key_of(SIDE_B) == Some(w.funder);
+            let (by, file) = match (&w.executor, side_key) {
+                (_, false) => (w.funder, None),
+                (Some((key, f)), true) => (*key, Some(f.clone())),
+                (None, true) if mine(&n.key) => (w.funder, None),
+                (None, true) => {
+                    println!("exits: another key's ticket {path} is past its level: not executed by the funder, a side's key of {}, and the loop has no key of its own (review IR22-3)", en.path);
+                    continue;
+                }
+            };
+            let s = match super::unpanicked(|| p.by_ticket(n.side, &prices, t0, en.l.f.amount as i64, by, &n)) {
+                Ok(Ok(s)) => s,
+                Ok(Err(why)) => {
+                    println!("exits: the ticket {path} on {} is past its level and is not executed: {why}", en.path);
+                    continue;
+                }
+                Err(x) => {
+                    r.failed.push(format!("the ticket {path} on {}: {x}", en.path));
+                    continue;
+                }
+            };
+            if !mine(&n.key) && *bonds + s.st.bond > budget {
+                println!("exits: another key's ticket {path} is past its level: not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS", fmt_kas(s.st.bond as i128), fmt_kas(budget as i128));
+                continue;
+            }
+            println!("exits: {} ticket {path} of side {} of the option position {} is past its level or its time (grid time {t0}): executed at {} KAS on leg {}", if mine(&n.key) { "your" } else { "another key's" }, side_word(n.side), en.path, fmt_kas(at as i128), n.k);
+            let script = super::script_file(w, "KpfBiStateOption");
+            match xc::execute_other(&w.a.with_only(base), path, &en.path, &prices, t0, script, file.as_deref()) {
+                Ok(()) => {
+                    if !mine(&n.key) {
+                        *bonds += s.st.bond;
+                    }
+                    closing.push(en.path.clone());
+                    r.spent.push(path.clone());
+                    if file.is_some() {
+                        w.rt.executed.set(w.rt.executed.get().max(t0 + p.x.t.late_daa + 4 * p.x.dispute_period));
+                    }
+                }
+                Err(x) => r.failed.push(format!("the ticket {path} on {} was not executed: {x}", en.path)),
+            }
+        }
+    }
+    for (en, p) in positions.iter().filter(|(en, _)| !closing.contains(&en.path) && !w.rt.spent.borrow().contains(&en.l.f.op)) {
+        for side in [SIDE_A, SIDE_B] {
+            let Some(key) = p.key_of(side).filter(|k| mine(k)) else { continue };
+            let mut seen: Vec<Vec<u8>> = vec![];
+            for (i, l) in p.legs.iter().enumerate().filter(|(_, l)| !l.is_option()) {
+                let b = l.bytes();
+                let id = [&b[..84], &b[93..102]].concat();
+                if seen.contains(&id) {
+                    continue;
+                }
+                seen.push(id.clone());
+                let name = super::renewal_id(&p.x, side, &key, Some(&id));
+                let on_it = |t: &kpf_protocol::exit::ExitNote| t.side == side && t.on_option(p).is_some_and(|n| { let b = p.legs[n.k as usize - 1].bytes(); [&b[..84], &b[93..102]].concat() == id });
+                if tickets.iter().any(|(path, t)| !r.spent.contains(path) && on_it(t)) {
+                    r.stand.push(name);
+                    continue;
+                }
+                let long = (l.dir == kpf_protocol::state::LONG) == (side == SIDE_A);
+                let Some(lv) = levels.iter().find(|x| x.market == l.market && x.long == long) else { continue };
+                let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
+                let (klo, khi) = if long { (lv.stop_keep, lv.take_keep) } else { (lv.take_keep, lv.stop_keep) };
+                let kept = |lv: i64, keep: i64| if keep < l.size { (lv, if lv > 0 { keep } else { 0 }) } else { (0, 0) };
+                let ((lo, keep_lo), (hi, keep_hi)) = (kept(lo, klo), kept(hi, khi));
+                let k = i as i64 + 1;
+                if lo == 0 && hi == 0 {
+                    continue;
+                }
+                let Ok(hu) = kpf_protocol::exit::ticket_h_option(p, side, k, keep_lo, keep_hi) else { continue };
+                let n = kpf_protocol::exit::ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(kpf_protocol::exit::fee_cap(p.bond_of(side))), k, keep_lo, keep_hi };
+                if n.check(lv.coins).is_err() {
+                    r.failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), en.path));
+                    continue;
+                }
+                xc::ticket_known(&n);
+                r.wanted.push((n, lv.coins, name, en.path.clone()));
+            }
+        }
+    }
+    r
+}
+
 // ---------------------------------------------------------------- the close at the day (5)
 
 /// Duty 5 (job keep, the participant's own key; 8.1, 4): at or after its options' day, the watched option position
@@ -2715,7 +2879,13 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
 /// the loop writes it when it sends it (`apply`): the note an end of the cell b wrote to the writer's reserve (a written
 /// option's note, its leg kept), and the note of no legs an end of the cell a wrote to the holder's reserve; each held
 /// to an output's script. Its index and what is written of it.
+///
+/// Of a position of both margins stated on through a side's ticket (`KpfBiStateTicketOption`): the ticket written again,
+/// its leg and keeps read from the words shown of it (decision 282 of docs/DESIGN-SPLIT.md).
 pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
+    if let OptionObj::Position(p) = &l.obj {
+        return ticket_again(tx, l, p).into_iter().collect();
+    }
     let OptionObj::Statement { on, st, said } = &l.obj else { return vec![] };
     if !on.behind() || st.outs.list().first().is_none_or(|o| o.key) {
         return vec![];
@@ -2737,6 +2907,20 @@ pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
         }
     }
     v
+}
+
+/// The ticket a statement on the option position `p` was stated through, written again at an output of `tx`.
+fn ticket_again(tx: &Transaction, l: &OLoaded, p: &OptionBilateral) -> Option<(usize, OMade)> {
+    let (name, a) = super::spender_of(tx, &l.f.op)?;
+    if name != "KpfBiStateOption" || a.len() != 13 || a[0].len() != 24 || a[0][8..16] == a[0][..8] {
+        return None;
+    }
+    let side = PosWithdraw::read(&a[6])?.side;
+    let n = kpf_protocol::exit::ExitNote::from_xn([0; 32], p.key_of(side)?, side, &a[11])?;
+    let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::ticket_h_option(p, side, n.k, n.keep_lo, n.keep_hi).ok()?, ..n };
+    let i = tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&l.lib, &n.hash()))?;
+    crate::exit_cmds::ticket_known(&n);
+    Some((i, OMade::Note(i, n.offer())))
 }
 
 /// What `KpfStmtHold` may have made of the option object `obj` it spent (its copy's arguments `args`), as

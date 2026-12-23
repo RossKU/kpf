@@ -240,7 +240,7 @@ not built).
 | LR9 | The reserve-backed and the bilateral families share one library of 85 and its pool | | not a lie (anchors apart) but one pool and copies | OPEN-DESIGN (STEP2 1.4) | a library of its own (REST 6.2) | node LIVE-34 |
 | LR10 | A look-alike object file handed to a user | anyone | the user's coins | DETECTED by the tool (files held to the node; `registry sync` holds states to outputs: T21 "Read") | | read |
 | LR11 | Every copy of the match of a side behind kept young, so that no take lands on a stale order | a reserve's owner; anyone | the takers' edge while it lasts; no coin | DETERRED (a `stand` only at 40 DAA leaves each match 20: review SP-1, decision 276 of `docs/DESIGN-SPLIT.md`); by one's own matches 0.021 KAS a spend; by the reserve's own output, its owner's additions, OPEN-BUILT (IR9-1) | `library copy` | engine `sp1_...` |
-| LR12 | The one copy of an option answer's companion spent each block until a right liquidation's dispute lapses | the side liquidated; anyone | a liquidation a minute later | PREVENTED (a companion runs beside its answer alone: review SP-3, decision 280). The same of `KpfPriceCite` and a price's answer is OPEN-BUILT | `library copy --copy KpfPriceCite` | engine `sp3_...` |
+| LR12 | The one copy of an option answer's companion spent each block until a right liquidation's dispute lapses | the side liquidated; anyone | a liquidation a minute later | PREVENTED (a companion, and `KpfPriceCite`, run beside their answer alone: review SP-3 and SP-5, decisions 280 and 281). The note a price's answer cites is still written through the one copy of `KpfPriceWrite`, 0.014 KAS a spend: OPEN-BUILT | `library copy --copy KpfPriceWrite` | engine `sp3_...`, `sp5_...` |
 
 ### 3.6 The tools and the keys
 

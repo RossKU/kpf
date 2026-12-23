@@ -284,7 +284,6 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    time, waiting and on chain, each checked against the epoch table of that time; the price they attest
                    and its band; [--price KAS --favour up|down|neither] the verdict a note of them proves and
                    its window
-  price cite       --price-note FILE   a citation of a price note and nothing else
   price reclaim    --price-note FILE   what the price note holds returns to its writer's key
   charge create    (--committee R.json [--member I] | --exit E.json) --signed-price T.json [--pay-to KEY|HEX|ADDR]
                    anyone, with the committee's bond: the key signed a FALSE price (the judge decides). Of a struck
@@ -362,7 +361,7 @@ pub const COMMANDS: &[&str] = &[
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "day write", "day retire", "day show",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
-    "price sign", "price check", "price write", "price post", "price posts", "price cite", "price reclaim",
+    "price sign", "price check", "price write", "price post", "price posts", "price reclaim",
     "charge create", "charge stake", "charge contest", "charge answer", "charge decide", "charge settle",
     "charge settle-pool", "charge hold-witness",
     "key create", "key address", "key sign", "key coins", "key send",
@@ -725,7 +724,6 @@ pub(crate) fn run_one(a: &Args) -> Result<(), String> {
         "price write" => ncmds::note_write_cmd(a),
         "price post" => posts::price_post_cmd(a),
         "price posts" => posts::price_posts_cmd(a),
-        "price cite" => ncmds::note_cite_cmd(a),
         "price reclaim" => ncmds::note_reclaim_cmd(a),
         "charge create" => ccmds::charge_cmd(a),
         "charge stake" => ccmds::judge_stake_cmd(a),

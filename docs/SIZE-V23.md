@@ -288,7 +288,8 @@ close stated and applied) is 8,037 bytes, from 10,634.
 **After review SP** (24 December 2026; `docs/DESIGN-SPLIT.md`, "The corrections of review SP"), those that moved, bytes and
 compute mass: a futures match beside the take 8,601 and 12,401; an option's 8,284 and 11,824; an option's end answered
 beside the companion 7,599 and 10,829; of an end of five legs 17,234 and 21,364; of a whole liquidation of five legs
-26,096 and 31,086. New: a leg taken out of an option position of three legs through a ticket, 5,100 bytes.
+26,096 and 31,086. New: a leg taken out of an option position of three legs through a ticket, 5,100 bytes. An
+answer of a price is 43 bytes longer (`KpfPriceCite` 2,074 bytes, 2,033 before).
 
 ## What is next, by size
 

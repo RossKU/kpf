@@ -501,7 +501,7 @@ fn refused_at(b: &OBuilt, keys: &KeySet) -> Vec<usize> {
 fn set_arg(b: &mut OBuilt, input: usize, at: usize, a: Arg) {
     match &mut b.plans[input] {
         OPlan::Contract { args, .. } => args[at] = a,
-        OPlan::Key { .. } => panic!("input {input} runs no script"),
+        OPlan::Key { .. } | OPlan::Raw { .. } => panic!("input {input} runs no script"),
     }
 }
 
