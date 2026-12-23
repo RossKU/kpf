@@ -1,7 +1,8 @@
 # Design: what happens when a Schnorr signature can be forged (23 December 2026)
 
 Status: a design on paper, by one protocol designer, from `main` at `ed365965` (the library of 91 names, decisions up to
-265 of `docs/DESIGN-STAKE-CAP.md`). Nothing here is built, compiled or run. `docs/PRINCIPLES.md` holds over this page.
+265 of `docs/DESIGN-STAKE-CAP.md`). Nothing here is built, compiled or run but decision 309 as 330 to 340 amend it (3.7:
+the record's holes, in the struck committee family). `docs/PRINCIPLES.md` holds over this page.
 Decisions are numbered from 300, to stay clear of work that runs beside this page (the last number used in `docs/` is
 265).
 
@@ -23,12 +24,13 @@ author's conclusions (P1 to P15, the last section). The body carries the amendme
    reserve's owner is paid out first** (one key, no capital, minutes), and **a committee's quorum reaches the most** (3
    keys on testnet, 5 of 7, 11 of 15), with capital and after the hold **[P15]**.
 3. **Forged committee signatures defeat the hold and the record in both directions**: a lie stays (the forger moves the
-   honest judge stake to its own side, or forfeits the members before anyone charges them), and an honest statement is
+   honest judge stake to its own side), and an honest statement is
    voided (the forger charges an honest member with a price it never signed, and an honest judge must refute it).
-4. **Found on the way, and true today with no forging: a lying member can leave no record, in four ways, and a stranger
-   can buy one for the least stake** (2.3) **[P1, P2]**. The plainest: it forfeits itself, or two charges stand on it at
-   once. Then no `KpfStruck` is written and the frozen lie is paid after 30 days. By reading, by two readers; not run.
-   Decision 309 closes them but for one that costs the liar about 90 KAS an hour.
+4. **Found on the way, and true with no forging of every committee written before decision 330: a lying member can leave
+   no record, in four ways, and a stranger can buy one for the least stake** (2.3) **[P1, P2]**. The plainest: it
+   forfeits itself, or two charges stand on it at once. Then no `KpfStruck` is written and the frozen lie is paid after
+   30 days. Run at the engine: all hold, and three more (3.7). Decisions 309 and 330 to 340 close them, built in a new
+   committee family; the one the review left at 90 KAS an hour is closed too.
 5. **The design, one rule for owners: the library checks no signature.** An owner is the hash of a script. It approves a
    transaction by spending a coin at that script's address in it, and it is paid at that address (KCC-2's `p2sh/v1`).
    What the script asks is the owner's choice: a Schnorr key behind a hash today, a hash-based key from the fork, a KAA
@@ -159,7 +161,7 @@ refuted charge. A forger makes that fact absent or present as it likes.
 
 | What the forger wants | How | What it costs |
 |---|---|---|
-| **A lie paid**: no record | forfeits the members whose signatures it forged, before or after a charge (2.3) | nothing; it is paid a tenth of each unheld stake |
+| **A lie paid**: no record | forfeits the members whose signatures it forged, before or after a charge (2.3). On a committee built with 333 this no longer helps it: the exits are still charged | nothing; it is paid a tenth of each unheld stake |
 | the same | `commit` in the stakers' names: the honest judge stake joins YES ("the price was true"), the charge is upheld | nothing |
 | the same | `unbond` in the stakers' names before the contest, which must come within an hour; a charge nobody contests lapses | nothing; the charger's bond burns |
 | **An honest statement undone**: a record | signs a false price in an honest member's name for a time in the last 30 days, charges it, contests; an honest judge refutes it, since the price is false; the slash empties the member and writes the record | the charge's bond, returned; the judge stake, returned |
@@ -172,10 +174,10 @@ is asked whether the price is true, and a forged signature under a false price h
 
 ### 2.3 Today, with no forging: how a liar leaves no record, and what one costs **[P1, P2]**
 
-The first way is this page's; the reviewer checked its arithmetic and found the other three and the price. All are read
-in the scripts and none is run. `docs/DESIGN-STAKE-CAP.md` never names `forfeit`, and no test of `auditSC_struck.rs`
-does. A record is written only where a slash takes the whole stake and burns 1 KAS of it (`KpfCommitteeStruck` 458). It
-is not written where:
+The first way is this page's; the reviewer checked its arithmetic and found the other three and the price. **All five
+were then run at the engine on the scripts as built, and all five hold** (`auditSC_struck.rs`, commit `e0e3eea8`); the
+lines cited are that commit's. A record is written only where a slash takes the whole stake and burns 1 KAS of it
+(`KpfCommitteeStruck` 458). It is not written where:
 
 1. **The liar forfeits itself.** It signs a second price for any one grid time and sends the proof. With no charge on
    it, its entry becomes nothing (392-394), and `charge` asks `weightOf(i) > 0` (410): nobody can charge it afterwards.
@@ -429,32 +431,79 @@ the signature of the stater it pays. It need not: a stranger's statement harms n
 approval is asked only where the stater is one of the position's two owners, whose cooldown the statement writes. An
 Executor's coins lie behind whatever script it likes: a hashed Schnorr key now, the slot tree once live.
 
-### 3.7 The record's holes closed (decision 309) **[P1, P2, P7]**
+### 3.7 The record's holes closed (decisions 309 and 330 to 340) **[P1, P2, P7]**
 
-In the next committee family, with Schnorr keys as with leaves:
+As first amended by the review this section was not reviewed itself. Its author's successor attacked it before building
+it (23 December 2026), ran what it found, and changed it; the section below is what was built. "As built" with sizes:
+`docs/DESIGN-STAKE-CAP.md`, "As built, the record on the verdict".
 
-1. **The record hangs on the verdict, not on what is left to take.** A refuted charge whose NO reached the stake as it
-   was charged (`atStake`) writes its record, whatever other holds stand and whatever remains. Its 1 KAS comes out of
-   the burn, and before the reward; where the burn holds less, whoever sends the slash brings it.
-2. **A contest opens with at least `atStake`**: one line in `KpfCharge.contest`. A liar that contests first then brings
-   the NO that the record asks. A smaller contest, which only shaved a member, goes; the tool never opened one (decision
-   252).
-3. **`forfeit` leaves something to charge, outside the table.** The entry is emptied, and 1 KAS, or the tenth where
-   charges hold the stake, goes into a `KpfExitStruck` with its holds, chargeable for the exit's time and signing
-   nothing. The sender's tenth is less that KAS, so an offender that sends its own proof gets back no more than today. A
-   slash that takes a whole member under other holds moves the last KAS and those holds the same way.
-4. **`charge` refuses a time before the member's own.** With leaves, `first` says it (3.4). In the family before the
-   fork the tables must stay byte for byte what the present library pins (`KpfPriceWrite`), so the time of each `join`
-   stands in the committee's own state, 8 bytes a member, and in the exit, and no table shows it.
+**What the section said**: the record hangs on a verdict whose NO reached the stake as charged; a contest opens with
+that much; a forfeit, and a whole slash *under other holds*, leave 1 KAS in an exit; no charge of a time before the
+member's own; and one way stays open, nine charges an hour on oneself at 90 KAS.
 
-What a record then costs: a whole member, at a time it was one. One emptied member can carry several records, of several
-markets, where as built it carries one: a buyer pays the least stake for eight. It voids only frozen statements, which
-come back to be stated again (CJ17).
+**What was wrong with it.** Each of the first three was run on the scripts as built (`auditSC_struck.rs`, `e0e3eea8`),
+and the text did not close it.
 
-**What stays open.** A charge is shown among a stake's holds with at most eight ids after it. A liar that files nine
-charges on itself each hour keeps every slash from being shown, at 90 KAS an hour, 64,800 KAS for the 30 days of a thaw
-(c): too dear on testnet, not where a quorum's lie takes millions. More ids, or a hold that a decided charge can leave
-in any order, is the committee family's to design.
+| | Who gains | What | Amended |
+|---|---|---|---|
+| **A1** | a liar | **It empties itself before the lie.** It charges itself for a false price of a market nobody asks about and contests that itself; the verdict comes 13 h later, the slash takes it whole, and with no other hold nothing is left. It still stands in its epoch's tables, up to an hour, signs the lie there, and nobody can charge it: the record names the other market | 333: nothing ends a stake before its exit time |
+| **A2** | a liar | **It raises the bar after the lie.** `atStake` is the stake at the charge, and `topUp` takes any amount at once. Topped up beyond every aged judge stake, no contest may open at all (as built: only a partial one), the lie is paid after 30 days, and the coins come back with the exit | 334: the bar is what the member joined with; a stake at most doubles |
+| **A3** | a liar | **A lie of an old day falls out of its own record.** The window is cut to 30 days before its end. A day table serves 30 days, so a quorum that lies about a day's price near the end of that time is refuted when the window already begins after that day, and the frozen statement, which is priced by that day, is not in it | 337: no cut. The member's own first time bounds the window |
+| **A4** | a liar | An exit's window ended at the verdict's landing, too long by a verdict or, with a judge faster than an epoch, too short (decision 261 left it open) | 336: the exit holds the last time a table lists it |
+| **A5** | a liar | 90 KAS an hour is little beside a quorum's lie; and as long as the witness is built from every later charge, each honest loop must know them all | 330: a seal. **The residual is gone, not priced** |
+| **A6** | nobody | "Whoever sends the slash brings" the record's KAS: a slash that may or may not need a coin of the sender's, with an output that is there or not | 332: the author brings it with the charge, and has it back first out of what the slash takes |
+
+**The design.**
+
+1. **A charge carries the committee's seal** (330). Beside the charge, `charge` writes a second output under the
+   committee's id, `KpfChargeSeal`, which names the charge's id and the stake. No other entry writes one, so the seal is
+   the proof that the committee wrote the charge, and the stake keeps a count of its open charges in the place of the
+   chain of hashes. The seal leaves only with its charge, and the charge only beside a slash or a clear of its stake. So
+   any decided charge is settled in any order, whatever was filed after it, by anyone, with nothing to show of the other
+   charges.
+2. **A refuted charge always writes its record and always ends the membership** (332). The seal's coin becomes the
+   record. What the slash does not take (NO's total at the most, and never the last KAS) goes to the stake's exit with
+   its other charges. There is no partial slash that leaves a member signing, and no slash without a record.
+3. **No stake ends before its exit time** (333). A leave, an outbid, a forfeit and a slash each leave an exit, with 1
+   KAS at the least, which signs in no later table and is chargeable for every time its signature counted at until 30
+   days and two epochs after. A lie found after its liar was emptied still finds a stake, and its charge writes its
+   record.
+4. **The bar is what the member joined with** (334): a contest brings at least that, or what is left of the stake where
+   that is less. `topUp` takes a stake to twice that at the most, so a lie costs at least half of the weight that signed
+   it whoever contests first.
+5. **A charge names a time the signature counted at** (335): from the first epoch that lists the stake (`first`: the
+   committee's `from` and an epoch at the join; its `from` where it was never rolled) to the last (`until`: the end of
+   the tables of the last roll). The record's window is from the charged time to that same end (336), uncut (337).
+6. **A stake is told from every other by its join** (331): the DAA score of the committee's output that the join spent,
+   which no two joins share (a join asks an output 20 DAA old). Without it a liar that left once and joined again under
+   the same key would settle the charge against the old exit, whose window ended long before the lie.
+
+**What each can do now.**
+
+| Who | Can | Cannot |
+|---|---|---|
+| **A liar** | contest its own charge first: with at least what it joined with, which it loses; forfeit itself: nine tenths burned, and 1 KAS stays to be charged; file charges on itself: 11 KAS an hour each, which change nothing for the others; answer with aged judge stake (5.8 of STAKE-CAP: the judge's limit, as in every design) | leave no record by any order of forfeits, charges, contests, top-ups, leaves and joins, unless the judge is outweighed or no judge stake as large as what it joined with stands |
+| **A buyer of records** | be a member first, at the statement's time, and then burn it: eight to nine tenths of the least stake (at 10 KAS: 7 burned and 1 in the record; 1 back after 30 days; the tenth its own as author). Each further market or time of that membership then costs 1 KAS and the fees | buy one after the fact: `first` is an epoch after its join |
+| **An honest member with several charges** | answer each as before; have each settled as it is decided, in any order; have its exit held by none but its own open charges | be charged for a time it was no member at, or its key was another's stake |
+| **A griefer** | hold an exit past its release at 11 KAS an hour (review C5-F3, 10 before); remove a member by a contest nobody answers for a round, at the risk of an aged judge stake as large as what the member joined with (before, with that same stake, it took the stake and left the member the rest) | hold off anyone else's charge |
+
+**What stays open, and what it costs.**
+
+- **A judge the liars outweigh**, and **a member that joined with more than any aged judge stake there is**: no verdict.
+  Both can be seen beforehand; `market risk` says both. This is the judge's limit, as before.
+- **A record can be bought by a standing member** for the least stake, and voids what is frozen on every market over its
+  membership (CJ17). So the committee's least stake is the price of undoing its markets' honest frozen statements once.
+  A record that asked for a refuted *note* in the place of one member's price would ask a quorum of liars; it needs the
+  quorum's signatures in the charge (an attest's size, 6.7 kB) and its own rule of who is slashed. Not taken here.
+- **An exit is released two epochs after the last day table that lists it retires**: a lie signed at the last moment
+  must be charged within that (testnet: ten minutes; an hour's epochs: two hours). As built before.
+
+**Considered and not taken** (340). *A tree of the open charges* (a slot each, any order): 65,536 slots cost a liar
+655,360 KAS an hour to fill (c), but add about 5 kB to the committee's script (e) and ask every loop the tree's leaves;
+the seal does it for good at less. *A bar of the least member stake*, whatever the member holds: an honest side needs far less
+judge stake, but whoever contests first then sets a liar's whole loss at the least stake. *No top-ups at all*: closes A2
+with less script, and takes from a member the only way to raise its stake in place; that is a change of what members are
+offered. *A record only within a day of its price*: bounds a bought record, and loses a lie found late.
 
 ## 4. A freeze of ECC: what ends with no signature by anyone
 
@@ -561,7 +610,7 @@ prices are trusted until its last time. From the market's end date anyone may cl
 | 306 | Where is a member's signature checked? | **In the attest, over data, by `OpWotsC`**; one transaction a disputed price, about 13 kB at three signers and 33 kB at eleven, accepted because only a dispute asks for it. The note a member is the way back if no opcode checks data |
 | 307 | How does a member change its tree? | **It leaves and joins**, so that its old signatures stay chargeable. No entry replaces a root |
 | 308 | Does equivocation replace the charge? | **No.** `forfeit` takes two message hashes under one leaf, or two prices of one market under one signature; the charge, the judge and the record stay |
-| 309 | A liar that leaves no record; a record bought | **The record follows a verdict whose NO reached the stake as charged, whatever is left of it; a contest opens with that much; `forfeit` empties the entry and leaves an exit to charge; no charge of a time before `first`** (3.7). In the next committee family, before the fork (as reviewed: P1, P2, P7) |
+| 309 | A liar that leaves no record; a record bought | **The record follows a verdict whose NO reached the stake as charged, whatever is left of it; a contest opens with that much; `forfeit` empties the entry and leaves an exit to charge; no charge of a time before `first`** (3.7). In the next committee family, before the fork (as reviewed: P1, P2, P7). **Built, as 330 to 340 amend it** |
 | 310 | When does a committee end? | **At `lastDaa`, of its genesis**; no table of a later time. The tool's default for a Schnorr committee: 180 days (155,520,000 DAA); for one of leaves, 485 days, the life of a tree |
 | 311 | The judge | Its owners by script; **`commit` goes, a staker joins its own stake**; the age stays the output's own (as reviewed: P4) |
 | 312 | How does a position end with no signature by anyone? | **From `sunset`, in the place of the terms' `grace` (0 for none), anyone closes it**: at the committee's price as through a due exit note, or by a statement of no price. The tool sets it 30 days before `lastDaa`. Needs 310 (as reviewed: P8) |
@@ -575,6 +624,22 @@ prices are trusted until its last time. From the market's end date anyone may cl
 
 (318 is not used.)
 
+**330 to 340: the record on the verdict** (3.7, after its attack; built in the struck committee family):
+
+| | The question | Decided |
+|---|---|---|
+| 330 | How is a charge known to be the committee's, in any order? | **By its seal** (`KpfChargeSeal`), an output under the committee's id beside the charge, naming its id and its stake. A stake keeps the count of its open charges; the chain of hashes, its witness and its depth of eight go |
+| 331 | What tells one stake from another of the same key? | **The DAA score of the committee's output its join spent** (`born`); the seal names it |
+| 332 | When does a refuted charge write no record? | **Never.** It ends the membership and writes the record, whatever it takes and whatever else is open. The record's coin is the seal's, brought by the author, who has it back first out of what is taken |
+| 333 | What is left of a stake that was forfeited or slashed? | **1 KAS at the least, in its exit, until the exit's release**, chargeable like any other; a slash of an exit leaves it too |
+| 334 | What must a contest bring? | **What the member joined with** (`base`), or what is left of the stake where that is less; no verdict on less. `topUp` takes a stake to twice its `base` at the most |
+| 335 | Which times can a stake be charged for? | **Those its signature counted at**: from `first` to the end of the tables of the last roll that listed it |
+| 336 | Where does a record's window end? | **At that same end**, a member's and an exit's (`until`, in the exit's state). Closes what decision 261 left |
+| 337 | Is the window cut to thirty days? | **No**: it begins at the charged time. The cut lost a lie of an old day; `first` bounds what the cut was for |
+| 338 | What does a forfeit pay and leave? | **The place is emptied.** Nine tenths burned; of the tenth 1 KAS stays in the exit and the rest is the sender's; where charges are open the whole tenth stays under them and nobody is paid |
+| 339 | What do the loops do? | **Charge the stake the lie's time belongs to**, a member's or an exit's; follow a charge that somebody else contested or decided; settle against the member or its exit whatever else is open on it; read the committee's exits and records from the chain, whoever wrote them |
+| 340 | What was not taken? | A tree of charges, a bar of the least stake, no top-ups, a record only within a day, a record of a refuted note alone (3.7) |
+
 **For the founder** **[P11]**. A market with an end date is a change of what a participant is offered:
 `docs/PRINCIPLES.md` says of a holding fee that it has "no end", and a perpetual position has none today. 310 and 312
 end every position of a market with its committee, by default within 180 days while the committee's keys are Schnorr; a
@@ -586,10 +651,10 @@ committee can neither be shut nor outlived. Whether markets of a committee of le
 
 **Now, with no fork:**
 
-1. **309**, alone, first: these are holes of today. Tests at the engine that show each of 2.3's on `KpfCommitteeStruck`,
-   `KpfExitStruck` and `KpfCharge` as built, then the fix in the next committee family, with 310. Its epoch and day
-   tables stay as they are, so today's library reads its prices. Until then the tool can narrow two of them: one charge
-   a member at a time across loops, by what the chain shows; its own charge contested at once.
+1. **309**, alone, first: these are holes of today. **Done** (decisions 330 to 340, `docs/DESIGN-STAKE-CAP.md`, "As
+   built, the record on the verdict"): tests at the engine of each of 2.3's on the scripts as they were, then the fix in
+   the struck committee family. Its epoch and day tables stay as they are, so today's library reads its prices. Without
+   310, which waits for the founder. Not run on testnet-10: it needs a new committee, its judge stakes and its markets.
 2. **300 to 302, 312, 313, 319, 320** with the next genesis of a library, not one of its own, and with it a committee
    family whose tables write the note of 320 (1's, with other tables): every script with a signature or a payout
    changes, 40 and 51 of them, each by a few bytes; the builders, the codecs of keys, the registry's readers and the
@@ -625,7 +690,7 @@ A run on testnet-14 before that is possible and is the founder's to decide, sinc
   before this is built.
 - Which scripts compare a reserve's owner with the key of a side it backs (319).
 - Whether `KpfPriceCite` with the committee's id, and the attest writing the note, keep today's sizes (320).
-- Whether the holes of 2.3 run at the engine as they read.
+- (Whether the holes of 2.3 run at the engine as they read: they do, 3.7.)
 - Whether reference KCC-20 programs take scheme 3 at their owner field in the version the vault pins.
 - Collisions: states and addresses are 256-bit hashes. Kaspa's own commitment moves to 384 bits against quantum
   collision search; whether any KPF object lets one party profit from a collision of a state's hash was not examined.
@@ -677,5 +742,5 @@ that a transaction above 100,000 g is not relayed (v2.3.0 refuses only what pass
 forfeit; the paths of 4.2 that ask no signature; that no live script reads the terms' eighth number; the state of the
 five pull requests; the lives and making times of the trees; the rows of 3.2 and 3.4 but for P14's.
 
-**Not read again after the amendments**: 3.7 with its exit, 319, 320, the closes of 312 and the tree's second key are
-new since the review.
+**Not read again after the amendments**: 319, 320, the closes of 312 and the tree's second key are new since the review.
+(3.7 was attacked, amended and built: 330 to 340.)
