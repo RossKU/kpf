@@ -70,7 +70,7 @@ const BUDGET: usize = 230;
 // corrections of review IR24, the scale said and the cut held: KpfBiState 4,052 to 4,068, KpfBiStateBehind 4,531 to
 // 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
 // to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
-const STATE_LEN: usize = 2_183;
+const STATE_LEN: usize = 2_202;
 const ANSWER_LEN: usize = 2_456;
 const CLOSE_LEN: usize = 2_680;
 const STATE_B_LEN: usize = 2_257;

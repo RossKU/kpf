@@ -31,8 +31,8 @@
     },
     "KpfLibCopy": {
       "artifact": "KpfLibCopy.json",
-      "artifact_sha256": "b203dfc88aab8f353539d2d839bd17c331a3e98f4ac3956b93d3d9b89da5eae8",
-      "script_len": 802,
+      "artifact_sha256": "453de8d08631101aad13b7e6f3968e718c1edb5319bc81df5075904668f4f8a8",
+      "script_len": 814,
       "source": "contracts/KpfLibCopy.sil",
       "source_sha256": "9144a8d16fea01c18ceed8196b896de2d50d46e48294e2377c3feb57eb07144f"
     },

@@ -3,7 +3,7 @@
   "contracts": {
     "KpfBiAnswerCloseOptionBehind": {
       "artifact": "KpfBiAnswerCloseOptionBehind.json",
-      "artifact_sha256": "23a6706de94a7362e4b2887d9fc3cc460b8ececf0316c6f4804977d14c67ed24",
+      "artifact_sha256": "9233e062378e749682137275a00b03360516eafc30a928e816a802b2a81b4eca",
       "script_len": 1831,
       "source": "contracts/KpfBiAnswerCloseOptionBehind.sil",
       "source_sha256": "05a3040c4ed991e107534a47b83db59f9f7cab0a404123f2a9cd1524dcf12780"

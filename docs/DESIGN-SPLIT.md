@@ -423,3 +423,13 @@ writes one more for 1 KAS put away, by anybody.
 
 **Tests**, after the last change of code of 281 and 282: 227 suites 1876 passed 0 failed 5 ignored
 (the ignored are the five of `docs/REVIEW-COMPILER-6.md`).
+
+### The compiler's review, before the library was made (24 December 2026)
+
+Finding 3 of `docs/REVIEW-COMPILER-6.md` is closed and the scripts are pinned anew, no source changed: the library's 132
+scripts are 336,887 bytes (336,816 before), nine of them longer: `KpfBiStateTicketCut` 2,202, `KpfBiStateTicketLegsBehind`
+2,825, `KpfBiStateTicketOption` 2,434, `KpfBiStateWithdraw` 1,254, `KpfBiStateWithdrawOption` 1,753, `KpfStmtApplyPaid`
+741, `KpfStmtApplyVault` 1,033, `KpfBiRiskOptionSearch` 4,580 and `KpfLibCopy` 814. The two option ends that answer a
+close (`KpfBiAnswerCloseOption`, `KpfBiAnswerCloseOptionBehind`) keep their length and hold the companion's new address.
+The numbers above are of the days they were written.
+**Tests**: the whole workspace on the pinned version: 227 suites 1882 passed 0 failed 0 ignored.
