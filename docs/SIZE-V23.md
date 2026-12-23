@@ -212,14 +212,63 @@ takes a leg of 111 bytes (decision 230: the same 1,989 bytes, another template).
 | the void of a lie on P183, the record read | 4,093 | 7,743 | 51,754 |
 | the void of a lie on P249-1, the record read | 4,159 | 7,809 | 55,194 |
 
+## After: one script a call, and the compiler again (23 December 2026)
+
+`docs/DESIGN-SPLIT.md` (decisions 266 to 275) took up the two largest cuts left: a script with several entries or cases
+is compiled into one of each (61 scripts in the place of 20, the library of 132 names), and the companion of an option's
+liquidation checks what its search finds instead of trying every cut. Before the split the compiler was taken further
+(`vendor/silverscript/UPSTREAM.md`, change 6), with no source changed: the library's 290,839 bytes to about 260,500, and
+254,866 with three phrases of the sources written shorter. Before: `ed365965`; after: this branch. Nothing was run on a
+node: **the library is a new one**, and the committee's scripts are the same.
+
+| Transaction | Bytes before | after | Change | Compute mass before | after | Payload |
+|---|---|---|---|---|---|---|
+| both margins: order place | 1,863 | 1,671 | -10.3 % | 5,333 | 5,141 | 0 |
+| both margins: order match | 4,005 | 3,836 | -4.2 % | 6,305 | 6,136 | 0 |
+| both margins: order cancel | 2,160 | 1,473 | -31.8 % | 5,250 | 4,563 | 0 |
+| both margins: position withdraw | 4,438 | 2,919 | -34.2 % | 7,738 | 6,219 | 155 |
+| both margins: statement apply (the withdrawal) | 2,366 | 1,799 | -24.0 % | 5,186 | 4,619 | 0 |
+| both margins: position close | 4,438 | 2,684 | -39.5 % | 7,738 | 5,884 | 155 |
+| both margins: statement apply (the close) | 2,331 | 1,764 | -24.3 % | 5,141 | 4,574 | 0 |
+| both margins: a ticket placed | 7,565 | 1,460 | -80.7 % | 11,135 | 4,930 | 0 |
+| both margins: a ticket executed (the close) | 5,015 | 3,700 | -26.2 % | 8,785 | 7,370 | 155 |
+| both margins: a ticket cancelled | 7,443 | 1,285 | -82.7 % | 10,633 | 4,375 | 0 |
+| both margins: statement dispute | 2,950 | 1,421 | -51.8 % | 5,050 | 3,521 | 0 |
+| both margins: statement answer (the end) | 4,592 | 4,270 | -7.0 % | 7,252 | 6,930 | 0 |
+| futures: order match, beside the take | 9,816 | 8,582 | -12.6 % | 13,616 | 12,382 | 0 |
+| futures: order place, behind | 2,029 | 1,837 | -9.5 % | 5,499 | 5,307 | 0 |
+| futures: order place, in the position | 1,859 | 1,667 | -10.3 % | 5,329 | 5,137 | 0 |
+| futures: position withdraw (a mark) | 5,068 | 3,753 | -25.9 % | 8,368 | 7,053 | 155 |
+| futures: reserve deposit | 1,581 | 1,493 | -5.6 % | 4,681 | 4,593 | 0 |
+| futures: statement apply, with the reserve | 7,182 | 5,973 | -16.8 % | 10,412 | 9,203 | 0 |
+| option: order match, beside the take | 12,195 | 8,265 | -32.2 % | 15,835 | 11,805 | 0 |
+| option: order match, holder behind | 7,948 | 4,155 | -47.7 % | 10,448 | 6,555 | 0 |
+| option: order place, writer behind | 2,298 | 2,106 | -8.4 % | 5,868 | 5,576 | 240 |
+| option: position close at the day | 4,895 | 3,597 | -26.5 % | 8,195 | 6,897 | 182 |
+| option: position withdraw (the holder's mark) | 5,180 | 3,664 | -29.3 % | 8,950 | 7,334 | 182 |
+| option: position withdraw (the writer's) | 4,894 | 4,187 | -14.4 % | 8,194 | 7,487 | 182 |
+| option: reserve apply-note | 4,478 | 4,225 | -5.6 % | 7,598 | 7,345 | 0 |
+| option: statement answer, beside the companion | 22,605 | 7,570 | -66.5 % | 26,135 | 10,800 | 0 |
+| option: answer of an end of five legs (at the engine, `auditO2_merge.rs`) | 68,900 | 17,043 | -75.3 % | 74,430 | 21,173 | 0 |
+| option: answer of a whole liquidation of five legs (the same) | 68,393 | 26,035 | -61.9 % | 75,183 | 31,025 | 0 |
+| option: statement apply (the close) | 2,366 | 1,799 | -24.0 % | 5,186 | 4,619 | 0 |
+| option: statement apply, with the reserve | 6,232 | 5,070 | -18.6 % | 9,462 | 8,300 | 0 |
+| option: statement dispute | 2,949 | 1,420 | -51.8 % | 5,049 | 3,520 | 0 |
+
+A trade of one futures leg with both margins in the position, entry to exit (an order placed, its half of the match, the
+close stated and applied) is 8,037 bytes, from 10,634.
+
 ## What is next, by size
 
-- A script with several entries carries them all in every transaction: `KpfOrderMatchBehindOption` (6 kB) holds
-  `match`, `write`, `end` and `release`. One script an entry is the largest cut left, a library of more scripts.
-- `KpfBiRiskOptionLegs` is 62,295 bytes (from 72,239): an answer of a position of options of several legs is a
-  transaction of some 70 kB.
+- Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's
+  numbers that the match's own arguments hold (some 280 bytes), an option's answer what its companion was shown (some
+  560). `docs/DESIGN-SPLIT.md`, 4.
+- A match beside a take is 8,582 bytes still, 5,219 of them its two scripts and 465 its three objects'; what it carries
+  besides is the terms, two orders and a reserve shown, and its outputs. Two sides behind take twice the take.
+- The companion of several legs is 10,741 to 20,080 bytes of script where a proof is shown (62,295 before), and 48,857
+  where none can be: its size is five legs' work written out.
 - The 240 bytes of an option order's payload (above), with the readers' rewrite.
-- `PICK`s are still 29 % of the library's bytes: dropping a binding whose last read is in a branch, or in a statement
+- `PICK`s were 29 % of the library's bytes at the first compile for size: dropping a binding whose last read is in a branch, or in a statement
   the moves do not reach, would take more of them below a depth of 16.
 
 ## How it was measured
