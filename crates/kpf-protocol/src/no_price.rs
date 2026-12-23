@@ -140,6 +140,17 @@ impl Silent {
         }
     }
 
+    /// The part of it that states on it: of one leg, or of several (docs/DESIGN-SPLIT.md).
+    pub fn part(&self) -> &'static str {
+        match (self.script(), self.n() == 1) {
+            ("KpfBiStateNoPrice", true) => "KpfBiStateNoPriceOne",
+            ("KpfBiStateNoPrice", false) => "KpfBiStateNoPriceLegs",
+            ("KpfBiStateNoPriceBehind", true) => "KpfBiStateNoPriceOneBehind",
+            ("KpfBiStateNoPriceBehind", false) => "KpfBiStateNoPriceLegsBehind",
+            (name, _) => name,
+        }
+    }
+
     /// The number of legs the count says.
     pub fn n(&self) -> usize {
         (at8(&self.moving, 157) % MARK).max(0) as usize
@@ -734,13 +745,14 @@ pub const STATE_SCRIPTS: [&str; 3] = ["KpfBiStateNoPrice", "KpfBiStateNoPriceBeh
 fn entry_args(i: &kaspa_consensus_core::tx::TransactionInput, names: &[&'static str]) -> Option<(&'static str, Vec<(String, Vec<u8>)>)> {
     let mut p = crate::thin_read::pushes(&i.signature_script)?;
     let (redeem, tag) = (p.pop()?, p.pop()?);
-    let name = names.iter().copied().find(|n| crate::silence_artifacts::script(n) == Some(&redeem[..]))?;
-    let abi = crate::silence_artifacts::base(name)?;
+    // (A source of several scripts is told by the bytes of any of its parts, and named by its own name.)
+    let name = names.iter().flat_map(|n| crate::split::parts_of(n)).find(|n| crate::bilateral_build::code_of(n).ok() == Some(&redeem[..]))?;
+    let abi = crate::thin_artifacts::base(name)?;
     let (_, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
     if e.params.len() != p.len() {
         return None;
     }
-    Some((name, e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
+    Some((crate::split::whole_of(name), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
 }
 
 fn arg_of(args: &[(String, Vec<u8>)], k: &str) -> Option<Vec<u8>> {

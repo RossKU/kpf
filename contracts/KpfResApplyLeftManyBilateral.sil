@@ -29,8 +29,12 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve and a note of this form. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.6, 9 and "Several legs".
-contract KpfResApplyLeftManyBilateral(int init_version) {
+contract KpfResApplyLeftManyBilateral(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A note of two legs, and one of three or more.
+    int constant TWO = 1;
+    int constant MORE = 2;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -42,7 +46,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
     int constant DIR_LONG = 1;
     int constant DIR_SHORT = 2;
     // The most legs a position has.
-    int constant LEGS_MAX = 6;
+    int constant LEGS_MAX = 2 + 4 * (CASE / MORE);
     // The least a ledger note holds. It is whoever applies the note's.
     int constant NOTE_MIN = 20000000;
     // What a note to a reserve holds beside its coins.
@@ -87,7 +91,6 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -143,6 +146,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         require(lg.length == 111 * k);
         require(k >= 2);
         require(k <= LEGS_MAX);
+        if (CASE == MORE) { require(k > 2); }
         require(side == 1 || side == 2);
         require(asked >= 0);
         require(r >= 0);
@@ -157,7 +161,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         int fb = iAt(tb, 10);
         if (fb < 500) { fb = 500; }
         int el = 0;
-        for (i, 0, 6, 6) {
+        for (i, 0, LEGS_MAX, LEGS_MAX) {
             if (i < k) {
                 byte[] l1 = lg.slice(111 * i, 111 * i + 111);
                 root = blake2b(byte[](root) + l1);
@@ -375,6 +379,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

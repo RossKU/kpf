@@ -14,6 +14,9 @@
 //! - `merge_never_below_line`: 4,000 random pairs: where each side stands in both, it stands in the one.
 //! - `merge_companion_is_the_model`: the companion's numbers of random positions of two to four legs (two markets) are
 //!   `options::Position`'s, its search never missing a cut the model finds; a sample answered at the engine.
+//! - `the_search_shown_is_the_search_tried`: of random liquidations of one to five legs, the companion that checks a
+//!   proof and the one that tries every cut take the same `found`, each refuses the other one, and a proof of a cut that
+//!   does not restore, or of weights that show nothing, is refused (docs/DESIGN-SPLIT.md, 5).
 //! - `merge_sizes_and_masses`: the scripts' bytes, the deepest stacks, an end of four legs within a standard
 //!   transaction's mass.
 
@@ -82,7 +85,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name} is not in the library"))
     }
     fn k(&self) -> u32 {
         let mut n = self.n.borrow_mut();
@@ -108,6 +111,8 @@ impl W {
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept, and
     /// each transaction's size, compute mass and storage mass.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -116,7 +121,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -145,10 +150,9 @@ fn world() -> W {
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let other = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc1; 32]);
     let funds = vec![KeyUtxo { outpoint: op(1), amount: 2_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
-    assert!(tb::lib_has_option(&scripts) && tb::lib_has_option_legs(&scripts), "the library holds the seven of options and the four of O2");
     W { p, q, c, f, keys, lib, scripts, market, other, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -680,13 +684,134 @@ fn merge_companion_is_the_model() {
     assert!(checked == 2_400 && run >= 5 && found > 50);
 }
 
+/// The companion `name` run alone on `args` (its copy spent and written again under the library's id): whether it takes
+/// them.
+fn companion_takes(name: &str, args: &[kpf_protocol::tx::Arg]) -> bool {
+    use kaspa_consensus_core::tx::{CovenantBinding, Transaction, TransactionInput, TransactionOutput, UtxoEntry};
+    let code = tb::code_of(name).expect("a script of the library").to_vec();
+    let spk = kaspa_txscript::pay_to_script_hash_script(&code);
+    let lib = Hash::from_bytes([0x6c; 32]);
+    let abi = kpf_protocol::thin_artifacts::base(name).expect("its artifact");
+    let vals: Vec<silverscript_abi::ArtifactValue> = args.iter().map(|a| if let kpf_protocol::tx::Arg::V(v) = a { v.clone() } else { panic!("a companion takes no signature") }).collect();
+    let mut sig = silverscript_abi::encode_contract_entry_sig_script(abi, abi.contracts.keys().next().expect("one contract"), "risk", &vals).expect("encoded");
+    sig.extend(kpf_protocol::tx::push_data(&code));
+    let tx = Transaction::new(
+        1,
+        vec![TransactionInput::new_with_compute_budget(op(7), sig, 0, 0)],
+        vec![TransactionOutput { value: 9 * KAS as u64 + 200_000, script_public_key: spk.clone(), covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: lib }) }],
+        0,
+        kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE,
+        0,
+        vec![],
+    );
+    kpf_protocol::verify::run_inputs(&tx, &[UtxoEntry::new(9 * KAS as u64, spk, LANDED, false, Some(lib))], kpf_protocol::verify::Meter::Unlimited)[0].is_ok()
+}
+
+/// The search shown (docs/DESIGN-SPLIT.md, 5) is the search tried: on random whole liquidations of positions of one to
+/// five legs, near the line and far from it, where a proof is made the companion that checks it takes the model's
+/// `found` and refuses the other, as the companion that tries every cut does on the same numbers; a proof that names any
+/// cut at all where none restores is refused, and so are weights where one does. Where none is made, the companion that
+/// tries every cut takes the model's.
+#[test]
+fn the_search_shown_is_the_search_tried() {
+    use kpf_protocol::tx::Arg;
+    let w = world();
+    let mut seed = 91u64;
+    let mut next = |m: i64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as i64) % m
+    };
+    let base = optioned(&w, CALL, 10 * KAS, KAS / 2, 10 * SC, &w.q, 520_000_000, &w.p, 10 * KAS, 0).s;
+    let (ta, tb2) = (w.terms(), w.terms_of(&w.other));
+    let sm = |v: &[i64]| Arg::V(silverscript_abi::ArtifactValue::Bytes(v.iter().flat_map(|x| kpf_protocol::state::sm8(*x)).collect()));
+    let (mut some, mut none, mut unshown, mut forged_cuts, mut forged_weights) = ([0; 5], [0; 5], 0, 0, 0);
+    for round in 0..700i64 {
+        let n = 1 + (round % 5) as usize;
+        let (pa, pb) = (KAS * (5 + next(10)) + next(KAS), KAS * (5 + next(10)) + next(KAS));
+        let mut legs = vec![];
+        for k in 0..n {
+            let t = if k > 0 && next(3) == 0 { tb2 } else { ta };
+            let size = if next(9) == 0 { 1 + next(3) } else { SC * (1 + next(12)) + next(SC) };
+            let l = if n > 1 && next(2) == 0 {
+                Leg::futures(t.market, t.committee, SC, size, next(2) == 0, KAS * (5 + next(10)))
+            } else {
+                let day = if next(6) == 0 { T0 - 100 } else { T0 + 20_000 };
+                let mut l = Leg::option(t.market, t.committee, SC, size, next(2) == 0, next(2) == 0, KAS * (5 + next(10)), day, next(KAS));
+                l.line = next(2);
+                l
+            };
+            legs.push(l.with_limit(t.price_max));
+        }
+        let mut x = base.clone();
+        x.legs = legs;
+        x.x.count = n as i64;
+        let prices: Vec<i64> = x.legs.iter().map(|l| if l.market == ta.market { pa } else { pb }).collect();
+        let prices: Vec<i64> = x.legs.iter().zip(&prices).map(|(l, p)| if l.ended(T0) { *p + 7 * KAS / 10 } else { *p }).collect();
+        for side in [1i64, 2] {
+            // (The side's margin moved to where its line is near, so that searches of both answers and of the edge come.)
+            x.x.a_margin = 5 * KAS;
+            x.x.b_margin = 5 * KAS;
+            let head = |x: &OptionBilateral| {
+                let tk = PosWithdraw { side, amount: 0, rows: x.trace(&prices, T0, 0, (0, 0), None), skip: 0, leave: None };
+                (risk_head(x, KIND_LIQUIDATE, T0, &tk.said()), tk)
+            };
+            let Some(h0) = head(&x).0 else { continue };
+            let near = (h0.lsn + [0, -1, 1, 40, -40, next(KAS), -next(KAS), next(9 * KAS), -next(9 * KAS)][next(9) as usize]).clamp(0, 400 * KAS);
+            if side == 1 { x.x.a_margin = near } else { x.x.b_margin = near }
+            let (Some(hd), tk) = head(&x) else { continue };
+            let said = tk.said();
+            let what = format!("round {round}, {n} leg(s), side {side}");
+            let args = |hd: &RiskHead, proof: Option<Arg>| {
+                let mut v = ob::risk_args(&x, KIND_LIQUIDATE, T0, &said, hd);
+                if let Some(p) = proof {
+                    *v.last_mut().expect("the proof is the last") = p;
+                }
+                v
+            };
+            let source = if n == 1 { "KpfBiRiskOption" } else { "KpfBiRiskOptionLegs" };
+            let (search, all) = (format!("{source}Search"), format!("{source}All"));
+            let other = RiskHead { found: 1 - hd.found, ..hd.clone() };
+            assert!(companion_takes(&all, &args(&hd, Some(sm(&[])))), "{what}: the companion that tries every cut takes the model's {}", hd.found);
+            assert!(!companion_takes(&all, &args(&other, Some(sm(&[])))), "{what}: and not the other");
+            if os::search_proof(&x, KIND_LIQUIDATE, T0, &said).is_none() {
+                assert_eq!(ob::risk_script(&x, KIND_LIQUIDATE, T0, &said), all, "{what}");
+                unshown += 1;
+                continue;
+            }
+            assert_eq!(ob::risk_script(&x, KIND_LIQUIDATE, T0, &said), search, "{what}");
+            assert!(companion_takes(&search, &args(&hd, None)), "{what}: the proof made is taken, found {}", hd.found);
+            assert!(!companion_takes(&search, &args(&other, None)), "{what}: the same proof shows nothing of the other");
+            assert!(!companion_takes(&all, &args(&hd, None)) && !companion_takes(&search, &args(&hd, Some(sm(&[])))), "{what}: a proof where none is read, and none where one is");
+            if hd.found == 1 {
+                some[n - 1] += 1;
+                for _ in 0..3 {
+                    let ws: Vec<i64> = (0..n).flat_map(|_| { let a = next((1 << 30) + 1); [a, next((1 << 30) + 1 - a), next((1 << 30) + 1), next((1 << 30) + 1)] }).collect();
+                    assert!(!companion_takes(&search, &args(&other, Some(sm(&ws)))), "{what}: weights {ws:?} show that no cut restores where one does");
+                    forged_weights += 1;
+                }
+            } else {
+                none[n - 1] += 1;
+                let k = next(n as i64);
+                for q in 0..=7i64 {
+                    let d = next(4) - 1;
+                    let p = if n == 1 { sm(&[q, d, 0, 0]) } else { sm(&[k, q, d, 0]) };
+                    assert!(!companion_takes(&search, &args(&other, Some(p))), "{what}: a cut of leg {k} at corner {q} and {d} said to restore where none does");
+                    forged_cuts += 1;
+                }
+            }
+        }
+    }
+    println!("by legs: a cut shown {some:?}, none shown {none:?}; {unshown} left to the companion that tries every cut; {forged_cuts} forged cuts and {forged_weights} forged weights refused");
+    assert!(some.iter().all(|n| *n >= 5) && none.iter().all(|n| *n >= 20), "both answers of every number of legs");
+}
+
 /// The scripts' bytes; the deepest stack each asked; an end of five legs (the most a position of options holds,
 /// decision 58) answered beside the companion within a standard transaction's mass.
 #[test]
 fn merge_sizes_and_masses() {
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the library of the live forms holds 86 scripts (83 before O3b, 79 before O3a, 78 before the review line was joined)");
-    assert_eq!(&names[75..79], &kpf_protocol::option_artifacts::OPTION_LEGS, "the four of O2 before the four of O3a");
+    assert_eq!(names.len(), 132);
+    assert!(kpf_protocol::option_artifacts::OPTION_LEGS.iter().all(|n| names.contains(n)), "a library of the live forms holds them");
     for n in kpf_protocol::option_artifacts::OPTION_LEGS {
         println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));
     }

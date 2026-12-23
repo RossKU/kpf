@@ -41,9 +41,9 @@ bytes, or of 129 with its holding fee and its clock. The reserve is shown by its
 move. Where both sides are behind, `t` is the input of `KpfResSettleBilateral`, which names the receiving reserve. It is
 not read otherwise.
 
-**Entry `back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, stater, maxDelay, held, ender)`.**
-Anyone, and nobody signs, one grid step after the statement could first be applied: the position is given back, and
-`ender` is paid `ENDER_PAY` of the bond. No reserve is shown.
+**The give-back by anyone** is `KpfBiGiveBackBehind.back` since the split (`docs/DESIGN-SPLIT.md`, decision 271), one script
+for this one, for a mark of several legs and for an option's: one grid step after the statement could first be applied the
+position is given back, and `ender` is paid `ENDER_PAY` of the bond. Nobody signs, and no reserve is shown.
 
 **Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
 
@@ -73,6 +73,6 @@ review IR23); the deepest stack by the compiler's count 195 (193 before the leg 
 `stood` takes a mark that stands again (its max delay carries the mark) a dispute period after it stood again, wherever
 its answer landed: the time a freeze (`KpfStmtHold`) has before it is applied. Of what the statement's object holds above
 `held` and the bond (what an answer RIGHT kept of the disputer's bond), `keptOf` gives the stater a quarter of the bond,
-in its own output (`amount + bond + kq` applied, `bond + kq` given back, `bond - ENDER_PAY + kq` by `back`), and the
+in its own output (`amount + bond + kq` applied, `bond + kq` given back, `bond - ENDER_PAY + kq` by `KpfBiGiveBackBehind`), and the
 rest to the copy (`goesOn(kr)`). `KpfBiApplyWithdrawLegsBehind` and `KpfBiApplyWithdrawOptionBehind` hold the same. 4,485
 bytes (4,324 before), 9,108 of several legs (8,949), 3,597 of an option (3,445); the deepest stack 64 (61) of 244.

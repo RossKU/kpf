@@ -409,12 +409,12 @@ pub fn change_settle_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, c) = change_of(a, &mut node, net)?;
-    let s = script_of(a, &l.lib, "KpfStmtApply", &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfStmtApplyPaid", &mut node, net)?;
     let after = c.position.taken(&c.take).filter(|p| c.becomes(p));
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stmt_apply(&l.lib, &live(&l, c, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("applied as stated: the bond of {} KAS returns to the stater", fmt_kas(c.bond as i128));
-    let mut made = vec![Made::Script(1, "KpfStmtApply")];
+    let mut made = vec![Made::Script(1, "KpfStmtApplyPaid")];
     if let Some(p) = after {
         made.push(Made::Obj(0, TObj::ThinPosition(p)));
     }

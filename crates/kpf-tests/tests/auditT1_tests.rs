@@ -809,7 +809,9 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
             if body.starts_with("release(") {
                 assert!(body.starts_with("release(int l, int k) {"), "{name}: release takes the input that names the copy and the place");
                 let lines: Vec<&str> = body.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).collect();
-                assert_eq!(lines, RELEASE, "{name}: release is not the six lines");
+                // (The library's scripts name the place once: docs/DESIGN-SPLIT.md, 2.)
+                let at: Vec<&str> = [&RELEASE[..5], &["int at = 1 + 8 * k;", "require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));"]].concat();
+                assert!(lines == RELEASE || lines == at, "{name}: release is not its lines: {lines:?}");
                 has_release = true;
                 releases += 1;
                 continue;
@@ -845,7 +847,10 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     if !cfg!(feature = "legacy") {
         pinned.extend(kpf_protocol::thin_artifacts::POSITIONS);
     }
+    // (A source compiled into several scripts is read here once, as the file it is: docs/DESIGN-SPLIT.md.)
+    let mut pinned: Vec<&str> = pinned.into_iter().map(kpf_protocol::split::whole_of).collect();
     pinned.sort();
+    pinned.dedup();
     assert_eq!(sorted, pinned, "every script of the library, and the thin position family's");
     assert_eq!(COLLECTORS, kpf_protocol::thin_artifacts::COLLECTORS);
     // (Review T5: 83 and 69, with `KpfResAnswerRow.answer` and its `release`.)
@@ -936,7 +941,8 @@ fn t1b_r19_every_place_of_every_entry_is_read_or_held_to_one_that_is() {
         let src = contract_source(&format!("{name}.sil"));
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         for e in code.split("\n    entry ").skip(1) {
-            let body = e.split("\n    }").next().unwrap();
+            // (Three places held to one in one line, as the library's scripts are written since docs/DESIGN-SPLIT.md, 2.)
+            let body = &e.split("\n    }").next().unwrap().replace("int(byte[8](wh))", "int(byte[8](who.slice(0, 8)))").replace("require(byte[](who) == wh + wh + wh);", "require(who.slice(8, 16) == who.slice(0, 8));\n        require(who.slice(16, 24) == who.slice(0, 8));")[..];
             let entry = body.split('(').next().unwrap();
             if entry == "release" {
                 continue;

@@ -7,6 +7,12 @@ the reviews found, as it was written, with its review ids. A script links to its
 `KpfStmtDisputePoint.md`, `KpfBackedOpenLeg.md`, `KpfBackedAnswerRow.md`, `KpfBackedDepositToken.md`). The layouts every script
 opens are `docs/spec/forms.md`.
 
+**One script a call** (23 December 2026, `docs/DESIGN-SPLIT.md`): the library holds a script of each entry or case of the
+sources that had several; a page keeps its source's name and says what every part does. Three sources are new and have no
+page: `KpfOrderEndBehind` (what was `end` of the two matches of a side behind), `KpfOrderEndHeldOption` (the end of a
+holder's order of a series) and `KpfBiGiveBackBehind` (what was `back` of the three applies of a mark). The bytes and
+stacks the pages give are of the scripts as they were when each was written; `contracts/README.md` has today's bytes.
+
 **The position with a switch a side** (249 bytes, `docs/DESIGN-RESERVE-EITHER-SIDE.md`; its layouts in `forms.md`, "A
 position with a switch a side"): one page a script or a group of twins, written from the scripts' headers and the paper
 on 5 December 2026 (each script's header names the paper, not its page). `KpfResOpenBilateral.md`;

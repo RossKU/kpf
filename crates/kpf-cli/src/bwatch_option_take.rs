@@ -104,7 +104,7 @@ fn sized(s: &Series, o: &EitherOrder, value: i64, rs: &Reserve, row: usize, v: &
 /// The loop's holder's order `m` (its file `men`) cancelled by its key (`KpfOrderCancel`), all it holds back to it.
 fn cancel_own(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, men: &Entry, m: &BilateralOrder, why: &str) -> R<()> {
     let c = coin_of(w, pool)?;
-    let s = script(w, &men.l.lib, "KpfOrderCancel", node)?;
+    let s = script(w, &men.l.lib, "KpfOrderCancelOwner", node)?;
     let b = tb::bilateral_cancel(&men.l.lib, &live(&men.l, *m), &s, payer(w, &c)).map_err(e)?;
     println!("take: your holder's order {} is cancelled, all it holds back to its key: {why}", men.path);
     super::send(w, node, "order cancel (the option taker's)", b, None, &men.l.lib, &[OMade::Script(1, "KpfOrderCancel")]).map(|_| ())
@@ -262,7 +262,7 @@ pub(crate) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                 let mut tried: Vec<TransactionOutpoint> = vec![];
                 let mut last = String::new();
                 for _ in 0..fx::TAKE_TRIES {
-                    let (Some(ms), Some(ts)) = (quiet_copy(w, &lib, "KpfOrderMatchBehindOption", node, now, &tried), quiet_copy(w, &lib, "KpfResTakeOption", node, now, &tried)) else {
+                    let (Some(ms), Some(ts)) = (quiet_copy(w, &lib, "KpfOrderMatchWrittenOption", node, now, &tried), quiet_copy(w, &lib, "KpfResTakeOption", node, now, &tried)) else {
                         return Err(format!("no copy of KpfOrderMatchBehindOption and of KpfResTakeOption that stood {} DAA unspent is free this moment{}: the match waits for one (`library copy` writes more)", kpf_protocol::either::QUIET_DAA, if last.is_empty() { String::new() } else { format!("; the node refused the last: {last}") }));
                     };
                     tried.extend([ms.op, ts.op]);
@@ -475,8 +475,8 @@ fn own_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo
         };
         let lib = en.l.lib;
         let r = (|| -> R<bool> {
-            let ms = script(w, &lib, "KpfOrderMatchBehindOption", node)?;
             let ts = script(w, &lib, "KpfResTakeOption", node)?;
+            let ms = script(w, &lib, "KpfOrderMatchWrittenOption", node)?;
             let firm = kpf_protocol::either::firm_from(landed as i64, reserve.daa as i64, &[ms.daa as i64, ts.daa as i64]);
             if now + crate::option_cmds::LOCK_WAIT_DAA as i64 / 2 < firm {
                 println!("end: {said}; it is firm until DAA {firm} (the exposure rule): ended then");
@@ -484,9 +484,10 @@ fn own_orders(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo
                 return Ok(false);
             }
             let c = coin_of(w, pool)?;
-            let (b, _) = ob::option_order_end_firm_tx(&lib, &s.bytes(), &OLive { daa: landed, ..live(&en.l, *o) }, &ms, &reserve, &ts, true, payer(w, &c)).map_err(e)?;
+            let end = script(w, &lib, "KpfOrderEndFirmOption", node)?;
+            let (b, _) = ob::option_order_end_firm_tx(&lib, &s.bytes(), &OLive { daa: landed, ..live(&en.l, *o) }, &ms, &reserve, &ts, &end, true, payer(w, &c)).map_err(e)?;
             println!("end: {said}: ended by your key, firm (its reserve shown, from DAA {firm}), all it holds back to you");
-            super::send(w, node, "order cancel (the loop's, a writer's order a taker would take)", b, None, &lib, &[OMade::Script(1, "KpfOrderMatchBehindOption"), OMade::Either(2, EitherObj::Reserve { r: reserve.s, seed }, None), OMade::Script(3, "KpfResTakeOption")]).map(|_| true)
+            super::send(w, node, "order cancel (the loop's, a writer's order a taker would take)", b, None, &lib, &[OMade::Script(1, "KpfOrderEndFirmOption"), OMade::Either(2, EitherObj::Reserve { r: reserve.s, seed }, None), OMade::Script(3, "KpfResTakeOption"), OMade::Script(4, "KpfOrderMatchWrittenOption")]).map(|_| true)
         })();
         match r {
             Ok(true) => super::mark_done(state, what, now),

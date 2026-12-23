@@ -40,7 +40,7 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "5", "--no-copies"]);
-    assert!(out.contains("91 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
+    assert!(out.contains("132 scripts") && out.contains("KpfOrderMatchBehindOption") && out.contains("KpfBiAnswerWithdrawOptionBehind"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -102,7 +102,7 @@ fn an_option_with_the_holder_behind_its_reserve() {
     // A holder's order naming its reserve ended by its owner at any time, and by anyone at its expiry.
     let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let other = h.obj(&d, "series-order-behind", 30_700);
-    let end = s(&h, "KpfOrderMatchBehindOption");
+    let end = ["KpfOrderMatchBehindOption", "KpfOrderEndHeldOption", "KpfOrderEndFirmOption"].map(|n| s(&h, n)).join(",");
     let (_, said) = h.build(&a, &["order", "cancel", "--order", &other, "--script", &end]);
     assert!(said.contains("a holder's order of the series' book naming reserve") && said.contains("ended by its owner: 6 KAS back to its owner"), "{said}");
     let (_, said) = h.build(&funder, &["order", "refund", "--order", &other, "--script", &end]);
@@ -122,7 +122,7 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6", "--no-copies"]);
-    assert!(out.contains("91 scripts") && out.contains("KpfResTakeOption") && out.contains("KpfResApplyLeftOptionBilateral"), "{out}");
+    assert!(out.contains("132 scripts") && out.contains("KpfResTakeOption") && out.contains("KpfResApplyLeftOptionBilateral"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -182,7 +182,7 @@ fn an_option_with_the_writer_behind_its_reserve() {
     // A writer's order naming its reserve ends firm: its reserve shown and a copy of the take beside.
     let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let other = h.obj(&d, "series-order-behind", 32_000);
-    let end = s(&h, "KpfOrderMatchBehindOption");
+    let end = ["KpfOrderMatchBehindOption", "KpfOrderEndHeldOption", "KpfOrderEndFirmOption"].map(|n| s(&h, n)).join(",");
     let said = h.refused(&b, &["order", "cancel", "--order", &other, "--script", &end]);
     assert!(said.contains("its end is firm"), "{said}");
     let (_, said) = h.build(&b, &["order", "cancel", "--order", &other, "--reserve", &rb, "--script", &end, "--take-script", &s(&h, "KpfResTakeOption")]);
@@ -206,7 +206,7 @@ fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(out.contains("91 scripts"), "{out}");
+    assert!(out.contains("132 scripts"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -281,7 +281,7 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let market = h.p("market.json");
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4", "--no-copies"]);
-    assert!(out.contains("91 scripts") && out.contains("KpfBackedDeposit"), "{out}");
+    assert!(out.contains("132 scripts") && out.contains("KpfBackedDeposit"), "{out}");
     let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
     let (lib_tx, registry) = (txs[0].clone(), txs[1].clone());
     let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
@@ -327,7 +327,7 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let after = h.ok(&["show", "--object", &rb4]);
     let kept = |x: &str| x.lines().filter(|l| l.starts_with("  row ") || l.starts_with("its rows require")).map(String::from).chain(x.lines().filter_map(|l| l.strip_prefix("its floors: ")).map(|l| l.split(';').next().unwrap_or("").to_string())).collect::<Vec<_>>();
     assert!(!kept(&before).is_empty() && kept(&before) == kept(&after), "the rows and floors as they were:\n{before}\n{after}");
-    let (_, said) = h.build(&b, &["order", "cancel", "--order", &rest, "--reserve", &rb4, "--script", &mscript, "--take-script", &take]);
+    let (_, said) = h.build(&b, &["order", "cancel", "--order", &rest, "--reserve", &rb4, "--script", &format!("{mscript},{}", s(&h, "KpfOrderEndFirmOption")), "--take-script", &take]);
     assert!(said.contains("ended by its owner, firm") && said.contains("from DAA 32140"), "{said}");
     // A side behind its reserve keeps nothing in the position: its addition is the reserve's.
     let said = h.refused(&b, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "1"]);
@@ -408,6 +408,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }

@@ -1992,7 +1992,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                                 }
                             } else if !bad && age >= x.dispute_daa && does("settle") {
                                 let made = x.taken(&k.take).filter(|n| k.becomes(n)).map(back).unwrap_or_default();
-                                r.send(node, &format!("take {id8} applied"), "KpfStmtApply", &[op], false, &|s, p| tb::stmt_apply(&lib, &l, s, p).map(|b| (b, made.clone())).map_err(e));
+                                r.send(node, &format!("take {id8} applied"), "KpfStmtApplyPaid", &[op], false, &|s, p| tb::stmt_apply(&lib, &l, s, p).map(|b| (b, made.clone())).map_err(e));
                             }
                         }
                         Some(d) => {

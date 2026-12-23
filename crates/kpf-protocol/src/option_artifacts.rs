@@ -30,15 +30,15 @@ use std::sync::OnceLock;
 use silverscript_abi::SilAbiArtifact;
 
 /// The seven scripts of options, in the order a library's genesis writes them.
-pub const OPTION: [&str; 7] = ["KpfOrderMatchOption", "KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiRiskOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption"];
+pub const OPTION: [&str; 5] = ["KpfOrderMatchOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption"];
 
 /// The four of step O2, in the order a library's genesis writes them, after the seven.
-pub const OPTION_LEGS: [&str; 4] = ["KpfBiMergeOption", "KpfBiRiskOptionLegs", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
+pub const OPTION_LEGS: [&str; 2] = ["KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
 
 /// The four of step O3a, the holder behind its reserve (docs/DESIGN-OPTIONS.md 4.2, "As built, O3a"), in the order a
 /// library's genesis writes them, after the four of O2: the match of a series' book whose holder's order names its
 /// reserve (and the end of a series' order that names one), the statement, and the two ends beside O1's companion.
-pub const OPTION_BEHIND: [&str; 4] = ["KpfOrderMatchBehindOption", "KpfBiStateOptionBehind", "KpfBiAnswerCloseOptionBehind", "KpfBiAnswerWithdrawOptionBehind"];
+pub const OPTION_BEHIND: [&str; 2] = ["KpfBiAnswerCloseOptionBehind", "KpfBiAnswerWithdrawOptionBehind"];
 
 /// The three of step O3b, the writer behind its reserve (docs/DESIGN-OPTIONS.md 4.3, "As built, O3b"), in the order a
 /// library's genesis writes them, after the four of O3a: the take of a written option into the writer's reserve, the
@@ -63,27 +63,21 @@ pub fn source_of(name: &str) -> &str {
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/option/manifest.json");
 const MANIFEST2_JSON: &str = include_str!("../../../contracts/artifacts/option2/manifest.json");
 const MANIFEST3_JSON: &str = include_str!("../../../contracts/artifacts/option3/manifest.json");
-const TEXTS3: [(&str, &str); 7] = [
-    ("KpfOrderMatchBehindOption", include_str!("../../../contracts/artifacts/option3/KpfOrderMatchBehindOption.json")),
-    ("KpfBiStateOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiStateOptionBehind.json")),
+const TEXTS3: [(&str, &str); 5] = [
     ("KpfBiAnswerCloseOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiAnswerCloseOptionBehind.json")),
     ("KpfBiAnswerWithdrawOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiAnswerWithdrawOptionBehind.json")),
     ("KpfResTakeOption", include_str!("../../../contracts/artifacts/option3/KpfResTakeOption.json")),
     ("KpfBiApplyWithdrawOptionBehind", include_str!("../../../contracts/artifacts/option3/KpfBiApplyWithdrawOptionBehind.json")),
     ("KpfResApplyLeftOptionBilateral", include_str!("../../../contracts/artifacts/option3/KpfResApplyLeftOptionBilateral.json")),
 ];
-const TEXTS: [(&str, &str); 7] = [
+const TEXTS: [(&str, &str); 5] = [
     ("KpfOrderMatchOption", include_str!("../../../contracts/artifacts/option/KpfOrderMatchOption.json")),
-    ("KpfBiStateOption", include_str!("../../../contracts/artifacts/option/KpfBiStateOption.json")),
     ("KpfBiAnswerRowOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerRowOption.json")),
     ("KpfBiAnswerPriceOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerPriceOption.json")),
-    ("KpfBiRiskOption", include_str!("../../../contracts/artifacts/option/KpfBiRiskOption.json")),
     ("KpfBiAnswerCloseOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerCloseOption.json")),
     ("KpfBiAnswerWithdrawOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerWithdrawOption.json")),
 ];
-const TEXTS2: [(&str, &str); 4] = [
-    ("KpfBiMergeOption", include_str!("../../../contracts/artifacts/option2/KpfBiMergeOption.json")),
-    ("KpfBiRiskOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiRiskOptionLegs.json")),
+const TEXTS2: [(&str, &str); 2] = [
     ("KpfBiAnswerCloseOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiAnswerCloseOptionLegs.json")),
     ("KpfBiAnswerWithdrawOptionLegs", include_str!("../../../contracts/artifacts/option2/KpfBiAnswerWithdrawOptionLegs.json")),
 ];

@@ -77,7 +77,7 @@ struct World {
 
 impl World {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     /// The attestation of `price` for the time T0 of market `i` by the three members.
     fn attest(&self, i: usize, price: i64) -> Attestation {

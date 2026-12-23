@@ -73,14 +73,14 @@ const BUDGET: usize = 230;
 /// 116 to 123, the end 118 to 120 (docs/DESIGN-LAYOUT-W3.md, 2). Build OUT (docs/DESIGN-LEG-OUT.md): the end 4,322 to 4,512
 /// bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale said and the
 /// cut held). The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further).
-const STATE_LEN: usize = 3_137;
-const ANSWER_LEN: usize = 2_775;
-const APPLY_LEN: usize = 4_485;
-const SETTLE_LEN: usize = 1_875;
-const STATE_STACK: usize = 54;
-const ANSWER_STACK: usize = 61;
-const APPLY_STACK: usize = 64;
-const SETTLE_STACK: usize = 36;
+const STATE_LEN: usize = 2_257;
+const ANSWER_LEN: usize = 2_582;
+const APPLY_LEN: usize = 3_322;
+const SETTLE_LEN: usize = 1_736;
+const STATE_STACK: usize = 48;
+const ANSWER_STACK: usize = 54;
+const APPLY_STACK: usize = 60;
+const SETTLE_STACK: usize = 34;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -125,7 +125,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn take(&self, fee: bool, i: usize) -> LibScript {
         // (One take of every order, one book a market: docs/DESIGN-ONE-BOOK.md; the fee is the take's argument.)
@@ -149,10 +149,10 @@ impl W {
     }
     /// The deepest stack the inputs running `name` asked, kept over the test; never beyond the project's budget.
     fn stack_of(&self, name: &str, sg: &OSigned) -> usize {
-        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| l == name)).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
+        let d = (0..sg.tx.inputs.len()).filter(|i| sg.input_labels.get(*i).is_some_and(|l| kpf_protocol::split::whole_label(l) == kpf_protocol::split::whole_label(name))).map(|i| stack::deepest_at(sg, i).1).max().unwrap_or(0);
         assert!(d <= BUDGET, "{name}: the stack held {d} items, beyond the project's budget of {BUDGET} (the engine holds 244)");
         let mut m = self.most.borrow_mut();
-        let e = m.entry(name.to_string()).or_insert(0);
+        let e = m.entry(kpf_protocol::split::whole_label(name)).or_insert(0);
         *e = (*e).max(d);
         d
     }
@@ -196,10 +196,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_settle(&scripts), "the library holds the companion");
     W { a, b, c, d, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -1203,7 +1202,7 @@ fn random_books_keep_their_floors() {
 #[test]
 fn sizes_and_stacks() {
     for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN)] {
-        let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
+        let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
     }
@@ -1381,6 +1380,6 @@ fn l_the_apply_refuses_a_whole_liquidation() {
     let ba = eb::apply_mark_behind_as(&w.lib, &live, &on, &tk, &r.r, &w.script("KpfBiApplyWithdrawBehind"), &ma, w.payer(&w.f, &f)).expect("built");
     refused("the apply's give-back of a whole liquidation", &ba, &w.keys);
     let f = coin(&w.f, w.k());
-    let bb = eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiApplyWithdrawBehind"), xk(&w.c), mark_first(&st, live.daa as i64) + 100, w.payer(&w.f, &f)).expect("built");
+    let bb = eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiGiveBackBehind"), xk(&w.c), mark_first(&st, live.daa as i64) + 100, w.payer(&w.f, &f)).expect("built");
     refused("back of a whole liquidation", &bb, &w.keys);
 }

@@ -21,8 +21,12 @@ pragma silverscript ^0.1.0;
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-SILENCE.md, 3.1 to 3.4.
 // Rationale: docs/spec/scripts/KpfBiStateNoPrice.md.
-contract KpfBiStateNoPriceBehind(int init_version) {
+contract KpfBiStateNoPriceBehind(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A position of one leg, and one of several.
+    int constant ONE = 1;
+    int constant SEVERAL = 2;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -64,7 +68,7 @@ contract KpfBiStateNoPriceBehind(int init_version) {
     int constant TICKS_MAX = 1000000;
     // The mark in the count of legs, and the most legs.
     int constant MARK = 1000;
-    int constant LEGS_MAX = 6;
+    int constant LEGS_MAX = 1 + 5 * (CASE / SEVERAL);
     // Where the moving part has each number. Layouts: docs/spec/forms.md.
     int constant AMARGIN_AT = 67;
     int constant BMARGIN_AT = 76;
@@ -106,7 +110,6 @@ contract KpfBiStateNoPriceBehind(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -136,9 +139,9 @@ contract KpfBiStateNoPriceBehind(int init_version) {
         require(int(ageb) >= 0);
 
         // One object. The three places name the same input.
-        int j = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] wh = who.slice(0, 8);
+        int j = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
@@ -177,6 +180,8 @@ contract KpfBiStateNoPriceBehind(int init_version) {
         require(fam != 2);
         if (fam == 1) { require(mask == 0); }
         int n = iAt(mv, COUNT_AT) % MARK;
+        if (CASE == ONE) { require(n == 1); }
+        if (CASE == SEVERAL) { require(n > 1); }
         require(k >= 1);
         require(k <= n);
 
@@ -349,6 +354,7 @@ contract KpfBiStateNoPriceBehind(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

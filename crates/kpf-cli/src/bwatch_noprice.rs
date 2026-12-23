@@ -223,8 +223,8 @@ fn answered(w: &Watch, node: &mut N, state: &mut State, lib: &[u8; 32], b: OBuil
 /// The fallback close applied from Q, the notes' files written.
 fn applied(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, o: &NoPriceObj, obj: &OLive<Statement>, alarms: &mut Vec<String>) -> R<()> {
     let lib = en.l.lib;
-    let s = script(w, &lib, "KpfStmtApply", node)?;
     let coin = coin_of(w, pool)?;
+    let s = script(w, &lib, kpf_protocol::split::apply_part(&obj.s.outs.bytes()), node)?;
     let b = kpf_protocol::bilateral_build::bilateral_apply(&lib, obj, &s, payer(w, &coin)).map_err(e)?;
     let made = crate::nprice_cmds::apply_made(o, &b, &lib)?;
     send(w, node, "statement apply (the fallback close)", b, None, &lib, &made)?;
@@ -279,7 +279,7 @@ fn state_own(w: &Watch, node: &mut N, state: &State, pool: &mut Vec<KeyUtxo>, al
         }
         let (st, said) = s.statement(holder, k, t0, f.amount as i64).map_err(e)?;
         let pos = OLive { s: s.clone(), value: f.amount, id: (f.covenant_id != kaspa_consensus_core::Hash::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) };
-        let sc = script(w, &lib, s.script(), node)?;
+        let sc = script(w, &lib, s.part(), node)?;
         let coin = coin_of(w, pool)?;
         let b = np::no_price_state_as(&lib, &pos, &sc, &st, &said, payer(w, &coin)).map_err(e)?;
         let (field, family) = crate::nprice_cmds::bound_family(&fp, holder, t0);
@@ -419,7 +419,7 @@ fn state_exits(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtx
         let (st, said) = s.statement(side, k as usize, nt0, held).map_err(e)?;
         let lib = en.l.lib;
         let pos = OLive { s: s.clone(), value: en.l.f.amount, id: (en.l.f.covenant_id != kaspa_consensus_core::Hash::default()).then_some(en.l.f.covenant_id), op: en.l.f.op, daa: en.l.f.daa.unwrap_or(0) };
-        let sc = script(w, &lib, s.script(), node)?;
+        let sc = script(w, &lib, s.part(), node)?;
         let coin = coin_of(w, pool)?;
         let b = np::no_price_state_as(&lib, &pos, &sc, &st, &said, payer(w, &coin)).map_err(e)?;
         let (field, family) = crate::nprice_cmds::bound_family(&fp, side, nt0);

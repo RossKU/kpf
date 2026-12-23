@@ -83,7 +83,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -172,10 +172,9 @@ fn world() -> W {
     world_of(&tb::bilateral_lib_names())
 }
 
-/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
-/// family's fifty-seven and the eight shared scripts no live object reaches).
+/// The world on a test's library that holds the 171 family's scripts beside the live ones (`fixtures::names_with_left`).
 fn world_before() -> W {
-    world_of(&tb::bilateral_lib_names_before())
+    world_of(&kpf_protocol::fixtures::names_with_left())
 }
 
 fn world_of(names: &[&'static str]) -> W {
@@ -195,10 +194,10 @@ fn world_of(names: &[&'static str]) -> W {
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
-    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_500 * 100_000_000, ..u.clone() }).collect();
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
-    let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
+    let scripts = kpf_protocol::fixtures::scripts_with_left(&gs.tx, 6_000);
     W { a, b, c, n, f, w, members, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]) }
 }
 
@@ -228,6 +227,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
 }
 fn accepted(b: &OBuilt, keys: &KeySet) -> bool {
@@ -828,7 +829,7 @@ fn two2_leave() {
     assert_eq!((sg.tx.outputs[0].value as i64, &sg.tx.outputs[0].script_public_key), (25 * KAS, &spk(&x.a_key)), "A at the object's index");
     assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (15 * KAS, &spk(&x.b_key)), "B from the end");
     assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (st.bond, &spk(&x.a_key)), "the bond back");
-    assert!(sg.tx.outputs.iter().all(|o| o.covenant.is_none() || o.script_public_key == tb::bilateral_script_spk("KpfStmtApply").unwrap()), "nothing stays under the registry's id");
+    assert!(sg.tx.outputs.iter().all(|o| o.covenant.is_none() || o.script_public_key == tb::bilateral_script_spk("KpfStmtApplyPaid").unwrap()), "nothing stays under the registry's id");
     // At 8.4 A has 4 KAS of 84 KAS of worth: below 5.5 %; B has 36, not below 4.5 %.
     let p = P10 * 84 / 100;
     assert!(x.leave(SIDE_A, &at(p), T0, pos.value as i64).is_err());
@@ -1212,8 +1213,8 @@ fn two2_void_deliberate_rounds() {
     // of review IR24, the scale said and the cut held: 16 bytes longer, 0.000032 KAS more: 2.021476 and 0.996474. The
     // corrections of review IR26, what is said held to six rows: 13 bytes longer, 0.000026 KAS more: 2.021502 and 0.9965.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void's script 24 bytes longer, 0.000024 KAS more.)
-    const AHEAD_ROUND: i64 = 201_819_800;
-    const LATE_ROUND: i64 = 99_328_700;
+    const AHEAD_ROUND: i64 = 201_536_500;
+    const LATE_ROUND: i64 = 99_045_400;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1238,7 +1239,7 @@ fn two2_void_the_other_side() {
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi less.)
-    const B_ENDS: i64 = 9_258_900;
+    const B_ENDS: i64 = 9_276_500;
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
@@ -1248,7 +1249,7 @@ fn two2_void_the_other_side() {
     // corrections of review IR23: 3 bytes longer, 600 sompi more; the corrections of review IR24: 16 bytes longer, 3,200
     // sompi more; the corrections of review IR26: 13 bytes longer, 2,600 sompi more.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_328_600;
+    const SMALL_LATE_ROUND: i64 = 4_045_300;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1400,7 +1401,7 @@ fn two2_void_the_quarter_in_the_margin() {
     // of review IR24: 16 bytes longer, 3,200 sompi more each; the corrections of review IR26: 13 bytes longer, 2,600 sompi
     // more each; the library compiled for size, docs/SIZE-V23.md: 323,600 sompi less each.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_328_600, 53_578_700, 99_328_700];
+    const OWN_ROUNDS: [i64; 3] = [4_045_300, 53_295_400, 99_045_400];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2048,29 +2049,27 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 91, "the hold last (docs/DESIGN-STAKE-CAP.md, \"As built\"), the four of the silence before it (docs/DESIGN-SILENCE.md, \"As built\"); before them: the seven of options (O1), the four of O2, the four of O3a and the three of O3b after 67, and the sort's out of the review line joined: the ten shared, the nineteen (the out the last) and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them, the five of token collateral, the three of the 249 form, the two of a withdrawal of a token position and its hand-over on the 249 form (78 before the review line was joined, 66 before the hand-over, 64 before T3, 61 before T2, 56 before T1, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 132);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    let five = &BILATERAL[5..10];
-    assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
-    let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
+    // (KpfBiState the longest of its parts.)
+    let five = ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"];
+    let sizes: Vec<usize> = five.iter().map(|n| kpf_protocol::split::most_len(n)).collect();
     // (Several legs: KpfBiState 1,919, KpfBiAnswerWithdraw 2,189, KpfBiAnswerClose 3,298, KpfBiHandOver 701: docs/DESIGN-STEP2-LEGS.md.)
     // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfBiState 1,932 to 2,822 and one argument more, `xn`; KpfBiAnswerWithdraw
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
     // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
     // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
-    assert_eq!(sizes, [2_743, 2_666, 2_979, 1_418, 561], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP, docs/DESIGN-LAYOUT-W3.md 2: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858 and one argument more, `kind`, KpfBiAnswerClose 3,505 to 3,901 and one argument more, `lk`; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764, the band of the note judged; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077 and one argument more, `mk`, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerClose 4,077 to 4,088, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows)");
+    assert_eq!(sizes, [2_183, 2_456, 2_680, 1_312, 489], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP, docs/DESIGN-LAYOUT-W3.md 2: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858 and one argument more, `kind`, KpfBiAnswerClose 3,505 to 3,901 and one argument more, `lk`; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764, the band of the note judged; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077 and one argument more, `mk`, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerClose 4,077 to 4,088, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows)");
     let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 23), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
-        let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
+        let base = kpf_protocol::split::base_of(n, entry).expect("pinned");
         let c = base.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
         assert_eq!(c.entries["release"].params.len(), 2, "{n}.release");
         assert_eq!(c.entries.len(), 2, "{n}: two entries");
-        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).unwrap().len());
-        assert_eq!(&code_of(n).unwrap()[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
     }
     let mut copy = w.script("KpfLibCopy");
-    for (i, n) in five.iter().enumerate() {
+    for (i, n) in ["KpfBiStateWithdraw", "KpfBiStateClose", "KpfBiStateCut", "KpfBiStateTicketClose", "KpfBiStateTicketCut", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"].iter().enumerate() {
         let b = bilateral_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w.f, 120 + i as u32))).expect("copies");
         let sg = ok(&format!("copies of {n}"), &b, &w.keys);
         let made = bilateral_lib_scripts(&sg.tx, 6_200);

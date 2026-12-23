@@ -113,7 +113,7 @@ struct World {
 
 impl World {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -553,7 +553,8 @@ fn v4_a_reserve_backed_position_pays_as_it_did() {
     // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, 0.116975 KAS a round.)
     // (The library compiled for size, docs/SIZE-V23.md: 0.115366 KAS a round.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void's script 24 bytes longer, 0.11539 KAS.)
-    assert!(costs.iter().all(|c| c.1 == 11_539_000), "{costs:?}");
+    // (The split's compiler, docs/DESIGN-SPLIT.md: the statement's and the void's scripts shorter, 0.114992 KAS.)
+    assert!(costs.iter().all(|c| c.1 == 11_499_200), "{costs:?}");
 }
 
 /// Stated by `KpfStmtState` on a reserve: a call (kind 11) by a stranger's key of a time ahead, and a withdrawal by its

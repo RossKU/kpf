@@ -13,7 +13,7 @@ has its side's gain: its held grows by the whole gain, its basis by its gain by 
 its row's entries by the leg's, and its floors go to the leg's new entry. It is not called, its side's gain is not below
 nothing, and it holds what it owes and its floors after it. Otherwise the position was given back, and the reserve is
 written again as it was. Where the reserve is called or would not hold its floors, the apply is refused, and the mark
-is given back by anyone one grid step after it could first be applied (`KpfBiApplyWithdrawBehind.back`). Of a part (a
+is given back by anyone one grid step after it could first be applied (`KpfBiGiveBackBehind`). Of a part (a
 mark that cuts the leg by u units), the piece leaves this reserve as it leaves the paying one. Of a part through a
 ticket of the side this reserve backs, the ticket's fee, the statement's amount, leaves it too: the apply pays it to
 the stater.

@@ -1,0 +1,135 @@
+pragma silverscript ^0.1.0;
+
+// KpfOrderEndHeldOption ends a holder's order of a series' book that names its
+// reserve. Its match spends no reserve, so the order holds back no take: its
+// owner ends it at any time, and anyone from its expiry. A writer's order that
+// names a reserve is firm, and KpfOrderEndBehind ends it.
+//
+// Entries:
+//   end(who, ageb, slotLen, tpl, owner, sid, f, s)
+//       The three places name the order, the one object of its id here. Its
+//       owner signs (s), and is paid all the order holds. Where s is nothing,
+//       anyone sends it from the order's expiry, for a refund.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: an order of tag 32. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-OPTIONS.md, 4.2, and docs/DESIGN-SPLIT.md.
+contract KpfOrderEndHeldOption(int init_version) {
+    int version = init_version;
+
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant ORDER_TAG = 32;
+    int constant NOTE_MIN = 20000000;
+    int constant SIZE_MAX = 2000000000;
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    byte constant SIGHASH_ALL = 0x01;
+
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash. An index that
+    // names no input fails the engine's reading of that signature script.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // An order's state, as KpfOrderPlace writes it.
+    function orderHash(byte[32] th, byte[32] owner, byte[32] sid, byte[] f) : byte[32] {
+        return blake2b(i9(ORDER_TAG) + p33(th) + p33(owner) + p33(sid) + f);
+    }
+
+    entry end(byte[24] who, byte[8] ageb, int slotLen, byte[228] tpl, byte[32] owner, byte[32] sid, byte[108] f, byte[] s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // The order. It is at the three places, of a series' book, naming a
+        // reserve, and a holder's. It is the one object of its id spent, and
+        // nothing of the id is written.
+        byte[] wh = who.slice(0, 8);
+        int j = int(byte[8](wh));
+        require(byte[](who) == wh + wh + wh);
+        byte[] g = byte[](f);
+        {
+            byte[] os = slotOf(j, slotLen);
+            require(orderHash(blake2b(byte[](tpl)), owner, sid, g) == byte[32](os.slice(STATE_AT, STATE_AT + 32)));
+        }
+        byte[] z8 = byte[](0 as byte[8]);
+        require(byte[](sid) != z8 + z8 + z8 + z8);
+        require(int(byte[8](g.slice(1, 9))) % 10 != 2);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 0);
+
+        // Who ends it. Its owner, signing the whole transaction (s): a cancel,
+        // all the order holds paid to it. Or anyone, with no signature, at the
+        // order's expiry, a time: a refund, the sender keeping one min fill's
+        // share of the tip, rounded down, a note's least left to the owner.
+        int v = tx.inputs[j].value;
+        int k = 0;
+        if (s.length == 0) {
+            int e = int(byte[8](g.slice(73, 81)));
+            require(e > 0);
+            require(e < LOCK_TIME_THRESHOLD);
+            require(tx.daa >= e);
+            int left = int(byte[8](g.slice(10, 18)));
+            int tip = int(byte[8](g.slice(37, 45)));
+            require(left > 0);
+            require(left <= SIZE_MAX);
+            require(tip >= 0);
+            require(v >= NOTE_MIN);
+            int u = int(byte[8](g.slice(64, 72)));
+            if (u < 1) { u = 1; }
+            if (u > left) { u = left; }
+            k = (tip / left) * u + ((tip % left) * u) / left;
+            if (k > v - NOTE_MIN) { k = v - NOTE_MIN; }
+        } else {
+            byte[] sb = byte[](s);
+            require(sb.length == 65);
+            require(sb[64] == SIGHASH_ALL);
+            require(checkSig(sig(byte[65](s)), pubkey(owner)));
+        }
+
+        // The owner is paid at the order's index, and the copy goes on.
+        require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(owner))));
+        require(tx.outputs[j].value >= v - k);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
+    }
+}

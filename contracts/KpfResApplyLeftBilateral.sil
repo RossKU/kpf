@@ -28,8 +28,12 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve and a note of this form. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.6 and 9.
-contract KpfResApplyLeftBilateral(int init_version) {
+contract KpfResApplyLeftBilateral(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A note of one leg, and one of none.
+    int constant LEG = 1;
+    int constant NONE = 2;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -84,7 +88,6 @@ contract KpfResApplyLeftBilateral(int init_version) {
         require(j != this.activeInputIndex);
         int len = OpTxInputScriptSigLen(j);
         require(slotLen > STATE_AT + 32);
-        require(slotLen <= len);
         byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
         require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
         return rs;
@@ -134,10 +137,11 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // is nothing or more.
         byte[] lg = byte[](leg);
         byte[] root = lg;
-        if (lg.length == 32) {
+        if (CASE == LEG) { require(lg.length == 111); }
+        if (CASE == NONE) { require(lg.length == 32); }
+        if (CASE == NONE) {
             require(side == 0);
         } else {
-            require(lg.length == 111);
             require(side == 1 || side == 2);
             root = byte[](blake2b(z32 + lg));
         }
@@ -174,7 +178,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         if (fb < 500) { fb = 500; }
         int el = 0;
         int fl = iAt(gb, 19);
-        if (lg.length == 111) {
+        if (CASE == LEG) {
             int sc = iAt(lg, 67);
             int size = iAt(lg, 85);
             int dir = iAt(lg, 94);
@@ -227,7 +231,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         int pr = 0;
         if (byte[](payee) != z32) { pr = 1; }
         int pl = 0;
-        if (lg.length == 111) { pl = pr; }
+        if (CASE == LEG) { pl = pr; }
         int came = tx.inputs[n].value - NOTE_MIN - pl * BEHIND_LEAST;
         require(came >= 0);
         held = held + came;
@@ -261,13 +265,13 @@ contract KpfResApplyLeftBilateral(int init_version) {
         if (byte[](key) == z32) {
             require(pr == 0);
             pay = 0;
-            if (lg.length == 32) {
+            if (CASE == NONE) {
                 owedTo = owedTo - asked;
             } else {
                 owedTo = owedTo + asked;
             }
         } else {
-            if (lg.length == 32) {
+            if (CASE == NONE) {
                 require(called == 0);
                 if (asked > owed) {
                     pay = 0;
@@ -380,7 +384,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
             }
         } else {
             int c1 = OpCovOutputIdx(id, 1);
-            if (lg.length == 111) {
+            if (CASE == LEG) {
                 require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(byte[32](root)) + i9(3 - side) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
                 require(tx.outputs[c1].value >= pay + BEHIND_LEAST);
             } else {
@@ -417,6 +421,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
-        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+        int at = 1 + 8 * k;
+        require(OpTxInputScriptSigSubstr(l, at, at + 8) == byte[](self as byte[8]));
     }
 }

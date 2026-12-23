@@ -119,7 +119,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -165,7 +165,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, members, table, chain: RefCell::new(vec![]), most: RefCell::new(HashMap::new()) }
@@ -183,6 +183,8 @@ fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
 
 /// Built, signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
 fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(&w.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = b.sign(&w.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -190,7 +192,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
         if l.starts_with("Kpf") && l != "KpfObject" {
             let (_, d) = stack::deepest_at(&sg, i);
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -205,7 +207,7 @@ fn refused(w: &W, b: &OBuilt) -> Vec<usize> {
 }
 
 fn copy_at(b: &OBuilt, name: &str) -> usize {
-    b.input_labels.iter().position(|l| l == name).unwrap_or_else(|| panic!("no input runs {name}: {:?}", b.input_labels))
+    b.input_labels.iter().position(|l| l == name || kpf_protocol::split::part(l).is_some_and(|p| p.source == name)).unwrap_or_else(|| panic!("no input runs {name}: {:?}", b.input_labels))
 }
 
 /// What the outputs of `sg` pay to `key`.
@@ -793,7 +795,7 @@ fn sizes_and_stacks() {
     the_legs_form_exit_in(&w);
     let before: [(&str, usize); 14] = [("KpfBiState", 1_932), ("KpfBiStateBehind", 2_486), ("KpfBiStateLegsBehind", 2_183), ("KpfBiAnswerClose", 3_298), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPrice", 1_686), ("KpfBiAnswerPriceHoldingFee", 1_687), ("KpfStmtVoid", 1_643), ("KpfBiAnswerWithdraw", 2_189), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfOrderMatch", 3_061), ("KpfOrderMatchBehind", 4_145), ("KpfOfferPlaceBilateral", 1_789)];
     for (name, was) in before {
-        let now = code_of(name).map(|c| c.len()).unwrap_or(0);
+        let now = kpf_protocol::split::most_len(name);
         println!("{name}: {was} -> {now} bytes ({:+}); deepest stack here {:?} of 244", now as i64 - was as i64, w.most.borrow().get(name));
     }
     for (name, d) in w.most.borrow().iter() {

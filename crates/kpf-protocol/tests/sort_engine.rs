@@ -111,7 +111,7 @@ fn world() -> W {
     let m1 = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let m2 = CMarket::testnet(cid.as_bytes(), [0xc7; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, LANDED) }];
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, LANDED);
     W { k, x, y, k2, x2, y2, f, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), m1, m2, most: RefCell::new(HashMap::new()), measure: std::cell::Cell::new(true) }
@@ -119,7 +119,7 @@ fn world() -> W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn tpl(&self, m: &CMarket) -> BilateralTerms {
         BilateralTerms { t: terms(), market: m.id(), committee: m.committee_id, scale: SC, price_max: m.p.price_max, dispute_period: 600, bond_bps: 1_000 }
@@ -170,7 +170,7 @@ fn run(w: &W, b: &OBuilt) -> Result<OSigned, No> {
             if l.starts_with("Kpf") && l != "KpfObject" {
                 let (_, d) = stack::deepest_at(&sg, i);
                 let mut m = w.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -1200,17 +1200,14 @@ fn out_sizes_stacks_and_genesis() {
     for (name, d) in w.most.borrow().iter() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
-    // The genesis of the live library: 57 names with the out, one output more than before it, and 62 since token
-    // collateral (docs/DESIGN-TOKEN-LIVE.md, "As built, T1"); the least copy stayed 6 KAS with the out and was 7 with the
-    // five (6.40). Since the review line was joined to main's T2, T3, O1 and O2: 79, 8 KAS a copy (7.91); since O3a 83, 9
-    // KAS a copy (8.27); since O3b 86, 9 KAS a copy (8.53).
+    // The genesis of the live library, the out one of its names (docs/DESIGN-SPLIT.md: 132, 13 KAS a copy).
     let names = bilateral_lib_names();
-    assert_eq!(names.len(), 91);
+    assert_eq!(names.len(), 132);
     assert_eq!(names.iter().filter(|n| **n == "KpfBiOut").count(), 1);
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 9 * KAS as u64, "the least copy");
-    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&w.f), 4_000, LANDED) }];
-    for value in [11 * KAS as u64, least] {
+    assert_eq!(least, 13 * KAS as u64, "the least copy");
+    let funds = vec![KeyUtxo { amount: 2_500 * KAS as u64, ..fund_at(xk(&w.f), 4_000, LANDED) }];
+    for value in [15 * KAS as u64, least] {
         let (g, _) = bilateral_lib_genesis(1, value, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
         let gs = g.sign(&w.keys).expect("signed");
         let outs = gs.tx.outputs.iter().filter(|o| o.covenant.is_some()).count();
@@ -1218,27 +1215,15 @@ fn out_sizes_stacks_and_genesis() {
         assert_eq!(outs, GENESIS_OUTPUTS);
         assert!(gs.mass.storage < 500_000, "the genesis fits a block");
     }
-    // A library written before the out (the 56 of 9 December 2026, before token collateral too) is still read; one with
-    // the out is read too; one with the out and without another of the 62 is refused.
-    let later = |n: &&str| [&kpf_protocol::token_artifacts::TOKEN[..], &kpf_protocol::token_artifacts::TOKEN_BEHIND, &kpf_protocol::token_artifacts::TOKEN_WITHDRAW, &kpf_protocol::token_artifacts::TOKEN_HAND, &kpf_protocol::option_artifacts::OPTION, &kpf_protocol::option_artifacts::OPTION_LEGS, &kpf_protocol::option_artifacts::OPTION_BEHIND, &kpf_protocol::option_artifacts::OPTION_WRITER, &kpf_protocol::silence_artifacts::SILENCE, &kpf_protocol::hold_artifacts::HOLD].iter().any(|l| l.contains(n));
-    let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !later(n)).collect();
-    assert_eq!(before.len(), 56);
-    let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");
-    assert!(tb::bilateral_lib_check(&g.sign(&w.keys).expect("signed").tx).is_ok(), "a library of 56 written before the out");
-    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 90");
-    assert!(tb::lib_has_out(&w.scripts));
-    assert!(!tb::lib_has_out(&bilateral_lib_scripts(&g.tx, 0)));
-    // (The list of a library written before 8 December 2026 holds no out.)
-    assert!(!tb::bilateral_lib_names_before().contains(&"KpfBiOut"));
+    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "the library is read");
 }
 
 /// `KpfBiOut`'s compiled bytes and its deepest stack over `out_sizes_stacks_and_genesis`'s paths, as measured.
-const OUT_BYTES: usize = 2_309;
-const OUT_STACK: usize = 53;
-/// The outputs a genesis of the live library writes under its id with one copy of each script: the 86, a second copy of
-/// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
-/// `KpfBiState`.
-const GENESIS_OUTPUTS: usize = 91 + 1 + 2 + 6;
+const OUT_BYTES: usize = 2_171;
+const OUT_STACK: usize = 49;
+/// The outputs a genesis of the live library writes under its id with one copy of each script: the 132, a second copy of
+/// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of each of `FOUR_COPIES`.
+const GENESIS_OUTPUTS: usize = 132 + 1 + 2 + 9;
 
 
 // ============================================================================ a token position (step T1)

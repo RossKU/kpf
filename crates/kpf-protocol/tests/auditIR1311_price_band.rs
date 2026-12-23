@@ -87,7 +87,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -189,7 +189,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, market2, table, chain: RefCell::new(vec![]), most: RefCell::new(Default::default()) }
@@ -851,9 +851,9 @@ fn ir1311_10_each_market_against_its_own_note() {
 #[test]
 fn ir1311_11_sizes_and_stacks() {
     let w = world();
-    let code = |n: &str| tb::code_of(n).unwrap_or_else(|e| panic!("{n}: {e}")).len();
+    let code = |n: &str| kpf_protocol::split::most_len(n);
     // (The library compiled for size, docs/SIZE-V23.md: 1,402, 3,422, 1,764, 1,765, 1,764, 1,801 and 1,777 before.)
-    let sizes = [("KpfPriceWrite", 1_144), ("KpfPriceCite", 2_618), ("KpfBiAnswerPrice", 1_418), ("KpfBiAnswerPriceHoldingFee", 1_419), ("KpfBiAnswerPriceBehind", 1_418), ("KpfBiAnswerPriceHoldingFeeBehind", 1_444), ("KpfBiAnswerPriceLegsBehind", 1_426)];
+    let sizes = [("KpfPriceWrite", 930), ("KpfPriceCite", 2_033), ("KpfBiAnswerPrice", 1_312), ("KpfBiAnswerPriceHoldingFee", 1_313), ("KpfBiAnswerPriceBehind", 1_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_338), ("KpfBiAnswerPriceLegsBehind", 1_320)];
     for (n, want) in sizes {
         assert_eq!(code(n), want, "{n}: its size");
     }
@@ -863,14 +863,15 @@ fn ir1311_11_sizes_and_stacks() {
     // docs/SIZE-V23.md).
     let (sg, note) = w.write(&w.table, &w.att(&w.table, &w.market, &[(0, APART[0]), (1, APART[1]), (2, APART[2])], T), None, 2_100).expect("the note");
     println!("the note's transaction: {} bytes, a fee of {} sompi", sg.mass.size, sg.fee);
-    assert_eq!(sg.mass.size, 6_303, "the note's transaction");
+    assert_eq!(sg.mass.size, 6_089, "the note's transaction");
     let c = w.cite(&sg, note);
     for (k, close) in [close_183 as fn(&W, i64, u32) -> Disputed, close_249].into_iter().enumerate() {
         let d = close(&w, T, 2_110 + 50 * k as u32);
         let (b, r) = d.answer(&w, &c, None, 2_120 + 50 * k as u32).expect("RIGHT");
         let sa = ok("an answer", &b, &w.keys);
         println!("an answer of the {} form: {} bytes, a fee of {} sompi", if k == 0 { 183 } else { 249 }, sa.mass.size, sa.fee);
-        assert!(r && sa.mass.size == [6_976, 7_041][k], "the answer's transaction: {}", sa.mass.size);
+        assert!(r);
+        assert_eq!((k, sa.mass.size), [(0, 6_262), (1, 6_327)][k], "the answer's transaction");
         assert!(d.taken(&w, &c, true, 2_130 + 50 * k as u32));
         let d = close(&w, T * 10_020 / 10_000, 2_140 + 50 * k as u32);
         assert!(d.taken(&w, &c, false, 2_150 + 50 * k as u32));
@@ -880,7 +881,7 @@ fn ir1311_11_sizes_and_stacks() {
     // (The paper's trial: the writer 48 with the loop that finds the band, the citation 51, the answers 114; the shorter
     // loop of the build asks the writer no deeper; 48, 51, 114 and 114 before the library was compiled for size,
     // docs/SIZE-V23.md.)
-    for (n, want) in [("KpfPriceWrite", 19), ("KpfPriceCite", 32), ("KpfBiAnswerPrice", 36), ("KpfBiAnswerPriceBehind", 36)] {
+    for (n, want) in [("KpfPriceWrite", 18), ("KpfPriceCite", 32), ("KpfBiAnswerPrice", 29), ("KpfBiAnswerPriceBehind", 29)] {
         let d = *most.get(n).unwrap_or_else(|| panic!("{n} ran"));
         assert_eq!(d, want, "{n}: its deepest stack");
         assert!(d < 230, "{n}: within the budget");

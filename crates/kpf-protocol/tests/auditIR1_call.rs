@@ -79,7 +79,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn takes(&self) -> (LibScript, LibScript) {
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
@@ -105,7 +105,7 @@ fn world() -> W {
     let cid = Hash::from_bytes([0x53; 32]);
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market }
@@ -311,7 +311,7 @@ const FORGO_ABI: &str = r#"{"dispatch_tag":"8fa1fbef","params":[{"name":"who","t
 /// The signature script of the old `forgo` on the reserve `r`, held to the script now pinned (its redeem script): the
 /// six arguments `forgo` took, a signature's 65 bytes, and the old dispatch tag.
 fn forgo_by_hand(r: &Reserve) -> Vec<u8> {
-    let text = kpf_protocol::either_artifacts::artifact_texts().iter().find(|(n, _)| *n == "KpfResWithdrawBilateral").expect("pinned").1;
+    let text = kpf_protocol::split::artifact_texts().iter().find(|(n, _)| *n == "KpfResWithdrawOwner").expect("pinned").1;
     let mut v: serde_json::Value = serde_json::from_str(text).expect("an artifact");
     let entries = &mut v["contracts"]["KpfResWithdrawBilateral"]["entries"];
     assert!(entries.get("forgo").is_none(), "the pinned script has no `forgo`");
@@ -321,7 +321,7 @@ fn forgo_by_hand(r: &Reserve) -> Vec<u8> {
     let who: Vec<u8> = [0i64, 0, 0].iter().flat_map(|w| kpf_protocol::state::sm8(*w)).collect();
     let args = [b(who), b(kpf_protocol::state::sm8(0).to_vec()), silverscript_abi::ArtifactValue::Int(kpf_protocol::thin_artifacts::kit().object_len() as i64), b(r.fixed_hash().to_vec()), b(r.moving()), b([vec![0x11; 64], vec![0x01]].concat())];
     let s = silverscript_abi::encode_contract_entry_sig_script(&abi, "KpfResWithdrawBilateral", "forgo", &args).expect("encoded");
-    [s, kpf_protocol::tx::push_data(tb::code_of("KpfResWithdrawBilateral").expect("pinned"))].concat()
+    [s, kpf_protocol::tx::push_data(tb::code_of("KpfResWithdrawOwner").expect("pinned"))].concat()
 }
 
 /// IR1-1 (high), TURNED by rebuild B (docs/DESIGN-IR-CORRECTIONS.md, IR1-1; "As built"). The door is closed: `forgo` is

@@ -75,9 +75,8 @@ fn world() -> W {
     }
     let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..coin(&f, 1)[0] }];
-    let mut names = tb::bilateral_lib_names();
-    names.extend(kpf_protocol::option_artifacts::OPTION);
-    let (g, lib) = tb::bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let names = tb::bilateral_lib_names();
+    let (g, lib) = tb::bilateral_lib_genesis_of(&names, 1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let spk = tb::bilateral_script_spk("KpfOrderMatchOption").expect("the match is pinned");
     let i = gs.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the genesis writes the match");
@@ -375,6 +374,6 @@ fn match_pinned_beside_the_library() {
         let (h, path) = line.split_once("  ").expect("a sum's line");
         assert_eq!(h, sha(norm(&std::fs::read_to_string(root.join(path)).expect(path)).as_bytes()), "{path}");
     }
-    assert_eq!(m["contracts"]["KpfOrderMatchOption"]["script_len"].as_u64(), Some(2_847));
+    assert_eq!(m["contracts"]["KpfOrderMatchOption"]["script_len"].as_u64(), Some(2_653));
     assert!(kpf_protocol::option_artifacts::OPTION.iter().all(|n| tb::bilateral_lib_names().contains(n)), "a library's genesis writes the seven of options, the match among them");
 }

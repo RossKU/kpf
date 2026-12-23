@@ -103,10 +103,9 @@ kept is a party whose role is to clear for others.
   taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs not, and parts sold to a
   newcomer are dropped for good; marks are built in their first three steps
   (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As built, step 1", "As
-  built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, only in a library that holds
-  `KpfResSettleBilateral`, so not in one written before it); several legs are not. A library of the live forms written before 8 December
-  2026 holds the family's fifty-seven scripts, which no command spends; it is still read (docs/DESIGN-RESERVE-SOUND.md,
-  "As built, the live library without the 171 family").
+  built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, beside
+  `KpfResSettleBilateral`); several legs are not. A library written before the present one is not read: its positions are
+  operated and closed with the tool of its own scripts' bytes (docs/DESIGN-SPLIT.md, decision 274).
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
   reserve's output and the copies of the scripts its match runs 2 s untouched, the order firm two minutes and refunded
@@ -183,8 +182,7 @@ kept is a party whose role is to clear for others.
 - The eight shared scripts that only the 171 family's and the thin family's objects reach (`KpfStmtState`,
   `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerPrice`,
   `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfPriceWriteExpiry`) are compiled still beside the shared ones
-  (the default library and the feature `legacy` write them; a library of the live forms written before 8 December 2026
-  holds them), and so are the Rust model and builders of the family (the 249 form shares the reserve's codec and some
+  (the default library and the feature `legacy` write them), and so are the Rust model and builders of the family (the 249 form shares the reserve's codec and some
   builders with them).
 
 ## How this page is kept

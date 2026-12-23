@@ -122,12 +122,13 @@ const CURSOR: &str = "watch-place.json";
 /// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
 /// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
 /// watched. And the hold's (`KpfStmtHold`: a freeze, a void, a thaw of a statement on either form; decision 236 of
-/// docs/DESIGN-STAKE-CAP.md). Fifty, kept of one listing of the outputs under the library's id (`snapshot`);
+/// docs/DESIGN-STAKE-CAP.md). Fifty-one, kept of one listing of the outputs under the library's id (`snapshot`);
 /// `WALKED_249_TOKEN` more where the folder holds an object of the 249 form.
-const WALKED: [&str; 50] = [
+/// (Names of sources: of one compiled into several scripts, the walk follows a copy of every part, docs/DESIGN-SPLIT.md.)
+const WALKED: [&str; 51] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
-    "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
+    "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderEndBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
     "KpfStmtHold",
 ];
@@ -1181,9 +1182,18 @@ fn unspent_file(w: &Watch, mut files: Vec<PathBuf>) -> String {
 fn script_file(w: &Watch, name: &str) -> Option<String> {
     took(w);
     let d = w.a.get("scripts")?;
-    let want = format!("script-{name}.json");
-    let files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
-    (!files.is_empty()).then(|| unspent_file(w, files))
+    // (Of a source of several scripts, one copy of each: the command takes the one its call runs, by its bytes.)
+    let names: Vec<&str> = match kpf_protocol::split::PARTS.iter().filter(|p| p.source == name).map(|p| p.name).collect::<Vec<_>>() {
+        v if v.is_empty() => vec![name],
+        v => v,
+    };
+    let of = |name: &str| -> Option<String> {
+        let want = format!("script-{name}.json");
+        let files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
+        (!files.is_empty()).then(|| unspent_file(w, files))
+    };
+    let found: Vec<String> = names.into_iter().filter_map(of).collect();
+    (!found.is_empty()).then(|| found.join(","))
 }
 
 /// The round's record of coins (`ocmds::Ledger`, review IR22-2), open while this lives: the funder's coins of the round
@@ -1354,6 +1364,7 @@ fn sent_kept(w: &Watch, sg: &OSigned, lib: &[u8; 32], scripts: &[(usize, &'stati
     w.rt.sent.borrow_mut().push(sg.tx.clone());
     let mut wrote = vec![];
     for &(i, name) in scripts {
+        let name = kpf_protocol::split::written(&sg.tx, i, name);
         if let Some(o) = sg.tx.outputs.get(i) {
             let c = LibScript { s: name, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: i as u32 }, daa: 0 };
             w.rt.copies.borrow_mut().insert((*lib, name), (w.rt.round.get(), c.clone()));
@@ -1415,9 +1426,9 @@ pub(crate) fn hint_249(on: &kpf_protocol::either::Either, st: &Statement, pt: i6
 #[allow(clippy::too_many_arguments)]
 fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, pt: i64, hint: Vec<u8>, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
     let st = obj.s;
-    let mut s = script(w, lib, "KpfStmtDisputePoint", node)?;
     let mut replace = false;
     let mut tries = 0;
+    let mut s = script(w, lib, "KpfStmtDisputeOpen", node)?;
     loop {
         tries += 1;
         if tries > 4 {
@@ -1429,13 +1440,13 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
             Ok(sg) => return Ok((sg, q)),
             Err(x) if !replace && x.contains("already spent by transaction") => {
                 let id = crate::node::spender_named(&x).unwrap_or_default();
-                let own = w.rt.wrote.borrow().iter().find(|(t, _)| t.to_string() == id).and_then(|(_, v)| v.iter().find(|c| c.s == "KpfStmtDisputePoint").cloned());
+                let own = w.rt.wrote.borrow().iter().find(|(t, _)| t.to_string() == id).and_then(|(_, v)| v.iter().find(|c| c.s == "KpfStmtDisputeOpen").cloned());
                 if let Some(c) = own.filter(|c| c.op != s.op) {
                     println!("the copy of KpfStmtDisputePoint is taken by the loop's own transaction {}: the dispute goes on the copy it wrote", &id[..id.len().min(16)]);
                     s = c;
                     continue;
                 }
-                if let Some(c) = other_copy(w, lib, "KpfStmtDisputePoint", node, &s.op) {
+                if let Some(c) = other_copy(w, lib, "KpfStmtDisputeOpen", node, &s.op) {
                     println!("the copy of KpfStmtDisputePoint is taken by a transaction waiting at the node ({}): the dispute goes on another copy, {}:{}", &id[..id.len().min(16)], c.op.transaction_id, c.op.index);
                     s = c;
                     // (Another copy taken too: the last try is a replacement.)
@@ -2832,7 +2843,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
         let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         let past = state.landings.iter().find(|(a, _)| *a == h).map(|(_, d)| *d);
-        let dismissed = by.iter().any(|n| n == "KpfStmtDisputePoint") || (by.is_empty() && past.is_some_and(|d| d > 0));
+        let dismissed = by.iter().any(|n| n == "KpfStmtDisputeDismiss") || (by.is_empty() && past.is_some_and(|d| d > 0));
         let answered = by.iter().any(|n| n.contains("Answer")) || (by.is_empty() && past.is_some_and(|d| d <= 0));
         if dismissed {
             alarms.push(format!("your dispute of point {k} of the statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost, half of it to the stater (review IR3-3). The position is watched on: this says nothing of the loop's feed", en.path));
@@ -3160,7 +3171,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                     continue;
                 }
                 coin_of(w, &mut pool).and_then(|c| {
-                    let s = script(w, &lib, "KpfStmtApply", node)?;
+                    let s = script(w, &lib, kpf_protocol::split::apply_part(&st.outs.bytes()), node)?;
                     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
                     println!("apply: {} stood its dispute period ({})", en.path, if own { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" });
                     send(w, node, "statement apply", b, None, &lib, &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
@@ -3712,7 +3723,7 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Bilateral, st: &Statem
         return Ok(pt);
     }
     let lib = l.lib;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, pt, &hint_183(on, st, pt), payer(w, coin)).map_err(e)?;
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
@@ -3847,10 +3858,10 @@ fn replace_stuck(w: &Watch, node: &mut N, u: &crate::ocmds::Unwaited, now: i64) 
     let copy_op = u.tx.inputs.iter().map(|i| i.previous_outpoint).find(|o| *o != on && *o != u.coin.outpoint).ok_or("the dispute's copy")?;
     let lib = en.l.lib;
     let n = node.as_mut().ok_or("no node")?;
-    let code = tb::code_of("KpfStmtDisputePoint").map_err(e)?;
+    let code = tb::code_of("KpfStmtDisputeOpen").map_err(e)?;
     let listed = n.utxos(&[p2sh_address(code, w.net)])?;
     let c = listed.iter().find(|x| x.op == copy_op).ok_or("the copy it spends is not listed at the node")?;
-    let copy = LibScript { s: "KpfStmtDisputePoint", value: c.amount, id: c.covenant_id, op: c.op, daa: c.daa };
+    let copy = LibScript { s: "KpfStmtDisputeOpen", value: c.amount, id: c.covenant_id, op: c.op, daa: c.daa };
     let landed = en.l.f.daa.ok_or("the statement's landing")?;
     let (b, made, st) = match &en.l.obj {
         BilateralObj::Statement { on: x, st, said } => {
@@ -3892,18 +3903,19 @@ fn kept_dispute(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8;
 fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, q: &Pointed, landed: u64, dismiss: bool) -> R<()> {
     let coin = coin_of(w, pool)?;
     let lib = l.lib;
-    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
     let obj = OLive { daa: landed, ..live(l, *q) };
     let on = match &l.obj {
         BilateralObj::Pointed { on, said, .. } => (on.clone(), said.clone()),
         _ => return Err("not a disputed statement".into()),
     };
     if dismiss {
+        let s = script(w, &lib, "KpfStmtDisputeDismiss", node)?;
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute landed after the last time to dispute");
         // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
         send(w, node, "statement dismiss", b, None, &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.0, st: q.st.again(), said: on.1 }, None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
+        let s = script(w, &lib, "KpfStmtDisputeLapse", node)?;
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
         println!("lapse: nobody answered the point {} within the period: the position again, both bonds back", q.point);
         send(w, node, "statement lapse", b, Some(Bound::Race), &lib, &[Made2::Obj(0, BilateralObj::Position(on.0), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
@@ -4153,24 +4165,24 @@ fn merge_wholes(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>
     out
 }
 
-/// Whether the library `lib` holds the leg out (docs/DESIGN-LEG-OUT.md, 4.5 and 13, question 10): a copy of `KpfBiState`
+/// Whether the library `lib` holds the leg out (docs/DESIGN-LEG-OUT.md, 4.5 and 13, question 10): a copy of `KpfBiStateCut`
 /// of this tool's bytes under it, among the copies of `--scripts DIR` or at the node. A library written before holds
-/// none (its `KpfBiState` is of other bytes, and a library is operated only by the tool of its own scripts' bytes:
+/// none (its scripts are of other bytes, and a library is operated only by the tool of its own scripts' bytes:
 /// review IR17-2). False where neither tells, so that the guard stays.
 fn lib_takes_out(w: &Watch, lib: &[u8; 32]) -> bool {
     if w.rt.takes_out.borrow().contains(lib) {
         return true;
     }
-    let Ok(code) = tb::code_of("KpfBiState") else { return false };
+    let Ok(code) = tb::code_of("KpfBiStateCut") else { return false };
     let mut found = w.a.get("scripts").is_some_and(|d| {
         std::fs::read_dir(d).into_iter().flatten().flatten().any(|f| {
             let p = f.path();
-            p.to_string_lossy().ends_with("script-KpfBiState.json") && crate::files::ObjFile::load(&p.display().to_string()).is_ok_and(|o| o.redeem == code && o.covenant_id.as_bytes() == *lib)
+            p.to_string_lossy().ends_with("script-KpfBiStateCut.json") && crate::files::ObjFile::load(&p.display().to_string()).is_ok_and(|o| o.redeem == code && o.covenant_id.as_bytes() == *lib)
         })
     });
     if !found && w.a.has("node") {
         if let Ok(mut node) = crate::cmds::connect(&w.a) {
-            found = crate::tcmds::found(&mut node, w.net, code.to_vec(), lib, "copy of the script KpfBiState", "script").is_ok();
+            found = crate::tcmds::found(&mut node, w.net, code.to_vec(), lib, "copy of the script KpfBiStateCut", "script").is_ok();
         }
     }
     if found {
@@ -4811,7 +4823,7 @@ const EXIT_COPIES_WANTED: usize = 4;
 /// The alarm of the scripts of `EXIT_COPIES` with fewer copies than `EXIT_COPIES_WANTED` (review IR14-6).
 fn exit_short_said(short: &[(&str, usize)]) -> String {
     let list: Vec<String> = short.iter().map(|(n, k)| format!("{n} ({k})")).collect();
-    format!("the library has fewer than {EXIT_COPIES_WANTED} copies of {}: every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral, every statement on a 249 position through one of its state script, and every apply of a statement of the 183 form or of a mark behind a reserve through one of its apply (review IR22-6), one a block a copy, and anyone holds a lone copy busy. Copy each (`library copy --lib GENESIS-tx.json --copy NAME --count 3`) so that the exits and the applies of the registry are not held back (review IR14-6)", list.join(", "))
+    format!("the library has fewer than {EXIT_COPIES_WANTED} copies of {}: every ticket's placement, renewal and cancel, every statement on a 249 position, and every apply of a statement of the 183 form or of a mark behind a reserve goes through a copy of its apply (review IR22-6), one a block a copy, and anyone holds a lone copy busy. Copy each (`library copy --lib GENESIS-tx.json --copy NAME --count 3`) so that the exits and the applies of the registry are not held back (review IR14-6)", list.join(", "))
 }
 
 /// The scripts of `EXIT_COPIES` of which `--scripts DIR` holds fewer than `EXIT_COPIES_WANTED` copies' files, each with
@@ -4820,13 +4832,7 @@ fn exit_short_files(w: &Watch) -> Vec<(&'static str, usize)> {
     let Some(d) = w.a.get("scripts") else { return vec![] };
     let Ok(rd) = std::fs::read_dir(d) else { return vec![] };
     let files: Vec<String> = rd.flatten().map(|f| f.path().display().to_string()).collect();
-    tb::EXIT_COPIES.iter().copied().map(|n| (n, files.iter().filter(|p| p.ends_with(&format!("script-{n}.json"))).count())).filter(|(n, k)| *k < EXIT_COPIES_WANTED && !lacks(n, *k)).collect()
-}
-
-/// A script of `EXIT_COPIES` a library written before it may hold no copy of at all (the apply of a mark of several legs,
-/// `either_artifacts::LEGS_BEHIND`): none of it is no alarm.
-fn lacks(name: &str, k: usize) -> bool {
-    k == 0 && kpf_protocol::either_artifacts::LEGS_BEHIND.contains(&name)
+    tb::EXIT_COPIES.iter().copied().map(|n| (n, files.iter().filter(|p| p.ends_with(&format!("script-{n}.json"))).count())).filter(|(_, k)| *k < EXIT_COPIES_WANTED).collect()
 }
 
 /// The bonds the loop's job exits stakes at once on other keys' tickets where `--exit-bonds` is not said: 20 KAS.
@@ -5149,7 +5155,7 @@ pub(crate) fn num(b: &[u8]) -> Option<i64> {
 /// copy whose `who` names the spending input, `thin_read::spender_args`; a transaction of several operations is read
 /// for each watched object it spends, each by its own copy).
 pub(crate) fn spender_of(tx: &Transaction, op: &TransactionOutpoint) -> Option<(&'static str, Vec<Vec<u8>>)> {
-    kpf_protocol::thin_read::spender_args(tx, op, |code| tb::bilateral_lib_known().into_iter().find(|n| tb::code_of(n).ok() == Some(code)))
+    kpf_protocol::thin_read::spender_args(tx, op, |code| tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(code)).map(kpf_protocol::split::whole_of))
 }
 
 /// What a transaction that spent the watched object `l` made under its id, rebuilt from the arguments it showed and held
@@ -5181,7 +5187,7 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
     // the option objects (a statement, a position, a series' order's rest), which the folder's option files follow
     // (`opt::made_of`); the reserve after it must be rebuilt.)
     let reserve = matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }));
-    let option_beside = reserve && matches!(name, "KpfBiStateOptionBehind" | "KpfBiApplyWithdrawOptionBehind" | "KpfOrderMatchBehindOption" | "KpfResTakeOption");
+    let option_beside = reserve && matches!(name, "KpfBiStateOptionBehind" | "KpfBiApplyWithdrawOptionBehind" | "KpfOrderMatchBehindOption" | "KpfOrderEndBehind" | "KpfResTakeOption");
     let mut out = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
@@ -5198,7 +5204,7 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
 
 /// The outputs of `tx` under the covenant id `id` that are not copies of a script of the library: its objects.
 pub(crate) fn under_id(tx: &Transaction, id: &kaspa_consensus_core::Hash) -> Vec<usize> {
-    tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.map(|c| c.covenant_id) == Some(*id) && tb::bilateral_lib_known().iter().all(|n| tb::bilateral_script_spk(n).ok().as_ref() != Some(&o.script_public_key))).map(|(i, _)| i).collect()
+    tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.map(|c| c.covenant_id) == Some(*id) && tb::bilateral_lib_names().iter().all(|n| tb::bilateral_script_spk(n).ok().as_ref() != Some(&o.script_public_key))).map(|(i, _)| i).collect()
 }
 
 /// What a transaction that spent the object `l` may have made, rebuilt from the arguments the copy that names `l`'s
@@ -6507,7 +6513,7 @@ fn copies_named(t: &Transaction) -> Vec<&'static str> {
 /// no bound stops the walk (review T36-1): it costs reads of the node, which the load's line counts.
 pub(crate) const WALK_MAX: usize = 200;
 
-/// Where the library's copies stand, and how many copies of `KpfStmtDisputePoint` the list shows.
+/// Where the library's copies stand, and how many copies of `KpfStmtDisputeOpen` the list shows.
 pub(crate) struct Snap {
     stand: HashSet<TransactionOutpoint>,
     /// The same, each with its landing (`follow::Place`).
@@ -6526,7 +6532,7 @@ pub(crate) struct Snap {
 /// scripts the walk follows kept (with `of_249` the 249 form's token scripts too, with `of_183_token` the withdrawal's
 /// of a token position of both margins, with `of_option` an option position's).
 fn snapshot<T: crate::node::Transport>(n: &mut crate::node::Node<T>, lib: &[u8; 32], of_249: bool, of_183_token: bool, of_option: bool) -> R<Snap> {
-    let names: Vec<&'static str> = WALKED.iter().chain(WALKED_249_TOKEN.iter().filter(|_| of_249)).chain(WALKED_TOKEN_WITHDRAW.iter().filter(|_| of_183_token)).chain(WALKED_OPTION.iter().filter(|_| of_option)).copied().collect();
+    let names: Vec<&'static str> = WALKED.iter().chain(WALKED_249_TOKEN.iter().filter(|_| of_249)).chain(WALKED_TOKEN_WITHDRAW.iter().filter(|_| of_183_token)).chain(WALKED_OPTION.iter().filter(|_| of_option)).flat_map(|n| kpf_protocol::split::parts_of(n)).collect();
     let spks: Vec<kaspa_consensus_core::tx::ScriptPublicKey> = names.iter().filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
     let lib_id = kaspa_consensus_core::Hash::from_bytes(*lib);
     let list: Vec<crate::files::ListedUtxo> = n.under(&[*lib], &[], None)?.into_iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.as_ref().is_some_and(|s| spks.contains(s))).collect();
@@ -6538,8 +6544,8 @@ fn snapshot<T: crate::node::Transport>(n: &mut crate::node::Node<T>, lib: &[u8; 
     };
     // (Counted where the node lists copies at all: a node that lists none says nothing of a library's copies.)
     let shows = !list.is_empty();
-    let disputes = shows.then(|| count("KpfStmtDisputePoint"));
-    let firsts: Vec<_> = WALKED_FIRST.iter().filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
+    let disputes = shows.then(|| count("KpfStmtDisputeOpen"));
+    let firsts: Vec<_> = WALKED_FIRST.iter().flat_map(|n| kpf_protocol::split::parts_of(n)).filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
     let first = list.iter().filter(|u| u.spk.as_ref().is_some_and(|s| firsts.contains(s))).map(|u| u.op).collect();
     let race_one = if shows { tb::RACE_COPIES.iter().copied().filter(|n| count(n) == 1).collect() } else { vec![] };
     // (Of the scripts the walk follows: the two applies of a mark behind a reserve are not walked, and are counted by
@@ -6548,10 +6554,10 @@ fn snapshot<T: crate::node::Transport>(n: &mut crate::node::Node<T>, lib: &[u8; 
         tb::EXIT_COPIES
             .iter()
             .copied()
-            .filter(|n| WALKED.contains(n))
+            .filter(|n| WALKED.contains(&kpf_protocol::split::whole_of(n)))
             .filter_map(|n| {
                 let k = count(n);
-                (k < EXIT_COPIES_WANTED && !lacks(n, k)).then_some((n, k))
+                (k < EXIT_COPIES_WANTED).then_some((n, k))
             })
             .collect()
     } else {
@@ -6588,7 +6594,7 @@ pub(crate) struct Walked {
 #[allow(clippy::too_many_arguments)]
 fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, listed: &[(TransactionOutpoint, u64)], first: &HashSet<TransactionOutpoint>, stood: &HashSet<TransactionOutpoint>, top: &HashSet<TransactionOutpoint>, left_before: &[(TransactionOutpoint, u64)], cap: usize, missing: &[TransactionOutpoint], spent: &HashMap<TransactionOutpoint, String>, present: u64) -> R<Walked> {
     let stop: HashSet<TransactionOutpoint> = stood.union(top).copied().collect();
-    let firsts: Vec<&[u8]> = WALKED_FIRST.iter().filter_map(|s| tb::code_of(s).ok()).collect();
+    let firsts: Vec<&[u8]> = WALKED_FIRST.iter().flat_map(|n| kpf_protocol::split::parts_of(n)).filter_map(|s| tb::code_of(s).ok()).collect();
     // (Each outpoint with its landing, whether it is the window's first, and whether the node lists it.)
     let mut arena: Vec<(TransactionOutpoint, u64, bool, bool)> = vec![];
     let mut heap: std::collections::BinaryHeap<(bool, u64, usize)> = Default::default();
@@ -6629,7 +6635,7 @@ fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, listed: &[
             unread.remove(&x.previous_outpoint);
             let p = pushes(&x.signature_script);
             let last = p.as_ref().and_then(|p| p.last());
-            let is_copy = last.is_some_and(|last| WALKED.iter().chain(WALKED_249_TOKEN.iter()).chain(WALKED_TOKEN_WITHDRAW.iter()).chain(WALKED_OPTION.iter()).any(|s| tb::code_of(s).ok() == Some(&last[..])));
+            let is_copy = last.is_some_and(|last| WALKED.iter().chain(WALKED_249_TOKEN.iter()).chain(WALKED_TOKEN_WITHDRAW.iter()).chain(WALKED_OPTION.iter()).flat_map(|n| kpf_protocol::split::parts_of(n)).any(|s| tb::code_of(s).ok() == Some(&last[..])));
             let is_first = last.is_some_and(|last| firsts.contains(&&last[..]));
             let prev = x.previous_outpoint;
             if !is_copy || stop.contains(&prev) || done.contains(&prev) {
@@ -6875,10 +6881,10 @@ mod tests {
         let funds = [coin(xk(&f), 1)];
         // (A library of the nineteen of a reserve on either side too: 1,276 KAS at 11 KAS a copy.)
         let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let pos = |long: &Keypair, short: &Keypair, units: i64, m: i64| {
@@ -6971,7 +6977,7 @@ mod tests {
             keys.add_keypair(*k);
         }
         let funds = vec![KeyUtxo { outpoint: op(70_001), amount: 2_000 * KAS as u64, daa: 6_000, key: xk(&f) }];
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
         let m0 = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
@@ -7016,8 +7022,8 @@ mod tests {
         let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
         assert_eq!(pt, 0, "named at point 0, its end WRONG: {why}");
         assert!(!why.contains("neither verdict"), "{why}");
-        for n in ["KpfStmtDisputePoint", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
-            let c = scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+        for n in ["KpfStmtDisputeOpen", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
+            let c = kpf_protocol::split::any(&scripts, n).expect("a copy");
             w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), c));
         }
         let l = ir25_loaded(lib, &on, &st, &tk, op(600));
@@ -7028,7 +7034,7 @@ mod tests {
         assert!(e.contains("not disputed") && e.contains("a chain none of the position's"), "{e}");
         assert_eq!(answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 3, 6_520, true, &c), Ok(0), "of an end no verdict answers, point 0 instead");
         // The dispute of point 0 and its answer as the loop chains it, each taken by the engine.
-        let s = scripts.iter().find(|s| s.s == "KpfStmtDisputePoint").cloned().expect("a copy");
+        let s = kpf_protocol::split::any(&scripts, "KpfStmtDisputePoint").expect("a copy");
         let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &s, w.funder, 0, &hint_183(&on, &st, 0), payer(&w, &c)).expect("the dispute");
         let ds = db.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of point 0 taken");
@@ -7050,7 +7056,7 @@ mod tests {
     fn ir25_2_a_statement_past_64_bits_is_read_without_a_panic() {
         let (_, b, _, keys, lib, scripts, x) = ir25_world();
         let held = x.pot();
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a copy");
         let p_on = OLive { value: held as u64, s: x.clone(), id: Some(Hash::from_bytes([0x81; 32])), op: op(600), daa: 6_000 };
         let (cl, ctk, _) = x.leave(kpf_protocol::cross::SIDE_B, &[P10, 2 * P10], T0, held).expect("B's close");
         let mut rows = ctk.rows.clone();
@@ -7118,8 +7124,8 @@ mod tests {
         let mut fk = KeySet::new();
         fk.add_keypair(f);
         let w = Watch { keys: fk, me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
-        for n in ["KpfStmtDisputePoint", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
-            let c = scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+        for n in ["KpfStmtDisputeOpen", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
+            let c = kpf_protocol::split::any(&scripts, n).expect("a copy");
             w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), c));
         }
         let c = coin(xk(&f), 1);
@@ -7598,10 +7604,10 @@ mod tests {
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
         let funds: Vec<KeyUtxo> = [coin(xk(&f), 1)].iter().map(|u| KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
-        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };

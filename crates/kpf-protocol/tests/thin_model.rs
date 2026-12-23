@@ -54,10 +54,14 @@ fn the_manifest_and_the_checksums_agree_with_the_sources() {
         seen += 1;
     }
     assert_eq!(seen, 2 * kpf_protocol::backed_artifacts::BACKED.len() + 1);
-    assert_eq!(pinned::SHARED.len() + kpf_protocol::backed_artifacts::BACKED.len(), 75);
+    assert_eq!(pinned::SHARED.len() + kpf_protocol::backed_artifacts::BACKED.len(), 73);
     let k = pinned::kit();
     assert_eq!(k.object_len(), m.contracts[pinned::SLOT].script_len);
     for n in pinned::SCRIPTS {
+        // (The parts of the two shared sources compiled into several scripts: `split`'s own manifest.)
+        if kpf_protocol::split::part(n).is_some() {
+            continue;
+        }
         // (The feature `legacy` puts the thin position family's twenty-six before the 75 in `SCRIPTS`: in the default
         // manifest, neither shared nor of the 171 family. Review IR10-8.)
         if !pinned::SHARED.contains(&n) && !kpf_protocol::backed_artifacts::BACKED.contains(&n) {

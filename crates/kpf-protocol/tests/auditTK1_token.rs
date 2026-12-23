@@ -116,7 +116,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -134,6 +134,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+        b.refused_by_other_parts(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -142,7 +144,7 @@ impl W {
                 let (_, d) = stack::deepest_at(&sg, i);
                 assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
                 let mut m = self.most.borrow_mut();
-                let e = m.entry(l.clone()).or_insert(0);
+                let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
                 *e = (*e).max(d);
             }
         }
@@ -194,10 +196,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_token(&scripts), "the library holds the five of token collateral");
     W { a, b, c, f, members, keys, lib, scripts, oid: Hash::from_bytes([0x5e; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -816,10 +817,10 @@ fn an_exit_of_a_token_position() {
 #[test]
 fn sizes_and_masses() {
     let w = world();
-    let sizes = [("KpfBiDepositToken", 1_272), ("KpfBiStateToken", 2_068), ("KpfBiAnswerCloseToken", 2_575), ("KpfBiAnswerPriceToken", 1_608), ("KpfBiPayVaultNote", 882)];
+    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_813), ("KpfBiAnswerCloseToken", 2_418), ("KpfBiAnswerPriceToken", 1_484), ("KpfBiPayVaultNote", 819)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN.len());
     let total: usize = sizes.iter().map(|(n, len)| {
-        assert_eq!(tb::code_of(n).unwrap().len(), *len, "{n}'s size as pinned");
+        assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");
         *len
     }).sum();
     println!("the five: {total} bytes (the paper: 11,790 by its reading, 19,098 at four times)");

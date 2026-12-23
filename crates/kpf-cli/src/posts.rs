@@ -247,9 +247,9 @@ pub(crate) struct DisputeSeen {
     pub landed: Vec<Option<u64>>,
 }
 
-/// The two scripts every dispute spends a copy of (docs/RESEARCH-COMMITTEE-ONCHAIN.md 2.1): every copy keeps its script,
-/// so all copies of one script share one address.
-pub(crate) const DISPUTE_SCRIPTS: [&str; 2] = ["KpfStmtDisputePoint", "KpfStmtDispute"];
+/// The script every dispute spends a copy of (docs/RESEARCH-COMMITTEE-ONCHAIN.md 2.1): every copy keeps its script, so
+/// all copies of it share one address.
+pub(crate) const DISPUTE_SCRIPTS: [&str; 1] = ["KpfStmtDisputeOpen"];
 
 /// The addresses of the dispute scripts' copies.
 pub(crate) fn dispute_addresses(net: Network) -> Vec<String> {
@@ -330,8 +330,9 @@ pub(crate) fn no_price_answers_of<T: Transport>(n: &mut Node<T>, net: Network, l
 /// spent, each asked by the landing its input shows; at most `WALK_MAX` twice. Each: the transaction's id, its library
 /// (a waiting one's, the copy's it spent where the node lists it, else nothing), its landing and what `read` found.
 #[allow(clippy::type_complexity)]
-fn copies_walked<T: Transport, X>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, scripts: &[&str], read: &dyn Fn(&Transaction) -> Option<X>) -> R<Vec<(String, [u8; 32], Option<u64>, X)>> {
-    let codes: Vec<&[u8]> = scripts.iter().filter_map(|s| tb::code_of(s).ok()).collect();
+fn copies_walked<T: Transport, X>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, scripts: &[&'static str], read: &dyn Fn(&Transaction) -> Option<X>) -> R<Vec<(String, [u8; 32], Option<u64>, X)>> {
+    // (Of a source of several scripts, every part.)
+    let codes: Vec<&[u8]> = scripts.iter().flat_map(|s| kpf_protocol::split::parts_of(s)).filter_map(|s| tb::code_of(s).ok()).collect();
     let addrs: Vec<String> = codes.iter().map(|c| p2sh_address(c, net)).collect();
     let listed = n.utxos(&addrs)?;
     let of_lib: HashMap<TransactionOutpoint, [u8; 32]> = listed.iter().filter_map(|u| u.covenant_id.map(|c| (u.op, c.as_bytes()))).filter(|(_, c)| libs.contains(c)).collect();

@@ -38,10 +38,11 @@ least (`BEHIND_LEAST`, 1 KAS) for each position it may still enter.
 **The cancel.** `KpfOrderCancel` ends an order of a side in the position: `cancel`, the owner signs, paid all at
 its index; `refund`, anyone after the expiry (or 90 days idle), the sender keeping one min fill's share of the tip. The
 order is the one object of its id spent, and none stays. An order that names a reserve is refunded there only once 90
-days idle: it ends in a copy of `KpfOrderMatchBehind` (below).
+days idle: it ends in `KpfOrderEndBehind` (below).
 
-**The firm order** (review IR9-1; since review IR10 the end runs in `KpfOrderMatchBehind.end`, beside a copy of the take,
-each copy 40 DAA unspent, and anyone refunds the order there at its expiry on the same terms: `KpfOrderMatchBehind.md`).
+**The firm order** (review IR9-1; since review IR10 the end runs beside a copy of the match and one of the take, each 40
+DAA unspent, and anyone refunds the order there at its expiry on the same terms; since the split in a script of its own,
+`KpfOrderEndBehind`: `KpfOrderMatchBehind.md`).
 An order that names a reserve is cancelled no sooner than 1,200 DAA (`REST + OPEN`)
 after it landed, so that its price stands while anyone may take it: a rival's crossing order shown in the rest is no
 signal its owner can act on. The cancel names the order at its first two places and the reserve at the third, shows
@@ -56,7 +57,7 @@ orders and the reserves, a cancel one order and its reserve, and the match's pos
 **Sizes and stack.** `KpfOrderPlace` 987 bytes since the fee's bound of 500 bp (985 at 50 bp; as `KpfOrderPlaceBehind`: 948, 916 before the
 exposure rule, 919 before the mark), 74 of 244; `KpfOrderCancel` 1,513 bytes (as `KpfOrderCancelBehind`: 1,457 since
 review IR10, 1,772 with the firm order in it, 1,418 before it), 83; the firm end of a reserve's order is
-`KpfOrderMatchBehind.end` (`KpfOrderMatchBehind.md`), 47.
+`KpfOrderEndBehind`'s (`KpfOrderMatchBehind.md`).
 
 ## What the script is, and its entries
 

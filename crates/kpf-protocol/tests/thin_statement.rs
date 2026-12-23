@@ -83,7 +83,7 @@ impl World {
         self.copy(name, 0)
     }
     fn copy(&self, name: &str, k: usize) -> LibScript {
-        self.scripts.iter().filter(|s| s.s == name).nth(k).cloned().unwrap_or_else(|| panic!("{name}"))
+        self.scripts.iter().filter(|s| s.s == name).nth(k).cloned().or_else(|| kpf_protocol::split::any(&self.scripts, name)).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }

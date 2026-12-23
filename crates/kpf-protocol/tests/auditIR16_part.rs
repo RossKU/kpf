@@ -102,7 +102,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -148,7 +148,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, scripts, oid: Hash::from_bytes([0x54; 32]), market, members, table, chain: RefCell::new(vec![]), most: RefCell::new(HashMap::new()) }
@@ -173,7 +173,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
         if l.starts_with("Kpf") && l != "KpfObject" {
             let (_, d) = stack::deepest_at(&sg, i);
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -584,7 +584,7 @@ fn ir16_sizes_and_stacks() {
     let w = world();
     ir16_1_in(&w);
     ir16_2_in(&w);
-    let size = |name: &str| tb::code_of(name).map(|c| c.len()).unwrap_or(0);
+    let size = |name: &str| kpf_protocol::split::most_len(name);
     let most = w.most.borrow().clone();
     let mut names: Vec<_> = most.iter().collect();
     names.sort();
@@ -602,17 +602,17 @@ fn ir16_sizes_and_stacks() {
 /// 3,698 before build STEP (docs/DESIGN-LAYOUT-W3.md, 2); 3,858 before build OUT (docs/DESIGN-LEG-OUT.md); 4,049 before the
 /// corrections of review IR23; 4,052 before those of review IR24 (the scale said and the cut held); 4,081 before the
 /// library compiled for size (docs/SIZE-V23.md).
-const AFTER_STATE: usize = 2_743;
+const AFTER_STATE: usize = 2_183;
 /// `KpfBiAnswerWithdraw`'s bytes with the stater's line (review IR16-1; 2,820 before it, 2,894 after) and the part's
 /// payment and least (review IR19-2, IR19-3); 2,861 before build STEP; 3,858 before build OUT; 3,948 before the
 /// corrections of review IR23; 3,964 before those of review IR25 (a trace not the position's read no further); 3,972
 /// before the library compiled for size (docs/SIZE-V23.md).
-const AFTER_ANSWER: usize = 2_666;
+const AFTER_ANSWER: usize = 2_456;
 /// The deepest stacks of `ir16_sizes_and_stacks`'s paths (122 and 121 before the part's payment and least, review IR19-2
 /// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 127 and 121 before build STEP; 131 and
 /// 125 before build OUT, docs/DESIGN-LEG-OUT.md).
-const STACK_STATE: usize = 45;
-const STACK_ANSWER: usize = 65;
+const STACK_STATE: usize = 40;
+const STACK_ANSWER: usize = 55;
 
 // ---------------------------------------------------------------- checked
 

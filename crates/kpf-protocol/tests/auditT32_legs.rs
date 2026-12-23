@@ -74,7 +74,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
@@ -134,7 +134,7 @@ fn world() -> W {
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), m1, m2 }
@@ -1515,12 +1515,12 @@ fn t32_forms_three_legs() {
     let one = w.ab(10, P10, false);
     let mut runs = 0;
     let nine = ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net"];
-    // (Every script a library of the live forms may hold: the 59, and the 65 of one written before 8 December 2026.)
-    for name in kpf_protocol::bilateral_build::bilateral_lib_known() {
+    // (Every script of a library of the live forms, and the 65 no live library holds.)
+    for name in kpf_protocol::bilateral_build::bilateral_lib_names().into_iter().chain(kpf_protocol::fixtures::left_names()) {
         let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
         let c = base.contracts.values().next().expect("one contract");
         for (entry, e) in &c.entries {
-            if nine.contains(&format!("{name}.{entry}").as_str()) {
+            if nine.contains(&format!("{}.{entry}", kpf_protocol::split::whole_of(name)).as_str()) {
                 continue;
             }
             for (k, p) in e.params.iter().enumerate() {

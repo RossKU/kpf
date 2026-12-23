@@ -78,11 +78,11 @@ const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 // (docs/audit/REVIEW-IR24-legout-fixes.md): KpfBiState 4,052 to 4,068 and KpfBiStateLegsBehind 4,773 to 4,789 (the scale
 // said and the cut held). With the corrections of review IR25 (docs/audit/REVIEW-IR25-scale-fixes.md):
 // KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).
-const STATE_LEN: usize = 2_743;
-const ANSWER_LEN: usize = 2_666;
-const STATE_LEGS_LEN: usize = 3_323;
-const ANSWER_B_LEN: usize = 2_775;
-const APPLY_LEGS_LEN: usize = 9_108;
+const STATE_LEN: usize = 2_183;
+const ANSWER_LEN: usize = 2_456;
+const STATE_LEGS_LEN: usize = 2_821;
+const ANSWER_B_LEN: usize = 2_582;
+const APPLY_LEGS_LEN: usize = 7_573;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -123,7 +123,7 @@ struct W {
 
 impl W {
     fn script(&self, name: &str) -> LibScript {
-        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+        kpf_protocol::split::any(&self.scripts, name).unwrap_or_else(|| panic!("{name}"))
     }
     fn take(&self) -> LibScript {
         self.script("KpfResTakeLeg")
@@ -162,10 +162,9 @@ fn world() -> W {
     let markets: Vec<CMarket> = (0..4u8).map(|i| CMarket::testnet(cid.as_bytes(), [0xc0 + i; 32])).collect();
     let _ = (CommitteeParams::testnet(), EMPTY_TABLE, Member { key: [0; 32], weight: 0 }, None::<EpochTable>);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    assert!(tb::lib_has_legs(&scripts), "the library holds the apply of a mark of several legs");
     W { a, b, c, d, f, keys, lib, scripts, oid: Hash::from_bytes([0x4f; 32]), markets, most: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
 }
 
@@ -182,6 +181,8 @@ fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
 /// Built, signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept, and
 /// held to the project's budget.
 fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
+    // (Every other part of its source refuses what this one takes: docs/DESIGN-SPLIT.md, decision 267.)
+    b.refused_by_other_parts(&w.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = b.sign(&w.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -190,7 +191,7 @@ fn ok(w: &W, what: &str, b: &OBuilt) -> OSigned {
             let (_, d) = stack::deepest_at(&sg, i);
             assert!(d <= BUDGET, "{what}: {l} held {d} stack items, beyond the project's budget of {BUDGET}");
             let mut m = w.most.borrow_mut();
-            let e = m.entry(l.clone()).or_insert(0);
+            let e = m.entry(kpf_protocol::split::whole_label(l)).or_insert(0);
             *e = (*e).max(d);
         }
     }
@@ -1020,10 +1021,10 @@ fn legs_out_behind_given_back() {
     let s = out_behind(&w, &pos, &r.r, SIDE_A, 0, 2, &a, T0, None);
     let first = mark_first(&s.st.s, s.st.daa as i64);
     let f = coin(&w.f, w.k());
-    let b = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawLegsBehind"), xk(&w.f), first + 99, w.payer(&w.f, &f)).expect("built");
+    let b = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.f), first + 99, w.payer(&w.f, &f)).expect("built");
     assert!(!refused(&w, &b).is_empty(), "not before a grid step");
     let f = coin(&w.f, w.k());
-    let b = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawLegsBehind"), xk(&w.f), first + 100, w.payer(&w.f, &f)).expect("built");
+    let b = eb::give_back_mark_at(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiGiveBackBehind"), xk(&w.f), first + 100, w.payer(&w.f, &f)).expect("built");
     ok(&w, "given back by `back` a grid step after", &b);
 }
 
@@ -1154,7 +1155,7 @@ fn random_books_of_legs_out() {
 /// masses, each under 100,000.
 #[test]
 fn sizes_stacks_and_masses() {
-    let size = |n: &str| code_of(n).map(|c| c.len()).unwrap_or(0);
+    let size = |n: &str| kpf_protocol::split::most_len(n);
     assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfBiStateLegsBehind"), size("KpfBiAnswerWithdrawBehind"), size("KpfBiApplyWithdrawLegsBehind")], [STATE_LEN, ANSWER_LEN, STATE_LEGS_LEN, ANSWER_B_LEN, APPLY_LEGS_LEN], "the five scripts' bytes (docs/DESIGN-LEG-OUT.md, \"As built\")");
     let w = world();
     // The heaviest apply: four legs, two with a fee, the side behind's ticket's leg out paying the side in the position f.

@@ -317,8 +317,48 @@ pub fn corner(m: i64, num: i64, den: i64) -> Option<i64> {
 /// carries its leg's chain, and the last row's gain and notionals only where it carries the root (review IR25-1:
 /// decision 71).
 pub fn risk_head(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<RiskHead> {
+    risk_searched(on, kind, t0, said).map(|(hd, _)| hd)
+}
+
+/// What the companion's `found` is shown by, where a proof shows it: the bytes of its `proof` (`option_search::proof`), of
+/// a whole liquidation. `None` of any other statement, and of a search that comes within the rounding of restoring: that
+/// one is answered beside the companion that tries every cut.
+pub fn search_proof(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<Vec<u8>> {
+    let (_, lines) = risk_searched(on, kind, t0, said)?;
+    crate::option_search::proof(&lines?, on.legs.len() == 1)
+}
+
+/// The leg of a position of one leg, as a cut of it is counted: `legAt` at the line's two prices for the side `s`.
+#[derive(Clone, Debug)]
+pub struct OneLeg {
+    f: Lf,
+    a: i64,
+    lower: i64,
+    upper: i64,
+    side_b: bool,
+    /// Whether s holds the option: its line's part is counted.
+    held: bool,
+    ups: i64,
+}
+
+impl OneLeg {
+    /// The two losses, a sompi against the side each, the line's part above what the pot cannot pay, and the fee's rate
+    /// of the cut, with m units left of the leg and c cut.
+    pub(crate) fn short(&self, m: i64, c: i64, liq: i64) -> Option<(i64, i64, i64, i64)> {
+        use engine::{rate_down, sub};
+        let of = |(x, y, l): (i64, i64, i64)| (if self.side_b { y } else { x }, l);
+        let (g1, l) = of(leg_at(&self.f, m, self.a, self.lower)?);
+        let (g2, _) = of(leg_at(&self.f, m, self.a, self.upper)?);
+        Some((sub(1, g1)?, sub(1, g2)?, sub(if self.held { l } else { 0 }, self.ups)?, rate_down(qe(c, self.f.sc, self.a)?, liq)?))
+    }
+}
+
+/// The searches of a whole liquidation, a leg each (`None` for one that is not cut); nothing of another statement.
+pub type Searches = Option<Vec<Option<crate::option_search::Line>>>;
+
+fn risk_searched(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Option<(RiskHead, Searches)> {
     if on.legs.len() != 1 {
-        return crate::option_legs::risk_head_legs(on, kind, t0, said);
+        return crate::option_legs::risk_searched_legs(on, kind, t0, said);
     }
     use engine::{add, div, mul, rate_down, rate_up, rem, sub};
     let s = rd(said, 0)?;
@@ -428,6 +468,7 @@ pub fn risk_head(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Optio
         }
     }
     let mut found = 0;
+    let mut lines = (kind == KIND_LIQUIDATE && u == 0).then(|| vec![None]);
     if kind == KIND_LIQUIDATE && u == 0 && !ended {
         let liq = t.liq_fee_bps;
         let mut wmax = 0;
@@ -438,7 +479,12 @@ pub fn risk_head(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Optio
         let ek = if oc != 0 && hs == s { esk } else { 0 };
         let mut cs = vec![1, sub(size, 1)?];
         let cn0 = sub(esk, ups)?;
-        for (cm, cn, cd) in [(size, cn0, ek), (f.sc, mul(FEE_MIN, BPS)?, mul(liq, a)?), (f.sc, wmax, a)] {
+        let corners = vec![(size, cn0, ek), (f.sc, mul(FEE_MIN, BPS)?, mul(liq, a)?), (f.sc, wmax, a)];
+        if size > 1 {
+            let one = OneLeg { f, a, lower: ps[2], upper: ps[3], side_b: s == SIDE_B, held: oc != 0 && hs == s, ups };
+            lines = Some(vec![Some(crate::option_search::Line { size, due: due_s, most, corners: corners.clone(), numbers: crate::option_search::Numbers::One(one), liq })]);
+        }
+        for (cm, cn, cd) in corners {
             let c = corner(cm, cn, cd)?;
             cs.extend([sub(c, 1)?, c, add(c, 1)?, add(c, 2)?]);
         }
@@ -456,7 +502,7 @@ pub fn risk_head(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8]) -> Optio
             }
         }
     }
-    Some(RiskHead { lsq: add(rsq, es0)?, lsn: add(rsn, es0)?, loq: add(roq, eo0)?, lon: add(ron, eo0)?, ws: wsv, csu, csv, cou, found, fine })
+    Some((RiskHead { lsq: add(rsq, es0)?, lsn: add(rsn, es0)?, loq: add(roq, eo0)?, lon: add(ron, eo0)?, ws: wsv, csu, csv, cou, found, fine }, lines))
 }
 
 // ---------------------------------------------------------------- the ends

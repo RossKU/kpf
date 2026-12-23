@@ -68,10 +68,13 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     O3a with the four of the holder behind its reserve; 86 since O3b with the three of the writer behind its reserve; 90
     since the committee's silence with its four, `docs/DESIGN-SILENCE.md`, "As built"; 91 since the hold of a statement
     that stands again, `KpfStmtHold`, `docs/DESIGN-STAKE-CAP.md`, "As built"; the review line's own library was
-    of 62), with a second copy each
-    of `KpfPriceCite` and of the scripts a match of a side behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and
-    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (100 outputs, 9 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
-    more of each of the exit's three, of the three applies of review IR22-6 and of `KpfBiOut` after the genesis (`docs/DESIGN-SORT-LIVE.md` 12.7). The 171-byte family's move changed none of it:
+    of 62). **Since 23 December 2026 it is of 132 names** (`docs/DESIGN-SPLIT.md`): a source with several entries, or
+    with branches no one transaction runs together, is compiled into a script of each, so that a transaction carries only
+    what it runs. Its genesis writes one copy of each, with a second of `KpfPriceCite` and of the scripts a match of a side
+    behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputeOpen`,
+    `KpfBiStateClose` and `KpfBiStateCut` (144 outputs under the id, 13 KAS a copy; review IR10-1); `library copy` writes
+    more, and `library create` writes three more of each script a ticket or a statement behind a reserve runs, and of
+    `KpfBiOut`, after the genesis (`docs/DESIGN-SORT-LIVE.md` 12.7). The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
@@ -79,7 +82,8 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
   `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
   of both margins in the position have theirs in `artifacts/bilateral/`, the 28 of a switch a side in
-  `artifacts/either/`, the eleven of token collateral in `artifacts/token/`, the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
+  `artifacts/either/`, the eleven of token collateral in `artifacts/token/`, the 61 scripts of a call in `artifacts/split/` (each names its
+  source; a source compiled into several has no artifact under its own name), the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
   `legacy/artifacts/backed/`, each with a manifest and `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
@@ -129,6 +133,10 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   the object's state from what the transaction shows, holds the transaction to the operation's rule,
   and leaves a fee of 0.002 KAS in its own output. `KpfFeeSweep` gathers those fees into `KpfFeePool`
   and `KpfFeePay` pays them to the committee's members.
+- **A script holds one call** (`docs/DESIGN-SPLIT.md`): where a file below has several entries or cases, the library
+  holds a script of each, named in `crates/kpf-protocol/src/split.rs` and in `docs/spec/forms.md`, "One script a call".
+  Its size in "Map" is then of each script, in that order. The file is still what is read and audited: a check is
+  written once, and a part does all of its source's.
 - **Each side of a position has a birth** (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"): 8 bytes a side at
   138..156 of its moving part, where the prices promised were. A match writes each of that side's order's seed (its
   twelfth number, the owner's) and the order's landing, and what rests of the order carries it as its seed; a merge
@@ -161,58 +169,60 @@ each row is the first sentence of the script's own header; the bytes are the man
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderPlace.sil` | 795 | KpfOrderPlace places an order of a market's one book: a side in the position, or a side behind a reserve of its owner, with a holding fee or without. |
-| `KpfOrderMatch.sil` | 2,485 | KpfOrderMatch matches two crossing orders of a market's one book, both of a side in the position, into a bilateral position of one futures leg, with a holding fee or without. |
-| `KpfOrderCancel.sil` | 1,213 | KpfOrderCancel cancels an order of a market's one book (tag 32) of a side in the position. |
-| `KpfBiDeposit.sil` | 452 | KpfBiDeposit adds coins to either side's margin of a bilateral position. |
-| `KpfBiCloseBoth.sil` | 329 | KpfBiCloseBoth ends a bilateral position as its two users sign. |
-| `KpfBiState.sil` | 2,743 | KpfBiState states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). A liquidation that names no leg and cuts one is a step (docs/DESIGN-LAYOUT-W3.md, 2): its outputs are held as a part's, the fee and the stater's margin on the cut one entry, the stater's time after t0 + 701. A withdrawal that names leg k at said's 16..24, of a position of two legs or more, is a leg out (docs/DESIGN-LEG-OUT.md): a part whose piece is the whole leg, no piece least, the count one less; through the side's ticket a level that keeps nothing, and the time, take the ticket's leg out, and a close through a ticket is taken of one leg alone. |
-| `KpfBiAnswerWithdraw.sil` | 2,666 | KpfBiAnswerWithdraw answers the point 0 of a withdrawal (kind 2) on a bilateral position, the end of the trace; and of a step (kind 3 with a cut): the side below its line, u the least that restores its floor after the fee, the fee the liquidation rate of the cut, 0.0196 KAS at the least and the whole's at the most. Of a leg out (16..24 names leg k of two rows or more: docs/DESIGN-LEG-OUT.md) as a part whose piece is the whole leg, both lines held, the count of the position after one less. |
-| `KpfBiAnswerClose.sil` | 2,979 | KpfBiAnswerClose answers the point 0 of a statement that ends a bilateral position: a liquidation (kind 3), stated by the other side's key on a side below its maintenance, for the liquidation fee, or a close (kind 4), stated by the side's own key. It answers no step; a whole liquidation is wrong where a step of any leg would restore, the legs shown and the deepest step worth the most tested (docs/DESIGN-LAYOUT-W3.md, 2.1 and "STEP-LEGS", SL.2). |
-| `KpfBiAnswerPrice.sil` | 1,418 | KpfBiAnswerPrice answers a point 2i of a statement on a bilateral position: the price of row i is right when it lies within the position's tolerance g of every price the committee's note for the leg's market at the statement's time includes, and wrong when it lies beyond it of every one. |
-| `KpfBiHandOver.sil` | 561 | KpfBiHandOver hands a side of a bilateral position to a newcomer. |
-| `KpfBiMerge.sil` | 1,832 | KpfBiMerge makes one bilateral position of two bilateral positions of the same two keys and the same terms. |
-| `KpfBiNet.sil` | 2,376 | KpfBiNet nets two legs of one market in a bilateral position. |
-| `KpfOfferPlaceBilateral.sil` | 6,520 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
-| `KpfOfferTakeBilateral.sil` | 925 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
-| `KpfBiAnswerRowHoldingFee.sil` | 1,740 | KpfBiAnswerRowHoldingFee answers a point 2i - 1 of a statement on a bilateral position: row i of the trace follows from row i - 1 and a leg of 129 bytes, a futures leg with a holding fee. |
-| `KpfBiAnswerPriceHoldingFee.sil` | 1,419 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
-| `KpfBiMergeHoldingFee.sil` | 1,840 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
-| `KpfBiNetHoldingFee.sil` | 3,938 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
-| `KpfBiOut.sil` | 2,309 | KpfBiOut takes a participant out of the middle of two bilateral positions of one market. It is long in one and short in the other, against two other participants, who face each other after it; no price is read, each stayer's new counterparty holds at least what the middle held against it (the pot rule), and the middle signs the whole (`docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). |
+| `KpfOrderPlace.sil` | 626 | KpfOrderPlace places an order of a market's one book: a side in the position, or a side behind a reserve of its owner, with a holding fee or without. |
+| `KpfOrderMatch.sil` | 2,362 | KpfOrderMatch matches two crossing orders of a market's one book, both of a side in the position, into a bilateral position of one futures leg, with a holding fee or without. |
+| `KpfOrderCancel.sil` | 549, 620 | KpfOrderCancel cancels an order of a market's one book (tag 32) of a side in the position. |
+| `KpfBiDeposit.sil` | 390 | KpfBiDeposit adds coins to either side's margin of a bilateral position. |
+| `KpfBiCloseBoth.sil` | 285 | KpfBiCloseBoth ends a bilateral position as its two users sign. |
+| `KpfBiState.sil` | 1,247, 1,012, 1,751, 1,474, 2,183 | KpfBiState states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). A liquidation that names no leg and cuts one is a step (docs/DESIGN-LAYOUT-W3.md, 2): its outputs are held as a part's, the fee and the stater's margin on the cut one entry, the stater's time after t0 + 701. A withdrawal that names leg k at said's 16..24, of a position of two legs or more, is a leg out (docs/DESIGN-LEG-OUT.md): a part whose piece is the whole leg, no piece least, the count one less; through the side's ticket a level that keeps nothing, and the time, take the ticket's leg out, and a close through a ticket is taken of one leg alone. |
+| `KpfBiAnswerWithdraw.sil` | 2,456 | KpfBiAnswerWithdraw answers the point 0 of a withdrawal (kind 2) on a bilateral position, the end of the trace; and of a step (kind 3 with a cut): the side below its line, u the least that restores its floor after the fee, the fee the liquidation rate of the cut, 0.0196 KAS at the least and the whole's at the most. Of a leg out (16..24 names leg k of two rows or more: docs/DESIGN-LEG-OUT.md) as a part whose piece is the whole leg, both lines held, the count of the position after one less. |
+| `KpfBiAnswerClose.sil` | 2,680 | KpfBiAnswerClose answers the point 0 of a statement that ends a bilateral position: a liquidation (kind 3), stated by the other side's key on a side below its maintenance, for the liquidation fee, or a close (kind 4), stated by the side's own key. It answers no step; a whole liquidation is wrong where a step of any leg would restore, the legs shown and the deepest step worth the most tested (docs/DESIGN-LAYOUT-W3.md, 2.1 and "STEP-LEGS", SL.2). |
+| `KpfBiAnswerPrice.sil` | 1,312 | KpfBiAnswerPrice answers a point 2i of a statement on a bilateral position: the price of row i is right when it lies within the position's tolerance g of every price the committee's note for the leg's market at the statement's time includes, and wrong when it lies beyond it of every one. |
+| `KpfBiHandOver.sil` | 489 | KpfBiHandOver hands a side of a bilateral position to a newcomer. |
+| `KpfBiMerge.sil` | 1,661 | KpfBiMerge makes one bilateral position of two bilateral positions of the same two keys and the same terms. |
+| `KpfBiNet.sil` | 2,166 | KpfBiNet nets two legs of one market in a bilateral position. |
+| `KpfOfferPlaceBilateral.sil` | 438, 2,453, 1,450, 385, 423 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
+| `KpfOfferTakeBilateral.sil` | 830 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
+| `KpfBiAnswerRowHoldingFee.sil` | 1,643 | KpfBiAnswerRowHoldingFee answers a point 2i - 1 of a statement on a bilateral position: row i of the trace follows from row i - 1 and a leg of 129 bytes, a futures leg with a holding fee. |
+| `KpfBiAnswerPriceHoldingFee.sil` | 1,313 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
+| `KpfBiMergeHoldingFee.sil` | 1,710 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
+| `KpfBiNetHoldingFee.sil` | 3,718 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
+| `KpfBiOut.sil` | 2,171 | KpfBiOut takes a participant out of the middle of two bilateral positions of one market. It is long in one and short in the other, against two other participants, who face each other after it; no price is read, each stayer's new counterparty holds at least what the middle held against it (the pot rule), and the middle signs the whole (`docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). |
 
 ### A switch a side (28)
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfResOpenBilateral.sil` | 640 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
-| `KpfResTakeLeg.sil` | 2,696 | KpfResTakeLeg puts the leg of a new position, with a holding fee or without, into the ledger of the reserve behind one of its sides. |
-| `KpfOrderMatchBehind.sil` | 3,688 | KpfOrderMatchBehind matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in which a side, or both, is behind a reserve, with a holding fee or without. |
-| `KpfBiStateBehind.sil` | 3,137 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, a withdrawal of the whole), a liquidation (kind 3) or a close (kind 4). A mark is of one leg, its one output flag 3; a part is a mark that cuts the leg, written in row 1's second chain, no leg shown (docs/DESIGN-LAYOUT-W3.md, 3.1); anyone states a part or a close through the side's exit note, a side behind taking the ticket's fee only so (4.1); anyone's close where the side said is behind a called reserve, shown and written again. A step is a liquidation that cuts the leg, of the side in the position by the key of the side behind, written as a part (docs/DESIGN-LAYOUT-W3.md, 2). |
-| `KpfBiAnswerCloseBehind.sil` | 2,456 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. It answers no step; a whole liquidation is wrong where a step of the leg would restore (docs/DESIGN-LAYOUT-W3.md, 2.1). |
-| `KpfBiAnswerPriceBehind.sil` | 1,418 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
-| `KpfResApplyLeftBilateral.sil` | 2,891 | KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the reserve behind one of its sides; its leg's floor is paid at once, and a note it cannot pay from what it holds free of its floors and its claims calls it. |
-| `KpfResWithdrawBilateral.sil` | 1,642 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing; `back` uncalls a called reserve that holds what its claims ask and its floors. |
-| `KpfBiDepositBehind.sil` | 484 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
-| `KpfBiCloseBothBehind.sil` | 612 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
-| `KpfBiStateLegsBehind.sil` | 3,323 | KpfBiStateLegsBehind states a change of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a mark (kind 2), a liquidation (kind 3) or a close (kind 4). A mark is of one side behind and the other in the position, of two to four legs, a row a leg, its one output flag 3; a part cuts leg k, written in row k's second chain (docs/DESIGN-LAYOUT-W3.md, 3.1 and 3.3); a leg out (16..24 names leg k: docs/DESIGN-LEG-OUT.md) takes it out whole, no piece least, the count one less and, of one leg left, the fixed part without the mark of several legs; a liquidation that names no leg and cuts leg k is a step of the side in the position by the key of the side behind, written as its part, any fee, no piece least, the stater's time t0 + 701 ("STEP-LEGS", SL.1); anyone states a part of leg k, or its leg out where a level that keeps nothing or the time fires, through the side's exit note, a side behind taking the ticket's fee only so (4.1); a close through it only where no leg out is built (both sides behind, five or six legs); with both sides behind it states no mark (not built: the founder's decision 5). |
-| `KpfBiAnswerCloseLegsBehind.sil` | 3,276 | KpfBiAnswerCloseLegsBehind answers the point 0 of a statement that ends a position of 249 bytes of several legs, a side or both behind a reserve; a close of a side behind whoever states it. It answers no step; a whole liquidation of two to four legs, no two of one market, is wrong where a step of any leg would restore, the legs shown (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2). |
-| `KpfBiAnswerPriceLegsBehind.sil` | 1,426 | KpfBiAnswerPriceLegsBehind answers a point 2i of a statement on a position of 249 bytes of several legs, a side or both behind a reserve. |
-| `KpfBiCloseBothLegsBehind.sil` | 620 | KpfBiCloseBothLegsBehind ends a position of 249 bytes of several legs as its two sides sign. |
-| `KpfResApplyLeftManyBilateral.sil` | 4,529 | KpfResApplyLeftManyBilateral applies a note of several legs of a position of 249 bytes to the reserve behind one of its sides. |
-| `KpfBiMergeBehind.sil` | 3,052 | KpfBiMergeBehind makes one position of two positions of 249 bytes of the same two keys, the same two reserves and the same terms, each shown by all its legs. It joins no two legs of one market and one direction; with both sides behind, both sign (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.3 and SL.4). |
-| `KpfBiNetBehind.sil` | 1,992 | KpfBiNetBehind sets off two legs of opposite directions of one market in a position of 249 bytes of several legs, a side or both behind a reserve. |
-| `KpfBiAnswerPriceHoldingFeeBehind.sil` | 1,444 | KpfBiAnswerPriceHoldingFeeBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve, whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
-| `KpfResApplyLeftFeeBilateral.sil` | 5,280 | KpfResApplyLeftFeeBilateral applies a note of a position of 249 bytes with a holding fee to the reserve behind one of its sides. |
-| `KpfBiMergeHoldingFeeBehind.sil` | 3,042 | KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes where either carries the flag of a holding fee: two positions of the same two keys, the same two reserves and the same terms made one, their legs side by side, each leg keeping its fee and its clock. It joins no two legs of one market and one direction (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4). |
-| `KpfBiNetHoldingFeeBehind.sil` | 2,962 | KpfBiNetHoldingFeeBehind is KpfBiNetBehind of a position of 249 bytes under the flag of a holding fee: two legs of opposite directions are set off by the smaller's size, each piece at its entry with its fee and clock, and the fees of the units that cancel are paid at the net as KpfBiNetHoldingFee pays them. |
-| `KpfBiHandOverBehind.sil` | 1,849 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in the position, the leaver in the position or behind a reserve of its own. |
-| `KpfOfferTakeBehind.sil` | 2,123 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
-| `KpfResCallPayBilateral.sil` | 1,950 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
-| `KpfBiAnswerWithdrawBehind.sil` | 2,775 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a withdrawal of the whole) or of a step (kind 3 with a cut: docs/DESIGN-LAYOUT-W3.md, 2) on a position of 249 bytes, one side in the position and the other behind its reserve, or both behind their own reserves (then the side said is behind, takes nothing out, and nothing moves in the position: the apply moves the gain between the reserves). Of a part, the cut is read from `said` and the rows (one a leg), the floor on the notional that stays (docs/DESIGN-LAYOUT-W3.md, 3.1); of a leg out (16..24 names leg k of two rows or more: docs/DESIGN-LEG-OUT.md), the piece the whole leg, the count one less, and of one leg left the fixed part without the mark of several legs. |
-| `KpfResSettleBilateral.sil` | 1,875 | KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a position of 249 bytes whose both sides are behind their own reserves. It acts beside KpfBiApplyWithdrawBehind, deciding by the state that script writes, never by an output's value (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"); of a part, the piece out of it as out of the paying one; of a ticket's part of its side, the fee out of it (docs/DESIGN-LAYOUT-W3.md, 4.1). |
-| `KpfBiApplyWithdrawBehind.sil` | 4,485 | KpfBiApplyWithdrawBehind applies a mark (kind 2) that stood on a position of 249 bytes, one side behind its reserve, with that reserve in one transaction, or gives the position back. The leg's new entry goes in the position and in the reserve's row together, the reserve paying only from free coins; given back, the stater's time is written where the statement wrote it (none for a stranger's: docs/DESIGN-LAYOUT-W3.md, 2.3); one grid step after it could first be applied, anyone gives it back, paid from the stater's bond. A statement whose first entry is not flag 3 is neither applied nor given back. Where both sides are behind, KpfResSettleBilateral, whose address it holds, writes the receiving reserve beside it. Of a part, the piece leaves the reserve as a payer takes a leg out at the new entry; of a ticket's part of the reserve's side, the fee is paid out of it. |
-| `KpfBiApplyWithdrawLegsBehind.sil` | 9,108 | KpfBiApplyWithdrawLegsBehind applies a mark (kind 2), or a step (kind 3 with a cut, as a part of the side in the position, the fee to the stater with its bond: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS"), that stood on a position of 249 bytes of two to four legs, one side behind its reserve and the other in the position, with that reserve in one transaction, or gives the position back. Each leg is held to its own row of the reserve, its market's (one leg a market), and entered again at its row's price there and in the position together; the reserve pays only from free coins, the same relative move kept free for every other row it keeps (docs/DESIGN-LAYOUT-W3.md, 3.3); of a part, the piece of leg k leaves its row as a payer takes a leg out; of a leg out (docs/DESIGN-LEG-OUT.md), all of leg k leaves its row so, and the second chain passes the leg by; of a ticket's part or leg out of the reserve's side, the fee is paid out of it; given back as `KpfBiApplyWithdrawBehind` gives back, and by `back` one grid step after it could first be applied. |
+| `KpfResOpenBilateral.sil` | 592 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
+| `KpfResTakeLeg.sil` | 2,408 | KpfResTakeLeg puts the leg of a new position, with a holding fee or without, into the ledger of the reserve behind one of its sides. |
+| `KpfOrderMatchBehind.sil` | 2,811 | KpfOrderMatchBehind matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in which a side, or both, is behind a reserve, with a holding fee or without. |
+| `KpfOrderEndBehind.sil` | 723, 731 | KpfOrderEndBehind ends an order that names a reserve, firm: its reserve and copies of its match and its take shown, no sooner than its open minute; of a market's book, and of a series'. |
+| `KpfBiStateBehind.sil` | 1,845, 1,517, 2,257, 1,950 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, a withdrawal of the whole), a liquidation (kind 3) or a close (kind 4). A mark is of one leg, its one output flag 3; a part is a mark that cuts the leg, written in row 1's second chain, no leg shown (docs/DESIGN-LAYOUT-W3.md, 3.1); anyone states a part or a close through the side's exit note, a side behind taking the ticket's fee only so (4.1); anyone's close where the side said is behind a called reserve, shown and written again. A step is a liquidation that cuts the leg, of the side in the position by the key of the side behind, written as a part (docs/DESIGN-LAYOUT-W3.md, 2). |
+| `KpfBiAnswerCloseBehind.sil` | 2,270 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. It answers no step; a whole liquidation is wrong where a step of the leg would restore (docs/DESIGN-LAYOUT-W3.md, 2.1). |
+| `KpfBiAnswerPriceBehind.sil` | 1,312 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
+| `KpfResApplyLeftBilateral.sil` | 2,386, 1,169 | KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the reserve behind one of its sides; its leg's floor is paid at once, and a note it cannot pay from what it holds free of its floors and its claims calls it. |
+| `KpfResWithdrawBilateral.sil` | 985, 471 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing; `back` uncalls a called reserve that holds what its claims ask and its floors. |
+| `KpfBiDepositBehind.sil` | 422 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
+| `KpfBiCloseBothBehind.sil` | 542 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
+| `KpfBiStateLegsBehind.sil` | 1,969, 1,521, 2,821 | KpfBiStateLegsBehind states a change of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a mark (kind 2), a liquidation (kind 3) or a close (kind 4). A mark is of one side behind and the other in the position, of two to four legs, a row a leg, its one output flag 3; a part cuts leg k, written in row k's second chain (docs/DESIGN-LAYOUT-W3.md, 3.1 and 3.3); a leg out (16..24 names leg k: docs/DESIGN-LEG-OUT.md) takes it out whole, no piece least, the count one less and, of one leg left, the fixed part without the mark of several legs; a liquidation that names no leg and cuts leg k is a step of the side in the position by the key of the side behind, written as its part, any fee, no piece least, the stater's time t0 + 701 ("STEP-LEGS", SL.1); anyone states a part of leg k, or its leg out where a level that keeps nothing or the time fires, through the side's exit note, a side behind taking the ticket's fee only so (4.1); a close through it only where no leg out is built (both sides behind, five or six legs); with both sides behind it states no mark (not built: the founder's decision 5). |
+| `KpfBiAnswerCloseLegsBehind.sil` | 3,004 | KpfBiAnswerCloseLegsBehind answers the point 0 of a statement that ends a position of 249 bytes of several legs, a side or both behind a reserve; a close of a side behind whoever states it. It answers no step; a whole liquidation of two to four legs, no two of one market, is wrong where a step of any leg would restore, the legs shown (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2). |
+| `KpfBiAnswerPriceLegsBehind.sil` | 1,320 | KpfBiAnswerPriceLegsBehind answers a point 2i of a statement on a position of 249 bytes of several legs, a side or both behind a reserve. |
+| `KpfBiCloseBothLegsBehind.sil` | 550 | KpfBiCloseBothLegsBehind ends a position of 249 bytes of several legs as its two sides sign. |
+| `KpfResApplyLeftManyBilateral.sil` | 2,775, 4,227 | KpfResApplyLeftManyBilateral applies a note of several legs of a position of 249 bytes to the reserve behind one of its sides. |
+| `KpfBiMergeBehind.sil` | 2,712 | KpfBiMergeBehind makes one position of two positions of 249 bytes of the same two keys, the same two reserves and the same terms, each shown by all its legs. It joins no two legs of one market and one direction; with both sides behind, both sign (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.3 and SL.4). |
+| `KpfBiNetBehind.sil` | 1,722 | KpfBiNetBehind sets off two legs of opposite directions of one market in a position of 249 bytes of several legs, a side or both behind a reserve. |
+| `KpfBiAnswerPriceHoldingFeeBehind.sil` | 1,338 | KpfBiAnswerPriceHoldingFeeBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve, whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
+| `KpfResApplyLeftFeeBilateral.sil` | 2,526, 4,904 | KpfResApplyLeftFeeBilateral applies a note of a position of 249 bytes with a holding fee to the reserve behind one of its sides. |
+| `KpfBiMergeHoldingFeeBehind.sil` | 2,834 | KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes where either carries the flag of a holding fee: two positions of the same two keys, the same two reserves and the same terms made one, their legs side by side, each leg keeping its fee and its clock. It joins no two legs of one market and one direction (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4). |
+| `KpfBiNetHoldingFeeBehind.sil` | 2,672 | KpfBiNetHoldingFeeBehind is KpfBiNetBehind of a position of 249 bytes under the flag of a holding fee: two legs of opposite directions are set off by the smaller's size, each piece at its entry with its fee and clock, and the fees of the units that cancel are paid at the net as KpfBiNetHoldingFee pays them. |
+| `KpfBiHandOverBehind.sil` | 1,648 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in the position, the leaver in the position or behind a reserve of its own. |
+| `KpfOfferTakeBehind.sil` | 1,900 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
+| `KpfResCallPayBilateral.sil` | 1,840 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
+| `KpfBiAnswerWithdrawBehind.sil` | 2,582 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a withdrawal of the whole) or of a step (kind 3 with a cut: docs/DESIGN-LAYOUT-W3.md, 2) on a position of 249 bytes, one side in the position and the other behind its reserve, or both behind their own reserves (then the side said is behind, takes nothing out, and nothing moves in the position: the apply moves the gain between the reserves). Of a part, the cut is read from `said` and the rows (one a leg), the floor on the notional that stays (docs/DESIGN-LAYOUT-W3.md, 3.1); of a leg out (16..24 names leg k of two rows or more: docs/DESIGN-LEG-OUT.md), the piece the whole leg, the count one less, and of one leg left the fixed part without the mark of several legs. |
+| `KpfResSettleBilateral.sil` | 1,736 | KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a position of 249 bytes whose both sides are behind their own reserves. It acts beside KpfBiApplyWithdrawBehind, deciding by the state that script writes, never by an output's value (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"); of a part, the piece out of it as out of the paying one; of a ticket's part of its side, the fee out of it (docs/DESIGN-LAYOUT-W3.md, 4.1). |
+| `KpfBiApplyWithdrawBehind.sil` | 3,322 | KpfBiApplyWithdrawBehind applies a mark (kind 2) that stood on a position of 249 bytes, one side behind its reserve, with that reserve in one transaction, or gives the position back. The leg's new entry goes in the position and in the reserve's row together, the reserve paying only from free coins; given back, the stater's time is written where the statement wrote it (none for a stranger's: docs/DESIGN-LAYOUT-W3.md, 2.3); one grid step after it could first be applied, anyone gives it back, paid from the stater's bond. A statement whose first entry is not flag 3 is neither applied nor given back. Where both sides are behind, KpfResSettleBilateral, whose address it holds, writes the receiving reserve beside it. Of a part, the piece leaves the reserve as a payer takes a leg out at the new entry; of a ticket's part of the reserve's side, the fee is paid out of it. |
+| `KpfBiGiveBackBehind.sil` | 809 | KpfBiGiveBackBehind gives back the position of a mark that stood a grid step past its first time, of one leg, of several or of an option, for 0.1 KAS of its bond. |
+| `KpfBiApplyWithdrawLegsBehind.sil` | 4,915, 7,573 | KpfBiApplyWithdrawLegsBehind applies a mark (kind 2), or a step (kind 3 with a cut, as a part of the side in the position, the fee to the stater with its bond: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS"), that stood on a position of 249 bytes of two to four legs, one side behind its reserve and the other in the position, with that reserve in one transaction, or gives the position back. Each leg is held to its own row of the reserve, its market's (one leg a market), and entered again at its row's price there and in the position together; the reserve pays only from free coins, the same relative move kept free for every other row it keeps (docs/DESIGN-LAYOUT-W3.md, 3.3); of a part, the piece of leg k leaves its row as a payer takes a leg out; of a leg out (docs/DESIGN-LEG-OUT.md), all of leg k leaves its row so, and the second chain passes the leg by; of a ticket's part or leg out of the reserve's side, the fee is paid out of it; given back as `KpfBiApplyWithdrawBehind` gives back, and by `back` one grid step after it could first be applied. |
 
 ### Token collateral on the form of both margins (5)
 
@@ -221,11 +231,11 @@ never for a coin out, paid in kind at the end; pinned in `artifacts/token/` so t
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiDepositToken.sil` | 1,272 | KpfBiDepositToken lets tokens enter a position of both margins as one side's margin: both sides sign, the token leg goes last with the fixed part marked, and a vault is born that owns the tokens. |
-| `KpfBiStateToken.sil` | 2,068 | KpfBiStateToken states the end of a position with a token leg (a liquidation, a close, an exit's close), its outputs ending with the vault note in its form, its bond counting a fifth of what the token counts at its cap. |
-| `KpfBiAnswerCloseToken.sil` | 2,575 | KpfBiAnswerCloseToken answers the point 0 of such an end: the token counted in its side's standing, its side's coins first, then the least units that pay what it owes beyond them to the other side's key, the rest back. |
-| `KpfBiAnswerPriceToken.sil` | 1,608 | KpfBiAnswerPriceToken answers each price of a token position (a futures leg's or the token's, held to its cap, a price of 0 in a close by a side's key right with no citation) and the token row. |
-| `KpfBiPayVaultNote.sil` | 882 | KpfBiPayVaultNote pays a vault note of the live forms: its units to the other side's key, the rest to the token side's key; the vault ends. |
+| `KpfBiDepositToken.sil` | 1,160 | KpfBiDepositToken lets tokens enter a position of both margins as one side's margin: both sides sign, the token leg goes last with the fixed part marked, and a vault is born that owns the tokens. |
+| `KpfBiStateToken.sil` | 1,813 | KpfBiStateToken states the end of a position with a token leg (a liquidation, a close, an exit's close), its outputs ending with the vault note in its form, its bond counting a fifth of what the token counts at its cap. |
+| `KpfBiAnswerCloseToken.sil` | 2,418 | KpfBiAnswerCloseToken answers the point 0 of such an end: the token counted in its side's standing, its side's coins first, then the least units that pay what it owes beyond them to the other side's key, the rest back. |
+| `KpfBiAnswerPriceToken.sil` | 1,484 | KpfBiAnswerPriceToken answers each price of a token position (a futures leg's or the token's, held to its cap, a price of 0 in a close by a side's key right with no citation) and the token row. |
+| `KpfBiPayVaultNote.sil` | 819 | KpfBiPayVaultNote pays a vault note of the live forms: its units to the other side's key, the rest to the token side's key; the vault ends. |
 
 ### Token collateral on the 249 form (3)
 
@@ -234,9 +244,9 @@ side behind its reserve, which holds no token; T1's price answer and payment ser
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiDepositTokenBehind.sil` | 1,350 | KpfBiDepositTokenBehind lets tokens enter a position of 249 bytes as the margin of its side in the position: both keys sign (the side behind's its reserve owner's), no reserve is spent, the token leg goes last with the fixed part marked, and a vault is born that owns the tokens. |
-| `KpfBiStateTokenBehind.sil` | 1,867 | KpfBiStateTokenBehind states the end of such a position (a liquidation of the side in the position, a close by a side's key, anyone's close of the side behind a called reserve shown): the note of the side behind first, its root the other legs', a payment to the side in the position, the vault note last; its bond `KpfBiStateLegsBehind`'s and a fifth of what the token counts at its cap. |
-| `KpfBiAnswerCloseTokenBehind.sil` | 2,343 | KpfBiAnswerCloseTokenBehind answers the point 0 of such an end: the token counted in the standing and the fee of the side in the position, its coins into the note of the side behind, the least units that pay what it owes beyond them to the key of the side behind, the rest back. |
+| `KpfBiDepositTokenBehind.sil` | 1,237 | KpfBiDepositTokenBehind lets tokens enter a position of 249 bytes as the margin of its side in the position: both keys sign (the side behind's its reserve owner's), no reserve is spent, the token leg goes last with the fixed part marked, and a vault is born that owns the tokens. |
+| `KpfBiStateTokenBehind.sil` | 1,656 | KpfBiStateTokenBehind states the end of such a position (a liquidation of the side in the position, a close by a side's key, anyone's close of the side behind a called reserve shown): the note of the side behind first, its root the other legs', a payment to the side in the position, the vault note last; its bond `KpfBiStateLegsBehind`'s and a fifth of what the token counts at its cap. |
+| `KpfBiAnswerCloseTokenBehind.sil` | 2,167 | KpfBiAnswerCloseTokenBehind answers the point 0 of such an end: the token counted in the standing and the fee of the side in the position, its coins into the note of the side behind, the least units that pay what it owes beyond them to the key of the side behind, the rest back. |
 
 ### A withdrawal of a token position of both margins (2)
 
@@ -246,8 +256,8 @@ answer and `KpfStmtApply` serve it. Pinned beside the eight.
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiStateTokenWithdraw.sil` | 1,770 | KpfBiStateTokenWithdraw states a withdrawal of a position of both margins with a token leg, by the side's own key: every leg entered again at its row's price, the gain moved to A's margin, the amount out; or a part of a futures leg; or the token leg leaving (the token side's, its tokens paid back by a vault note, the plain position after). Its outputs are held to what the end computes; its bond counts a fifth of what the token counts at its cap. |
-| `KpfBiAnswerWithdrawToken.sil` | 1,965 | KpfBiAnswerWithdrawToken answers the point 0 of such a withdrawal: the side keeps its floor in coins, no token counted (whole where the token leaves), and neither side is left below its line, a token side's tokens counted in its standing where they stay. |
+| `KpfBiStateTokenWithdraw.sil` | 1,623 | KpfBiStateTokenWithdraw states a withdrawal of a position of both margins with a token leg, by the side's own key: every leg entered again at its row's price, the gain moved to A's margin, the amount out; or a part of a futures leg; or the token leg leaving (the token side's, its tokens paid back by a vault note, the plain position after). Its outputs are held to what the end computes; its bond counts a fifth of what the token counts at its cap. |
+| `KpfBiAnswerWithdrawToken.sil` | 1,813 | KpfBiAnswerWithdrawToken answers the point 0 of such a withdrawal: the side keeps its floor in coins, no token counted (whole where the token leaves), and neither side is left below its line, a token side's tokens counted in its standing where they stay. |
 
 ### A hand-over of a token position of the 249 form (1)
 
@@ -256,7 +266,7 @@ position as built.
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiHandOverTokenBehind.sil` | 680 | KpfBiHandOverTokenBehind hands the side in the position of a token position of 249 bytes, the token's side, to a newcomer in the position, the leaver's key and the newcomer's signing: the key and the side's time written, the rest as it was; the side goes with its tokens. |
+| `KpfBiHandOverTokenBehind.sil` | 601 | KpfBiHandOverTokenBehind hands the side in the position of a token position of 249 bytes, the token's side, to a newcomer in the position, the leaver's key and the newcomer's signing: the key and the side's time written, the rest as it was; the side goes with its tokens. |
 
 ### Options on the form of both margins (7)
 
@@ -266,13 +276,13 @@ of one option leg. Pinned in `artifacts/option/`; the library of the live forms 
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderMatchOption.sil` | 2,847 | KpfOrderMatchOption matches two crossing orders of a series' book into a position of both margins with one option leg. |
-| `KpfBiStateOption.sil` | 2,781 | KpfBiStateOption states a change of a position of both margins with an option leg, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
-| `KpfBiAnswerRowOption.sil` | 1,988 | KpfBiAnswerRowOption answers a point 2i - 1 of a statement on a position of both margins with an option leg, where row i is of an option leg of 138 bytes (and of the 249 form's, step O3a). |
-| `KpfBiAnswerPriceOption.sil` | 1,903 | KpfBiAnswerPriceOption answers a point 2i of a statement on a position of both margins with an option leg: the price of row i, of a futures leg of 111 bytes or an option leg of 138. |
-| `KpfBiRiskOption.sil` | 17,110 | KpfBiRiskOption computes the risk number R of each side of a position of both margins with an option leg, at the price of a statement's row, for the ends that answer it; it takes the 249 form too (step O3a). |
-| `KpfBiAnswerCloseOption.sil` | 2,071 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
-| `KpfBiAnswerWithdrawOption.sil` | 2,744 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
+| `KpfOrderMatchOption.sil` | 2,653 | KpfOrderMatchOption matches two crossing orders of a series' book into a position of both margins with one option leg. |
+| `KpfBiStateOption.sil` | 1,748, 1,030, 2,291 | KpfBiStateOption states a change of a position of both margins with an option leg, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerRowOption.sil` | 1,865 | KpfBiAnswerRowOption answers a point 2i - 1 of a statement on a position of both margins with an option leg, where row i is of an option leg of 138 bytes (and of the 249 form's, step O3a). |
+| `KpfBiAnswerPriceOption.sil` | 1,761 | KpfBiAnswerPriceOption answers a point 2i of a statement on a position of both margins with an option leg: the price of row i, of a futures leg of 111 bytes or an option leg of 138. |
+| `KpfBiRiskOption.sil` | 2,377, 3,719, 4,549, 12,821 | KpfBiRiskOption computes the risk number R of each side of a position of both margins with an option leg, at the price of a statement's row, for the ends that answer it; it takes the 249 form too (step O3a). |
+| `KpfBiAnswerCloseOption.sil` | 1,921 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
+| `KpfBiAnswerWithdrawOption.sil` | 2,463 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
 
 ### Merges of options and their several legs (4)
 
@@ -284,10 +294,10 @@ at its day note's price dropped. Pinned in `artifacts/option2/`; the library of 
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiMergeOption.sil` | 4,001 | KpfBiMergeOption makes one position of options of two positions of both margins of the same two keys and the same terms, one of them at least a position of options; its `drop` takes an ended option entered again at its day note's price out of a position. |
-| `KpfBiRiskOptionLegs.sil` | 62,295 | KpfBiRiskOptionLegs computes the risk number R of each side of a position of both margins with option legs, of two legs or more, at the prices of a statement's rows, for the ends that answer it. |
-| `KpfBiAnswerCloseOptionLegs.sil` | 2,060 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
-| `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 2,779 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
+| `KpfBiMergeOption.sil` | 2,482, 1,166 | KpfBiMergeOption makes one position of options of two positions of both margins of the same two keys and the same terms, one of them at least a position of options; its `drop` takes an ended option entered again at its day note's price out of a position. |
+| `KpfBiRiskOptionLegs.sil` | 10,741, 14,275, 20,080, 48,857 | KpfBiRiskOptionLegs computes the risk number R of each side of a position of both margins with option legs, of two legs or more, at the prices of a statement's rows, for the ends that answer it. |
+| `KpfBiAnswerCloseOptionLegs.sil` | 1,907 | KpfBiAnswerCloseOptionLegs answers the point 0 of a statement that ends a position of both margins with option legs, of two legs or more: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerWithdrawOptionLegs` (of `KpfBiAnswerWithdrawOption.sil`) | 2,463 | The withdrawal's end of several legs: KpfBiAnswerWithdrawOption beside a copy of KpfBiRiskOptionLegs. |
 
 ### Options with one side behind its reserve (7)
 
@@ -301,13 +311,14 @@ after the four of O2 and the three after them (86, 9 KAS a copy).
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderMatchBehindOption.sil` | 6,368 | KpfOrderMatchBehindOption matches two orders of a series' book into a position of 249 bytes with one option leg, one side behind its reserve: the holder's (`match`) or the writer's, beside KpfResTakeOption (`write`); its `end` ends a series' order that names a reserve, a writer's firm. |
-| `KpfBiStateOptionBehind.sil` | 2,789 | KpfBiStateOptionBehind states a change of that position: of the holder behind, the writer's withdrawal, its liquidation or step, a close; of the writer behind, the holder's mark and a close, a called reserve's by anyone. |
-| `KpfBiAnswerCloseOptionBehind.sil` | 1,990 | KpfBiAnswerCloseOptionBehind answers the point 0 of its end beside KpfBiRiskOption: the note to the reserve behind and the due of the side in the position. |
-| `KpfBiAnswerWithdrawOptionBehind.sil` | 2,764 | KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's withdrawal or step, or of the holder's mark, beside KpfBiRiskOption. |
-| `KpfResTakeOption.sil` | 2,425 | KpfResTakeOption puts an option that side B writes into the ledger of the reserve behind B: the series' row, the gate and the floor, the premium in. |
-| `KpfBiApplyWithdrawOptionBehind.sil` | 3,597 | KpfBiApplyWithdrawOptionBehind applies the holder's mark that stood, with the writer's reserve, or gives the position back. |
-| `KpfResApplyLeftOptionBilateral.sil` | 2,416 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
+| `KpfOrderMatchBehindOption.sil` | 2,621, 2,767 | KpfOrderMatchBehindOption matches two orders of a series' book into a position of 249 bytes with one option leg, one side behind its reserve: the holder's (`match`) or the writer's, beside KpfResTakeOption (`write`). |
+| `KpfOrderEndHeldOption.sil` | 438 | KpfOrderEndHeldOption ends a holder's order of a series' book that names its reserve, by its owner at any time, by anyone from its expiry. |
+| `KpfBiStateOptionBehind.sil` | 2,105, 1,500, 1,319, 1,514 | KpfBiStateOptionBehind states a change of that position: of the holder behind, the writer's withdrawal, its liquidation or step, a close; of the writer behind, the holder's mark and a close, a called reserve's by anyone. |
+| `KpfBiAnswerCloseOptionBehind.sil` | 1,831 | KpfBiAnswerCloseOptionBehind answers the point 0 of its end beside KpfBiRiskOption: the note to the reserve behind and the due of the side in the position. |
+| `KpfBiAnswerWithdrawOptionBehind.sil` | 2,484 | KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's withdrawal or step, or of the holder's mark, beside KpfBiRiskOption. |
+| `KpfResTakeOption.sil` | 2,165 | KpfResTakeOption puts an option that side B writes into the ledger of the reserve behind B: the series' row, the gate and the floor, the premium in. |
+| `KpfBiApplyWithdrawOptionBehind.sil` | 2,481 | KpfBiApplyWithdrawOptionBehind applies the holder's mark that stood, with the writer's reserve, or gives the position back. |
+| `KpfResApplyLeftOptionBilateral.sil` | 2,209 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
 
 ### The committee's silence (4)
 
@@ -318,10 +329,10 @@ O3b (90, 9 KAS a copy). `KpfStmtVoid` voids a late one as a side's own late stat
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiStateNoPrice.sil` | 4,446 | KpfBiStateNoPrice states that no price of one leg's market came since its time, on a position of both margins of futures, a token leg or options; its outputs the fallback close. |
-| `KpfBiStateNoPriceBehind.sil` | 3,509 | KpfBiStateNoPriceBehind is the same on 249 bytes of futures or a token leg, a side or both behind: the note of a side behind first. |
-| `KpfBiStateNoPriceOptionBehind.sil` | 1,430 | KpfBiStateNoPriceOptionBehind is the same of one option leg, the holder or the writer behind: the option unwound. |
-| `KpfBiAnswerNoPrice.sil` | 994 | KpfBiAnswerNoPrice ends a statement of no price by a citation or a day note of a time at or after its t0: half the bond to whoever answers within 1,800 DAA of t0, else 0.1 KAS and the rest back. |
+| `KpfBiStateNoPrice.sil` | 1,699, 4,085 | KpfBiStateNoPrice states that no price of one leg's market came since its time, on a position of both margins of futures, a token leg or options; its outputs the fallback close. |
+| `KpfBiStateNoPriceBehind.sil` | 1,833, 3,244 | KpfBiStateNoPriceBehind is the same on 249 bytes of futures or a token leg, a side or both behind: the note of a side behind first. |
+| `KpfBiStateNoPriceOptionBehind.sil` | 1,264 | KpfBiStateNoPriceOptionBehind is the same of one option leg, the holder or the writer behind: the option unwound. |
+| `KpfBiAnswerNoPrice.sil` | 949 | KpfBiAnswerNoPrice ends a statement of no price by a citation or a day note of a time at or after its t0: half the bond to whoever answers within 1,800 DAA of t0, else 0.1 KAS and the rest back. |
 
 ### The hold of a statement that stands again (1, and the committee's record)
 
@@ -337,7 +348,7 @@ notes are the day family's.
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfStmtHold.sil` | 1,989 | KpfStmtHold holds a statement that stands again until the committee's judge can speak: freeze with F, void beside a record of an emptied member, thaw after thirty days. |
+| `KpfStmtHold.sil` | 1,812 | KpfStmtHold holds a statement that stands again until the committee's judge can speak: freeze with F, void beside a record of an emptied member, thaw after thirty days. |
 | `committee/KpfStruck.sil` | 225 | KpfStruck is the committee's record that a member's price of a market was false from a time until a later one; read and copied as a day note. |
 | `committee/KpfCommitteeStruck.sil` | 15,172 | KpfCommitteeStruck is a committee that writes day tables, and a record of every refuted price; a refuted charge ends the membership, whatever other charges are open. |
 | `committee/KpfExitStruck.sil` | 3,567 | KpfExitStruck is what is left of a stake of it once the membership ended, 1 KAS at the least, chargeable until its release. |
@@ -410,27 +421,27 @@ notes are the day family's.
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBackedDeposit.sil` | 521 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds (of the 249 form, its owner's addition to a reserve of a bilateral registry). |
-| `KpfFeePay.sil` | 1,775 | KpfFeePay pays the library's fee pool to the members of its committee, each by its weight. |
+| `KpfBackedDeposit.sil` | 456 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds (of the 249 form, its owner's addition to a reserve of a bilateral registry). |
+| `KpfFeePay.sil` | 1,415 | KpfFeePay pays the library's fee pool to the members of its committee, each by its weight. |
 | `KpfFeePool.sil` | 137 | KpfFeePool is where a library's oracle fees gather. |
-| `KpfFeeSweep.sil` | 282 | KpfFeeSweep moves what gathered in a copy of a script of the library to the library's fee pool. |
-| `KpfLibCopy.sil` | 949 | KpfLibCopy writes more copies of a script of the library. |
-| `KpfObject.sil` | 178 | KpfObject is the one script of every object of the thin family. |
-| `KpfPriceCite.sil` | 2,618 | KpfPriceCite holds that a chain block accepted a price note, within the finality depth. |
+| `KpfFeeSweep.sil` | 272 | KpfFeeSweep moves what gathered in a copy of a script of the library to the library's fee pool. |
+| `KpfLibCopy.sil` | 802 | KpfLibCopy writes more copies of a script of the library. |
+| `KpfObject.sil` | 155 | KpfObject is the one script of every object of the thin family. |
+| `KpfPriceCite.sil` | 2,033 | KpfPriceCite holds that a chain block accepted a price note, within the finality depth. |
 | `KpfPriceNote.sil` | 122 | KpfPriceNote is a price the committee signed, written once and cited by anyone; its state holds the band of the prices its attest included. |
-| `KpfPriceWrite.sil` | 1,144 | KpfPriceWrite writes the committee's price once, for everyone to cite, with the band that holds every price its attest includes. |
-| `KpfPriceWriteExpiry.sil` | 613 | KpfPriceWriteExpiry writes the committee's price of an expiry as a price note that stays, under the library's id. |
-| `KpfStmtAnswerClose.sil` | 1,865 | KpfStmtAnswerClose answers the point 0 of a partial liquidation (kind 3) and of a leg's close by its party's own statement (kind 4). |
-| `KpfStmtAnswerPrice.sil` | 1,528 | KpfStmtAnswerPrice answers a point 2i: the price of row i is right when it is within the position's tolerance g of the committee's price for the leg's market at the statement's time. |
-| `KpfStmtAnswerRow.sil` | 1,756 | KpfStmtAnswerRow answers a point 2i - 1: row i of the trace follows from row i - 1 and the leg. |
-| `KpfStmtAnswerWithdraw.sil` | 1,422 | KpfStmtAnswerWithdraw answers the point 0 of a withdrawal (kind 2), the end of the trace. |
-| `KpfStmtAnswerWithdrawTwoLegs.sil` | 2,233 | KpfStmtAnswerWithdrawTwoLegs answers a withdrawal (kind 1 of KpfStmtState) by the committee's prices. |
-| `KpfStmtApply.sil` | 1,279 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
-| `KpfStmtDispute.sil` | 921 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
-| `KpfStmtDisputePoint.sil` | 1,984 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
-| `KpfStmtState.sil` | 1,492 | KpfStmtState states a change of an object, with a bond. |
-| `KpfStmtVoid.sil` | 1,180 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
-| `KpfStmtVoidWrongKind.sil` | 604 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
+| `KpfPriceWrite.sil` | 930 | KpfPriceWrite writes the committee's price once, for everyone to cite, with the band that holds every price its attest includes. |
+| `KpfPriceWriteExpiry.sil` | 560 | KpfPriceWriteExpiry writes the committee's price of an expiry as a price note that stays, under the library's id. |
+| `KpfStmtAnswerClose.sil` | 1,746 | KpfStmtAnswerClose answers the point 0 of a partial liquidation (kind 3) and of a leg's close by its party's own statement (kind 4). |
+| `KpfStmtAnswerPrice.sil` | 1,430 | KpfStmtAnswerPrice answers a point 2i: the price of row i is right when it is within the position's tolerance g of the committee's price for the leg's market at the statement's time. |
+| `KpfStmtAnswerRow.sil` | 1,654 | KpfStmtAnswerRow answers a point 2i - 1: row i of the trace follows from row i - 1 and the leg. |
+| `KpfStmtAnswerWithdraw.sil` | 1,316 | KpfStmtAnswerWithdraw answers the point 0 of a withdrawal (kind 2), the end of the trace. |
+| `KpfStmtAnswerWithdrawTwoLegs.sil` | 2,059 | KpfStmtAnswerWithdrawTwoLegs answers a withdrawal (kind 1 of KpfStmtState) by the committee's prices. |
+| `KpfStmtApply.sil` | 735, 1,025 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
+| `KpfStmtDispute.sil` | 813 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
+| `KpfStmtDisputePoint.sil` | 478, 702, 723 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
+| `KpfStmtState.sil` | 1,293 | KpfStmtState states a change of an object, with a bond. |
+| `KpfStmtVoid.sil` | 1,051 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
+| `KpfStmtVoidWrongKind.sil` | 548 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 
 ## Comments in `.sil`
 

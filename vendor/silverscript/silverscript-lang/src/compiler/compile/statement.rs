@@ -45,7 +45,21 @@ pub(super) fn compile_entrypoint_function<'i>(
         types.insert(field.name.clone(), field.type_ref.clone());
     }
     let mut builder = script_builder();
-    compile_param_size_validations(function, constants, struct_array_param_groups, &stack_bindings, &mut builder)?;
+    let small = optimize_size && !debug_recorder.is_active();
+    let numbers = if small { read_as_numbers(function) } else { HashSet::new() };
+    let checks = |builder: &mut ScriptBuilder, cycle: bool| {
+        compile_param_size_validations(function, constants, struct_array_param_groups, &stack_bindings, builder, small, &numbers, cycle)
+    };
+    checks(&mut builder, false)?;
+    if small && struct_array_param_groups.is_empty() {
+        // KPF: every binding brought to the top once, the deepest first, and
+        // each parameter checked there, in place of a copy checked and dropped.
+        let mut cycled = script_builder();
+        checks(&mut cycled, true)?;
+        if super::peephole::optimize(cycled.script()).len() < super::peephole::optimize(builder.script()).len() {
+            builder = cycled;
+        }
+    }
     let mut return_exprs: Vec<Expr> = Vec::new();
 
     let body_len = function.body.len();
@@ -55,6 +69,7 @@ pub(super) fn compile_entrypoint_function<'i>(
     let mut statement_ctx = CompileStatementContext {
         optimize_size,
         dying: HashSet::new(),
+        unbound: HashSet::new(),
         types: &mut types,
         stack_bindings: &mut stack_bindings,
         builder: &mut builder,
@@ -77,7 +92,11 @@ pub(super) fn compile_entrypoint_function<'i>(
         }
 
         statement_ctx.dying = liveness.dying(index, stmt, &owned, statement_ctx.stack_bindings);
-        let added = compile_statement(&mut statement_ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?;
+        let added = if let (true, Some((name, type_ref))) = (rolls_on, defined_later(stmt, &function.body[index + 1..])) {
+            define_unbound(&mut statement_ctx, name, type_ref)
+        } else {
+            compile_statement(&mut statement_ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?
+        };
         statement_ctx.dying.clear();
         if !liveness.off {
             owned.extend(added);
@@ -109,16 +128,95 @@ pub(super) fn compile_entrypoint_function<'i>(
     Ok((function.name.clone(), bytecode))
 }
 
+/// KPF: the integer parameters every path through the entry reads as a number:
+/// an operand of arithmetic or of a comparison, an index, a bound of a slice or
+/// what is written as bytes of a fixed length. The VM takes no number of more
+/// than eight bytes, so such a parameter of more fails the entry there, and its
+/// size is not held first. A name assigned or defined again is left out.
+fn read_as_numbers(function: &FunctionAst<'_>) -> HashSet<String> {
+    use crate::ast::visit::{AstVisitorMut, NameKind, walk_expr_mut};
+    struct Numbers(HashSet<String>);
+    impl Numbers {
+        fn operand(&mut self, expr: &Expr<'_>) {
+            if let ExprKind::Identifier(name) = &expr.kind {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    impl<'i> AstVisitorMut<'i> for Numbers {
+        fn visit_expr(&mut self, expr: &mut Expr<'i>) {
+            match &expr.kind {
+                ExprKind::Ternary { .. } => return,
+                ExprKind::Binary { op, left, right }
+                    if !matches!(op, BinaryOp::Or | BinaryOp::And | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::BitAnd) =>
+                {
+                    self.operand(left);
+                    self.operand(right);
+                }
+                ExprKind::Call { name, args, .. } if as_cast_type(name).is_some_and(|to| to.is_array()) || name.starts_with("Op") => {
+                    args.iter().for_each(|arg| self.operand(arg));
+                }
+                ExprKind::Slice { start, end, .. } => {
+                    self.operand(start);
+                    self.operand(end);
+                }
+                ExprKind::IndexedIntrospection { index, .. } => self.operand(index),
+                _ => {}
+            }
+            walk_expr_mut(self, expr);
+        }
+    }
+    fn unconditional(statements: &[Statement<'_>], numbers: &mut Numbers) {
+        for stmt in statements {
+            match stmt {
+                Statement::VariableDefinition { expr: Some(expr), .. }
+                | Statement::Require { expr, .. }
+                | Statement::Assign { expr, .. }
+                | Statement::If { condition: expr, .. } => numbers.visit_expr(&mut expr.clone()),
+                Statement::Block { body, .. } => unconditional(body, numbers),
+                _ => {}
+            }
+        }
+    }
+    struct Written(HashSet<String>);
+    impl<'i> AstVisitorMut<'i> for Written {
+        fn visit_name(&mut self, name: &mut String, kind: NameKind, _span: span::Span<'i>) {
+            if matches!(kind, NameKind::AssignmentTarget | NameKind::LocalBinding | NameKind::LoopBinding | NameKind::StateBinding) {
+                self.0.insert(name.clone());
+            }
+        }
+    }
+    let mut numbers = Numbers(HashSet::new());
+    unconditional(&function.body, &mut numbers);
+    let mut written = Written(HashSet::new());
+    for stmt in &function.body {
+        written.visit_statement(&mut stmt.clone());
+    }
+    let ints = function.params.iter().filter(|param| param.type_ref.is_int_like());
+    ints.map(|param| param.name.clone()).filter(|name| numbers.0.contains(name) && !written.0.contains(name)).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compile_param_size_validations<'i>(
     function: &FunctionAst<'i>,
     constants: &HashMap<String, Expr<'i>>,
     struct_array_param_groups: &[Vec<String>],
     stack_bindings: &StackBindings,
     builder: &mut ScriptBuilder,
+    optimize_size: bool,
+    numbers: &HashSet<String>,
+    cycle: bool,
 ) -> Result<(), CompilerError> {
     let grouped_leaf_names = struct_array_param_groups.iter().flatten().map(String::as_str).collect::<HashSet<_>>();
+    // (The parameters are the deepest bindings, the first the deepest. In a
+    // cycle the ones above them are brought round after them.)
+    let last_depth = stack_bindings.len() as i64 - 1;
+    let above = stack_bindings.len() - function.params.len();
 
     for param in &function.params {
+        if cycle {
+            stack_bindings.emit_roll_depth_to_top(last_depth, builder)?;
+        }
         // Grouped leaves are always dynamic arrays. Their OP_MOD shape check
         // is fused with the cardinality check below so OP_SIZE can be reused.
         if grouped_leaf_names.contains(param.name.as_str()) {
@@ -136,10 +234,20 @@ fn compile_param_size_validations<'i>(
         if exact_size.is_none() && !is_dynamic_array && !param.type_ref.is_int_like() && !param.type_ref.is_bool() {
             continue;
         }
+        // KPF: what every path reads as a number is held to eight bytes there.
+        if numbers.contains(&param.name) && param.type_ref.is_int_like() {
+            continue;
+        }
+        // KPF: any number of bytes is a whole number of elements of one byte.
+        if optimize_size && exact_size.is_none() && is_dynamic_array && array_element_size(&param.type_ref, constants)? == Some(1) {
+            continue;
+        }
 
-        let mut stack_depth = 0;
-        let copied = stack_bindings.emit_copy_binding_to_top(&param.name, &mut stack_depth, builder)?;
-        debug_assert!(copied, "entrypoint parameter must have a stack binding");
+        if !cycle {
+            let mut stack_depth = 0;
+            let copied = stack_bindings.emit_copy_binding_to_top(&param.name, &mut stack_depth, builder)?;
+            debug_assert!(copied, "entrypoint parameter must have a stack binding");
+        }
 
         builder.add_op(OpSize)?;
         if let Some(expected_size) = exact_size {
@@ -164,7 +272,14 @@ fn compile_param_size_validations<'i>(
             builder.add_op(OpLessThan)?;
             builder.add_op(OpVerify)?;
         }
-        builder.add_op(OpDrop)?;
+        if !cycle {
+            builder.add_op(OpDrop)?;
+        }
+    }
+    if cycle {
+        for _ in 0..above {
+            stack_bindings.emit_roll_depth_to_top(last_depth, builder)?;
+        }
     }
 
     for leaf_names in struct_array_param_groups {
@@ -236,7 +351,10 @@ fn compile_statement<'i>(ctx: &mut CompileStatementContext<'_, 'i>, stmt: &State
         Statement::RequireAgeDaa { expr, .. } => compile_require_age_daa_statement(ctx, expr),
         Statement::RequireTxDaa { expr, .. } => compile_require_tx_daa_statement(ctx, expr),
         Statement::RequireTxTime { expr, .. } => compile_require_tx_time_statement(ctx, expr),
-        Statement::Block { body, .. } => compile_block_statement(ctx, body).map(|_| Vec::new()),
+        Statement::Block { body, .. } => {
+            let last_reads = std::mem::take(&mut ctx.dying);
+            compile_block_with(ctx, body, last_reads).map(|_| Vec::new())
+        }
         Statement::If { condition, then_branch, else_branch, .. } => {
             compile_if_statement(ctx, stmt, condition, then_branch, else_branch.as_deref()).map(|_| Vec::new())
         }
@@ -268,6 +386,9 @@ struct CompileStatementContext<'a, 'i> {
     optimize_size: bool,
     /// KPF: the bindings the next expression compiled reads for the last time.
     dying: HashSet<String>,
+    /// KPF: the variables defined with a value nothing reads, bound where they
+    /// are first assigned (`defined_later`).
+    unbound: HashSet<String>,
     types: &'a mut TypeMap,
     stack_bindings: &'a mut StackBindings,
     builder: &'a mut ScriptBuilder,
@@ -355,6 +476,7 @@ impl<'a, 'i> CompileStatementContext<'a, 'i> {
         CompileStatementContext {
             optimize_size: self.optimize_size,
             dying: HashSet::new(),
+            unbound: self.unbound.clone(),
             types,
             stack_bindings,
             builder: self.builder,
@@ -588,6 +710,12 @@ fn compile_assign_statement<'i>(
 ) -> Result<Vec<String>, CompilerError> {
     if let Some(type_ref) = ctx.types.get(name) {
         if !ctx.stack_bindings.contains(name) {
+            if ctx.unbound.contains(name) {
+                let type_ref = type_ref.clone();
+                ctx.compile_expr(expr, Some(&type_ref))?;
+                ctx.stack_bindings.push_binding(name);
+                return Ok(Vec::new());
+            }
             return Err(CompilerError::Unsupported(format!("assigned variable '{}' must be stack-bound before reassignment", name)));
         }
 
@@ -860,6 +988,7 @@ fn preview_block_layout<'i>(
     let mut preview = CompileStatementContext {
         optimize_size: ctx.optimize_size,
         dying: HashSet::new(),
+        unbound: ctx.unbound.clone(),
         types: &mut types,
         stack_bindings: &mut stack_bindings,
         builder: &mut builder,
@@ -874,16 +1003,68 @@ fn preview_block_layout<'i>(
     Ok(stack_bindings)
 }
 
-fn compile_block_statement<'i>(ctx: &mut CompileStatementContext<'_, 'i>, body: &[Statement<'i>]) -> Result<(), CompilerError> {
-    compile_block(ctx, body)
+fn compile_block<'i>(ctx: &mut CompileStatementContext<'_, 'i>, statements: &[Statement<'i>]) -> Result<(), CompilerError> {
+    compile_block_with(ctx, statements, HashSet::new())
 }
 
-fn compile_block<'i>(ctx: &mut CompileStatementContext<'_, 'i>, statements: &[Statement<'i>]) -> Result<(), CompilerError> {
+/// KPF: a variable whose first value nothing reads, and its type: `stmt`
+/// defines it with a constant, and the first statement of `rest` that names it
+/// assigns it on every path before any reads it. Its first value has no place
+/// on the stack.
+fn defined_later<'s, 'i>(stmt: &'s Statement<'i>, rest: &[Statement<'i>]) -> Option<(&'s str, &'s TypeRef)> {
+    let Statement::VariableDefinition { type_ref, name, expr: Some(expr), .. } = stmt else { return None };
+    let constant = matches!(expr.kind, ExprKind::Int(_) | ExprKind::Bool(_));
+    (constant && assigned_first(rest, name) == Some(true)).then_some((name, type_ref))
+}
+
+/// Whether the first of `statements` that names `name` assigns it on every path
+/// and reads it on none; nothing where none names it.
+fn assigned_first(statements: &[Statement<'_>], name: &str) -> Option<bool> {
+    for stmt in statements {
+        if !names_read(stmt).contains(name) {
+            continue;
+        }
+        return Some(match stmt {
+            Statement::Assign { name: assigned, expr, .. } => {
+                assigned == name && !names_read(&Statement::Return { exprs: vec![expr.clone()], span: Default::default() }).contains(name)
+            }
+            Statement::Block { body, .. } => assigned_first(body, name) == Some(true),
+            Statement::If { condition, then_branch, else_branch: Some(else_branch), .. } => {
+                !names_read(&Statement::Return { exprs: vec![condition.clone()], span: Default::default() }).contains(name)
+                    && assigned_first(then_branch, name) == Some(true)
+                    && assigned_first(else_branch, name) == Some(true)
+            }
+            _ => false,
+        });
+    }
+    None
+}
+
+fn define_unbound(ctx: &mut CompileStatementContext<'_, '_>, name: &str, type_ref: &TypeRef) -> Vec<String> {
+    ctx.types.insert(name.to_string(), type_ref.clone());
+    ctx.unbound.insert(name.to_string());
+    vec![name.to_string()]
+}
+
+/// A block, its locals gone after it. `last_reads` are bindings of the blocks
+/// around it that nothing after it reads: the block moves them out where it
+/// reads them last (KPF).
+fn compile_block_with<'i>(
+    ctx: &mut CompileStatementContext<'_, 'i>,
+    statements: &[Statement<'i>],
+    last_reads: HashSet<String>,
+) -> Result<(), CompilerError> {
     let mut added_stack_locals = Vec::new();
     let liveness = Liveness::of(statements, !ctx.optimize_size || ctx.debug_recorder.is_active());
-    let mut owned = HashSet::new();
+    let mut owned = last_reads;
     for (index, stmt) in statements.iter().enumerate() {
         ctx.dying = liveness.dying(index, stmt, &owned, ctx.stack_bindings);
+        if let (false, Some((name, type_ref))) = (liveness.off, defined_later(stmt, &statements[index + 1..])) {
+            let added = define_unbound(ctx, name, type_ref);
+            owned.extend(added.iter().cloned());
+            added_stack_locals.extend(added);
+            continue;
+        }
         let added = compile_statement(ctx, stmt).map_err(|err| err.with_span(&stmt.span()))?;
         ctx.dying.clear();
         owned.extend(added.iter().cloned());
@@ -952,6 +1133,8 @@ impl Liveness {
                     }
                 }
             }
+            // What the block's own statements read for the last time.
+            Statement::Block { .. } => {}
             _ => dying.clear(),
         }
         dying

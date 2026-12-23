@@ -337,6 +337,11 @@ impl H {
         all.iter().map(|f| f.display().to_string()).collect()
     }
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        // (Of a source compiled into several scripts, a copy of each part there: `--script FILE,FILE`, docs/DESIGN-SPLIT.md.)
+        if let Some(n) = kind.strip_prefix("script-").filter(|n| kpf_protocol::split::is_source(n)) {
+            let there = |p: &str| std::fs::read_dir(dir).unwrap().any(|e| e.unwrap().path().to_string_lossy().ends_with(&format!("-script-{p}.json")));
+            return kpf_protocol::split::PARTS.iter().filter(|p| p.source == n && there(p.name)).map(|p| self.obj(dir, &format!("script-{}", p.name), daa)).collect::<Vec<_>>().join(",");
+        }
         self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
     }
 }
@@ -909,7 +914,7 @@ fn dispute_like(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: 
 }
 
 fn dispute_of_stmt(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: Option<i64>, dkey: Option<[u8; 32]>, stmt: Option<&Transaction>) -> Transaction {
-    let code = kpf_protocol::bilateral_build::code_of("KpfStmtDisputePoint").unwrap();
+    let code = kpf_protocol::bilateral_build::code_of("KpfStmtDisputeOpen").unwrap();
     let mut t = base.clone();
     let k = t.inputs.iter().position(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| l == code)).expect("the copy's input");
     let mut p = kpf_protocol::thin_read::pushes(&t.inputs[k].signature_script).unwrap();

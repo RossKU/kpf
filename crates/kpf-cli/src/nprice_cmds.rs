@@ -317,7 +317,7 @@ fn state_cmd(a: &Args) -> R<()> {
     if !a.has("force") {
         return Err("REFUSED: a statement of no price by hand is sent with --force (decision 166): the loop states one only for an exit its side waits on, after --no-price-after with no price of the market seen (docs/DESIGN-SILENCE.md 5.1), never to hold off a liquidation of its own side; under a speaking committee it is answered within a minute and half its bond lost. Nothing is sent".into());
     }
-    let script = script_in(a, &lib, s.script(), &mut node, net)?;
+    let script = script_in(a, &lib, s.part(), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&key) {
         return Err(format!("REFUSED: a statement of no price is side {}'s own: its key is not given (--key FILE, or as --funder)", if side == 1 { "a" } else { "b" }));
@@ -381,9 +381,9 @@ fn apply_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, o) = stated(a, &mut node, net)?;
     let landed = l.f.known_daa()?;
-    let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: landed, ..live(&l, o.st) };
+    let script = script_in(a, &l.lib, kpf_protocol::split::apply_part(&o.st.outs.bytes()), &mut node, net)?;
     let b = kpf_protocol::bilateral_build::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the fallback close of a statement of no price, from DAA {} (its landing {landed} and Q {}):", o.applies_from(landed), o.st.dispute_period);
     for t in outs_told(&o.on, &o.st) {
@@ -651,7 +651,7 @@ mod tests {
         let f = kpf_protocol::fixtures::pubkey(9);
         let op = |n: u32| TransactionOutpoint::new(kaspa_consensus_core::tx::TransactionId::from_bytes([n as u8; 32]), n);
         let funds = vec![KeyUtxo { outpoint: op(1), amount: 3_000 * KAS as u64, daa: 6_000, key: f }];
-        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: f, rate: MIN_FEE_RATE }).expect("a genesis");
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, Payer { funds: &funds, change_to: f, rate: MIN_FEE_RATE }).expect("a genesis");
         let gs = g.sign(&keys).expect("signed");
         let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
         let (x, committee) = position();
@@ -659,7 +659,7 @@ mod tests {
         let t = TokenPosition::of(x, leg).expect("a token position");
         let s = Silent::of_token(&t);
         let held = t.x.pot() + np::VAULT_VALUE;
-        let script = scripts.iter().find(|c| c.s == s.script()).expect("the state script's copy");
+        let script = scripts.iter().find(|c| c.s == s.part()).expect("the state script's copy");
         let pos = OLive { s: s.clone(), value: held as u64, id: Some(Hash::from_bytes(lib)), op: op(2), daa: 6_000 };
         let coins = vec![KeyUtxo { outpoint: op(3), amount: 1_000 * KAS as u64, daa: 6_000, key: f }];
         let (b, _, _) = np::no_price_state(&lib, &pos, script, 2, 1, T0, Payer { funds: &coins, change_to: f, rate: MIN_FEE_RATE }).expect("B's statement");
