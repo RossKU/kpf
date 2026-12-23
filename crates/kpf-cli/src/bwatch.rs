@@ -1497,6 +1497,14 @@ fn newest(w: &Watch, market: &[u8; 32]) -> Option<(i64, i64, String)> {
     crate::reserve_cmds::tick_readings(&text).into_iter().find(|(t, _, _)| t.rem_euclid(crate::reserve_cmds::GRID_DAA) == 0).map(|(t, _, p)| (t, p, f.clone()))
 }
 
+/// Whether a feed that runs (its newest reading of the grid four grid times old at the most) shows no reading of which
+/// a statement can still be signed, sent and land: its next one is looked for in a round soon.
+fn awaits_reading(w: &Watch, now: i64) -> bool {
+    use crate::reserve_cmds::{tick_readings, GRID_DAA};
+    let newest = |f: &String| tick_readings(&std::fs::read_to_string(f).ok()?).into_iter().map(|(t, _, _)| t).find(|t| t.rem_euclid(GRID_DAA) == 0);
+    w.feeds.iter().filter_map(|(_, f)| newest(f)).any(|t| (GRID_DAA - crate::fees::STATEMENT_MARGIN_DAA + 1..=4 * GRID_DAA).contains(&(now - t)))
+}
+
 /// A market's reading of the grid time `t0` itself, held to the leg's limit (review T42-8: an end states no reading of
 /// another time). None: no log of that market, or no reading of `t0`.
 fn reading_at(w: &Watch, market: &[u8; 32], price_max: i64, t0: i64) -> Option<i64> {
@@ -3282,6 +3290,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         }
         if let Err(x) = exits(w, node, &all, now) {
             alarms.push(format!("the exit's tickets were not kept: {x}"));
+            unfinished.push("the exit's tickets".to_string());
+        }
+        // (Docs/LIVE-61.md, finding 2: a ticket is executed at a reading of which a statement can still land. The slow
+        // rounds are a whole number of grid times apart, so one that came late in its grid time was followed by others
+        // as late, and a ticket past its level or its time was never executed.)
+        if all.iter().any(|en| matches!(&en.l.obj, BilateralObj::Offer(o) if crate::exit_cmds::note_of(o).is_some())) && awaits_reading(w, now) {
+            retry.push((now + RETRY_DAA) as u64);
         }
         // (Review IR22-3: what the loop's own key of no side was paid at its executions' applies, moved to the funder.)
         state.executor_until = state.executor_until.max(w.rt.executed.replace(0));

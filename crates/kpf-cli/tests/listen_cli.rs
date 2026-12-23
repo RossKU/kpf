@@ -605,6 +605,33 @@ fn t37_2_a_dispute_that_failed_is_sent_again_soon() {
     }
 }
 
+/// docs/LIVE-61.md, finding 2. A's ticket of the time, its loop's first round at 31,091: nine DAA of the grid time
+/// 31,000's max delay are left, and the execution is refused. A round soon executes it at the next reading (31,100, written
+/// at 31,112). Before: the next round was the slow one, 200 DAA later, as late in its own grid time, and so on for good.
+#[test]
+fn a_ticket_refused_late_in_a_grid_time_is_executed_at_the_next_reading() {
+    let mut m = made("late-ticket");
+    let place = m.h.obj(&m.lib, "script-KpfOfferPlaceBilateral", 30_050);
+    let anchor = m.h.objs(&m.lib, "bilateral-anchor", 30_050).pop().unwrap();
+    let (dd, _) = m.h.build_at(&m.a, 30_900, &["position", "exit", "--position", &m.position, "--side", "a", "--after", "31000", "--anchor", &anchor, "--registry", &m.registry, "--script", &place]);
+    let ticket = m.h.obj(&dd, "offered-side", 30_910);
+    let (mut table, _) = outputs(&m);
+    let o = ObjFile::load(&ticket).unwrap();
+    let at = p2sh_address(&o.redeem, Network::Testnet10);
+    table.insert(at.clone(), vec![json!({"address": at, "outpoint": {"transactionId": o.op.transaction_id.to_string(), "index": o.op.index}, "utxoEntry": {"amount": o.amount, "blockDaaScore": 30_910, "covenantId": o.covenant_id.to_string()}})]);
+    std::fs::copy(&ticket, format!("{}/ticket.json", m.w)).unwrap();
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    std::fs::write(&m.feed, format!("{}\n", json!({"tick": 31_000, "t": ms, "p": 10}))).unwrap();
+    let next = json!({"tick": 31_100, "t": ms, "p": 10}).to_string();
+    let st = Rc::new(RefCell::new(Shared { daa: 31_091, end: 31_500, outputs: table, writes: vec![(31_112, m.feed.clone(), next)], ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--jobs", "keep,exits", "--exit-bonds", "100", "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "100", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let s = st.borrow();
+    let first = s.submits.first().copied().expect("the ticket executed");
+    assert!((31_112..=31_170).contains(&first), "at the next reading of the grid: {:?}", s.submits);
+}
+
 /// Review T37-13. The dispute is funded by a coin of a funding file that says no landing (DAA 0) and that the node does
 /// not list: past the last time to dispute its kill is not sent now ("kill it once that transaction lands"), and the
 /// loop keeps it to look at again. Before: it was forgotten, and the later kill never came.
