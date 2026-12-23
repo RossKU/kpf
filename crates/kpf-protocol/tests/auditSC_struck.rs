@@ -16,7 +16,7 @@
 //!   `the_seal_leaves_only_with_its_charge`, `s8_no_reader_of_the_committees_id_takes_the_record`,
 //!   `decision_261_the_window_ends_where_the_members_signature_counts_no_more`.
 //! - The honest paths: `an_upheld_and_a_lapsed_charge_leave_the_stake`, `a_join_and_an_outbid_write_the_terms`,
-//!   `the_last_members_slash_is_a_standard_transaction`, `the_committee_family_pays_on_the_mass_a_block_counts`.
+//!   `no_stake_makes_a_slash_no_block_takes`, `the_committee_family_pays_on_the_mass_a_block_counts`.
 //! - `the_struck_family_is_pinned`: the manifest and `SHA256SUMS`, and every object decoding to its family.
 
 #![allow(dead_code)]
@@ -335,8 +335,9 @@ fn fallen(w: &W, what: &str, stake_of: &Staked, ch: &OLive<Charge>, seal: &OLive
     assert_eq!((record.committee, record.market, record.first), (CID, ch.s.market, ch.s.t0), "{what}: the charged market from the charged time");
     assert_eq!(exit.amount, stake - taken.taken, "{what}: the rest in the exit");
     assert!(exit.amount >= KAS, "{what}: never the last KAS");
-    assert_eq!(burned(&sg), taken.burned, "{what}: burned");
-    assert!(sg.mass.storage <= 100_000 && sg.mass.compute <= 100_000, "{what}: a standard transaction ({} of storage, {} of compute)", sg.mass.storage, sg.mass.compute);
+    assert_eq!(burned(&sg), if taken.burned >= BURN_DUST { taken.burned.max(KAS / 10) } else { 0 }, "{what}: burned");
+    // (A node of v2.3.0 relays what a block takes: 500,000 grams of storage mass.)
+    assert!(sg.mass.storage <= 130_000 && sg.mass.compute <= 100_000, "{what}: {} of storage, {} of compute", sg.mass.storage, sg.mass.compute);
     Fell { taken, exit: nth(&sg, kx, exit, DECIDED + 60), rec: nth(&sg, kr, record, DECIDED + 60), sg }
 }
 
@@ -1338,16 +1339,27 @@ fn a_join_and_an_outbid_write_the_terms() {
     assert!(sg.mass.storage <= 100_000 && sg.mass.compute <= 100_000);
 }
 
-/// The slash of the last member of a committee: its value is its carrier alone, and the committee, the exit and the record
-/// are three small outputs under the id. A standard transaction all the same.
+/// The heaviest slashes a liar can arrange, in blocks all the same (500,000 grams of storage mass): of the last member, the
+/// committee left with its carrier alone, three outputs of 1 KAS under the id; and of a stake whose burn comes to three
+/// hundredths of a KAS, which the sender makes a tenth.
 #[test]
-fn the_last_members_slash_is_a_standard_transaction() {
+fn no_stake_makes_a_slash_no_block_takes() {
     let w = world();
     let (c, _) = rolled(&w, &committee(&w, [36, 0, 0, 0]));
     let (x, held) = lie_charged(&w, &c, 0);
     let decided = judged(&w, &x.ch, 36, 0);
     let fell = fallen(&w, "the slash of the last member", &Staked::Member(&held, 0), &decided, &x.seal);
-    assert_eq!(fell.sg.tx.outputs[0].value, 4 * KAS as u64, "3 KAS of the sender's beside the carrier");
+    assert_eq!(fell.sg.tx.outputs[0].value, COMMITTEE_CARRIER);
+    // An exit of 2.25555556 KAS (what a forfeit left of a charged stake of 22.6), charged at that: 0.03 KAS burn.
+    let (c, _) = rolled(&w, &committee(&w, [12; 4]));
+    let f = w.coin(&w.f);
+    let (b, _, x) = cb::leave(&OLive { daa: 0, ..c }, 0, &f, &xk(&w.f), MIN_FEE_RATE).expect("a leave");
+    let exit = nth(&w.ok("a leave", &b), 1, x, 6_100);
+    let small = OLive { s: Exit { amount: 225_555_556, ..exit.s }, value: 225_555_556, ..exit };
+    let y = filed(&w, &Staked::Exit(&small), &w.members[0], &w.market.id(), T0, LIE, &w.b);
+    let held = nth(&y.sg, 0, small.s.charged(&[0; 32]).expect("held"), CHARGED);
+    let fell = fallen(&w, "the slash of an exit tuned to burn 0.03 KAS", &Staked::Exit(&held), &judged(&w, &y.ch, 20, 0), &y.seal);
+    assert_eq!((fell.taken.burned, burned(&fell.sg)), (3_000_001, KAS / 10));
 }
 
 // ---------------------------------------------------------------- the family

@@ -529,13 +529,13 @@ fn burn_spk() -> ScriptPublicKey {
     pay_to_script_hash_script(&[0x6a])
 }
 
-/// The burn of `v` of the struck family, the last output: 1 KAS at the least where one is asked, so that a stake whose
-/// burn comes to a few hundredths does not make a transaction no block takes (an output of 0.03 KAS weighs 330,000 grams
-/// of storage mass, beside the 80,000 of an exit and a record): the scripts bound it from below, and the sender adds
-/// what is missing.
+/// The burn of `v` of the struck family, the last output: 0.1 KAS at the least where one is asked, so that a liar cannot
+/// choose a stake whose burn of a few hundredths makes a slash no block takes (0.02 KAS weigh 500,000 grams of storage
+/// mass, a block's whole, beside the 80,000 of an exit and a record). The scripts bound the burn from below, and the
+/// sender adds what is missing.
 fn burn_at_least(d: &mut ODraft, v: i64, change_to: &[u8; 32]) {
     if v >= BURN_DUST {
-        d.last_script(v.max(KAS) as u64, burn_spk(), "burned", change_to);
+        d.last_script(v.max(KAS / 10) as u64, burn_spk(), "burned", change_to);
     }
 }
 
@@ -799,11 +799,6 @@ pub enum Ended {
     Cleared { bond_to_key: bool },
 }
 
-/// What the committee holds at the least after a slash: a committee whose last member is slashed holds its carrier of 1 KAS
-/// alone, and that output beside an exit and a record of 1 KAS weighs 121,000 grams of storage mass, above a standard
-/// transaction's 100,000. The sender adds what is missing (3 KAS at the most), so that no slash waits for a miner.
-const SLASHED_LEAST: i64 = 4 * KAS;
-
 /// Why the charge `ch` does not leave the stake of id `id` at a lock time of `lock`, or whether it slashes it.
 fn slashes(id: Hash, ch: &OLive<Charge>, lock: u64) -> Result<bool> {
     if ch.s.committee_id != id.as_bytes() {
@@ -863,7 +858,7 @@ pub fn charge_end(stake: &Staked, ch: &OLive<Charge>, seal: &OLive<Seal>, lock: 
             Staked::Member(r, i) => {
                 let (r2, x, t) = r.s.slash_struck(*i, &ch.s).map_err(refuse)?;
                 unbacked(&r2, r.value as i64 - w)?;
-                d.obj(OObj::C(CObj::Committee(r2)), (r.value as i64 - w).max(SLASHED_LEAST) as u64, Some((0, id)), "committee");
+                d.obj(OObj::C(CObj::Committee(r2)), (r.value as i64 - w) as u64, Some((0, id)), "committee");
                 d.plain(paid(&t), &ch.s.pay_key, AUTHOR);
                 d.obj(OObj::C(CObj::Exit(x)), x.amount as u64, Some((0, id)), "exit");
                 (t, x, r.s.until())
