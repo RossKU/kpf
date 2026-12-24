@@ -510,8 +510,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             "KpfOrderMatchBehindOption" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
-                match crate::bwatch::option_behind_made(tx, &p, take.as_deref(), &f.lib, known) {
+                match crate::bwatch::option_behind_made(tx, &p, &f.lib, known) {
                     // (Its copy names both orders' inputs: read once.)
                     Some(m) if ocands.contains(&OptionObj::Position(m.position.clone())) => {}
                     Some(m) => {
@@ -533,7 +532,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known).filter(|(_, v)| !cands.contains(&v[0])) {
+                if let Some((tpl, v)) = crate::bwatch::either_match_in(tx, &p, &f.lib, known).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }

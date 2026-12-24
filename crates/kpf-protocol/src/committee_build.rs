@@ -469,6 +469,8 @@ pub struct DayWritten {
     /// The outpoint of the day table the attest spent: at the first output of a writing before it where an earlier
     /// note was written there, else where a roll wrote it.
     pub spent: TransactionOutpoint,
+    /// The output it wrote the day table again at (the index of the table's input).
+    pub at: usize,
     /// The note's fields, rebuilt from the attest's arguments.
     pub note: DayNote,
 }
@@ -481,10 +483,10 @@ pub struct DayWritten {
 /// committee the id) and held to the hash its output's script carries: nothing a transaction says is taken where its
 /// note's script says otherwise. The signatures are not checked again (the table's script checked them where the
 /// transaction was accepted). `None`: no note's writing, or one whose outputs are not the note rebuilt.
-pub fn day_note_written(tx: &kaspa_consensus_core::tx::Transaction) -> Option<DayWritten> {
-    for (k, i) in tx.inputs.iter().enumerate() {
-        let Some(p) = crate::thin_read::pushes(&i.signature_script) else { continue };
-        let Some(CObj::DayTable(table)) = p.last().and_then(|r| CObj::decode(r).ok()) else { continue };
+pub fn day_notes_written(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<DayWritten> {
+    let read = |(k, i): (usize, &kaspa_consensus_core::tx::TransactionInput)| {
+        let p = crate::thin_read::pushes(&i.signature_script)?;
+        let Some(CObj::DayTable(table)) = p.last().and_then(|r| CObj::decode(r).ok()) else { return None };
         if p.len() < 7 || p[0].len() != 32 || p[1].len() != 8 || p[2].len() != 8 || p[3].len() != 8 || p[4].len() != 8 * MEMBERS || p[5].len() != 64 * MEMBERS {
             return None;
         }
@@ -501,9 +503,9 @@ pub fn day_note_written(tx: &kaspa_consensus_core::tx::Transaction) -> Option<Da
         }
         let (lo, hi) = a.band()?;
         let note = DayNote { committee: id.as_bytes(), market: a.market, day: table.day, price: a.p, spread: table.spread_bps, lo, hi };
-        return (out.script_public_key == CObj::DayNote(note).spk()).then_some(DayWritten { table, spent: i.previous_outpoint, note });
-    }
-    None
+        (out.script_public_key == CObj::DayNote(note).spk()).then_some(DayWritten { table, spent: i.previous_outpoint, at: k, note })
+    };
+    tx.inputs.iter().enumerate().filter_map(read).collect()
 }
 
 /// `KpfStruck.copy` (docs/DESIGN-STAKE-CAP.md 5.3, review R12): in 0 the record, then the funding; out 0 the record, 1

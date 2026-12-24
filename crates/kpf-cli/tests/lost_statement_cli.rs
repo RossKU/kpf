@@ -318,10 +318,10 @@ fn world(tag: &str) -> World {
     let (d0, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &open]);
     let rb = h.obj(&d0, "either-reserve", 30_100);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d1, "series-order-behind", 30_100);
     let place2 = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
+    let (d2, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
     let long = h.obj(&d2, "series order", 30_100);
     let (m, t) = (h.obj(&lib.dir, "script-KpfOrderMatchBehindOption", 30_050), h.obj(&lib.dir, "script-KpfResTakeOption", 30_050));
     let (d3, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &m, "--take-script", &t]);

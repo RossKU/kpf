@@ -2866,20 +2866,26 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
     let fits = |i: usize, o: &OptionObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
     // (Decision 121: beside the option objects, an object of the 249 form's family it wrote under the id. The writer's
     // reserve a statement of the cell b shows, written again as it was at the script of the input it spent; the writer's
-    // reserve after the holder's mark applied (`KpfBiApplyWithdrawOptionBehind`, its output 2): each a reserve's file's
+    // reserve after the holder's mark applied (`KpfBiApplyWithdrawOptionBehind`, beside the position): each a reserve's file's
     // own reading writes (`bwatch::made_of`), and nothing an option file follows. The note an end wrote to a reserve:
     // `beside_of`.)
     let shown_again = |i: usize| tx.inputs.iter().any(|x| kpf_protocol::thin_read::pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
     let beside: Vec<usize> = beside_of(tx, &en.l).iter().map(|(i, _)| *i).collect();
     let mut out = vec![];
+    let mut reserve = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
             None if beside.contains(&i) => {}
             None if name == "KpfBiStateOptionBehind" && shown_again(i) => {}
-            None if name == "KpfBiApplyWithdrawOptionBehind" && i == 2 => {}
+            None if name == "KpfBiApplyWithdrawOptionBehind" => reserve.push(i),
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
+    }
+    // (One output beside the position is the writer's reserve, wherever the transaction writes it; more, or no position,
+    // is not read.)
+    if reserve.len() > 1 || (!reserve.is_empty() && out.is_empty()) {
+        return Err(format!("{name} made objects under the id at the outputs {reserve:?} that are not rebuilt from what the transaction shows"));
     }
     Ok(out)
 }
@@ -3113,7 +3119,19 @@ pub(crate) struct BehindMade {
     pub(crate) objs: Vec<BilateralObj>,
 }
 
-/// What a match of `KpfOrderMatchBehindOption` made in `tx` (its copy's arguments `p`; `take` the arguments of the copy of
+/// What a match of `KpfOrderMatchBehindOption` made in `tx` (its copy's arguments `p`), with each copy of
+/// `KpfResTakeOption` beside it (of a `write`; a transaction may hold several matches, each with a take of its own),
+/// the one at which its position fits an output, or with none (`behind_made_by`).
+pub(crate) fn behind_made(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<BehindMade> {
+    let mut takes: Vec<Vec<Vec<u8>>> = vec![];
+    for i in &tx.inputs {
+        takes.extend(super::spender_of(tx, &i.previous_outpoint).filter(|(n, q)| *n == "KpfResTakeOption" && !takes.contains(q)).map(|(_, q)| q));
+    }
+    let made = takes.iter().find_map(|q| behind_made_by(tx, p, Some(q), lib, known));
+    made.or_else(|| behind_made_by(tx, p, None, lib, known))
+}
+
+/// What a match of `KpfOrderMatchBehindOption` made in `tx` (its copy's arguments `p`; `take` the arguments of a copy of
 /// `KpfResTakeOption` beside it, of a `write`), at its two orders' landings `known` (`bwatch::order_landings`), each
 /// order taken as holding plenty (what it held decides only what a rest holds), held to the outputs of `tx` under the
 /// library `lib`. `match` (eleven arguments, O3a): the holder's order naming its reserve and the writer's in the
@@ -3121,7 +3139,7 @@ pub(crate) struct BehindMade {
 /// writer's naming its reserve, the reserve as its take shows it (its rows, books and moving part, the series' first 90
 /// bytes its terms; its seed and row), taking the option (`option_behind::option_match_written`). Where a landing is not
 /// known, the other's is tried for it and a DAA either side, as `match_made` tries them. `None` where no position fits.
-pub(crate) fn behind_made(tx: &Transaction, p: &[Vec<u8>], take: Option<&[Vec<u8>]>, lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<BehindMade> {
+fn behind_made_by(tx: &Transaction, p: &[Vec<u8>], take: Option<&[Vec<u8>]>, lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<BehindMade> {
     use kpf_protocol::either::{EitherOrder, EitherRest, NONE};
     let write = match p.len() {
         11 => false,

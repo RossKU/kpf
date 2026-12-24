@@ -250,11 +250,12 @@ fn stated(w: &W, s: &Silent, held: i64, side: i64, k: usize, t0: i64, what: &str
     let (b, st, said) = np::no_price_state(&w.lib, &pos, &w.script(s.script()), side, k, t0, w.payer(&f)).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = w.ok(&format!("{what}: stated"), &b);
     // (A member reads the statement's time and words from its own transaction, as it reads a dispute: decision 158.)
-    assert_eq!(np::stated_in(&sg.tx), Some((s.script(), t0, said.clone())), "{what}: read from its transaction");
+    let read = np::stated_in(&sg.tx);
+    assert_eq!(read.iter().map(|x| (x.script, x.t0, x.said.clone())).collect::<Vec<_>>(), vec![(s.script(), t0, said.clone())], "{what}: read from its transaction");
     // (Decision 187: the position it is shown read back from its transaction, a token position's whole.)
-    assert_eq!(np::shown_in(&sg.tx), Some((s.clone(), t0, said.clone())), "{what}: the position shown, read from its transaction");
+    assert_eq!((read[0].on.as_ref(), read[0].position, read[0].output, read[0].lib), (Some(s), pos.op, Some(0), w.lib), "{what}: the position shown, its output and the statement's, read from its transaction");
     assert_eq!(np::token_of(s).map(|t| Silent::of_token(&t)), (s.fam == np::FAM_TOKEN).then(|| s.clone()), "{what}: a token position rebuilt from what it shows");
-    assert_eq!(np::answered_in(&sg.tx), None, "{what}: a statement answers nothing");
+    assert_eq!(np::answered_in(&sg.tx), vec![], "{what}: a statement answers nothing");
     assert_eq!((sg.tx.outputs[0].value as i64), held + st.bond, "{what}: the statement holds the position's coins and the bond");
     (nth(&sg, 0, st, t0 as u64 + 10), st, said)
 }
@@ -629,7 +630,7 @@ fn answer_by_citation() {
         assert_eq!(h, how, "a citation of {t}");
         let sg = w.ok(&format!("answered by a citation of {t}"), &b);
         // (Decision 185: a reader counts the committee's answers from the answer's own arguments.)
-        assert_eq!(np::answered_in(&sg.tx), Some((T0, said.clone(), 0)), "the answer read from its transaction: a citation");
+        assert_eq!(np::answered_in(&sg.tx).iter().map(|x| (x.t0, x.said.clone(), x.day, x.statement)).collect::<Vec<_>>(), vec![(T0, said.clone(), 0, obj.op)], "the answer read from its transaction: a citation");
         assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&w.lib, &st.position) && o.value as i64 == held), "the position again, its stater's time written");
         let (to_c, to_other) = if how == Ending::False { (st.bond / 2, st.bond - st.bond / 2) } else { (np::ENDER_PAY, st.bond - np::ENDER_PAY) };
         assert_eq!(paid_to(&sg, &xk(&w.c)), to_c);
@@ -706,8 +707,8 @@ fn answer_by_day_note() {
     assert_eq!(h, Ending::Ended);
     let sg = w.ok("no day note of D answered by D's note", &b);
     assert_eq!(paid_to(&sg, &xk(&w.a)), st.bond - np::ENDER_PAY);
-    assert_eq!(np::answered_in(&sg.tx), Some((t1, said.clone(), d)), "the answer read from its transaction: D's day note (decision 185)");
-    assert_eq!(np::stated_in(&sg.tx), None, "an answer states nothing");
+    assert_eq!(np::answered_in(&sg.tx).iter().map(|x| (x.t0, x.said.clone(), x.day, x.statement)).collect::<Vec<_>>(), vec![(t1, said.clone(), d, obj.op)], "the answer read from its transaction: D's day note (decision 185)");
+    assert_eq!(np::stated_in(&sg.tx), vec![], "an answer states nothing");
     let f = w.coin(t1 as u64);
     let b = np::no_price_answer_as(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&dn), xk(&w.c), Ending::False, w.payer(&f)).expect("built");
     w.refused("D's note paid as a false statement", &b);
@@ -750,16 +751,35 @@ fn race_and_replay() {
     w.refused("an answer of one position's statement on another's object", &set_object(&w, &b, 0, &objy.s.hash()));
 }
 
-/// The time a member posts for a statement of no price (review S1, decision 158): t0 within 1,800 DAA of now, else the
-/// newest grid time it keeps; D for "no day note of D"; nothing where it keeps nothing.
+/// The time a member posts for a statement of no price (review S1, decision 158; review A24D-4, decision 443): t0 within
+/// 1,800 DAA of now, else the newest multiple of 1,800 it keeps, which every member takes, past an hour of 9,000, else the
+/// newest grid time it keeps; D for "no day note of D"; nothing where it keeps nothing. Sparing: one time for every
+/// statement of the same 1,800 DAA.
 #[test]
 fn members_post_time() {
     let kept = |ts: &'static [i64]| move |t: i64| ts.contains(&t);
-    assert_eq!(np::post_time(6_500, 0, 7_000, &kept(&[6_500, 6_900])), Some(6_500), "t0 within 1,800: its own");
-    assert_eq!(np::post_time(6_500, 0, 8_400, &kept(&[6_500, 8_300])), Some(8_300), "t0 past 1,800: the newest kept");
-    assert_eq!(np::post_time(6_500, 0, 9_000, &kept(&[6_000])), None, "none kept at or after t0");
-    assert_eq!(np::post_time(900_000, 864_000, 900_100, &kept(&[864_000])), Some(864_000), "D's for no day note of D");
-    assert_eq!(np::post_time(900_000, 864_000, 900_100, &kept(&[900_000])), None, "only D's for no day note of D");
+    let all = |_: i64| true;
+    assert_eq!(np::post_time(6_500, 0, 7_000, false, &kept(&[6_500, 6_900])), Some(6_500), "t0 within 1,800: its own");
+    assert_eq!(np::post_time(6_500, 0, 8_400, false, &kept(&[6_500, 8_300])), Some(8_300), "t0 past 1,800, no multiple kept: the newest kept");
+    assert_eq!(np::post_time(6_500, 0, 9_000, false, &kept(&[6_000])), None, "none kept at or after t0");
+    assert_eq!(np::post_time(900_000, 864_000, 900_100, false, &kept(&[864_000])), Some(864_000), "D's for no day note of D");
+    assert_eq!(np::post_time(900_000, 864_000, 900_100, false, &kept(&[900_000])), None, "only D's for no day note of D");
+    // Every member's round of the same three minutes gives one time, however many grid times pass.
+    for now in [9_000, 9_150, 9_990, 10_799] {
+        assert_eq!(np::post_time(6_500, 0, now, false, &all), Some(9_000), "at {now}");
+    }
+    assert_eq!(np::post_time(6_500, 0, 10_800, false, &all), Some(10_800));
+    // Past an hour, one in fifteen minutes.
+    assert_eq!(np::post_time(6_500, 0, 53_999, false, &all), Some(45_000));
+    assert_eq!(np::post_time(6_500, 0, 54_000, false, &all), Some(54_000));
+    // Over a day of a statement nobody can answer: about a hundred times, not 8,640.
+    let times: std::collections::BTreeSet<i64> = (6_510..6_510 + 864_000).step_by(100).filter_map(|now| np::post_time(6_500, 0, now, false, &all)).collect();
+    assert_eq!(times.len(), 113, "the times one statement asks in Q");
+    // Sparing: the statements of one stretch of 1,800 DAA share one time, which is within P_PRICE of each.
+    for t0 in (7_300..=9_000).step_by(100) {
+        assert_eq!(np::post_time(t0, 0, 9_010, true, &kept(&[7_300, 8_000, 9_000])), Some(9_000), "t0 {t0}");
+    }
+    assert_eq!(np::post_time(7_300, 0, 8_990, true, &kept(&[7_300, 8_000])), None, "before that time, none");
 }
 
 #[test]

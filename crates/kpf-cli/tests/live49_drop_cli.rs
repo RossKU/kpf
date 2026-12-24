@@ -332,10 +332,10 @@ fn world(tag: &str) -> World {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d1, "series order", 30_100);
     let place = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d2, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d2, "series order", 30_200);
     let place = h.obj(&d2, "script-KpfOrderPlace", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);

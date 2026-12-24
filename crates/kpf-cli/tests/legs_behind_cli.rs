@@ -52,7 +52,7 @@ fn two_legs(h: &mut H, lib: &Lib, m1: &str, m2: &str, a: &str, b: &str, funder: 
     let mut pos = vec![];
     for (k, (market, way_a, units, price)) in [(m1, "long", "10", "10"), (m2, "short", "5", "20")].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
-        let (d, out) = h.build(a, &["order", "place", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+        let (d, out) = h.build(a, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
         assert!(out.contains("MARKED"), "{out}");
         txs.push(tx_in(&d));
         let oa = h.obj(&d, "either-order", 30_200);
@@ -273,9 +273,9 @@ fn both_behind_keeps_one_market_a_position() {
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let mut pos = vec![];
     for (k, market) in [&m1, &m2].into_iter().enumerate() {
-        let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let long = h.obj(&d, "either-order", 30_200);
-        let (d, _) = h.build(&b, &["order", "place", "--reserve", &rb, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &rb, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let short = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--reserve", &rb, "--take", &takes[0], "--take", &takes[1], "--script", &s(&h, "KpfOrderMatchBehind"), "--daa", &(31_000 + 100 * k).to_string()]);
         pos.push(h.obj(&d, "either-position", 31_000 + 100 * k as u64));

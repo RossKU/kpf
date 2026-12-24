@@ -67,7 +67,7 @@ fn feed_line(tick: u64, p: f64) -> String {
 fn middle(h: &mut H, lib: &Lib, market: &str, funder: &str, k: &str, x: &str, y: &str) -> (String, String) {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let order = |h: &mut H, who: &str, way: &str, units: &str, margin: &str, anchor: usize| -> String {
-        let (d, _) = h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+        let (d, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
         h.obj(&d, "bilateral-order", 30_100 + anchor as u64)
     };
     let (kl, xs) = (order(h, k, "long", "10", "20", 0), order(h, x, "short", "10", "20", 1));
@@ -136,7 +136,7 @@ fn an_out_at_the_command_line() {
     // and X struck again in R, Q' K long 10 against X.
     let s2 = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let order = |h: &mut H, who: &str, way: &str, units: &str, margin: &str, anchor: usize| -> String {
-        let (d, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &s2(h, "KpfOrderPlace")]);
+        let (d, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &s2(h, "KpfOrderPlace")]);
         h.obj(&d, "bilateral-order", 30_100 + anchor as u64)
     };
     let (kl, xs) = (order(&mut h, &k, "long", "20", "40", 4), order(&mut h, &x, "short", "20", "40", 5));

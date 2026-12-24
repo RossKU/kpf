@@ -528,18 +528,18 @@ fn option_world(tag: &str, behind: bool) -> Opt {
     let pos = if behind {
         let (d0, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
         let ra = h.obj(&d0, "either-reserve", 30_100);
-        let (d1, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &place]);
+        let (d1, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &place]);
         let long = h.obj(&d1, "series-order-behind", 30_100);
         let place2 = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-        let (d2, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
+        let (d2, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
         let short = h.obj(&d2, "series order", 30_200);
         let (d3, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchBehindOption")]);
         h.obj(&d3, "option position", 30_600)
     } else {
-        let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
         let long = h.obj(&d, "series order", 30_100);
         let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-        let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+        let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
         let short = h.obj(&d, "series order", 30_200);
         let (d, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchOption")]);
         h.obj(&d, "option position", 30_600)
@@ -670,7 +670,7 @@ fn token_world(tag: &str, behind: bool) -> Tok {
     let pos = if behind {
         let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
         let rb = h.obj(&d, "either-reserve", 30_100);
-        let (d, _) = h.build(&b, &["order", "place", "--reserve", &rb, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &rb, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let short = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(&a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
         let long = h.obj(&d, "either-order", 30_200);
@@ -679,10 +679,10 @@ fn token_world(tag: &str, behind: bool) -> Tok {
         h.obj(&d, "either-position", 30_300)
     } else {
         let place = s(&h, "KpfOrderPlace");
-        let (d, _) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
         let long = h.obj(&d, "bilateral-order", 30_100);
         let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-        let (d, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+        let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
         let short = h.obj(&d, "bilateral-order", 30_200);
         let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatch"), "--daa", "30500"]);
         h.obj(&d, "bilateral-position", 30_600)
@@ -777,10 +777,10 @@ fn a_token_statement_is_frozen_voided_and_thawed() {
 /// at 30,500 (landed 30,600).
 fn p183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, k: usize) -> String {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
     let lo = h.obj(&d1, "bilateral-order", 30_100);
     let place = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d2, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k + 1], "--registry", &lib.registry, "--script", &place]);
     let so = h.obj(&d2, "bilateral-order", 30_110);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d3, _) = h.build(funder, &["order", "match", "--long", &lo, "--short", &so, "--script", &mat, "--daa", "30500"]);

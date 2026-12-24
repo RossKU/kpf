@@ -1351,7 +1351,7 @@ pub(super) fn landed_at(paths: &[String], daa: u64) -> R<()> {
     Ok(())
 }
 
-/// What `KpfBiDepositToken` made of the bilateral position `l` it spent (its output 0, under the position's id): the
+/// What `KpfBiDepositToken` made of the bilateral position `l` it spent (the output under the position's id that holds it): the
 /// position with the token leg its arguments show, its cooldown written from the position's landing
 /// (`token::deposited`), held to the output's script; or `KpfBiDepositTokenBehind` of a position of the 249 form
 /// (`token::deposited_behind`). `None` where `tx` is no such deposit of `l`.
@@ -1368,7 +1368,9 @@ pub(crate) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, Token
         _ => return None,
     };
     let o = TokenObj::Position(t);
-    (tx.outputs.first()?.script_public_key == hash_spk(&l.lib, &o.hash())).then_some((0, o))
+    let spk = hash_spk(&l.lib, &o.hash());
+    let i = under_id(tx, &l.f.covenant_id).into_iter().find(|i| tx.outputs[*i].script_public_key == spk)?;
+    Some((i, o))
 }
 
 /// What a transaction that spent the token object of `en` made under its id (`bwatch::made_of`), rebuilt from the

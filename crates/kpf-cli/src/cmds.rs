@@ -237,6 +237,10 @@ pub(crate) fn finish(a: &Args, title: &str, built: Built, keys: &kpf_protocol::t
     }
     if a.has("submit") {
         let n = node.as_mut().ok_or("--submit needs --node <ws-url>")?;
+        if crate::sending::waits(n, &s.tx) {
+            println!("\n{}", crate::sending::again_said(&s.tx));
+            return Ok(());
+        }
         let id = n.submit(&rpc_json(&s.tx))?;
         println!("\nSUBMITTED: node accepted {id}");
     } else {
@@ -972,7 +976,19 @@ pub fn submit_cmd(a: &Args) -> R<()> {
         tx
     };
     let mut node = connect(a)?.ok_or("--node <ws-url> is required")?;
-    let id = node.submit(&rpc_json(&tx))?;
+    if crate::sending::waits(&mut node, &tx) {
+        println!("{}", crate::sending::again_said(&tx));
+        return Ok(());
+    }
+    let id = match node.submit(&rpc_json(&tx)) {
+        Ok(id) => id,
+        Err(x) => {
+            return Err(match crate::sending::landed(&mut node, &tx, network(a)?) {
+                Some(d) => format!("ALREADY SENT: the transaction {} landed at DAA {d}; nothing new was sent ({x})", tx.id()),
+                None => x,
+            })
+        }
+    };
     println!("SUBMITTED: node accepted {id}");
     Ok(())
 }

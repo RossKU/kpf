@@ -97,7 +97,7 @@ fn a_book_of_an_offer_and_a_bid_at_the_command_line() {
     // (`--at-market`: no limit a unit: the best row, at 13, and no row more than the slippage beyond it.)
     let at_market = |h: &H, more: &[&str], tag: &str| {
         let (f, o) = (coin(h, &format!("mkt{tag}"), 60_000), h.p(&format!("out-mkt{tag}")));
-        let mut v = vec!["buy", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "4", "--at-market", "--scripts", &lib_dir, "--funding", &f, "--out-dir", &o, "--funder", &watch];
+        let mut v = vec!["buy", "--lib-unchecked", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "4", "--at-market", "--scripts", &lib_dir, "--funding", &f, "--out-dir", &o, "--funder", &watch];
         v.extend(more);
         h.run(&v)
     };
@@ -357,7 +357,7 @@ fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_book_and_sell_fails_on_it
     assert!(first < second && bids.contains("1000 unit(s)") && bids.contains("a bid holding 0.4 KAS"), "{out}");
     let sell = |h: &H, tag: &str| {
         let (f, o, bs) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")), script(h, "KpfBidHit"));
-        h.run(&["sell", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &bs, "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &position1])
+        h.run(&["sell", "--lib-unchecked", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &bs, "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &position1])
     };
     let (ok, out, err) = sell(&h, "a");
     // (Turned round by the author after `s619`; not read by the reviewer.)
@@ -1766,7 +1766,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     assert!(!out.split_once("BIDS").unwrap().0.contains("12.95 KAS") && out.contains("its leg carries a holding fee, and its price a unit counts what is owed to the present: give --now DAA or --node URL"), "{out}");
     // Sold into the bid at 12: its coins, 25, and what it gained, 20, less the 0.5 it owes to the bid's time.
     let (f, o) = (coin(&h, "sell", 60_000), h.p("out-sell"));
-    let out = h.ok(&["sell", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &script(&h, "KpfBidHit"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &offered]);
+    let out = h.ok(&["sell", "--lib-unchecked", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &script(&h, "KpfBidHit"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &offered]);
     assert!(out.contains("sold 10 unit(s) at 12 KAS a unit") && out.contains("its user is paid 44.5 KAS"), "{out}");
     // A bid that takes no fee does not take the leg.
     let (d, out) = h.build(&exec, &open);
@@ -1774,7 +1774,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     assert!(out.contains("a leg with no fee"), "{out}");
     put(&plain, "bid");
     let (f, o) = (coin(&h, "sell2", 60_001), h.p("out-sell2"));
-    let out = h.ok(&["sell", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &script(&h, "KpfBidHit"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &offered]);
+    let out = h.ok(&["sell", "--lib-unchecked", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &script(&h, "KpfBidHit"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &offered]);
     assert!(!out.contains("sold 10 unit(s)"), "{out}");
 }
 

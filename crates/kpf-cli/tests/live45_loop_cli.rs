@@ -327,10 +327,10 @@ fn world(tag: &str) -> World {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d1, "series order", 30_100);
     let place = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d2, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d2, "series order", 30_200);
     let place = h.obj(&d2, "script-KpfOrderPlace", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);
@@ -565,7 +565,7 @@ fn a_series_order_cancelled_by_its_owners_loop_goes_to_spent() {
     let (a, b, series, market, anchor, registry, place) = (w.a.clone(), w.b.clone(), w.series.clone(), w.market.clone(), w.lib.anchors[2].clone(), w.lib.registry.clone(), w.place.clone());
     let last = w.last;
     let ls = last.to_string();
-    let (d, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--units", "2", "--price", "0.4", "--margin", "1", "--expiry", &ls, "--anchor", &anchor, "--registry", &registry, "--script", &place]);
+    let (d, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "long", "--units", "2", "--price", "0.4", "--margin", "1", "--expiry", &ls, "--anchor", &anchor, "--registry", &registry, "--script", &place]);
     let o_tx = tx_in(&d);
     let order = w.h.obj(&d, "series order", 0);
     let mut v = read(&order);

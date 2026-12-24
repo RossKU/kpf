@@ -334,7 +334,7 @@ fn made_n(tag: &str, n: usize) -> Made {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let order = |h: &mut H, who: &str, way: &str, k: usize| -> String {
-        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+        let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
         h.obj(&dd, "bilateral-order", 30_100 + 10 * k as u64)
     };
     let w = h.p("watch");
@@ -437,7 +437,7 @@ fn ir3_1_a_loop_without_the_registrys_folder_reads_a_lie_on_the_249_form_refused
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     chain.push(tx_in(&d));
     let ra = h.obj(&d, "either-reserve", 31_000);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     chain.push(tx_in(&d));
     let long = h.obj(&d, "either-order", 31_000);
     let place2 = h.obj(&d, "script-KpfOrderPlace", 31_000);
