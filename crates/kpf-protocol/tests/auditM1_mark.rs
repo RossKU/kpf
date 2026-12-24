@@ -835,7 +835,7 @@ fn the_floor_is_never_touched_at_random() {
 fn sizes_and_stacks() {
     // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held. Those of review
     // IR25: KpfBiAnswerWithdrawBehind 4,512 to 4,535, a trace not the position's read no further.)
-    for (name, len) in [("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_950), ("KpfBiAnswerWithdrawBehind", 2_582), ("KpfBiApplyWithdrawBehind", 3_322)] {
+    for (name, len) in [("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_969), ("KpfBiAnswerWithdrawBehind", 2_572), ("KpfBiApplyWithdrawBehind", 3_322)] {
         let got = kpf_protocol::split::most_len(name);
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
@@ -954,7 +954,7 @@ fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
         let (b, right) = eb::answer_price_behind(&w.lib, &q, &s.on, &s.tk, &w.script(eb::price_twin_of(&s.on, 0)), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).expect("an answer");
         assert!(right, "the mark's price is the committee's");
         let sa = ok("the mark's price answered RIGHT after the period", &b, &w.keys);
-        let st = s.st.s.again();
+        let st = s.st.s.marked(2);
         assert_eq!(sa.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.hash()), "the mark stands again");
         let late = q.daa as i64 + 1_700;
         assert!(late > q.daa as i64 + 600 && late < q.daa as i64 + P_PRICE && late > s.st.s.last_dispute(), "after the period, before P_PRICE, past the last time to dispute");
@@ -1241,7 +1241,7 @@ fn ir10_the_firm_end_while_a_marks_price_waits_p_price() {
         let (b, right) = eb::answer_price_behind(&w.lib, &q, &s.on, &s.tk, &w.script(eb::price_twin_of(&s.on, 0)), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).expect("an answer");
         assert!(right);
         let sa = ok("the mark's price answered RIGHT after the period", &b, &w.keys);
-        let st = s.st.s.again();
+        let st = s.st.s.marked(2);
         let again = nth(&sa, 0, st, late as u64);
         let mut ledger = Ledger::new(&w);
         if apply {

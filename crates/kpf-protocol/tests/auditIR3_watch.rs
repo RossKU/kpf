@@ -188,10 +188,10 @@ fn copy_spent(sg: &OSigned, s: &LibScript) -> bool {
 /// IR3-3 (medium), its engine half. A states a withdrawal of 10 KAS at 11 KAS a unit while the market is at 10 (a
 /// lie); the watch W disputes its price (point 2), but its dispute lands one DAA after the last time to dispute
 /// (`t0 + max delay + dispute period` = 7,200). A dismisses it (`KpfStmtDisputePoint.dismiss`, anyone's): the statement
-/// stands again as `st.again()`, which is the very object a RIGHT answer of a point writes (shown here by the end's
-/// dispute answered right by `KpfBiAnswerWithdraw`: A's end is the rule's at its own price). So nothing on chain tells a
-/// watch whose dispute was dismissed from one whose dispute was answered right (the loop's stop, `bwatch.rs` 934-945, is
-/// keyed on exactly that hash). And the statement that stands again cannot be disputed by anyone: a dispute of it is
+/// stands again with two marks, the very object a price answered RIGHT by a note writes; an end answered RIGHT (by
+/// `KpfBiAnswerWithdraw`: A's end is the rule's at its own price) writes another, of one mark, since decision 354 of
+/// docs/DESIGN-STAKE-CAP.md. So nothing in the object tells a watch whose dispute of a price was dismissed from one whose
+/// dispute was answered right. And the statement that stands again cannot be disputed by anyone: a dispute of it is
 /// refused by the engine (it landed after the last time to dispute). Of W's bond of 4 KAS, A (stater and dismisser) is
 /// paid half and half is burned.
 #[test]
@@ -207,16 +207,17 @@ fn ir3_3_a_dismissal_writes_what_a_right_answer_writes_and_nothing_disputes_it_a
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
     let fa = coin(&w.a, 32);
     let dm = ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfStmtDisputePoint"), xk(&w.a), w.payer(&w.a, &fa)).expect("a dismiss"), &w.keys);
-    let again = st.again();
-    assert_eq!(dm.tx.outputs[0].script_public_key, hash_spk(&w.lib, &again.hash()), "the statement stands again as st.again()");
-    // A right answer writes the same object: the end disputed (by W) and answered right.
+    let again = st.marked(2);
+    assert_eq!(dm.tx.outputs[0].script_public_key, hash_spk(&w.lib, &again.hash()), "the statement stands again with two marks");
+    // An end answered right writes another: one mark, its price open.
     let (_, q0) = w.pointed(&s, 0, &w.w, 33);
     let on = x.bound(st.kind, tk.side, st.t0);
     let fc = coin(&w.c, 34);
     let (b, right) = tb::bilateral_answer_withdraw(&w.lib, &q0, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &fc), None).expect("an answer");
     assert!(right, "A's end is the rule's at its own price");
     let an = ok("answered right", &b, &w.keys);
-    assert_eq!(an.tx.outputs[0].script_public_key, dm.tx.outputs[0].script_public_key, "a right answer and a dismissal write one object: the watch cannot tell them apart");
+    assert_eq!(an.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.marked(1).hash()), "one mark");
+    assert_eq!(q.s.stood(true), again, "a price answered right by a note writes what the dismissal does");
     // Nobody disputes the statement that stands again: built as if in time, shown as landed at the dismissal's DAA.
     let dismissed_at = (st.last_dispute() + 5) as u64;
     let stood = OLive { s: again, value: dm.tx.outputs[0].value, id: dm.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: dm.tx.id(), index: 0 }, daa: dismissed_at };

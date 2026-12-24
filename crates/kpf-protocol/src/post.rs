@@ -156,6 +156,12 @@ pub fn price_point(kind: i64, point: i64) -> bool {
     crate::thin::is_price_point(kind, point)
 }
 
+/// Whether a dispute of a statement of `kind`, at any point, asks the members' posts of its prices (decision 357 of
+/// docs/DESIGN-STAKE-CAP.md): kind 2, 3 or 4.
+pub fn asks_prices(kind: i64) -> bool {
+    (crate::thin::KIND_POSITION_WITHDRAW..=crate::thin::KIND_POSITION_CLOSE).contains(&kind)
+}
+
 /// What a dispute's own transaction shows of what it disputes: its statement's kind, time, stater and dispute period,
 /// the point (none for a whole statement, `KpfStmtDispute`), and the disputer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,9 +180,9 @@ pub struct Disputed {
 }
 
 impl Disputed {
-    /// Whether it disputes a price (and so asks the members' posts).
+    /// Whether it asks the members' posts: a point of a statement on a position (`asks_prices`), whichever it is.
     pub fn asks_price(&self) -> bool {
-        self.point.is_some_and(|p| price_point(self.kind, p))
+        self.point.is_some() && asks_prices(self.kind)
     }
 }
 
@@ -278,9 +284,9 @@ pub fn dispute_payload(ask: &Ask, legs: &Legs) -> Vec<u8> {
 /// leg (`KpfBiStateToken`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1", and its twin of the 249 form,
 /// `KpfBiStateTokenBehind`, "As built, T2", and the withdrawal's, `KpfBiStateTokenWithdraw`, "As built, T3": its `form`
 /// shows the token leg after the root of the other legs, and the token's price is the last leg's), and on an option
-/// position (`KpfBiStateOption`, docs/DESIGN-OPTIONS.md, "As built, O1": it is shown no fixed part but the base and the
+/// position (`KpfBiStateOption`, and with a side behind its reserve `KpfBiStateOptionBehind`, docs/DESIGN-OPTIONS.md, "As built, O1": it is shown no fixed part but the base and the
 /// form it builds the marked one from).
-pub const STATE_SCRIPTS: [&str; 7] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption"];
+pub const STATE_SCRIPTS: [&str; 8] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption", "KpfBiStateOptionBehind"];
 
 /// An entry of a script of a library with bilateral positions as a signature script calls it: the script, the entry, and
 /// its arguments by name (the pushes before the entry's tag and the code, held to the entry's count of parameters).
@@ -307,7 +313,7 @@ pub struct Shown {
     pub root: [u8; 32],
     /// The state hash of the position spent.
     pub position: [u8; 32],
-    /// Of an option position, the base its statement showed (`KpfBiStateOption`'s `base`).
+    /// Of an option position, the base its statement showed (`base` of `KpfBiStateOption` and its twin behind).
     pub base: Option<i64>,
 }
 
@@ -353,7 +359,7 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
     let (moving, form) = (arg("moving")?, arg("form")?);
     // (An option statement is shown no fixed part: its script builds the marked one from the base and the form, and so
     // does the reader.)
-    let base = if script == "KpfBiStateOption" { Some(crate::thin_read::num(&arg("base")?)?) } else { None };
+    let base = if matches!(script, "KpfBiStateOption" | "KpfBiStateOptionBehind") { Some(crate::thin_read::num(&arg("base")?)?) } else { None };
     let fixed: [u8; 32] = match base {
         Some(b) if form.len() == 122 => option_fixed(&form[..90], &form[90..122].try_into().ok()?, b),
         Some(_) => return None,

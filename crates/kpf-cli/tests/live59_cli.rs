@@ -576,7 +576,7 @@ fn hold_world(tag: &str) -> Hold {
         let p = h.p(&format!("again{k}-bilateral-statement.json"));
         let mut va = v.clone();
         va["daa"] = json!(31_100);
-        write_obj(&va, &BilateralObj::Statement { on, st: st.again(), said }, &p);
+        write_obj(&va, &BilateralObj::Statement { on, st: st.marked(2), said }, &p);
         again.push(p);
     }
     let cid: [u8; 32] = from_hex(read(&genesis)["committeeId"].as_str().unwrap()).unwrap().try_into().unwrap();

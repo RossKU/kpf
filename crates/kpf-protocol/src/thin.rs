@@ -1043,13 +1043,16 @@ pub const KIND_RESERVE_WITHDRAW: i64 = 5;
 /// the rule's.
 pub const DISPUTE_MIN: i64 = 600;
 
-/// `KpfStmtDisputePoint.P_PRICE`: the least age at which a disputed price point (an even point above 0 of kinds 2 to 4,
-/// the price of a row) lapses. A price is answered by the committee's price note, which its members write once they see
-/// the dispute; a row point, an end and the kinds 5 and up lapse at the dispute period. A number of the library, not of
-/// a pair (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back").
+/// `KpfStmtDisputePoint.P_PRICE`: the least age at which a disputed point lapses, whichever it is (decision 353 of
+/// docs/DESIGN-STAKE-CAP.md). A number of the library, not of a pair (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built,
+/// P_PRICE and the roll one epoch back").
 pub const P_PRICE: i64 = 1_800;
 
-/// Whether a disputed `point` of a statement of `kind` is a price point, which lapses at [`P_PRICE`] at the soonest.
+/// `RIGHT_AGE` of the live answers (`thin_build::answer_keeps`): the least age of a dispute answered right (decision 352
+/// of docs/DESIGN-STAKE-CAP.md). Until then anyone may answer any point of the statement wrong, which has no least age.
+pub const RIGHT_AGE: i64 = 1_200;
+
+/// Whether a disputed `point` of a statement of `kind` is a price point, which a committee's price note answers.
 pub fn is_price_point(kind: i64, point: i64) -> bool {
     (KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&kind) && point > 0 && point % 2 == 0
 }
@@ -1097,8 +1100,13 @@ pub struct Statement {
 
 /// The mark, in the place of its max delay, of a statement that stands again after a point of it was answered
 /// right: it was held to its time when it was disputed, and is not held to it again. Its max delay is kept beside
-/// the mark (the place holds the two, added): the last time to dispute it is counted by it.
+/// the mark (the place holds the two, added): the last time to dispute it is counted by it. One mark: a point no price
+/// note answered; two: a price was answered, or a late dispute dismissed; four more: thawed (decisions 354 to 356 of
+/// docs/DESIGN-STAKE-CAP.md).
 pub const LATE_AGAIN: i64 = 499_999_999_999;
+
+/// The point a statement that stands again with no price answered is disputed at: the price of its first row.
+pub const AGAIN_POINT: i64 = 2;
 
 /// `KpfStmtVoid.ENDER_PAY`: what whoever ends a statement on a bilateral position that landed late, before its stater may
 /// state again, is paid of its stake (its bond less what its ledger note would have held), or the whole stake where it is
@@ -1292,11 +1300,58 @@ impl Statement {
         Statement { max_delay: if self.max_delay < LATE_AGAIN { LATE_AGAIN + self.max_delay } else { self.max_delay }, ..*self }
     }
 
-    /// Whether it stands again (its max delay carries the mark): after a point of it was answered right, or a late
-    /// dispute of it was dismissed. Such a statement is not disputed again, waits a dispute period from its standing
-    /// again before it is applied, and may be frozen (decisions 201, 202 and 215 of docs/DESIGN-STAKE-CAP.md).
+    /// The statement with `n` marks more ([`LATE_AGAIN`]).
+    pub fn marked(&self, n: i64) -> Statement {
+        Statement { max_delay: self.max_delay + n * LATE_AGAIN, ..*self }
+    }
+
+    /// Whether it stands again (its max delay carries a mark): after a point of it was answered right, or a late
+    /// dispute of it was dismissed. Such a statement waits a dispute period from its standing again before it is applied
+    /// (decision 201 of docs/DESIGN-STAKE-CAP.md).
     pub fn stands_again(&self) -> bool {
         self.max_delay >= LATE_AGAIN
+    }
+
+    /// Whether it stands again with no price answered: its first price ([`AGAIN_POINT`]) is disputed once more, and it is
+    /// not frozen (decision 354).
+    pub fn price_open(&self) -> bool {
+        (LATE_AGAIN..2 * LATE_AGAIN).contains(&self.max_delay) && (KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&self.kind)
+    }
+
+    /// The point a dispute of it names where the point `pt` is wrong: `pt`, or of one whose price alone is open
+    /// [`AGAIN_POINT`], within whose dispute any wrong point is answered.
+    pub fn named(&self, pt: i64) -> i64 {
+        if self.price_open() {
+            AGAIN_POINT
+        } else {
+            pt
+        }
+    }
+
+    /// The last time to dispute it, its object landed at `landed`: [`Statement::last_dispute`], or, of one whose price
+    /// is open, before the first DAA anyone may apply it.
+    pub fn dispute_by(&self, landed: i64) -> i64 {
+        if self.price_open() {
+            landed + self.dispute_period
+        } else {
+            self.last_dispute()
+        }
+    }
+
+    /// The statement with one mark, whatever it carries: what names it from its dispute to its end.
+    pub fn first_again(&self) -> Statement {
+        Statement { max_delay: LATE_AGAIN + self.lateness(), ..*self }
+    }
+
+    /// Whether `KpfStmtHold` freezes it: it stands again, nobody disputes it any more, and it thawed from no hold
+    /// (decisions 355 and 356).
+    pub fn may_freeze(&self) -> bool {
+        (2 * LATE_AGAIN..4 * LATE_AGAIN).contains(&self.max_delay)
+    }
+
+    /// The statement as it thaws (`KpfStmtHold.thaw`): frozen no more.
+    pub fn thawed(&self) -> Statement {
+        self.marked(4)
     }
 
     /// The first DAA at which the statement, its object landed at `landed`, is applied: a dispute period after that
@@ -1330,7 +1385,7 @@ impl Statement {
 
     pub fn lateness(&self) -> i64 {
         if self.max_delay >= LATE_AGAIN {
-            self.max_delay - LATE_AGAIN
+            self.max_delay % LATE_AGAIN
         } else {
             self.max_delay
         }
@@ -1493,13 +1548,26 @@ impl Pointed {
     }
 
     /// How old the dispute is before anyone lapses it (`KpfStmtDisputePoint.lapse`): the dispute period, or
-    /// [`P_PRICE`] where that is longer and the point is a price point ([`is_price_point`]).
+    /// [`P_PRICE`] where that is longer, whatever the point.
     pub fn lapse_age(&self) -> i64 {
-        if is_price_point(self.st.kind, self.point) {
-            self.st.dispute_period.max(P_PRICE)
-        } else {
-            self.st.dispute_period
-        }
+        self.st.dispute_period.max(P_PRICE)
+    }
+
+    /// Whether the dispute landed after the last time to dispute: it is dismissed, and lapses nothing. That time holds no
+    /// dispute of a statement that stood again.
+    pub fn late(&self, landed: u64) -> bool {
+        !self.st.stands_again() && landed as i64 > self.st.last_dispute()
+    }
+
+    /// The statement as it stands after the point is answered right by one of the live answers: `cited` where a price
+    /// note (or a day note) answered it.
+    pub fn stood(&self, cited: bool) -> Statement {
+        self.st.marked(1 + cited as i64)
+    }
+
+    /// The same, the point's own way: a price is answered by a note.
+    pub fn stood_right(&self) -> Statement {
+        self.stood(is_price_point(self.st.kind, self.point))
     }
 }
 
@@ -1748,12 +1816,12 @@ pub fn row_judged_cut(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before
     if !(*prev == before.g && row.a > 0 && row.a <= l.price_max && said) {
         return Some(false);
     }
-    // (Review IR26-1: in the script's order. The sums are the row before's plus the leg's, then the cut leg's units
-    // `size - u`, each past 64 bits failing the script whatever verdict it is given (`None`: no verdict); the cut's
-    // bounds are judged after them.)
-    let u = cut.map(|(_, u)| u).unwrap_or(0);
-    let after = row_after_cut_checked(before, l, row.a, leave.is_some(), u)?;
+    // (Review IR26-1: in the script's order. The sums are the row before's plus the leg's, one past 64 bits failing the
+    // script whatever verdict it is given (`None`: no verdict). Review A24A-3: a cut out of its bounds is wrong and is
+    // never taken from the size, so no cut fails the script.)
     let cut_ok = cut.is_none_or(|(sc, u)| sc == l.scale && u > 0 && u < l.size);
+    let u = cut.filter(|_| cut_ok).map(|(_, u)| u).unwrap_or(0);
+    let after = row_after_cut_checked(before, l, row.a, leave.is_some(), u)?;
     Some(cut_ok && *row == after)
 }
 

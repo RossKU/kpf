@@ -587,10 +587,15 @@ pub fn point_verdict(on: &TokenPosition, tk: &PosWithdraw, kind: i64, stater_key
 /// (`point_verdict`), refused where it proves neither; with `force` the one given.
 #[allow(clippy::too_many_arguments)]
 pub fn token_answer_point(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, script: &LibScript, cite: Option<(&LibScript, &Cited)>, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    token_answer_point_at(lib, obj, on, tk, script, cite, obj.s.point, rkey, p, force)
+}
+
+/// `token_answer_point` of the point `at`, which may be another point than the one disputed: then answered WRONG alone.
+#[allow(clippy::too_many_arguments)]
+pub fn token_answer_point_at(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, script: &LibScript, cite: Option<(&LibScript, &Cited)>, at: i64, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_token(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let at = q.point;
     let i = ((at + 1) / 2) as usize;
     if at < 1 || i > tk.rows.len() {
         return invalid("the point is beyond the trace, or 0");
@@ -610,6 +615,9 @@ pub fn token_answer_point(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositi
         Some(v) => v,
         None => point_verdict(on, tk, c.kind, &c.stater_key, at, band).ok_or_else(|| Error::Invalid(if cite.is_some() { crate::thin::NEITHER.into() } else { "this price is answered by a citation".into() }))?,
     };
+    if at != q.point && right && force.is_none() {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed token statement", 0)?;
     let places: Vec<u8> = if cite.is_some() { [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect() } else { vec![0; 24] };

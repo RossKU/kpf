@@ -622,7 +622,7 @@ fn ir1311_c2_the_loop_answers_right_with_a_window() {
     let window = notes.iter().find(|n| PathBuf::from(n) != PathBuf::from(&widest)).unwrap();
     assert_eq!((read(window)["least"].clone(), read(window)["most"].clone()), (json!(999_220_000u64), json!(1_000_000_000u64)));
     w.mine(33_552);
-    let out = w.round(&w.b, &wb, 33_560, &["--submit"]);
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
     assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
 }
 

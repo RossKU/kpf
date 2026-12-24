@@ -369,7 +369,9 @@ fn a24d_3_a_dispute_beside_another_asks_no_member() {
     let sg = w.ok("two disputes in one transaction", &beside(&bo, &bx));
     let read = kpf_protocol::post::dispute_of(&sg.tx).expect("a dispute is read");
     assert_eq!((read.point, read.position), (Some(0), so.s.position), "A24D-3: the decoy is read");
-    assert!(!read.asks_price(), "and it asks no price: no member posts");
+    // (Since decision 357 of docs/DESIGN-STAKE-CAP.md a dispute of any point asks for posts, the decoy's too: for the
+    // decoy's own legs and time, which its stater chooses. The dispute behind it is still read by nobody.)
+    assert!(read.asks_price() && read.position != sx.s.position, "what is asked is the decoy's prices");
     let q = nth(&sg, 2, qx, T0 as u64 + 40);
     let f = w.coin(T0 as u64 + 2_000);
     let lp = w.ok("the price lapses", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&f)).expect("a lapse"));

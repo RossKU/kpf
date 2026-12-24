@@ -381,7 +381,7 @@ fn fee_library_and_twins() {
     let (g, _) = bilateral_lib_genesis_of(&names, 1, 13 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library without one");
     assert!(bilateral_lib_check(&ok("a library without one", &g, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| kpf_protocol::split::most_len(n)).collect();
-    assert_eq!(sizes, [626, 2_362, 390, 285, 2_456, 2_680, 1_312, 489, 1_661, 2_166, 830, 1_643, 1_313, 1_710, 3_718, 2_171], "every script of both margins as compiled, the sources of several apart");
+    assert_eq!(sizes, [626, 2_362, 390, 285, 2_446, 2_671, 1_309, 489, 1_661, 2_166, 830, 1_642, 1_310, 1_710, 3_718, 2_171], "every script of both margins as compiled, the sources of several apart");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
     assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
     let net = kpf_protocol::bilateral_artifacts::base("KpfBiNetHoldingFee").expect("pinned");

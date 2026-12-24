@@ -614,7 +614,7 @@ the stater's time in the position after t0 + 701. `KpfBiAnswerWithdrawBehind` an
 one leg: leg k's price from row k, N and the side's notional and what it keeps whole from the last row.
 `KpfBiApplyWithdrawLegsBehind` applies it (its argument `kind` 3, the first entry flag 3) as a part of the side in the
 position: the piece out of the stater's row of leg k, the fee and the bond to the stater. `KpfBiAnswerCloseLegsBehind`
-`require`s that a liquidation cuts nothing (it answers no step) and answers a close that cuts WRONG. Of a liquidation of
+`require`s that a liquidation cuts nothing (it answers no step) and answers a close that cuts WRONG (none is stated since review A24A-3). Of a liquidation of
 two to four legs it is shown `lk` and `mk`, its last two arguments, as `KpfBiAnswerClose` is; the whole is WRONG as
 there, with FEE_MIN 3,680,000, only where no two of the legs share a market (their markets' pushes compared, every
 pair): the apply holds one leg a row and takes no step of a position whose legs share one, and five or six legs are
@@ -820,7 +820,8 @@ Design: `docs/DESIGN-TOKEN-LIVE.md` ("T3 design", T3.1, and "As built, T3"); the
 
 **What it says** is a withdrawal's `said` (116 bytes, a row a leg, the token row last), shown with the `form` of 266
 bytes. The leg left out (16..24) is nothing, or the token row's place n: the token leg leaves, stated by the token
-side's key, cutting nothing. A part's leg k (100..108) is below n.
+side's key, cutting nothing. A part's leg k (100..108) is below n. Its scale is 1 to `SCALE_MAX` and its cut above nothing
+(review A24A-3).
 
 **`outs`**, held exactly by the statement: the position as it goes on (flag 0), then the amount to the stater where it
 is something, then `f` to the other side's key where a part pays it, then, where the token leg leaves, the vault note
@@ -1078,11 +1079,13 @@ it was) or `copy` (beside a second at the next index).
 Design: `docs/DESIGN-STAKE-CAP.md` (5 and "As built"). `KpfStmtHold`, the library's 91st script, pinned in
 `contracts/artifacts/hold/` beside the record's script.
 
-**A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries the mark (`LATE_AGAIN`
-and more): an answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
+**A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries marks of `LATE_AGAIN`
+(499,999,999,999) each: one where a point no price note answered was answered RIGHT, two more by a price note, two by a
+dismiss, four more by a thaw. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
 0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
 it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
-to its copy. `KpfStmtDisputePoint.dispute` refuses it.
+to its copy. `KpfStmtDisputePoint.dispute` takes one of one mark, at point 2 alone, and `KpfStmtHold.freeze` one of two
+or three (decisions 354 to 356).
 
 **A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change
 held and F more, F at least the statement's bond. Its `void` is shown the position as the change binds it (the push of

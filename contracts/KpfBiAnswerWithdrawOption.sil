@@ -55,6 +55,9 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
     // A max delay of this or more marks a statement that stands again after a
     // point of it was answered right.
     int constant LATE_AGAIN = 499999999999;
+    // The least age of a dispute that is answered right. Until then anyone may
+    // answer any point of the statement wrong.
+    int constant RIGHT_AGE = 1200;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -168,7 +171,7 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         byte[32] position = blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(root))) + mv);
 
         require(version == 1);
-        require(int(ageb) >= 0);
+        require(int(ageb) >= verdict * RIGHT_AGE);
 
         // The object. The first place of `who` names the input that holds it.
         int j = int(byte[8](who.slice(0, 8)));
@@ -193,8 +196,7 @@ contract KpfBiAnswerWithdrawOption(byte[37] PLAIN_SPK, byte[37] CUT_SPK, int ini
         // The change. c0 is the change as it stands, and c1 as it stands again.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
-        int again = maxDelay;
-        if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
+        int again = maxDelay + LATE_AGAIN;
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
 
         // The point. The object holds the change with a point disputed by dkey.

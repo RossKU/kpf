@@ -51,9 +51,11 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
     int constant POINT_TAG = 11;
     // A max delay of this or more marks a statement that stands again after a
     // point of it was answered right. It was held to its time when it was
-    // disputed, and it is not held to it again. The max delay itself is what is
-    // above the mark.
+    // disputed, and it is not held to it again.
     int constant LATE_AGAIN = 499999999999;
+    // The least age of a dispute that is answered right. Until then anyone may
+    // answer any point of the statement wrong.
+    int constant RIGHT_AGE = 1200;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -144,7 +146,7 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
         byte[32] position = blake2b(p33(blake2b(i9(TOKEN_TAG) + byte[](terms) + p33(root))) + mv);
 
         require(version == 1);
-        require(int(ageb) >= 0);
+        require(int(ageb) >= verdict * RIGHT_AGE);
 
         // The object. The first place of `who` names the input that holds it.
         int j = int(byte[8](who.slice(0, 8)));
@@ -157,13 +159,9 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
         byte[] rows = said.slice(116, said.length);
 
         // The change. `pre` is the change without its max delay. c0 is the
-        // change as it stands. c1 is the change as it stands again, with the
-        // mark beside its max delay.
+        // change as it stands.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
-        int again = maxDelay;
-        if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
-        byte[32] c1 = blake2b(pre + i9(again) + i9(held));
 
         // The point. The object holds the change with a point disputed by dkey.
         // The point answered is the one disputed, or any other where the answer
@@ -204,6 +202,10 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
         if (byte[](prev) != before.slice(48, 80)) { ok = 0; }
         if (a < 0) { ok = 0; }
 
+        // The marks. Two where a price note answers. One where the point is
+        // right with no note, so that a price is disputed once more.
+        int marks = LATE_AGAIN;
+
         if (at % 2 == 1) {
             // The token row. Its price is not above the cap, its sums are the
             // row before's, and its second chain is the one before with the
@@ -221,6 +223,8 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
                 if (byte[](stater) == mv.slice(1, 33) || byte[](stater) == mv.slice(34, 66)) { free = 1; }
             }
             if (free == 0) {
+                marks = LATE_AGAIN + LATE_AGAIN;
+
                 // The citation. Place 1 of `who` names input u, a copy of
                 // KpfPriceCite spent by `cite`. It pays to CITE_SPK, it is of
                 // the same library as this script, and its signature script
@@ -296,7 +300,7 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
         // dispute ends with it. A price between the narrow and the wide ends
         // is proved neither way by this note, and its point lapses.
         require(ok == verdict);
-        ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);
+        ends(j, rs, slotLen, verdict, blake2b(pre + i9(maxDelay + marks) + i9(held)), position, bond, stater, dkey, rkey);
     }
 
     // The copy lets go of what gathered in it. A script of the library names

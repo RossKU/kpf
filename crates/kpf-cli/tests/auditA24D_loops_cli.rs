@@ -891,13 +891,14 @@ fn a24d_3_a_dispute_behind_another_is_posted_for_by_nobody() {
     let (a, copy, stmt) = (w.a.clone(), w.script("KpfStmtDisputePoint"), w.stmt.clone());
     let (d, _) = w.h.build(&a, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
     let t = tx_in(&d);
-    // The decoy: a close between keys of A's own, its end disputed.
+    // The decoy: a close between keys of A's own, of another time, its end disputed. (Since decision 357 of
+    // docs/DESIGN-STAKE-CAP.md a dispute of an end is posted for too, at the decoy's own time.)
     let mut own = Own::new();
     let (p, f) = (own.pos(), own.coin());
     let lib = w.lib_id();
-    let (b, st, ..) = tb::bilateral_close(&lib, &p, &w.copy("KpfBiState"), 1, &[1_000_000_000], 33_500, Payer { funds: &f, change_to: own.me, rate: MIN_FEE_RATE }).expect("a close");
+    let (b, st, ..) = tb::bilateral_close(&lib, &p, &w.copy("KpfBiState"), 1, &[1_000_000_000], 33_400, Payer { funds: &f, change_to: own.me, rate: MIN_FEE_RATE }).expect("a close");
     let so = b.sign(&own.keys).unwrap().tx;
-    let obj = OLive { s: st, value: so.outputs[0].value, id: so.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: so.id(), index: 0 }, daa: 33_510 };
+    let obj = OLive { s: st, value: so.outputs[0].value, id: so.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: so.id(), index: 0 }, daa: 33_410 };
     let f = own.coin();
     let (b, _) = tb::bilateral_point(&lib, &obj, &w.copy("KpfStmtDisputePoint"), own.me, 0, Payer { funds: &f, change_to: own.me, rate: MIN_FEE_RATE }).expect("a dispute");
     let decoy = b.sign(&own.keys).unwrap().tx;
@@ -906,7 +907,7 @@ fn a24d_3_a_dispute_behind_another_is_posted_for_by_nobody() {
     for m in &w.members {
         w.sign(m, 33_520);
         let out = w.answer(m, 33_540, &[]);
-        assert!(out.contains("disputes an end: it asks no post") && !out.contains("price post"), "A24D-3: a member posts: {out}");
+        assert!(!out.contains("price post:"), "A24D-3: a member posts for the dispute behind: {out}");
     }
     assert!(posts(&w.submitted()).is_empty());
     // The control.

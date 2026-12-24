@@ -357,9 +357,13 @@ contract KpfBiStateOption(int CASE, int init_version) {
         }
         if (CASE == CLOSE) {
             whole = 1;
-            require(kind == 4 || skip != 0 || u == 0);
         }
         if (CASE == TICKET) { whole = kind / 4; }
+
+        // A close and a whole liquidation say no cut where they name no leg.
+        // Row k's answer would read it of the leg.
+        if (whole == 1) { require(skip != 0 || u == 0); }
+
         if (whole == 0) {
             require(said.length >= 228);
             require(skip == lo);
