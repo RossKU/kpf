@@ -102,9 +102,41 @@ pub enum Bound {
     /// After this another may come first: an answer, which a lapse (`KpfStmtDisputePoint.lapse`) may take once a
     /// dispute period passed since the dispute landed.
     Before(i64),
+    /// It loses where it lands after `land`, and after `before` another may come first: a second dispute, which the
+    /// stater's freeze shuts out before the last time to dispute (decision 374 of docs/DESIGN-STAKE-CAP.md). Priced to
+    /// land before `before` while that is ahead, and never refused for it; then as `Land(land)`.
+    LandFirst { before: i64, land: i64 },
     /// Another may come first from now: a lapse, which the stater's answer may come before (the answers' scripts read
     /// no time).
     Race,
+}
+
+impl Bound {
+    /// The last time it may land, where one after it loses.
+    fn last(&self) -> Option<i64> {
+        match self {
+            Bound::Land(d) | Bound::LandFirst { land: d, .. } => Some(*d),
+            _ => None,
+        }
+    }
+}
+
+/// The bound of an answer of the point `at` of the disputed statement `q`, its dispute landed at `landed`: a lapse may
+/// come first from its lapse age on; an answer WRONG of another point than the one disputed (a shield) races the answer
+/// RIGHT of that one, which may land from `RIGHT_AGE` on (decision 372 of docs/DESIGN-STAKE-CAP.md).
+pub fn answer_bound(q: &kpf_protocol::thin::Pointed, landed: i64, right: bool, at: i64) -> Bound {
+    Bound::Before(landed + if !right && at != q.point { kpf_protocol::thin::RIGHT_AGE } else { q.lapse_age() })
+}
+
+/// The bound of a dispute of `st`, its object landed at `landed`: its last time to dispute, and, of a statement that
+/// stands again and may be frozen, the freeze (decision 374).
+pub fn dispute_bound(st: &kpf_protocol::thin::Statement, landed: i64) -> Bound {
+    let land = st.dispute_by(landed);
+    if st.may_freeze() {
+        Bound::LandFirst { before: landed + st.freeze_age(), land }
+    } else {
+        Bound::Land(land)
+    }
 }
 
 /// The bucket a transaction pays and why.
@@ -160,9 +192,11 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
     let (left, what) = match bound {
         Bound::Land(d) => ((d - now) as f64 / DAA_PER_SECOND, format!("it must land by DAA {d}, now {now}")),
         Bound::Before(d) => ((d - now) as f64 / DAA_PER_SECOND, format!("after DAA {d} another may come first, now {now}")),
+        Bound::LandFirst { before, land } if before > now => ((before - now) as f64 / DAA_PER_SECOND, format!("it must land by DAA {land}, and after DAA {before} a freeze may come first, now {now}")),
+        Bound::LandFirst { land: d, .. } => ((d - now) as f64 / DAA_PER_SECOND, format!("it must land by DAA {d}, now {now}")),
         Bound::Race => (0.0, "another may come first from now".to_string()),
     };
-    if let Bound::Land(d) = bound {
+    if let Some(d) = bound.last() {
         if d <= now && (!force || statement) {
             let how = if statement { "a statement past its max delay is not sent, --force or not" } else { "--force sends it all the same" };
             return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void: 0.1 KAS and a quarter of the rest of its bond lost on a bilateral position, its bond on any other; a dispute after the last time to dispute is dismissed, its bond lost). Nothing is sent; {how}"));
@@ -184,8 +218,8 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
     let p = match est {
         // (Review T35-6: a statement is not sent unpriced; it is stated again. Review T36-5: a dispute is, at the floor
         // and said: one that lands late loses its bond, one not sent leaves the lie the pot.)
-        Err(x) if matches!(bound, Bound::Land(_)) && statement => return Err(format!("REFUSED: the node gave no fee estimate ({x}), and this transaction loses where it lands late ({what}): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose")),
-        Err(x) if matches!(bound, Bound::Land(_)) => {
+        Err(x) if bound.last().is_some() && statement => return Err(format!("REFUSED: the node gave no fee estimate ({x}), and this transaction loses where it lands late ({what}): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose")),
+        Err(x) if bound.last().is_some() => {
             println!("WARNING: the node gave no fee estimate ({x}): this transaction is sent at the relay floor, {MIN_FEE_RATE} sompi a gram, and may wait past its time ({what}): a dispute that lands after the last time to dispute is dismissed and loses its bond, where one not sent leaves the lie the whole pot. --fee-rate N (sompi a gram) pays more");
             Priced { rate: MIN_FEE_RATE, why: format!("the relay floor, {MIN_FEE_RATE} sompi a gram: the node gave no fee estimate ({x})") }
         }
@@ -193,7 +227,9 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
         Ok(e) => {
             let p = pick(&e, left);
             let said = format!("the node's estimate for landing within {:.1} s is {} sompi a gram (its bucket: {:.1} s; {what})", p.within, p.rate, p.bucket.seconds);
-            if !p.fits && matches!(bound, Bound::Land(_)) {
+            // (Refused only where it would land past its last time, whatever may come first before that.)
+            let left = bound.last().map(|d| (d - now) as f64 / DAA_PER_SECOND);
+            if let Some(left) = left.filter(|l| !p.fits && p.bucket.seconds > *l) {
                 let refusal = format!("REFUSED: the node's fastest bucket, {} sompi a gram, is estimated at {:.1} s, and this transaction has {:.1} s ({what}): it would land late (a statement void: 0.1 KAS and a quarter of the rest of its bond lost on a bilateral position, its bond on any other; a dispute dismissed, its bond lost). Nothing is sent; --force sends it all the same", p.rate, p.bucket.seconds, left.max(0.0));
                 if !force {
                     return Err(refusal);
@@ -207,6 +243,24 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
     Ok(p)
 }
 
+/// The rate that keeps to `--fee-max` a transaction of `mass` grams whose fee at `p` is `fee`, where that is above it and the
+/// relay floor is not: for one that loses nothing where it lands late and wins where it lands first (an answer, a lapse, a
+/// price note), which is sent at the most it may pay and not left out. `None`: `p` keeps to it, or the floor does not.
+pub fn within_cap(a: &Args, p: &Priced, fee: u64, mass: u64) -> R<Option<Priced>> {
+    let cap = fee_max(a)?;
+    // (A hundredth less: the mass moves by a few grams with the change.)
+    let rate = (cap - cap / 100) / mass.max(1);
+    Ok((fee > cap && rate >= MIN_FEE_RATE).then(|| Priced { rate, why: format!("{}, which is above --fee-max {} KAS: {rate} sompi a gram, the most it lets it pay", p.why, fmt_kas(cap as i128)) }))
+}
+
+/// `--fee-max`, in sompi.
+fn fee_max(a: &Args) -> R<u64> {
+    Ok(match a.get("fee-max") {
+        Some(_) => crate::cmds::price(a, "fee-max")?.max(0) as u64,
+        None => FEE_MAX_DEFAULT,
+    })
+}
+
 /// `--fee-max KAS` (1 KAS where it is not said): a fee above it is refused, with why; a larger `--fee-max` lifts it,
 /// `--force` does not (review T35-6).
 pub fn capped(a: &Args, p: &Priced, sg: &OSigned) -> R<()> {
@@ -216,10 +270,7 @@ pub fn capped(a: &Args, p: &Priced, sg: &OSigned) -> R<()> {
 
 /// A fee of `fee` sompi held to `--fee-max` (see `capped`).
 pub fn held_to_cap(a: &Args, p: &Priced, fee: u64) -> R<()> {
-    let cap = match a.get("fee-max") {
-        Some(_) => crate::cmds::price(a, "fee-max")?.max(0) as u64,
-        None => FEE_MAX_DEFAULT,
-    };
+    let cap = fee_max(a)?;
     if fee > cap {
         return Err(format!("REFUSED: {}: {} KAS, above --fee-max {} KAS. Nothing is sent; --fee-max KAS more if you mean it (--force does not lift it)", p.why, fmt_kas(fee as i128), fmt_kas(cap as i128)));
     }
@@ -229,13 +280,28 @@ pub fn held_to_cap(a: &Args, p: &Priced, fee: u64) -> R<()> {
 /// Signs `b`, a transaction bound to `bound`: with a node it pays the rate `priced` gives, of the mass a block counts,
 /// and is held to `--fee-max`; without one as every other transaction does (the relay floor, or `--fee-rate`, of the
 /// compute mass).
-pub fn sign_bound(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound) -> R<OSigned> {
+pub fn sign_bound(a: &Args, node: &mut Option<Node<WsTransport>>, b: OBuilt, keys: &KeySet, bound: Bound) -> R<OSigned> {
+    sign_over(a, node, b, keys, bound, 0)
+}
+
+/// `sign_bound` at `least` sompi a gram or more: a replacement, which pays a higher rate than what it replaces.
+pub fn sign_over(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound, least: u64) -> R<OSigned> {
     let Some(n) = node.as_mut() else { return b.sign(keys).map_err(e) };
     // (A statement is a transaction with a lock time: the tool writes its time as its lock time.)
-    let p = priced_as(a, n, bound, b.tx.lock_time > 0)?;
+    let mut p = priced_as(a, n, bound, b.tx.lock_time > 0)?;
+    if p.rate < least {
+        p = Priced { rate: least, why: format!("{}; {least} sompi a gram, over what it replaces", p.why) };
+    }
     b.rate = p.rate;
     b.mode = FeeMode::Priority;
-    let sg = b.sign(keys).map_err(e)?;
+    let mut sg = b.sign(keys).map_err(e)?;
+    if matches!(bound, Bound::Before(_) | Bound::Race) {
+        if let Some(q) = within_cap(a, &p, sg.fee, sg.mass.priority_mass)?.filter(|q| q.rate >= least) {
+            println!("network fee: {}", q.why);
+            (b.rate, p) = (q.rate, q);
+            sg = b.sign(keys).map_err(e)?;
+        }
+    }
     capped(a, &p, &sg)?;
     Ok(sg)
 }

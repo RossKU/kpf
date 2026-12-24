@@ -1401,7 +1401,7 @@ fn dispute_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", q.lapse_age());
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
+    let sg = sign_bound(a, &mut node, b, &keys, crate::fees::dispute_bound(&st, obj.daa as i64))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Pointed { on, q, said }), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
 }
 
@@ -1459,7 +1459,7 @@ fn answer_cmd(a: &Args) -> R<()> {
         println!("answered: the point {at} is WRONG: the option position again (its stater's time written); the disputer's bond back");
         OptionObj::Position(on)
     };
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
+    let sg = sign_bound(a, &mut node, b, &keys, crate::fees::answer_bound(&obj.s, obj.daa as i64, right, at))?;
     let mut m = vec![OMade::Obj(0, made), OMade::Script(1, name)];
     m.extend(extra);
     sent(a, "statement answer", &sg, net, &mut node, &l.lib, &m).map(|_| ())

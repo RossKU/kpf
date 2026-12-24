@@ -1704,6 +1704,7 @@ is not the leg's makes the next row WRONG.
 | Disputed twice (a row, then the price) | not possible | 3,600 (six minutes) |
 | The latest lapse of a first dispute | 1,300; of a price 2,500 | 2,500 |
 | The latest lapse of a second | | 4,300 |
+| An honest statement applied at the latest, a griefer disputing every point | | 4,300 with one price, 1,800 more a price; and the loop's own delay `d`, twice a dispute (its landing seen, its answer landed) and once at the apply: `(2 (prices + 1) + 1) d`. At `d` = 100: 4,800, 6,800 with two prices, 8,800 with three (review A24E, its model) |
 | The stater states again | 2,601 | 2,601 |
 
 - **A side that holds off its own liquidation** disputes it itself: 1,800 DAA (three minutes) for 0.725 of a bond, and
@@ -1715,8 +1716,10 @@ is not the leg's makes the next row WRONG.
   a statement's life (a claim's thirty days count from the claim). A mark's grid step counts from when it stood.
 - **Options at their day**: a price at or after the day is answered by the day's note, which stands for thirty days. The
   line's life counts 2,500, the latest lapse of a first dispute.
-- **Congestion**: a RIGHT that misses its 60 s can be raced by a lapse, both bonds back, the statement made again; a WRONG
-  that misses its 120 s has the second dispute. The error that costs a margin has the longer time.
+- **Congestion**: a RIGHT that misses its 60 s can be raced by a lapse, both bonds back, the statement made again. A WRONG
+  has 120 s, and the error that costs a margin so the longer time; but one that misses them has a second dispute only
+  where a price of the statement was not disputed yet. Where the shield was the statement's one price, there is none: the
+  end stands, and is applied (review A24E-1). The loop's fees and replacements keep that time (decisions 370 to 373).
 - **A second price dispute** can land 2,500 DAA after `t0` and its note later than an epoch: the tables of `t0` may be
   retired by then. The stater's loop has the note written in the first dispute (357); a hand must do it too.
 
@@ -1845,3 +1848,45 @@ somebody shows the note, for 0.1 KAS, where any other false statement costs half
   answer: `a24a_3_whatever_is_stated_is_answered` was run on both together, and every transaction of
   `auditA24A_statements.rs` that pays, a second dispute's lapse among them, refuses a stranger's input.
 - **Sizes together**: the library is 340,618 bytes, from 340,910 with the fixes of B and C alone.
+
+## What a send with a deadline meets on a busy node (24 December 2026, after review A24E)
+
+The scripts give each move its time; the loops did not keep it. `docs/audit/REVIEW-A24E-statement-fixes.md`, E1 to E5. No
+script is changed. The code is `crates/kpf-cli/src/bwatch_ladder.rs`, one ladder for the four families, and `fees.rs`.
+
+370. **A copy that a waiting transaction holds stops no send that has a deadline.** Every dispute, answer, price note,
+     citation, freeze, lapse and statement of the loop's goes, refused, on the copy the loop's own transaction writes; else on
+     another copy nothing waiting spends; else as the replacement of the transaction that holds it, over that one's rate, at
+     the node's estimate or more, `--fee-max` at the most. A copy is a script of the library, a committee's epoch table or
+     a day note: whatever goes on as it is, so that another output of the same script and id serves. No wait in the round.
+     A price note is priced for landing within half a minute, for its answer waits for it.
+371. **Nor does a slow transaction on the object itself.** A liar can send its own answer WRONG, or its own dispute, at the
+     relay floor of a busy node, and replace it in time by the answer RIGHT or the apply; the loop left the object to it
+     (256). A dispute, an answer, a freeze or a lapse now replaces a stranger's transaction that pays less than what the
+     estimate asks for landing in time. One that pays as much is left to land, and so is every one of the loop's own.
+372. **An answer WRONG inside a shield is bound to the dispute's landing + `RIGHT_AGE`** (1,200 DAA), not to the lapse. Past
+     it, it pays the fastest. An answer of the point disputed races a lapse alone, as before.
+373. **An answer, a freeze or a price note that waits is raised.** The loop keeps what it is signed again from
+     (`watch-state.json`, `raised`), in a loop started again too; a round that finds the node's estimate above what it paid
+     signs it again, its change alone paying, and sends it as its own replacement. The folder's files follow. A dispute is
+     raised so on every family; the option and the token loops could not before. Where the estimate asks more than
+     `--fee-max` (1 KAS), an answer, a lapse, a freeze or a price note pays that, and is not left out: it loses nothing
+     where it lands late. A price note weighs 83,000 grams, so that is 1,200 sompi a gram.
+374. **A second dispute is bound to its statement's standing again + `freezeAge`** (300 DAA) while that is ahead, for the
+     freeze shuts its price out; past it, to its last time, as before. It is never refused for the first of the two.
+375. **On 183 bytes a price with no reading holds back its own leg alone**, as on the three other families.
+376. **`library create` writes three more copies of `KpfPriceWrite`**, by `library copy` after the genesis: every market of
+     the library writes its notes through it. One transaction, three outputs of 13 KAS each: 39 KAS put away in the library
+     for good, and its fee.
+377. **`--post-max` is 30 KAS a day a market unless said, in three purses**: three quarters for the disputes (22.5 KAS: 8,640
+     posts at 0.0026), a sixtieth for the days of its options (0.5 KAS), the rest for the statements of no price (7). None
+     pays for another. An alarm where a tenth of one is left. It is a bound: with nobody attacking, a member pays for
+     the disputes there are.
+
+**What this does not close.** A node replaces one waiting transaction at a time (rusty-kaspa `RbfPolicy::Mandatory`). A send
+that spends copies of two scripts is held where every copy of both is held, each by a transaction of its own: an
+answer by a price's citation (its script, two copies of `KpfPriceCite`), an option's end (its answer and its companion, one
+copy each), a price note (four copies of `KpfPriceWrite`, four epoch tables). More copies raise the price of the hold, some
+0.01 KAS a copy, and do not end it. What would: the loop first replaces one hold by a `library copy` of that script, at the
+price of a copy (13 KAS, put away for good), then sends its own on the copy that wrote. Not built: it spends the
+participant's coins at another's bidding. The loop says it in an alarm each round, and gets through as soon as one hold lands.

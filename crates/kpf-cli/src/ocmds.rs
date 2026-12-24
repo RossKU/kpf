@@ -654,7 +654,7 @@ pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, s
     let later = format!("where it has not landed by DAA {deadline}, kill it before anyone lands it late: `kpf statement kill --statement FILE --funder KEY --node URL --submit` (FILE: the statement's file)");
     let stmt = &sg.tx;
     let Some(coin) = kill_coin(stmt, coins) else { return Ok(()) };
-    let u = Unwaited { tx: stmt.clone(), landed_at: landed_at.to_string(), on, deadline, coin, rate: rate_paid(sg.fee, sg.mass.priority_mass) };
+    let u = Unwaited { tx: stmt.clone(), landed_at: landed_at.to_string(), on, deadline, before: None, coin, rate: rate_paid(sg.fee, sg.mass.priority_mass) };
     if !a.has("submit") || a.has("no-wait") {
         if a.has("submit") && node.is_some() {
             UNWAITED.with(|x| x.borrow_mut().push(u.clone()));
@@ -730,6 +730,8 @@ pub(crate) struct Unwaited {
     pub(crate) on: Option<(String, TransactionOutpoint)>,
     /// Its time and max delay.
     pub(crate) deadline: i64,
+    /// The time before its last at which another may come first: a second dispute, which the stater's freeze shuts out.
+    pub(crate) before: Option<i64>,
     /// The coin of its funding a kill spends.
     pub(crate) coin: KeyUtxo,
     /// The rate it paid, sompi a gram of the mass a block counts: its kill pays no less (review T36-4 c).
@@ -758,6 +760,7 @@ impl Unwaited {
             "at": self.landed_at,
             "on": self.on.as_ref().map(|(a, o)| json!({ "address": a, "outpoint": op(o) })),
             "deadline": self.deadline,
+            "before": self.before,
             "coin": { "outpoint": op(&self.coin.outpoint), "amount": self.coin.amount, "daa": self.coin.daa, "key": to_hex(&self.coin.key) },
             "rate": self.rate,
         })
@@ -771,7 +774,7 @@ impl Unwaited {
         };
         let c = v.get("coin")?;
         let coin = KeyUtxo { outpoint: crate::files::outpoint_from(c.get("outpoint")?).ok()?, amount: c.get("amount")?.as_u64()?, daa: c.get("daa")?.as_u64()?, key: kpf_protocol::error::hex32(c.get("key")?.as_str()?).ok()? };
-        Some(Unwaited { tx, landed_at: v.get("at")?.as_str()?.to_string(), on, deadline: v.get("deadline")?.as_i64()?, coin, rate: v.get("rate").and_then(Value::as_u64).unwrap_or(MIN_FEE_RATE) })
+        Some(Unwaited { tx, landed_at: v.get("at")?.as_str()?.to_string(), on, deadline: v.get("deadline")?.as_i64()?, before: v.get("before").and_then(Value::as_i64), coin, rate: v.get("rate").and_then(Value::as_u64).unwrap_or(MIN_FEE_RATE) })
     }
 }
 
