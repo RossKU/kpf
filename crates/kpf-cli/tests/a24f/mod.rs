@@ -291,3 +291,51 @@ fn a24f_8_a_side_facing_a_reserve_is_judged_before_it_is_bought() {
         }
     }
 }
+
+/// A24F-6 and A24F-8 where the side of 249 bytes stands on tokens (step H3): the same checks, one code
+/// (`side_cmds::newcomer_judged`; the option's side takes it too). The token of another committee is refused first.
+#[test]
+fn a24f_8_a_token_side_facing_a_reserve_is_judged_too() {
+    let mut w = W::new("a24f-tok249", 8);
+    let (a, b, c, funder, m1) = (w.a.clone(), w.b.clone(), w.c.clone(), w.funder.clone(), w.m1.clone());
+    let lib = l(&w);
+    let staked = committee(&mut w);
+    let (ps, r) = w.facing(&[(&m1, "long", "10", "10", &[])]);
+    let mine = tokens_file(&mut w.h, &b, 150);
+    let s = w.s("KpfBiDepositTokenBehind");
+    let (d, _) = w.h.build(&funder, &["position", "deposit-token", "--position", &ps[0], "--tokens", &mine, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--key", &b, "--script", &s]);
+    let tp = w.h.obj(&d, "token-position", 30_700);
+    let (g, reg) = (lib.genesis.clone(), lib.registry.clone());
+    let s = w.s("KpfOfferPlaceBilateral");
+    let (d, _) = w.h.build(&b, &["offer", "place", "--position", &tp, "--price", "30", "--anchor", &lib.anchors[5], "--registry", &reg, "--script", &s, "--daa", "31000"]);
+    let note = w.h.obj(&d, "offered side", 31_010);
+    let called = reserve_as(&w, &r, "called", |r| r.called = 1);
+    let short = reserve_as(&w, &r, "short", |r| r.held = 6 * KAS as i64);
+    let (ts, hs, part) = (w.s("KpfOfferTakeBilateral"), w.s("KpfBiHandOver"), w.h.p("hand-tok.json"));
+    let take = ["offer", "take", "--offer", &note, "--position", &tp, "--script", &ts, "--daa", "31100", "--lib", &g, "--registry", &reg, "--token-price", "0.5"];
+    let hand = ["position", "hand-over", "--position", &tp, "--side", "b", "--to", &c, "--price", "30", "--script", &hs, "--daa", "31100", "--lib", &g, "--registry", &reg, "--partial", &part, "--key", &c, "--token-price", "0.5"];
+    for (args, at) in [(&take[..], "--price"), (&hand[..], "--mark")] {
+        let cases: [(&[&str], &str); 5] = [
+            (&[at, "10", "--facing", &r], "is not given (--committee FILE"),
+            (&["--committee", &staked, "--facing", &r], "how the side stands is judged at a price"),
+            (&["--committee", &staked, at, "10"], "it was not read: give --facing FILE"),
+            (&["--committee", &staked, at, "10", "--facing", &called], "the reserve you would face is called"),
+            (&["--committee", &staked, at, "9", "--facing", &short], "the side has gained 10 KAS"),
+        ];
+        for (more, want) in cases {
+            let err = w.h.refused(&c, &[args, more].concat());
+            assert!(err.contains(want), "{at} {want}: {err}");
+        }
+        assert!(!std::path::Path::new(&part).exists(), "nothing is signed");
+        let (fund, od) = (w.h.funding_at(1_000, 31_100), w.h.p(&format!("tok-out{at}")));
+        w.h.ok(&[args, &["--committee", &staked, at, "9", "--facing", &r, "--funder", &c, "--funding", &fund, "--out-dir", &od]].concat());
+    }
+    assert!(std::path::Path::new(&part).exists(), "the control is signed");
+    let TokenObj::Position(mut t) = token_of(&tp) else { panic!("a token position") };
+    t.tl.committee = [0xe7; 32];
+    let evil = w.h.p("evil249.json");
+    write_token(&read(&tp), &TokenObj::Position(t), &evil);
+    let hand = hand.map(|x| if x == tp { evil.as_str() } else { x });
+    let err = w.h.refused(&c, &[&hand[..], &["--committee", &staked, "--mark", "10", "--facing", &r, "--force"]].concat());
+    assert!(err.contains("the token leg names another committee"), "{err}");
+}

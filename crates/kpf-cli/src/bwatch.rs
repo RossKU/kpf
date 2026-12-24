@@ -5140,6 +5140,8 @@ fn close_both(w: &Watch, node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 }
                 b.set("lib", &to_hex(&en.l.lib));
                 b.set("lib-unchecked", "");
+                // (`key sign` asks a price of every close by both; what this one pays was held to the side's due above.)
+                b.set("price", "0");
                 if node.is_none() {
                     b.set("inputs-unchecked", "");
                 }

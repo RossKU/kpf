@@ -338,14 +338,16 @@ fn a_token_side_handed_over_by_two_people() {
     let mut w = W::new("h2-token-pass", 4);
     let (b, c, a) = (w.b.clone(), w.c.clone(), w.a.clone());
     let m1 = w.m1.clone();
-    let pos = w.facing(&[(&m1, "long", "10", "10", &[])]).0[0].clone();
+    let staked = committee(&mut w);
+    let (pos, r) = w.facing(&[(&m1, "long", "10", "10", &[])]);
+    let pos = pos[0].clone();
     let mine = tokens_file(&mut w.h, &b, 150);
     let s = w.s("KpfBiDepositTokenBehind");
     let (d, _) = w.h.build(&b, &["position", "deposit-token", "--position", &pos, "--tokens", &mine, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--script", &s]);
     let tp = w.h.obj(&d, "token-position", 31_000);
     let s = w.s("KpfBiHandOver");
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
-    let (f, out) = w.partial(&c, "pass.json", &["position", "hand-over", "--position", &tp, "--side", "b", "--to", &c, "--price", "30", "--script", &s, "--lib", &genesis, "--registry", &reg]);
+    let (f, out) = w.partial(&c, "pass.json", &["position", "hand-over", "--position", &tp, "--side", "b", "--to", &c, "--price", "30", "--script", &s, "--lib", &genesis, "--registry", &reg, "--committee", &staked, "--mark", "10", "--token-price", "0.5", "--daa", "31100", "--facing", &r]);
     assert!(out.contains("you own 100 tokens"), "{out}");
     let od = w.h.p("pass-out");
     assert!(w.sign(&f, &b, &od, &["--price", "31"]).2.contains("less than the price agreed"));

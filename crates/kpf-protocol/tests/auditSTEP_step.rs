@@ -73,7 +73,7 @@ const BUDGET: usize = 230;
 const STATE_LEN: usize = 2_202;
 const ANSWER_LEN: usize = 2_500;
 const CLOSE_LEN: usize = 2_725;
-const STATE_B_LEN: usize = 2_362;
+const STATE_B_LEN: usize = 2_364;
 const ANSWER_B_LEN: usize = 2_670;
 const CLOSE_B_LEN: usize = 2_287;
 

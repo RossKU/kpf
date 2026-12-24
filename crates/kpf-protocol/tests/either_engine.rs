@@ -1078,12 +1078,12 @@ fn the_library_of_the_live_forms() {
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
 const EITHER_MANIFEST: &str = "961aab77c2db4f9e1e16fff6ab6e2e751d24a9e0c1be9b8ee52cfc1b46143ba6";
-const SPLIT_MANIFEST: &str = "b776ce9da9f96e0de33fe13cd2f65396ef324470c5a481730b67a4bf80dd57e8";
-const LIB_ALL: &str = "862bbe9be8b8baf98f0d16c5f0b092d2d6da7474d3facee34f6be3b6ed9c730a";
-const LIB_GENESIS: &str = "bcfb8979068584ed10c4ad7d37082d5d274de2ca71d3cae78f8507f81d0a25a1";
+const SPLIT_MANIFEST: &str = "cbff9083c5c1115e0db17d310efaa57e175c782ca74dd78419982fc77c4f265c";
+const LIB_ALL: &str = "5cc442eef63ceb98081041d4ee296581cff80113ae356b298c6ab40d353aac05";
+const LIB_GENESIS: &str = "d2c9e0f9fe44970b0335b1e8fdc11eb15aacd12870731780e05b50e6e6f1969c";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "94e7452b86a7b24b460a82b8c3660a3eaa66ad9e736501c22e594ea7e3c1f9af";
+const REGISTRY_GENESIS: &str = "aefbcc691d0ae46de68b53997e58afc625585c32d0e2203b16d08923e47341a7";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

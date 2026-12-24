@@ -221,3 +221,19 @@ script refuses: the tool runs every transaction in the engine first, so nothing 
 - The race of A24F-2 on a node, and `KpfFeeSweep`, `KpfLibCopy` and `KpfFeePay` beyond their counts.
 - KOB's scripts were not read again; that they are scripts under their own ids is all F5 needs.
 - The fixes proposed were neither written nor measured.
+
+## Fixed (24 and 25 December 2026)
+
+All nine, over H3 and H4 as merged (`18d4d0c9`). The decisions are 380 to 389 of `docs/DESIGN-RESERVE-SOUND.md`; what was
+shown open above is shown closed by the same tests, each with its control. The library stays at 132 names.
+
+| Finding | Decision | Bytes, before and after | Test |
+|---|---|---|---|
+| A24F-1 | 380: a ticket that cuts pays its whole fee where both sides are behind. Not the fix proposed above: a ticket of two levels, short after its first cut, would still be paid with the other side's fee | `KpfBiStateTicketMarkBehind` 2,362 to 2,364; `KpfBiStateTicketLegsBehind` 2,963 to 2,972; `KpfBiStateTicketCloseBehind` 2,080 as it was | `a24f_1_the_other_sides_cuts_pay_their_own_fee` |
+| A24F-2 | 381, 382: `back` in two steps, 3,600 DAA after the called reserve landed. Not the landing of the note: its owner would let it lie for the wait and call and undo in one block | `KpfResWithdrawUncall` 514 to 564; the six parts of the futures' payers 4 more each (1,244, 2,461, 2,600, 2,850, 4,302, 4,978 before), `KpfResApplyLeftOptionBilateral` 2,284 to 2,279 (written shorter, its transaction being at the size recorded) | `a24f_2_back_waits_for_whoever_closes_beside_the_first`, `a24f_2_two_equal_claimants_racing` |
+| A24F-3, A24F-4 | 383: `key sign` signs an act it can name | none | `a24f_3_...`, `a24f_4_...` (cli) |
+| A24F-5 | 384: one depth for all positions | none | `a24f_5_the_depth_accepted_is_one_for_all_positions` |
+| A24F-6 | 385: the token leg's committee is the first leg's | none | `a24f_6_...`, `a24f_8_a_token_side_...` |
+| A24F-7 | 387: who made one's own position is read | none | `a24f_7_coins_added_to_ones_own_position_ask_who_made_it` |
+| A24F-8 | 386, 388: committee, price and the reserve faced, of futures, options and tokens on 249 bytes | none | `a24f_8_a_side_facing_a_reserve_is_judged_before_it_is_bought`, `a24f_8_a_token_side_facing_a_reserve_is_judged_too` |
+| A24F-9 | 389: a small payment filled up by its sender | none | `a24f_9_a_small_floor_beside_a_claim_is_filled_up_by_its_sender` |

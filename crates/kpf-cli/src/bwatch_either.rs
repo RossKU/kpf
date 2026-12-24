@@ -3459,6 +3459,14 @@ mod tests {
         // Brought back: the same reserve with its owner's 40 KAS more (written by hand), not called again by anyone.
         let rich = Reserve { held: cr.held + 40 * KAS, ..cr };
         let rich_on = OLive { value: (rich.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: rich, id: Some(id), op: op(706), daa: 6_000 };
+        // (First its call's time written, which the script's last argument says: decision 381.)
+        let (b3, dated) = eb::back_behind(&lib, &rich_on, &script("KpfResWithdrawBilateral"), payer(xk(&f), &[coin(xk(&f), 6)])).expect("the call's time");
+        let s3 = b3.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&s3.tx, &s3.entries).is_ok() && dated.called == 6_000, "the call's time written");
+        let lb = file(&BilateralObj::Either(EitherObj::Reserve { r: rich, seed: [0x31; 32] }), rich_on.op, rich_on.value, rich.hash());
+        let made = made_of(&s3.tx, &lb, &[], &[]).expect("its spender is read");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Reserve { r, .. }) if *r == dated)), "the reserve with its call's time: {made:?}");
+        let (rich, rich_on) = (dated, OLive { s: dated, value: rich_on.value, id: rich_on.id, op: op(707), daa: 6_100 });
         let (b4, back) = eb::back_behind(&lib, &rich_on, &script("KpfResWithdrawBilateral"), payer(xk(&f), &[coin(xk(&f), 5)])).expect("brought back");
         let s4 = b4.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&s4.tx, &s4.entries).is_ok(), "the reserve brought back");

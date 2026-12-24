@@ -308,7 +308,7 @@ after the four of O2 and the three after them (86, 9 KAS a copy).
 | `KpfBiAnswerWithdrawOptionBehind.sil` | 2,484 | KpfBiAnswerWithdrawOptionBehind answers the point 0 of the writer's withdrawal or step, or of the holder's mark, beside KpfBiRiskOption. |
 | `KpfResTakeOption.sil` | 2,165 | KpfResTakeOption puts an option that side B writes into the ledger of the reserve behind B: the series' row, the gate and the floor, the premium in. |
 | `KpfBiApplyWithdrawOptionBehind.sil` | 2,481 | KpfBiApplyWithdrawOptionBehind applies the holder's mark that stood, with the writer's reserve, or gives the position back. |
-| `KpfResApplyLeftOptionBilateral.sil` | 2,292 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
+| `KpfResApplyLeftOptionBilateral.sil` | 2,279 | KpfResApplyLeftOptionBilateral applies the note of a written option to the writer's reserve: the option out of its row, its floor at once, the rest whole or a claim. |
 
 ### The committee's silence (4)
 
