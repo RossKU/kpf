@@ -982,13 +982,15 @@ struct Walk {
     claims: Vec<OLive<EitherNote>>,
     did: BTreeMap<&'static str, usize>,
     fee: bool,
+    /// The option and token positions of review A24F's walk (`a24f`); none in the walks here.
+    ex: a24f::Extra,
 }
 
 impl Walk {
     fn new(seed: u64, held: [i64; 3], fee: bool) -> Walk {
         let w = world();
         let rs: Vec<Opened> = [(&w.a, held[0], 100), (&w.b, held[1], 101), (&w.c, held[2], 102)].into_iter().map(|(o, h, n)| open(&w, o, h, n)).collect();
-        Walk { w, now: 1_000_000, k: 1_000, seed, px: [P10, P10 / 2], rs, pos: vec![], notes: vec![], claims: vec![], did: BTreeMap::new(), fee }
+        Walk { w, now: 1_000_000, k: 1_000, seed, px: [P10, P10 / 2], rs, pos: vec![], notes: vec![], claims: vec![], did: BTreeMap::new(), fee, ex: Default::default() }
     }
     fn rnd(&mut self, m: i64) -> i64 {
         self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -1044,7 +1046,7 @@ impl Walk {
         let long = mk(self, &owners[i], ba.then_some(i), 1, fee);
         let short = mk(self, &owners[j], bb.then_some(j), 2, -fee);
         let (t1, t2) = self.w.takes();
-        let row = |r: &Reserve| r.rows.iter().position(|z| z.key.market == t.market).or_else(|| r.rows.iter().position(|z| z.no_market()));
+        let row = |r: &Reserve| r.rows.iter().position(|z| z.key.market == t.market && z.key.day == 0).or_else(|| r.rows.iter().position(|z| z.no_market()));
         let f = self.coin(&owners[0].clone());
         let (b, mb) = {
             let a = ba.then(|| &self.rs[i]);
@@ -1347,7 +1349,10 @@ impl Walk {
         let ri = self.ri(&self.notes[i].n.s.sid).unwrap();
         let f = self.coin(&self.w.f.clone());
         let n = &self.notes[i];
-        let (b, a) = eb::apply_behind_fees(&self.w.lib, &self.rs[ri].r, &n.n, &n.legs, &n.fees, &self.w.script(eb::payer_of_fees(n.legs.len(), &n.fees)), self.w.payer(&self.w.f, &f)).unwrap_or_else(|e| panic!("a note that no reserve takes: {e}"));
+        let built = eb::apply_behind_fees(&self.w.lib, &self.rs[ri].r, &n.n, &n.legs, &n.fees, &self.w.script(eb::payer_of_fees(n.legs.len(), &n.fees)), self.w.payer(&self.w.f, &f));
+        // (Review A24F-9: a payment too small for its storage mass is topped up by the funder, as the tool does not.)
+        let topped = built.as_ref().is_err_and(|e| e.to_string().contains("too small to be mined"));
+        let (b, a) = if topped { a24f::topped_up(&self.w, &self.rs[ri].r, n, self.w.payer(&self.w.f, &f)) } else { built.unwrap_or_else(|e| panic!("a note that no reserve takes: {e}")) };
         let was = self.rs[ri].r.s;
         let sg = self.took("a note applied", &b);
         let n = self.notes.swap_remove(i);
@@ -1365,6 +1370,9 @@ impl Walk {
             self.claims.push(o);
         }
         self.did("a note applied");
+        if topped {
+            self.did("a note too small for the tool");
+        }
     }
 
     fn claim(&mut self, i: usize, by_key: bool) {
@@ -1446,7 +1454,7 @@ impl Walk {
                     let x = if l.market == self.w.tpl().market { p[0] } else { p[1] };
                     let g = worth(l.size, x) - worth(l.size, l.entry);
                     if *u > 0 { (-g).max(0) } else { g.max(0) }
-                }).sum();
+                }).sum::<i64>() + self.ex.lost(&next.sid, &self.w, p);
                 assert!(next.held + 400 >= lost, "after its owner's withdrawal it holds {} and can owe {lost}", next.held);
             }
             self.did("a withdrawal of the most");
@@ -1471,6 +1479,13 @@ impl Walk {
             for s in [SIDE_A, SIDE_B] {
                 if p.s.sid_of(s) == *sid {
                     put(s, &p.s.x.legs, &p.s.x.fees);
+                }
+            }
+        }
+        for t in &self.ex.toks {
+            for s in [SIDE_A, SIDE_B] {
+                if t.pos.s.sids[(s - 1) as usize] == *sid {
+                    put(s, &t.pos.s.x.legs, &t.pos.s.x.fees);
                 }
             }
         }
@@ -1499,7 +1514,7 @@ impl Walk {
                 let of: Vec<_> = legs.iter().filter(|(_, l, _)| l.market == t.market).collect();
                 let (net, g, ent): (i64, i64, i64) = of.iter().fold((0, 0, 0), |s, (u, l, _)| (s.0 + u, s.1 + l.size, s.2 + worth(l.size, l.entry)));
                 gross += g;
-                match r.rows.iter().find(|z| z.key.market == t.market) {
+                match r.rows.iter().find(|z| z.key.market == t.market && z.key.day == 0) {
                     Some(z) => {
                         assert_eq!((z.net, z.gross), (net, g), "{what}: the row is the legs behind it");
                         assert!((z.entered - ent).abs() <= 400, "{what}: the row's entries {} are the legs' {ent}", z.entered);
@@ -1512,6 +1527,10 @@ impl Walk {
                 basis += if *u > 0 { e } else { -e } + b;
                 floors += e / 10_000 * 500 + e % 10_000 * 500 / 10_000 + b;
             }
+            let (g, b, f) = self.ex.check(r, what);
+            gross += g;
+            basis += b;
+            floors += f;
             assert_eq!(r.gross_sum(), gross, "{what}: the ledger's gross");
             if gross > 0 {
                 assert!(r.floors() >= floors && r.floors() - floors <= 400, "{what}: the floors {} cover the legs' {floors}", r.floors());
@@ -2050,3 +2069,6 @@ fn a24c_1_a_vault_note_is_paid_alone() {
     assert_eq!(failed(&other), vec![1], "another script in the coin's place");
 }
 }
+
+/// Review A24F, on this file's world and walk.
+mod a24f;
