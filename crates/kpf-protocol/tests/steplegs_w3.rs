@@ -732,13 +732,21 @@ fn the_whole_of_several_legs() {
         let (b, _) = eb::answer_close_behind(&w.lib, &q, &s.on, &s.tk, &w.script("KpfBiAnswerCloseLegsBehind"), xk(&w.d), w.payer(&w.d, &f), Some(force)).expect("built");
         refused_at(if force { "a step answered RIGHT by the close answer" } else { "a step answered WRONG by the close answer" }, &b, &w.keys, 1);
     }
-    // A close that cuts is WRONG (not refused): its point 0 is answered.
+    // A close that says a cut is not stated (review A24A-3: row k's answer would read the cut of its leg).
     let up = against(&turned(&specs), 300);
     let (st, tk, e) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &up, T0, held).expect("A closes");
-    let mut cut = PosWithdraw::of_cut(SIDE_A, 0, tk.rows.clone(), 1, SC, 1);
-    cut.amount = tk.amount;
-    let st = Statement { arg: cut.arg(), ..st };
-    assert!(!end_answered(&w, &pos, &st, &cut, e.note.side, e.note.asked, &w.b), "a close that cuts is WRONG");
+    for (u, k) in [(0, 1), (1, 1), (-1, 1), (SC, 2), (i64::MAX, 1), (-i64::MAX, 1), (-i64::MAX, 2)] {
+        let mut cut = PosWithdraw::of_cut(SIDE_A, 0, tk.rows.clone(), k, SC, u);
+        cut.amount = tk.amount;
+        let st = Statement { arg: cut.arg(), ..st };
+        let f = coin(&w.a, w.k());
+        let b = eb::state_behind(&w.lib, &pos, &w.script("KpfBiStateLegsBehind"), &st, &cut.said(), e.note.side, e.note.asked, w.payer(&w.a, &f)).expect("built");
+        if u == 0 {
+            ok("a close that names no leg and no cut", &b, &w.keys);
+        } else {
+            refused_at("a close that says a cut", &b, &w.keys, 1);
+        }
+    }
 }
 
 /// A position of 183 bytes from the model's match: A long 10 at 10 against B, its legs replaced by `legs` (units, scale,

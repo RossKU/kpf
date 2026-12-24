@@ -614,7 +614,7 @@ the stater's time in the position after t0 + 701. `KpfBiAnswerWithdrawBehind` an
 one leg: leg k's price from row k, N and the side's notional and what it keeps whole from the last row.
 `KpfBiApplyWithdrawLegsBehind` applies it (its argument `kind` 3, the first entry flag 3) as a part of the side in the
 position: the piece out of the stater's row of leg k, the fee and the bond to the stater. `KpfBiAnswerCloseLegsBehind`
-`require`s that a liquidation cuts nothing (it answers no step) and answers a close that cuts WRONG. Of a liquidation of
+`require`s that a liquidation cuts nothing (it answers no step) and answers a close that cuts WRONG (none is stated since review A24A-3). Of a liquidation of
 two to four legs it is shown `lk` and `mk`, its last two arguments, as `KpfBiAnswerClose` is; the whole is WRONG as
 there, with FEE_MIN 3,680,000, only where no two of the legs share a market (their markets' pushes compared, every
 pair): the apply holds one leg a row and takes no step of a position whose legs share one, and five or six legs are

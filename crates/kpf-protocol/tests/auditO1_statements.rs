@@ -450,3 +450,40 @@ fn sizes_and_the_library() {
     let w = world();
     let _ = w;
 }
+
+/// Review A24A-3 on an option (decision 423): a close that names no leg and says a cut of it is not stated; and the row of
+/// one, had it been stated, is answered WRONG whatever the cut. `size - u` of -(2^63 - 1) passes 64 bits: as
+/// `KpfBiAnswerRowOption` was, neither verdict was taken at the day.
+#[test]
+fn a24a_3_a_close_says_no_cut_of_an_option() {
+    let w = world();
+    let pos = p183o(&w);
+    let d = pos.s.legs[0].day;
+    let s = pos.s.close(1, &[11 * KAS], d, pos.value as i64).expect("A's close at the day");
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, d, &xk(&w.a));
+    let state = |said: &[u8]| {
+        let f = w.coin(d as u64);
+        ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOption"), &Statement { arg: kpf_protocol::committee::blake2b(said), ..s.st }, said, w.payer(&f)).expect("built")
+    };
+    w.ok("the close at the day", &state(&s.tk.said()));
+    for u in [1, SC, 10 * SC, i64::MAX, -1, -SC, -i64::MAX] {
+        let mut said = s.tk.said();
+        for (at, v) in [(16, 0), (100, 1), (108, u)] {
+            said[at..at + 8].copy_from_slice(&kpf_protocol::state::sm8(v));
+        }
+        w.refused(&format!("a close that says a cut of {u}"), &state(&said));
+        let tk = PosWithdraw::read(&said).expect("read");
+        let st = Statement { arg: tk.arg(), ..s.st };
+        let q = OLive { s: Pointed { st, disputer: xk(&w.b), point: 1 }, value: (st.held + 2 * st.bond) as u64, id: pos.id, op: op(w.k()), daa: d as u64 + 20 };
+        for right in [false, true] {
+            let f = w.coin(d as u64);
+            let (b, _) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), Some(right)).expect("built");
+            // (A cut below the size opens the leg cut, which this row's chain is not: WRONG too.)
+            if right {
+                w.refused(&format!("the row of a cut of {u} RIGHT"), &b);
+            } else {
+                w.ok(&format!("the row of a cut of {u} WRONG"), &b);
+            }
+        }
+    }
+}

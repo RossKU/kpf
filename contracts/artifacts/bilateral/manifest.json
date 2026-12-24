@@ -24,10 +24,10 @@
     },
     "KpfBiAnswerRowHoldingFee": {
       "artifact": "KpfBiAnswerRowHoldingFee.json",
-      "artifact_sha256": "a569bf68e1b8ca8e7b3e5c7d8b606e744da327fb870446143d9c4ad292fa4894",
-      "script_len": 1633,
+      "artifact_sha256": "4bcbb04440aef1ab2961c95eec421c59c6377a50c25647d893521d01e5542dae",
+      "script_len": 1642,
       "source": "contracts/KpfBiAnswerRowHoldingFee.sil",
-      "source_sha256": "916b158ff393cade6ff2d2209eded2b702585753afad52e93a4c1dc57d9cdd17"
+      "source_sha256": "2d4999ea4f667cd12858318c9a6bb8a349d71828354c20647e31e4f357e33dc0"
     },
     "KpfBiAnswerWithdraw": {
       "artifact": "KpfBiAnswerWithdraw.json",

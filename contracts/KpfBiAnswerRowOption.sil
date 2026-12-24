@@ -321,8 +321,7 @@ contract KpfBiAnswerRowOption(int init_version) {
                 if (i != skip) {
                     int left = size;
                     if (u != 0) {
-                        if (u <= 0 || u >= size || said.slice(91, 99) != lg.slice(67, 75)) { ok = 0; }
-                        left = size - u;
+                        if (u <= 0 || u >= size || said.slice(91, 99) != lg.slice(67, 75)) { ok = 0; } else { left = size - u; }
                     }
                     byte[] body = before.slice(80, 112) + lg.slice(0, 85) + byte[](left as byte[8]) + lg.slice(93, 103) + row.slice(0, 8) + lg.slice(111, 129);
                     h = blake2b(body + i9(wl));

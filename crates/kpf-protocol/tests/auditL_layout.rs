@@ -332,6 +332,36 @@ fn a_cut_row_is_wrong_at_its_edges() {
     }
 }
 
+/// Decision 423, the holding fee's row: whatever cut a statement says of a fee leg, its row is answered. No state script
+/// takes a cut below 1; the disputed object is written here as if one had. `size - u` of -(2^63 - 1) passes 64 bits: as
+/// `KpfBiAnswerRowHoldingFee` was, neither verdict was taken.
+#[test]
+fn a24a_3_a_fee_legs_row_is_answered_whatever_the_cut() {
+    let w = world();
+    let t = w.tpl();
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0, seed: [0; 8] };
+    let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
+    let m = bilateral_match_at(&t, &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, [6_000, 6_000]).expect("a fee match");
+    let x = m.position.stamped(match_stamp(6_000, 6_000));
+    let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(2_400), daa: 6_000 };
+    let honest = PosWithdraw::of_cut(SIDE_A, 0, x.trace_cut_at(&[P10], T0, 1, SC), 1, SC, SC);
+    let (_, st) = stated(&w, &pos, &honest, &w.a, None, 2_401);
+    let on = pos.s.bound_by(KIND_POSITION_WITHDRAW, SIDE_A, T0, &st.stater_key);
+    for (i, u) in [SC, 0, -1, -SC, 10 * SC, i64::MAX, -i64::MAX].into_iter().enumerate() {
+        let mut said = honest.said();
+        said[108..116].copy_from_slice(&kpf_protocol::state::sm8(u));
+        let tk = PosWithdraw::read(&said).expect("read");
+        let st = Statement { arg: tk.arg(), ..st };
+        let q = OLive { s: Pointed { st, disputer: xk(&w.b), point: 1 }, value: (st.held + 2 * st.bond) as u64, id: pos.id, op: op(2_410 + i as u32), daa: DISPUTED };
+        let taken = [false, true].map(|v| {
+            let fc = coin(&w.c, 2_420 + i as u32);
+            let (b, _) = tb::bilateral_answer_row_fee(&w.lib, &q, &on, &tk, 1, &[0; 32], &w.script("KpfBiAnswerRowHoldingFee"), xk(&w.c), w.payer(&w.c, &fc), Some(v)).expect("built");
+            refused(&w, &b).is_empty()
+        });
+        assert_eq!(taken, if u == SC { [false, true] } else { [true, false] }, "a cut of {u}: (WRONG, RIGHT)");
+    }
+}
+
 /// A part of leg 2 of 3 (A takes out all above its floor on what stays), applied, then A's close at the same prices:
 /// each side paid, over the two, what a close alone pays, to the sompi; nothing left over.
 #[test]

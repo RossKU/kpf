@@ -1816,12 +1816,12 @@ pub fn row_judged_cut(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before
     if !(*prev == before.g && row.a > 0 && row.a <= l.price_max && said) {
         return Some(false);
     }
-    // (Review IR26-1: in the script's order. The sums are the row before's plus the leg's, then the cut leg's units
-    // `size - u`, each past 64 bits failing the script whatever verdict it is given (`None`: no verdict); the cut's
-    // bounds are judged after them.)
-    let u = cut.map(|(_, u)| u).unwrap_or(0);
-    let after = row_after_cut_checked(before, l, row.a, leave.is_some(), u)?;
+    // (Review IR26-1: in the script's order. The sums are the row before's plus the leg's, one past 64 bits failing the
+    // script whatever verdict it is given (`None`: no verdict). Review A24A-3: a cut out of its bounds is wrong and is
+    // never taken from the size, so no cut fails the script.)
     let cut_ok = cut.is_none_or(|(sc, u)| sc == l.scale && u > 0 && u < l.size);
+    let u = cut.filter(|_| cut_ok).map(|(_, u)| u).unwrap_or(0);
+    let after = row_after_cut_checked(before, l, row.a, leave.is_some(), u)?;
     Some(cut_ok && *row == after)
 }
 

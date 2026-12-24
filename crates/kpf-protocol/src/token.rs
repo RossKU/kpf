@@ -1259,6 +1259,10 @@ impl TokenPosition {
             if k < 1 || k >= n as i64 {
                 return Some("a part cuts a futures leg: k is 1 to the row before the token row");
             }
+            // (Review A24A-3, as IR24-1 of `KpfBiState`.)
+            if !(1..=crate::state::SCALE_MAX).contains(&tk.cut_scale()) || u < 1 {
+                return Some("a part says its leg's scale, 1 to 1,000,000,000, and cuts above nothing");
+            }
             let Some(w) = Self::said_piece(&tk) else { return Some("a part says its leg's scale") };
             if let Some(why) = crate::bilateral::part_least_refusal_w(w, tk.rows.last().map(|r| r.wa).unwrap_or(0), x.t.g_bps) {
                 return Some(why);

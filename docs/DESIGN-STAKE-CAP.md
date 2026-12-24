@@ -1639,6 +1639,61 @@ testnet-10.**
 358. **The loop sends its RIGHT when it is due and not before**, and wakes for it; `statement answer` refuses one sooner.
 359. **`statement answer --at N` of options and tokens too**, and of a price that is not the point disputed.
 
+### A24A-3: a point nobody can answer (critical; found on paper in `docs/DESIGN-H3-H4.md` 4.1, decisions 418 and 423, and by its search)
+
+A row's answer marked a cut out of its bounds wrong, then took it from the leg's size all the same: `size - u` of a cut
+near -(2^63 - 1) passes 64 bits, and the script fails whichever verdict it is given. Two ways to state such a cut:
+
+- **A part of a token position** (`KpfBiStateTokenWithdraw`): the scale -(2^63 - 1) / 7 and the cut -(2^63 - 1) make a
+  piece of 7 units. Its end is RIGHT and its row nobody's, and that row writes the leg of the position after: units and
+  entry of the stater's choosing. Taken at the engine.
+- **A close of a position of any live form without a token** (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`,
+  `KpfBiStateOption`, `KpfBiStateOptionBehind`): it named no leg and said a cut, which was left to its answers. With a gain
+  near 2^63 in the same row the end failed too. The price, true, was answered RIGHT, and the statement paid what its
+  stater wrote: 39.5 of 40 KAS. Taken at the engine on the form of both margins; on the other four by reading.
+
+An age or a second dispute (352, 354) helps against neither: there is no WRONG to send.
+
+360. **The scale said is 1 to 1,000,000,000 and the cut above nothing in `KpfBiStateTokenWithdraw`** (decision 418, the guard
+     of review IR24-1 the other five state scripts have).
+361. **A close, or a liquidation of the whole, that names no leg says no cut**, in the five state scripts, a ticket's
+     close too. It was stated and answered WRONG; no tool writes one.
+362. **`size - u` is computed only of a cut in its range**, in `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee` and
+     `KpfBiAnswerRowOption` (decision 423). After 360 and 361 no state script takes a cut below 1, so none of the three needs
+     it today. All three have it: it costs next to nothing, and a state script written later cannot open the hole again.
+363. **A statement every point of which can be answered: held where it is stated, not at the RIGHT** (354 is unchanged). No
+     script sees all points: an answer opens one row by its leg, and a RIGHT would have to open them all. Whoever wants the
+     lie also acts first. So the rule is two halves: a state script bounds each number a later script computes with, and an
+     answer of a row fails on nothing but what the row before it says.
+
+**Why every false statement then has a point that is WRONG** (by reading; the first line by the test below on the form of
+both margins). Take the first wrong row. The rows before it are right, so its sums start from bounded numbers, its leg is
+one the match bounded, its price is held to the leg's limit before any product, and its cut is 362's: its answer gives
+WRONG. If every row is right, the end's numbers are sums of at most six bounded legs, and its answer gives a verdict. A
+last row whose chain is not the legs' root is read by no end answer, which is WRONG (IR26-3); a row before it whose chain
+is not the leg's makes the next row WRONG.
+
+| Numbers | Written by | Bounded where |
+|---|---|---|
+| side, `t0`, the rows' count, the max delay | the stater | each `KpfBiState*`: 1 or 2; the grid, 0 to the lock limit; six rows; below `LATE_AGAIN` |
+| the amount | the stater | a payment or nothing where the state script computes with it; an end's is compared with the fee alone |
+| the scale and the cut | the stater | `KpfBiState`, `...Behind`, `...LegsBehind`, `...Option`, `...OptionBehind` (IR24-1, 361), `...TokenWithdraw` (360); `...Token`, `...TokenBehind` take none |
+| a leg out's units | the stater | not in the state script; compared with the leg's at the row before any is used |
+| rows: prices, gains, notionals | the stater | not in the state script; the row's answer (above); an end reads a last row of the root's chain alone |
+| what a note asks, a token's units to the other side | the stater | not below nothing; `KpfBiStateToken*`: 0 to the leg's amount |
+| `KpfBiStateNoPrice*`: leg, day, market | the stater | shown with every leg: compared, nothing left to an answer but the silence |
+| units, limit, margin, tip, counter margins, min fill, expiry, fee | an order's owner | `KpfOrderPlace`, and again at each `KpfOrderMatch*` (an object anyone can write) |
+| a new leg: units, scale, limit, strike, day | the two orders, the terms | each `KpfOrderMatch*`: scale 1 to 10^9, limit to `PRICE_CAP`, `n / sc` within `MARGIN_MAX / limit`, an eighth of it with a fee |
+| margins after a merge, a deposit, a taking; a net's or a leg out's new leg | its parties | `MARGIN_MAX`; `KpfBiNet*`, `KpfBiOut`: the limit and the notional, as at a match |
+| an offer's base, price, gift, expiry; what a taker adds | the offerer, the taker | `KpfOfferPlaceBilateral`, `KpfOfferTake*`: 0 to `MARGIN_MAX` |
+
+| | Test, at the engine |
+|---|---|
+| the token part, eleven scales and cuts | `auditTK3_token.rs` `a24a_3_a_part_whose_cut_passes_64_bits` |
+| the close with a cut | `auditA24A_statements.rs` `a24a_3_a_close_*`; `steplegs_w3.rs` `the_whole_of_several_legs`; `auditO1_statements.rs` and `auditO3_options_249.rs` `a24a_3_a_close_says_no_cut_of_an_option` |
+| the three rows, whatever the cut | the token's and the option's above; `auditL_layout.rs` `a24a_3_a_fee_legs_row_is_answered_whatever_the_cut` |
+| what `KpfBiState` takes of a close, a part and a step, 12 fields at 16 edges with every cut: some point WRONG, or all RIGHT | `a24a_3_whatever_is_stated_is_answered` (6 with no answer before; one leg, no fee) |
+
 ### The times, by numbers (DAA after `t0`, at a max delay of 100 and a period of 600)
 
 | | Before | Now |
