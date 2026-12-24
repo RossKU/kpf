@@ -189,7 +189,7 @@ delay. That `read` makes every copy young again for a fee each is written there,
 
 ## Fixed (24 December 2026)
 
-In the tool; no script is changed. Decisions 370 to 377: `docs/DESIGN-STAKE-CAP.md`, "What a send with a deadline meets on a
+In the tool; no script is changed. Decisions 370 to 379: `docs/DESIGN-STAKE-CAP.md`, "What a send with a deadline meets on a
 busy node". The code: `bwatch_ladder.rs` (one ladder for the four families), `fees.rs` (`answer_bound`, `dispute_bound`).
 Tests in `auditA24E_loops_cli.rs`, on a node that replaces as rusty-kaspa does: one waiting transaction, at a higher rate.
 
@@ -204,10 +204,10 @@ Tests in `auditA24E_loops_cli.rs`, on a node that replaces as rusty-kaspa does: 
 
 The commands by hand take the same bounds; they have no ladder (a hand sees the refusal, and `--fee-rate`).
 
-**Open: two scripts held by two transactions.** A node replaces one waiting transaction at a time. Where a send spends copies of
-two scripts and every copy of both is held, each by its own transaction, nothing gets in and the loop alarms each round:
-an option's end (its answer and its companion, one copy each: two floor transactions), an answer by a citation (its script and
-two copies of `KpfPriceCite`: three), a price note (four and four epoch tables: eight). So **E1 stands, dearer by one floor
-transaction, for a false end behind a true price on a position with an option**; on futures and tokens the end is one script
-and it is closed. More copies raise the count and do not end it; what would is in the paper, and spends 13 KAS of the
-participant's a hold. Test: `a24e_1_open_two_scripts_held_by_two_transactions`.
+**Two scripts held by two transactions**, left open at first, is closed too (decisions 378 and 379), with no script changed. A
+node replaces one waiting transaction at a time, so an option's end (its answer and its companion), an answer by a citation
+and a price note were stopped by two, three and eight transactions at the floor. The loop takes all but one from their holders by
+a `library copy` that it replaces at once by a payment to itself, which leaves the copy free and puts nothing away. A holder that
+comes back is outbid at twice the rate each round. Tests: `a24e_1_two_scripts_held_by_two_transactions_are_let_go` (and
+`KpfLibCopy` held by a third; the control, a funder without a copy's worth), `a24e_1_a_citation_and_a_note_held_whole_get_in`,
+`a24e_1_a_holder_that_comes_back_is_outbid_at_twice_the_rate`. Not run on a node: that the first of the two never lands.

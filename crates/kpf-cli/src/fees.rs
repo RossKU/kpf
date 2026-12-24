@@ -281,16 +281,18 @@ pub fn held_to_cap(a: &Args, p: &Priced, fee: u64) -> R<()> {
 /// and is held to `--fee-max`; without one as every other transaction does (the relay floor, or `--fee-rate`, of the
 /// compute mass).
 pub fn sign_bound(a: &Args, node: &mut Option<Node<WsTransport>>, b: OBuilt, keys: &KeySet, bound: Bound) -> R<OSigned> {
-    sign_over(a, node, b, keys, bound, 0)
+    sign_over(a, node, b, keys, bound, 0, 0)
 }
 
-/// `sign_bound` at `least` sompi a gram or more: a replacement, which pays a higher rate than what it replaces.
-pub fn sign_over(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound, least: u64) -> R<OSigned> {
+/// `sign_bound` at `least` sompi a gram or more, a replacement, which pays a higher rate than what it replaces; and at
+/// `want` where `--fee-max` lets it.
+pub fn sign_over(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound, least: u64, want: u64) -> R<OSigned> {
     let Some(n) = node.as_mut() else { return b.sign(keys).map_err(e) };
     // (A statement is a transaction with a lock time: the tool writes its time as its lock time.)
     let mut p = priced_as(a, n, bound, b.tx.lock_time > 0)?;
-    if p.rate < least {
-        p = Priced { rate: least, why: format!("{}; {least} sompi a gram, over what it replaces", p.why) };
+    if p.rate < least.max(want) {
+        let rate = least.max(want);
+        p = Priced { rate, why: format!("{}; {rate} sompi a gram, over what holds or held its place", p.why) };
     }
     b.rate = p.rate;
     b.mode = FeeMode::Priority;

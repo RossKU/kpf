@@ -629,6 +629,9 @@ struct Runtime {
     /// disputes of its state that wait: a transaction of either is the loop's own, of a loop started again too.
     kept: RefCell<Vec<ladder::Kept>>,
     mine: RefCell<HashSet<TransactionId>>,
+    /// What the loop's sends kept to be raised spent and lost: gone from the node unlanded, another transaction in their
+    /// place. The rate each paid: the next on the same output pays twice that (decision 379).
+    lost: RefCell<HashMap<TransactionOutpoint, u64>>,
 }
 
 impl Watch {
@@ -3947,7 +3950,8 @@ fn kept_dispute(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8;
             Bound::LandFirst { before, .. } => Some(before),
             _ => None,
         },
-        coin: coin.clone(),
+        // (The coin it went on, where the ladder paid on another.)
+        coin: ladder::coin_of_sent(w, sg).unwrap_or_else(|| coin.clone()),
         rate: crate::ocmds::rate_paid(sg.fee, sg.mass.priority_mass),
     };
     state.unwaited.push(u.to_json());

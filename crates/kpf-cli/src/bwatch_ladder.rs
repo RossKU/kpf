@@ -10,9 +10,10 @@
 //! - Its own send that waits while the node's estimate rises above what it paid (`raise_pass`): signed again at the
 //!   estimate, everything but the change the same, and sent as its own replacement.
 //!
-//! No wait inside the round. The node replaces one waiting transaction at a time (rusty-kaspa `RbfPolicy::Mandatory`):
-//! where two of a send's copies are held by two strangers and the library holds no other copy of either, the send is
-//! not taken, and that is said.
+//! No wait inside the round. A node replaces one waiting transaction at a time for whoever sends to it (rusty-kaspa
+//! `RbfPolicy::Mandatory`). Where two of a send's copies are held by two strangers, all but one are first let go
+//! (`let_go`, decision 378): a `library copy` of the held copy replaces the holder, and a payment of its coin to the
+//! funder's own key replaces that at once. The copy is then spent by nothing, and nothing was put into the library.
 
 use kaspa_consensus_core::tx::UtxoEntry;
 use kpf_protocol::oracle_build::{OPlan, OWhich, Raise};
@@ -100,13 +101,18 @@ impl Kept {
 pub(super) fn sent(w: &Watch, node: &mut N, title: &str, mut b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], go: &mut dyn FnMut(&Args, &mut N, &OSigned) -> R<()>) -> R<OSigned> {
     let mut sa = send_args(w);
     let (mut least, mut tried, mut blind) = (0, HashSet::new(), false);
+    // (Decision 379: what another transaction took the place of is sent again at twice what it paid.)
+    let want = {
+        let lost = w.rt.lost.borrow();
+        b.tx.inputs.iter().filter_map(|i| lost.get(&i.previous_outpoint)).max().map_or(0, |r| r.saturating_mul(2))
+    };
     for _ in 0..RUNGS {
         // (Decision 256 of docs/DESIGN-STAKE-CAP.md: not built again on what the loop's own send waiting at the node spends.)
         if let Some(x) = own_held(w, &b.tx) {
             return Err(x);
         }
         let sg = match bound {
-            Some(bd) => crate::fees::sign_over(&sa, node, b.clone(), &w.keys, bd, least)?,
+            Some(bd) => crate::fees::sign_over(&sa, node, b.clone(), &w.keys, bd, least, want)?,
             None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
         };
         took(w);
@@ -160,7 +166,8 @@ fn rung(w: &Watch, node: &mut N, title: &str, b: &mut OBuilt, bound: Bound, lib:
         let i = named_output(x).and_then(|op| of(&op)).or_else(|| own.as_ref().and_then(|t| t.inputs.iter().find_map(|i| of(&i.previous_outpoint)))).or_else(|| (0..b.tx.inputs.len()).find(|i| b.copy_at(*i).is_some())).ok_or(None)?;
         held.push((i, own));
     }
-    let mut left: Vec<(String, Option<u64>)> = vec![];
+    // (What stays held: the input, the holder, its rate.)
+    let mut left: Vec<(usize, String, Option<u64>)> = vec![];
     for (i, by) in held {
         let id = by.as_ref().map(|t| t.id().to_string()).unwrap_or_else(|| named.clone());
         let own = by.as_ref().is_some_and(|t| is_own(w, &t.id()));
@@ -169,7 +176,7 @@ fn rung(w: &Watch, node: &mut N, title: &str, b: &mut OBuilt, bound: Bound, lib:
             let t = by.filter(|_| shown && !own && RACED.contains(&title)).ok_or(None)?;
             let rate = slow(w, node, &t, bound).ok_or(None)?;
             println!("{} is spent by a transaction waiting at the node ({}) that pays {rate} sompi a gram, less than what lands in time", b.input_labels[i], short(&id));
-            left.push((id, Some(rate)));
+            left.push((i, id, Some(rate)));
             continue;
         }
         let at = b.tx.inputs[i].previous_outpoint;
@@ -188,18 +195,123 @@ fn rung(w: &Watch, node: &mut N, title: &str, b: &mut OBuilt, bound: Bound, lib:
             *blind |= !shown;
             continue;
         }
-        println!("the copy of {label} is held by a transaction waiting at the node ({}): the {what} is sent as its replacement, at the node's estimate (review IR3-4); no wait inside the round", short(&id));
         let rate = by.as_ref().and_then(|t| rate_of(node, t));
-        left.push((id, rate));
+        left.push((i, id, rate));
     }
     if left.is_empty() {
         return Ok(None);
     }
-    let holders: BTreeSet<&String> = left.iter().map(|(id, _)| id).collect();
+    let holders: BTreeSet<&String> = left.iter().map(|(_, id, _)| id).collect();
     if holders.len() > 1 {
-        return Err(Some(format!("what the {what} spends is held by {} transactions waiting at the node ({}), and a node replaces one at a time: tried again in a round soon. `library copy --copy NAME --count K` writes more copies of a script", holders.len(), holders.iter().map(|h| short(h)).collect::<Vec<_>>().join(", "))));
+        let said = format!("what the {what} spends is held by {} transactions waiting at the node ({}), and a node replaces one at a time", holders.len(), holders.iter().map(|h| short(h)).collect::<Vec<_>>().join(", "));
+        // (One let go, and the send tried again: with one holder left it is that one's replacement.)
+        let (i, id, rate) = left.iter().find(|(i, _, _)| script_at(b, *i, lib).is_some()).ok_or_else(|| Some(format!("{said}, and none of it is a script of the library, which the loop could take from its holder first: tried again in a round soon")))?;
+        println!("{said}: the copy of {} is taken from its holder first and let go (decision 378 of docs/DESIGN-STAKE-CAP.md)", b.input_labels[*i]);
+        let copy = script_at(b, *i, lib).ok_or(None)?;
+        let_go(w, node, lib, b, &copy, id, *rate).map_err(|y| Some(format!("{said}; the first was not let go: {y}. Tried again in a round soon")))?;
+        return Ok(None);
     }
-    Ok(Some(left.iter().filter_map(|(_, r)| r.map(|r| r + 1)).max().unwrap_or(0)))
+    for (i, id, _) in &left {
+        println!("the copy of {} is held by a transaction waiting at the node ({}): the {what} is sent as its replacement, at the node's estimate (review IR3-4); no wait inside the round", b.input_labels[*i], short(id));
+    }
+    Ok(Some(left.iter().filter_map(|(_, _, r)| r.map(|r| r + 1)).max().unwrap_or(0)))
+}
+
+/// The copy of a script of the library `lib` that input `i` of `b` spends.
+fn script_at(b: &OBuilt, i: usize, lib: &[u8; 32]) -> Option<LibScript> {
+    let (e, OPlan::Contract { which: OWhich::T(name), .. }) = (&b.entries[i], &b.plans[i]) else { return None };
+    let ours = e.covenant_id.map(|c| c.as_bytes()) == Some(*lib) && tb::code_of(name).is_ok();
+    (ours && b.copy_at(i).is_some()).then(|| LibScript { s: name, value: e.amount, id: e.covenant_id, op: b.tx.inputs[i].previous_outpoint, daa: e.block_daa_score })
+}
+
+/// The coin of the funder's that `sg` spent, where it is one alone.
+pub(super) fn coin_of_sent(w: &Watch, sg: &OSigned) -> Option<KeyUtxo> {
+    let spk = kpf_protocol::tx::p2pk_spk(&w.funder);
+    let mut own = sg.tx.inputs.iter().zip(&sg.entries).filter(|(_, e)| e.script_public_key == spk);
+    let (i, e) = own.next()?;
+    own.next().is_none().then_some(KeyUtxo { outpoint: i.previous_outpoint, amount: e.amount, daa: e.block_daa_score, key: w.funder })
+}
+
+/// A copy of `KpfLibCopy` for a transaction that is to replace `holder` alone: one nothing waiting spends, or one `holder`
+/// itself spends; else one let go first.
+fn copier(w: &Watch, node: &mut N, lib: &[u8; 32], b: &mut OBuilt, holder: &str) -> R<LibScript> {
+    const NAME: &str = "KpfLibCopy";
+    let at = p2sh_address(tb::code_of(NAME).map_err(e)?, w.net);
+    let n = node.as_mut().ok_or("no node")?;
+    let all: Vec<LibScript> = n.utxos(std::slice::from_ref(&at))?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*lib)).map(|u| LibScript { s: NAME, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }).collect();
+    let mut held = None;
+    for c in all {
+        match n.waiting_spender(&at, &c.op)? {
+            None => return Ok(c),
+            Some(t) if t.id().to_string() == holder => return Ok(c),
+            Some(t) => held = Some((c, t)),
+        }
+    }
+    let (c, t) = held.ok_or("no copy of KpfLibCopy is at the node")?;
+    let rate = rate_of(node, &t);
+    let_go(w, node, lib, b, &c, &t.id().to_string(), rate)?;
+    Ok(c)
+}
+
+/// Decision 378: the copy `copy`, spent by the waiting transaction `holder` alone, taken from it and let go: a `library
+/// copy` of it (one copy more) as `holder`'s replacement, a sompi a gram over it; then, at once, a payment of that one's
+/// coin to the funder's own key as its replacement, at the node's fastest. What it costs is the payment's fee; should the
+/// first get into a block before the second replaces it, a copy more stands in the library, for good, at what a copy
+/// holds. Paid by coins of the funder's other than `b`'s where they do, else by `b`'s, `b` then going on their change.
+fn let_go(w: &Watch, node: &mut N, lib: &[u8; 32], b: &mut OBuilt, copy: &LibScript, holder: &str, rate: Option<u64>) -> R<()> {
+    let with = if copy.s == "KpfLibCopy" { copy.clone() } else { copier(w, node, lib, b, holder)? };
+    let own: Vec<TransactionOutpoint> = b.tx.inputs.iter().map(|i| i.previous_outpoint).collect();
+    // (What it asks: the copy more, the fees of both, and a change an output may hold.)
+    let need = copy.value + COIN_SLACK.max(0) as u64 + kpf_protocol::thin::ORACLE_FEE as u64 + 50_000_000;
+    let mut free: Vec<KeyUtxo> = coins(w, node)?;
+    free.extend(w.rt.change.borrow().iter().cloned());
+    free.retain(|c| !w.rt.spent.borrow().contains(&c.outpoint));
+    free.sort_by_key(|c| (own.contains(&c.outpoint), std::cmp::Reverse(c.amount)));
+    let mut funds: Vec<KeyUtxo> = vec![];
+    for c in free {
+        if funds.iter().map(|c| c.amount).sum::<u64>() < need && !funds.iter().any(|f| f.outpoint == c.outpoint) {
+            funds.push(c);
+        }
+    }
+    if funds.iter().map(|c| c.amount).sum::<u64>() < need {
+        return Err(format!("it takes {} KAS in free coins of the funder's for a moment, which come back at once: give the funder more", fmt_kas(need as i128)));
+    }
+    let pay = Payer { funds: &funds, change_to: w.funder, rate: kpf_protocol::tx::MIN_FEE_RATE };
+    let mut q = if copy.op == with.op { kpf_protocol::thin_build::lib_copy(lib, &with, copy, 1, pay) } else { tb::bilateral_lib_copy(lib, &with, copy, 1, pay) }.map_err(e)?;
+    let mut sa = send_args(w);
+    sa.set("replace", "");
+    let fast = crate::fees::priced(&send_args(w), node.as_mut().ok_or("no node")?, Bound::Race)?;
+    q.mode = kpf_protocol::tx::FeeMode::Priority;
+    q.rate = rate.map_or(fast.rate, |r| r + 1).max(kpf_protocol::tx::MIN_FEE_RATE);
+    let taken = q.sign(&w.keys).map_err(e)?;
+    crate::fees::held_to_cap(&sa, &crate::fees::Priced { rate: q.rate, why: format!("over the {} that holds the copy", &holder[..holder.len().min(16)]) }, taken.fee)?;
+    // (Both signed before either is sent, so that nothing but the node's answer is between them.)
+    let coin = funds.iter().find(|c| !own.contains(&c.outpoint)).unwrap_or(&funds[0]).clone();
+    let mut l = kpf_protocol::thin_build::kill(&coin, Payer { funds: std::slice::from_ref(&coin), change_to: w.funder, rate: q.rate }).map_err(e)?;
+    l.mode = kpf_protocol::tx::FeeMode::Priority;
+    l.rate = fast.rate.max(crate::ocmds::rate_paid(taken.fee, taken.mass.priority_mass) + 1);
+    let back = l.sign(&w.keys).map_err(e)?;
+    crate::fees::held_to_cap(&sa, &fast, back.fee)?;
+    crate::ocmds::finish_signed(&sa, "a held copy taken from its holder", &taken, w.net, node, w.a.has("submit"))?;
+    crate::ocmds::ledger_own(&taken.tx.id());
+    let kept = match crate::ocmds::finish_signed(&sa, "and let go", &back, w.net, node, w.a.has("submit")) {
+        Ok(()) => &back,
+        // (It landed first, or the node took no replacement: what it wrote stands, or will.)
+        Err(x) => {
+            println!("the copy of {} was not let go ({x}): the transaction that took it, {}, stays: a copy more in the library, {} KAS", copy.s, taken.tx.id(), fmt_kas(copy.value as i128));
+            &taken
+        }
+    };
+    crate::ocmds::ledger_own(&kept.tx.id());
+    sent_kept(w, kept, lib, &[]);
+    // (`b` on the change of what spent its coin.)
+    let gone: HashSet<TransactionOutpoint> = kept.tx.inputs.iter().map(|i| i.previous_outpoint).collect();
+    if let Some(i) = b.tx.inputs.iter().position(|i| gone.contains(&i.previous_outpoint)) {
+        let c = change_of(w, kept).into_iter().max_by_key(|c| c.amount).ok_or("no change")?;
+        b.swap_coin(i, c.outpoint, c.amount).map_err(e)?;
+    }
+    println!("let go: the copy of {} at {}:{} is spent by nothing", copy.s, copy.op.transaction_id, copy.op.index);
+    Ok(())
 }
 
 /// Whether the loop sent the transaction `id`, in this process or one before it.
@@ -295,11 +407,17 @@ pub(super) fn raise_pass(w: &Watch, node: &mut N, unwaited: &HashSet<Transaction
         if k.title == "statement dispute" {
             if unwaited.contains(&id) {
                 w.rt.kept.borrow_mut().push(k);
+            } else {
+                lose(w, &k);
             }
             continue;
         }
         match n.waiting(&id.to_string()) {
-            Ok(false) => continue,
+            // (Landed, what it spent is no more; else another transaction took its place, or the node dropped it.)
+            Ok(false) => {
+                lose(w, &k);
+                continue;
+            }
             Ok(true) => {
                 if !w.rt.sent.borrow().iter().any(|t| t.id() == id) {
                     w.rt.spent.borrow_mut().extend(k.raise.tx.inputs.iter().map(|i| i.previous_outpoint));
@@ -322,6 +440,14 @@ pub(super) fn raise_pass(w: &Watch, node: &mut N, unwaited: &HashSet<Transaction
             Err(x) => alarms.push(format!("the node did not say whether it holds the loop's {} {id}: {x}", k.title)),
         }
         w.rt.kept.borrow_mut().push(k);
+    }
+}
+
+/// `k` waits no more: what it paid, by the objects and copies it spent (`Runtime::lost`).
+fn lose(w: &Watch, k: &Kept) {
+    let mut lost = w.rt.lost.borrow_mut();
+    for (i, _) in k.raise.tx.inputs.iter().zip(&k.raise.scripts).filter(|(_, (_, key))| key.is_none()) {
+        lost.insert(i.previous_outpoint, k.rate);
     }
 }
 
