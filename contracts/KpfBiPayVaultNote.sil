@@ -10,6 +10,12 @@ pragma silverscript ^0.1.0;
 // where either is nothing. Nothing goes on under the vault's id: the vault
 // ends, and the vault note is spent.
 //
+// A step of such a position may write the note of a part of its vault. Its
+// state is the same with push8(40) and no owner. Then u of the tokens go to
+// `to`, the rest stays the vault's, and the vault goes on with the rest. The
+// library holds a script of each case. A vault pays a note of its own amount
+// alone, so notes are paid in the order they were written.
+//
 // Entries:
 //   pay(who, ageb, slotLen, rid, token, tpl, pre, suf, ext, leg, to, u, owner,
 //       ti)
@@ -18,16 +24,21 @@ pragma silverscript ^0.1.0;
 //       the id the vault says. `ti` is the vault's tokens' input. The
 //       first output of tokens is at the vault's place and a second at the
 //       vault note's. The inputs are five, the last a plain coin of a key.
+//       Of a part, `owner` is the vault's id.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a vault of the live forms and a vault note. The vault's state is
 // KpfBiDepositToken's, and the token's layouts are in
 // docs/spec/scripts/KpfBackedDepositToken.md.
-// Design: docs/DESIGN-TOKEN-LIVE.md, 2.4.
+// Design: docs/DESIGN-TOKEN-LIVE.md, 2.4, and docs/DESIGN-H3-H4.md, 3.4.
 // Rationale: docs/spec/scripts/KpfBiDepositToken.md.
-contract KpfBiPayVaultNote(int init_version) {
+contract KpfBiPayVaultNote(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. The end's note, and the note of a part.
+    int constant WHOLE = 1;
+    int constant PART = 2;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -37,6 +48,7 @@ contract KpfBiPayVaultNote(int init_version) {
     // The tag of a vault note and of a vault's state on the live forms.
     int constant VNOTE_TAG = 36;
     int constant VAULT_TAG = 37;
+    int constant VPART_TAG = 40;
     // The directions of a token leg: side A's margin, side B's.
     int constant DIR_A = 71;
     int constant DIR_B = 72;
@@ -99,16 +111,33 @@ contract KpfBiPayVaultNote(int init_version) {
         require(dir == DIR_A || dir == DIR_B);
 
         // The vault note. It is an object under the id the vault says, and its
-        // state is of this leg, the two keys and u, at most the amount.
+        // state is of this leg, the two keys and u, at most the amount. Of a
+        // part it is of the leg, one key and u, above nothing and below the
+        // amount.
         require(OpInputCovenantId(n) == rid);
-        require(u >= 0);
-        require(u <= amount);
-        require(blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + p33(blake2b(z32 + lg)) + p33(to) + i9(u) + p33(owner)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+        if (CASE == WHOLE) {
+            require(u >= 0);
+            require(u <= amount);
+            require(blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + p33(blake2b(z32 + lg)) + p33(to) + i9(u) + p33(owner)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+        }
+        if (CASE == PART) {
+            require(owner == vid);
+            require(u > 0);
+            require(u < amount);
+            require(blake2b(i9(NOTE_TAG) + i9(VPART_TAG) + p33(blake2b(z32 + lg)) + p33(to) + i9(u)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+        }
 
         // The end. The vault and the vault note are the one input of their ids,
-        // and no output has either id.
+        // and no output has either id. After a part one output has the vault's:
+        // the vault again, of the rest of its amount, holding no less.
         require(OpCovInputCount(vid) == 1);
-        require(OpCovOutputCount(vid) == 0);
+        if (CASE == WHOLE) { require(OpCovOutputCount(vid) == 0); }
+        if (CASE == PART) {
+            require(OpCovOutputCount(vid) == 1);
+            int c = OpCovOutputIdx(vid, 0);
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + i9(VAULT_TAG) + p33(rid) + p33(token) + p33(tpl) + i9(pre) + i9(suf) + p33(ext) + i9(amount - u))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= tx.inputs[j].value);
+        }
         require(OpCovInputCount(rid) == 1);
         require(OpCovOutputCount(rid) == 0);
 
@@ -146,16 +175,24 @@ contract KpfBiPayVaultNote(int init_version) {
         // vault's is the token's, holding u owned by `to` (scheme 0), with
         // borrowing off, where u is something. The rest, where it is something,
         // is the token's too, owned by `owner`, at the vault note's place, or
-        // at the vault's where u is nothing.
+        // at the vault's where u is nothing. The rest of a part stays the
+        // vault's, its input again with the amount less, holding no less.
         if (u > 0) {
             require(OpOutputCovenantId(j) == token);
             require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[](u as byte[8]) + byte[](0x20) + byte[](to) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
         }
-        if (u < amount) {
-            int qo = j;
-            if (u > 0) { qo = n; }
-            require(OpOutputCovenantId(qo) == token);
-            require(tx.outputs[qo].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[]((amount - u) as byte[8]) + byte[](0x20) + byte[](owner) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+        if (CASE == PART) {
+            require(OpOutputCovenantId(n) == token);
+            require(tx.outputs[n].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre + 1) + byte[]((amount - u) as byte[8]) + trs.slice(pre + 9, size))));
+            require(tx.outputs[n].value >= tx.inputs[ti].value);
+        }
+        if (CASE == WHOLE) {
+            if (u < amount) {
+                int qo = j;
+                if (u > 0) { qo = n; }
+                require(OpOutputCovenantId(qo) == token);
+                require(tx.outputs[qo].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[]((amount - u) as byte[8]) + byte[](0x20) + byte[](owner) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+            }
         }
 
         // The copy. It goes on and gains the fee.

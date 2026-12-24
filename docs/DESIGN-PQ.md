@@ -80,8 +80,8 @@ no length and no type **[P12]**.
 
 | Script (line of the check) | Entry | Whose key | How often | What a forger of that key gains, and how fast |
 |---|---|---|---|---|
-| `KpfBiCloseBoth` 77-78, `KpfBiCloseBothBehind`, `KpfBiCloseBothLegsBehind` 105-106 | `close` | A's and B's | at will | **the position's whole pot**, paid where the forger says; one transaction, no wait. A counterparty forges one key only |
-| `KpfBiHandOver` 126-127, `KpfBiHandOverBehind` 219-221, `KpfBiHandOverTokenBehind` 142-143 | `handOver` | the leaver's, the newcomer's (and the stayer's, where the leaver is behind a reserve) | at will | **the side with its margin**, by one forged key where the leaver is in the position; as soon as the side's cooldown is past |
+| `KpfBiCloseBoth` 77-78, `KpfBiCloseBothBehind` | `close` | A's and B's | at will | **the position's whole pot**, paid where the forger says; one transaction, no wait. A counterparty forges one key only |
+| `KpfBiHandOver` 126-127, `KpfBiHandOverBehind` 219-221 | `handOver` | the leaver's, the newcomer's (and the stayer's, where the leaver is behind a reserve) | at will | **the side with its margin**, by one forged key where the leaver is in the position; as soon as the side's cooldown is past |
 | `KpfResWithdrawBilateral` 96 | `withdraw` | the reserve's owner's | at will | the reserve less what it keeps for its legs, paid to the owner's P2PK, then taken from there; two transactions. The rest once the legs are closed by both forged keys |
 | `KpfOrderPlace` 126, `KpfOrderCancel` 130, `KpfOrderMatchBehind.end` 267, `KpfOrderMatchBehindOption.end` 255 | `place`, `cancel`, `end` | the order's owner's | every order | the order's coins, by its P2PK; or an order in the owner's name at a ruinous limit, which a reserve must honour |
 | `KpfOfferPlaceBilateral` 165, 210, 258, 312; `KpfOfferTakeBilateral` 165, `KpfOfferTakeBehind` 238-239 | `place`, `cancel`, `replace`, `placeMany`, `take` | the leaver's; the newcomer's (and the stayer's, where the leaver is behind a reserve) | seldom | the side, offered for nothing to the forger |

@@ -1,24 +1,27 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiAnswerCloseToken answers the point 0 of a statement that ends a
-// position of both margins with a token leg: a liquidation (kind 3) or a
-// close (kind 4). It is KpfBiAnswerClose of such a position. The token is
-// margin of its side: what it counts, its worth at the token row's price
-// held to its cap less its haircut, stands in that side's standing and in
-// what it has for its fee, and lets no coin out. At the end that side's
-// coins pay first, and what it owes beyond them, its loss and its fee, is
-// paid in its tokens at the same price and haircut to the other side's key,
-// the least units that pay it, every unit where they do not. The rest goes
-// back to the token side's key, by the vault note, the entry after the
-// payments. A token position is liquidated whole: no step cuts it.
+// KpfBiAnswerCloseToken answers the point 0 of a statement that ends a position
+// of both margins with a token leg: a liquidation (kind 3) or a close (kind 4).
+// It is KpfBiAnswerClose of such a position. The token is margin of its side:
+// what it counts, its worth at the token row's price held to its cap less its
+// haircut, stands in that side's standing and in what it has for its fee, and
+// lets no coin out. At the end that side's coins pay first, and what it owes
+// beyond them, its loss and its fee, is paid in its tokens at the same price
+// and haircut to the other side's key, the least units that pay it, every unit
+// where they do not. The rest goes back to the token side's key, by the vault
+// note, the entry after the payments. A liquidation that cuts a leg is a step,
+// and KpfBiAnswerWithdrawToken answers it, not this script. A whole liquidation
+// is wrong where a step can be stated that leaves the side at its floor on what
+// stays.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict, ob, pre, leg, u)
+//          verdict, ob, pre, leg, u, lk)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
 //       `ob` is the outputs, `pre` the chain of the other legs, `leg` the
-//       token leg and `u` the units the vault note pays the other side. The
+//       token leg and `u` the units the vault note pays the other side. Of a
+//       liquidation, `lk` is the other legs one after the other. The
 //       verdict is 1 where the end is right and 0 where it is wrong.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -26,7 +29,8 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiStateToken).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-TOKEN-LIVE.md, 2, 3 and "As built, T1".
+// Design: docs/DESIGN-TOKEN-LIVE.md, 2, 3 and "As built, T1", and
+// docs/DESIGN-H3-H4.md, 3.3.
 // Rationale: docs/spec/scripts/KpfBiDepositToken.md.
 contract KpfBiAnswerCloseToken(int init_version) {
     int version = init_version;
@@ -57,6 +61,10 @@ contract KpfBiAnswerCloseToken(int init_version) {
     int constant VNOTE_TAG = 36;
     // What the vault note holds.
     int constant VAULT_VALUE = 100000000;
+    // The least fee of a step (KpfBiAnswerClose.FEE_MIN), and what the note of
+    // a part of a vault holds.
+    int constant FEE_MIN = 1960000;
+    int constant NOTE_MIN = 20000000;
     // The least a payment of a statement pays. What is less is paid to no
     // output.
     int constant PAY_MIN = 10000000;
@@ -91,12 +99,18 @@ contract KpfBiAnswerCloseToken(int init_version) {
         return int(byte[8](b.slice(at, at + 8)));
     }
 
-    // What x units of the token count at the price p and the scale sc, less
-    // the haircut: their worth, x * p / sc rounded down, times hc / BPS
-    // rounded down. Split so that no product passes 64 bits.
-    function counts(int x, int sc, int p, int hc) : int {
+    // What x units are worth at the price p and the scale sc, rounded down.
+    // Split so that no product passes 64 bits.
+    function worthOf(int x, int sc, int p) : int {
         int m = x % sc;
         int w = (x / sc) * p + m * (p / sc) + (m * (p % sc)) / sc;
+        return w;
+    }
+
+    // What x units of the token count at the price p and the scale sc, less
+    // the haircut: their worth times hc / BPS, rounded down.
+    function counts(int x, int sc, int p, int hc) : int {
+        int w = worthOf(x, sc, p);
         int r = (w / BPS) * hc + ((w % BPS) * hc) / BPS;
         return r;
     }
@@ -173,7 +187,7 @@ contract KpfBiAnswerCloseToken(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob, byte[32] pre, byte[144] leg, int u) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob, byte[32] pre, byte[144] leg, int u, byte[] lk) {
         // The position. It is a bilateral position, 183 bytes by its type,
         // with a token leg. Its fixed part is marked: the mark, the terms and
         // the root of its legs.
@@ -220,8 +234,10 @@ contract KpfBiAnswerCloseToken(int init_version) {
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
 
-        // The kind. It is 3, a liquidation, or 4, a close.
+        // The kind. It is 3, a liquidation, or 4, a close. A liquidation that
+        // cuts is a step, which this script does not judge.
         require(kind == 3 || kind == 4);
+        require(kind == 4 || iAt(said, 108) == 0);
 
         // The token leg. It is the last leg of the root, after the chain of
         // the others. Its side's margin it is (1, A, or 2, B), with its scale,
@@ -237,10 +253,11 @@ contract KpfBiAnswerCloseToken(int init_version) {
         // The last row, the token row. Its chain is the root, its price the
         // token's, and its sums are those of all the other legs at the prices
         // stated. The trace has a row a leg, the token row among them, and
-        // names no leg. A cut is wrong. The last row is read only where its
-        // chain is the root, and is zeros otherwise. So no number of a trace
-        // not the position's is read, its end is answered wrong whatever the
-        // trace says, and no row of it is left that only its stater opens.
+        // names no leg. A close that cuts is wrong. The last row is read only
+        // where its chain is the root, and is zeros otherwise. So no number of
+        // a trace not the position's is read, its end is answered wrong
+        // whatever the trace says, and no row of it is left that only its
+        // stater opens.
         int ok = 1;
         if (n < 2) { ok = 0; }
         if (iAt(said, 108) != 0) { ok = 0; }
@@ -267,6 +284,22 @@ contract KpfBiAnswerCloseToken(int init_version) {
             extra = extra2;
             worth2 = iAt(row, 16);
             extra2 = iAt(row, 32);
+        }
+
+        // The other legs of a liquidation, of a trace found right so far. `lk`
+        // folds to the chain before the token leg. `wd` is the most a leg's
+        // deepest cut is worth: all its units but one at its row's price.
+        int wd = 0;
+        if (kind * ok == 3) {
+            byte[] h = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+            require(lk.length == 111 * (n - 1));
+            for (i, 0, n - 1, 5) {
+                byte[] l1 = lk.slice(111 * i, 111 * i + 111);
+                h = byte[](blake2b(h + l1));
+                int w = worthOf(iAt(l1, 85) - 1, iAt(l1, 67), iAt(rows, 112 * i));
+                if (w > wd) { wd = w; }
+            }
+            require(byte[32](h) == pre);
         }
 
         // The notional that leaves. It is the greater of the two sides'
@@ -355,6 +388,36 @@ contract KpfBiAnswerCloseToken(int init_version) {
             if (sm >= lo) { ok = 0; }
             int liq = iAt(tb, LIQFEE_AT);
             fee = (wk / BPS) * liq + ((wk % BPS) * liq) / BPS;
+
+            // The whole's refusal. Where the whole's fee is above FEE_MIN, the
+            // deepest cut leaves the side at its floor on what stays after its
+            // fee, and that cut can be stated, the whole is wrong. The other
+            // side then owes nothing beyond its coins. Where the side's coins
+            // may not pay all, a unit of its token is left, one unit counts no
+            // more than the tolerance of the notional, and the other side
+            // stands at its line after the coins of the part's note.
+            if (wd > 0 && fee > FEE_MIN) {
+                int f1 = (wd / BPS) * liq + ((wd % BPS) * liq) / BPS;
+                if (f1 < FEE_MIN) { f1 = FEE_MIN; }
+                if (f1 > fee) { f1 = fee; }
+                int can = 1;
+                int over = owed;
+                if (side != SIDE_A) { over = lack; }
+                if (over > 0) { can = 0; }
+                int need1 = f1 - mine;
+                if (side == ts) { need1 = need1 + tlack; }
+                if (need1 > 0) {
+                    int g = iAt(tb, G_AT);
+                    int nw = iAt(row, 16);
+                    if (counts(units - 1, sc, p, hc) < need1) { can = 0; }
+                    if (counts(1, sc, p, hc) > (nw / BPS) * g + ((nw % BPS) * g) / BPS) { can = 0; }
+                    if (pot - mine - NOTE_MIN < lo2) { can = 0; }
+                }
+                int w1 = worth - wd;
+                if (w1 < 0) { w1 = 0; }
+                rate = iAt(tb, MMR_AT) + iAt(tb, G_AT);
+                if (can == 1 && sm - f1 >= (w1 / BPS) * rate + ((w1 % BPS) * rate + BPS - 1) / BPS + extra) { ok = 0; }
+            }
             int has = mine;
             if (side == ts) { has = has + tk; }
             if (fee > has) { fee = has; }

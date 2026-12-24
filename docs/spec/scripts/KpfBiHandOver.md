@@ -48,3 +48,15 @@ DAA more where that would change the parity of the side's cooldown: a side that 
 did an even one, so that anyone merges a position handed over and only both keys one a statement bound. A side of n
 legs is handed over whole, the summed counter margins with it. 701 bytes compiled (678 before); the most stack a run asked:
 41 of 244.
+
+## Both forms (docs/DESIGN-H3-H4.md, 2.1)
+
+The moving part is of 183 or of 249 bytes, and its length is the form: the two states are hashes of 216 and 282 bytes. Of
+249 bytes the side handed over is in the position (its reserve's id 32 zero bytes) and the other is behind its reserve (its
+id is not), and the position holds 1 KAS beside its margins. So a side behind, and a position of both sides behind, are
+refused. What backs the leg does not change, so the side behind does not sign. The fixed part is a hash, so futures of any
+number of legs, with a holding fee or without, options and a token's side are handed alike, and whatever stands in the
+fixed part stays. `KpfOfferTakeBilateral` takes an offered side of both forms by the same rules.
+
+**What it does not see**: the reserve the newcomer would face (called, what it holds free), the option's day, the vault's
+tokens, the registry's and the library's genesis. The newcomer's tool reads them before it signs.

@@ -16,7 +16,7 @@
 //!   loop applies A's own close, writing the vault note and B's note; B's loop liquidates A whole at 5 KAS with its
 //!   tokens at 0.1.
 //! - `a_late_statement_voided_249`: B's close landed beyond its max delay, voided by A's loop and by `statement void`.
-//! - `a_hand_over_249` (step T3.3): A's side handed to C with its tokens (`KpfBiHandOverTokenBehind`, A's key and C's);
+//! - `a_hand_over_249` (step T3.3): A's side handed to C with its tokens (`KpfBiHandOver`, A's key and C's);
 //!   B's side refused (behind), and a withdrawal of a token position of the 249 form refused, said.
 
 #![allow(dead_code)]
@@ -117,7 +117,7 @@ fn a_token_leg_on_the_249_form() {
     let pay_b = w.h.obj(&w.lib.dir, "script-KpfResApplyLeftBilateral", 30_050);
     let (_, out) = w.h.build(&w.funder, &["reserve", "apply-note", "--note", &bnote, "--reserve", &w.rb.clone(), "--script", &pay_b]);
     assert!(out.contains("its rows are empty"), "{out}");
-    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultNote", 30_050);
+    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultWhole", 30_050);
     let (d4, out) = w.h.build(&w.funder, &["vault", "pay", "--vault", &vault, "--note", &note, "--tokens", &custody, "--script", &pay]);
     assert!(out.contains("15 units to") && out.contains("85 back to"), "{out}");
     let paid: Vec<TokenState> = w.h.objs(&d4, "tokens", 31_800).iter().map(|f| TokenState::decode_redeem(&from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap()).collect();
@@ -179,7 +179,7 @@ fn a_hand_over_249() {
     let (tp, _, _, _) = deposited(&mut w);
     let c = w.h.key("c");
     let funder = w.funder.clone();
-    let ho = w.h.obj(&w.lib.dir, "script-KpfBiHandOverTokenBehind", 30_050);
+    let ho = w.h.obj(&w.lib.dir, "script-KpfBiHandOver", 30_050);
     let (d, out) = w.h.build(&funder, &["position", "hand-over", "--position", &tp, "--side", "a", "--to", &c, "--key", &w.a, "--key", &c, "--script", &ho]);
     assert!(out.contains("the side goes with its 100 tokens"), "{out}");
     let TokenObj::Position(t) = token_of(&w.h.obj(&d, "token-position", 30_900)) else { panic!("a token position") };

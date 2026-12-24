@@ -1,30 +1,38 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiStateTokenWithdraw states a withdrawal (kind 2) of a position of both
-// margins that holds a token leg, with a bond. It is KpfBiState's withdrawal
-// of such a position, whose fixed part is marked. Every leg is entered again
-// at its row's price, A's gain moves to A's margin and the side takes out its
-// amount. It may cut a futures leg, a part. Or it names the token leg, the
-// last, which then leaves: the token side's own withdrawal, every unit paid
-// back to its key by a vault note. The outputs are held here to what the end
-// computes from the last rows, so that one nobody disputes writes nothing
-// else.
+// KpfBiStateTokenWithdraw states a change after which a position of both
+// margins that holds a token leg goes on, with a bond: a withdrawal (kind 2),
+// or a step, a liquidation (kind 3) that cuts one futures leg. It is KpfBiState
+// of such a position, whose fixed part is marked. Every leg is entered again at
+// its row's price and A's gain moves to A's margin. The outputs are held here
+// to what the end computes from the last rows, so that one nobody disputes
+// writes nothing else.
+//
+// The library holds two scripts of this source, one a case. Each refuses the
+// statements of the other. The first takes a withdrawal that cuts nothing, and
+// the token leg leaving. The second takes a cut: a part or a step.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, s)
-//       The side's own key signs (s). t0 is a multiple of 100 DAA. `form` is
-//       the terms, the chain of the other legs and the token leg, 266 bytes.
+//       The stater signs (s): the side's own key, or of a step the other
+//       side's. t0 is a multiple of 100 DAA. `form` is the terms, the chain of
+//       the other legs and the token leg, 266 bytes.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a bilateral position with a token leg, its moving part of 183
 // bytes. Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.1.
+// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.1, and
+// docs/DESIGN-H3-H4.md, 3.
 // Rationale: docs/spec/scripts/KpfBiDepositToken.md.
-contract KpfBiStateTokenWithdraw(int init_version) {
+contract KpfBiStateTokenWithdraw(int CASE, int init_version) {
     int version = init_version;
+
+    // The cases. A withdrawal that cuts nothing, and a part or a step.
+    int constant TAKE = 1;
+    int constant CUT = 2;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
@@ -39,6 +47,8 @@ contract KpfBiStateTokenWithdraw(int init_version) {
     // tag of a vault note.
     int constant TOKEN_TAG = 35;
     int constant VNOTE_TAG = 36;
+    // The tag of the note of a part of a vault.
+    int constant VPART_TAG = 40;
     byte constant SIGHASH_ALL = 0x01;
     int constant BPS = 10000;
     int constant LOCK_TIME_THRESHOLD = 500000000000;
@@ -132,8 +142,9 @@ contract KpfBiStateTokenWithdraw(int init_version) {
         byte[] mv = byte[](moving);
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
-        // The kind. A withdrawal alone.
-        require(kind == 2);
+        // The kind. A withdrawal, or a step.
+        if (CASE == TAKE) { require(kind == 2); }
+        if (CASE == CUT) { require(kind == 2 || kind == 3); }
 
         // The form. The terms, the chain of the other legs and the token leg
         // close the marked fixed part: the token leg is the last leg.
@@ -175,24 +186,33 @@ contract KpfBiStateTokenWithdraw(int init_version) {
         int side = iAt(said, 0);
         require(side == 1 || side == 2);
 
-        // The stater. The side's own key, whose time has come.
-        int timeAt = ATIME_AT + 9 * (side - 1);
+        // The stater. The side's own key, or of a step the other side's, whose
+        // time has come.
+        int who2 = side;
+        if (CASE == CUT) {
+            if (kind == 3) { who2 = 3 - side; }
+        }
+        int timeAt = ATIME_AT + 9 * (who2 - 1);
         require(t0 >= iAt(mv, timeAt));
-        require(mv.slice(33 * side - 32, 33 * side) == byte[](stater));
+        require(mv.slice(33 * who2 - 32, 33 * who2) == byte[](stater));
         int held = tx.inputs[j].value;
 
         // The token leg leaving. The leg left out is nothing, or the token
-        // row's place n: then the side is the token's and nothing is cut.
+        // row's place n: then the side is the token's. A cut names no leg to
+        // leave.
         int n = (said.length - 116) / 112;
         int u = iAt(said, 108);
         int ts = iAt(tl, 94) - 70;
         int out = 0;
-        if (iAt(said, 16) != 0) {
-            require(iAt(said, 16) == n);
-            require(side == ts);
+        if (CASE == TAKE) {
             require(u == 0);
-            out = 1;
+            if (iAt(said, 16) != 0) {
+                require(iAt(said, 16) == n);
+                require(side == ts);
+                out = 1;
+            }
         }
+        if (CASE == CUT) { require(iAt(said, 16) == 0); }
 
         // The bond. KpfBiState's, twice the lesser of the two margins at the
         // bond rate, the counter margin asked of the stater the least it is
@@ -200,7 +220,7 @@ contract KpfBiStateTokenWithdraw(int init_version) {
         // its cap is added: its worth less the haircut, over BOND_PART.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
-        int keep = iAt(mv, BKEEP_AT - 9 * (side - 1));
+        int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
         if (keep > lesser) { lesser = keep; }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
@@ -220,7 +240,8 @@ contract KpfBiStateTokenWithdraw(int init_version) {
 
         // The margins. A's gain at the last row moves to A's margin and the
         // amount leaves the side's. No margin falls below zero. The amount is
-        // a payment, or nothing in a part or where the token leg leaves.
+        // a payment, or nothing in a part or where the token leg leaves. Of a
+        // step it is the fee, and `fc` is what of it is paid in coins.
         byte[] row = said.slice(said.length - 112, said.length);
         int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
         int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);
@@ -230,26 +251,57 @@ contract KpfBiStateTokenWithdraw(int init_version) {
         } else {
             bm = bm - amount;
         }
+        int fc = amount;
+
+        // A step's tokens. What the token side's coins do not pay of its loss
+        // and the fee, its margin below zero here, is paid in `v` units, said
+        // at 25..33, by the note of a part of the vault. One unit stays at the
+        // least. The coins of both are then the other side's, which pays the
+        // fee's coins and the note's least out of them. The end answers `v`.
+        int v = 0;
+        if (CASE == CUT) {
+            if (kind == 3) { v = iAt(said, 25); }
+            if (v != 0) {
+                require(v > 0);
+                require(v < amt);
+                require(side == ts);
+                int s1 = am * (2 - side) + bm * (side - 1);
+                require(s1 < 0);
+                fc = amount + s1;
+                if (fc < 0) { fc = 0; }
+                int o1 = iAt(mv, AMARGIN_AT) + iAt(mv, BMARGIN_AT) - fc - NOTE_MIN;
+                am = o1 * (side - 1);
+                bm = o1 * (2 - side);
+            }
+        }
         require(am >= 0);
         require(bm >= 0);
         int pl = 41;
-        if (amount == 0) {
-            require(u != 0 || out == 1);
-            pl = 0;
-        } else {
-            require(amount >= PAY_MIN);
+        if (CASE == TAKE) {
+            if (amount == 0) {
+                require(out == 1);
+                pl = 0;
+            }
         }
+        if (CASE == CUT) {
+            if (amount == 0 || kind == 3) { pl = 0; }
+        }
+        require(pl == 0 || amount >= PAY_MIN);
 
         // A part. B's units of `said` are the cut u of the futures leg k,
         // below the token row. The piece w is u at row k's price, at least
         // the tolerance's share of the notional N and a settle's least. The
         // counter margins and the other side's margin are scaled to
         // (N - w) / N rounded up, as KpfBiState scales them. The rest of that
-        // margin, `f`, is paid to its key where it is a payment.
+        // margin, `f`, is paid to its key where it is a payment. A step has no
+        // least piece. Its fee's coins and `f` are one entry to the stater,
+        // where together a payment, and otherwise the fee's coins go into the
+        // stater's margin.
         int ca = iAt(mv, AKEEP_AT);
         int cb = iAt(mv, BKEEP_AT);
         int f = 0;
-        if (u != 0) {
+        int step = kind - 2;
+        if (CASE == CUT) {
             int kc = iAt(said, 100);
             require(kc >= 1);
             require(kc < n);
@@ -262,8 +314,8 @@ contract KpfBiStateTokenWithdraw(int init_version) {
             int x = iAt(said, 4 + 112 * kc);
             int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
             int nw = iAt(row, 16);
-            require(w * BPS >= nw * iAt(form, G_AT));
-            require(w >= SETTLE_LEAST);
+            require(step > 0 || w * BPS >= nw * iAt(form, G_AT));
+            require(step > 0 || w >= SETTLE_LEAST);
             int k = nw / 2147483648 + 1;
             int nk = nw / k;
             int mk = (nw - w + k - 1) / k;
@@ -273,7 +325,7 @@ contract KpfBiStateTokenWithdraw(int init_version) {
             int mo = bm * (2 - side) + am * (side - 1);
             f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
             if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
-            if (f < PAY_MIN) { f = 0; }
+            if (f + step * fc < PAY_MIN) { f = 0 - step * fc; }
         }
 
         // The position after. Its root is the last row's second chain, the
@@ -281,22 +333,42 @@ contract KpfBiStateTokenWithdraw(int init_version) {
         // fixed part unmarked, a leg less counted, and the position holds the
         // vault note's coins less. It holds a note's least at the least.
         byte[] fx = i9(TOKEN_TAG) + tb + byte[](0x20) + row.slice(80, 112);
-        if (out == 1) {
-            fx = tb + byte[](0x20) + said.slice(said.length - 144, said.length - 112);
+        if (CASE == TAKE) {
+            if (out == 1) {
+                fx = tb + byte[](0x20) + said.slice(said.length - 144, said.length - 112);
+            }
         }
-        int v = held - amount - f - out * VAULT_VALUE;
-        require(v >= NOTE_MIN);
+        int nv = out * VAULT_VALUE;
+        if (v > 0) { nv = NOTE_MIN; }
+        int hv = held - fc - f - nv;
+        require(hv >= NOTE_MIN);
 
         // The vault note where the token leg leaves. Of flag 2, the token leg,
         // the other side's key, no unit to it and the token side's key, holding
-        // VAULT_VALUE: every unit goes back.
+        // VAULT_VALUE: every unit goes back. Of a step that pays tokens, the
+        // note of a part: the token leg as it was, the other side's key and the
+        // units it is paid, holding a note's least.
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
-        byte[] vn = byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + p33(blake2b(z32 + tl)) + mv.slice(66 - 33 * ts, 99 - 33 * ts) + i9(0) + mv.slice(33 * ts - 33, 33 * ts))) + byte[](VAULT_VALUE as byte[8]);
+        byte[] vn = p33(blake2b(z32 + tl)) + mv.slice(66 - 33 * ts, 99 - 33 * ts);
+        if (CASE == TAKE) { vn = byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + vn + i9(0) + mv.slice(33 * ts - 33, 33 * ts))) + byte[](VAULT_VALUE as byte[8]); }
+        if (CASE == CUT) { vn = byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + i9(VPART_TAG) + vn + i9(v))) + byte[](NOTE_MIN as byte[8]); }
+        int nl = 41 * out;
+        if (v > 0) { nl = 41; }
 
         // The outputs. The position as it goes on (flag 0), the amount to the
         // stater where it is something, `f` to the other side where it is
-        // something, and the vault note where the token leg leaves.
-        require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(fx)) + bound.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + bound.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + bound.slice(138, COUNT_AT) + byte[]((iAt(mv, COUNT_AT) - out) as byte[8]) + bound.slice(COUNT_AT + 8, 183))) + byte[](v as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))) + vn.slice(0, 41 * out));
+        // something, and the vault's note where there is one. Of a step, the
+        // stater's time is t0, the max delay, a dispute period and one, made
+        // odd, and the one payment is the stater's.
+        byte[] aft = bound;
+        if (CASE == CUT) {
+            if (kind == 3) {
+                int t7 = t0 + maxDelay + disputePeriod + 1;
+                aft = mv.slice(0, timeAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(timeAt + 8, 183);
+            }
+        }
+        int fp = f + step * fc;
+        require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(fx)) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, COUNT_AT) + byte[]((iAt(mv, COUNT_AT) - out) as byte[8]) + aft.slice(COUNT_AT + 8, 183))) + byte[](hv as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))) + vn.slice(0, nl));
 
         // The change. One object of the id goes on under the hash of the
         // change, holding the bond more. The copy goes on.

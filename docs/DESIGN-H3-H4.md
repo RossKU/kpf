@@ -1,6 +1,6 @@
 # Design: the two script holes of the next library, H3 and H4 (24 December 2026)
 
-**On paper.** No script, builder or command is changed by this page, and nothing in it was run at the engine. It stands on
+**Built the same day**: section 10 has what differs and what was measured; the text before it is the paper as reviewed. It stands on
 `main` at `4e2713a9` and on the two branches of fixes for reviews A24A (decisions 352 to 359) and A24B and A24C
 (A24C-F1 to F6). **(m)** is read from a manifest of those branches, **(c)** computed by the model of section 3.5, **(e)**
 an estimate. Decisions are 400 to 424, in section 6.
@@ -616,3 +616,51 @@ No new command: the built ones stop refusing.
 | R7 | yes, **with one case added** | 3.4, 5, 424: 1 KAS under the tokens only where their owner pays; else a payer under R3 gives 0.8 KAS away. 244,000 grams are within the limit |
 | R8 | yes | 3.3, 415 |
 | R9 | yes | 2.1, 2.2, 5, 400 |
+
+## 10. As built
+
+Every script of sections 2 and 3, their builders, the commands, the loop and the readers. What is not as the paper has it:
+
+1. **The parts' names.** A source compiled into parts has no part of its own name (`split::PARTS`), so
+   `KpfBiStateTokenWithdraw` is the source of `KpfBiStateTokenTake` (what cuts nothing) and `KpfBiStateTokenCut`, and
+   `KpfBiPayVaultNote` that of `KpfBiPayVaultWhole` and `KpfBiPayVaultPart`. 132 names, as the paper counts them.
+2. **Two answers are longer than the paper's estimate**, by some 340 and 510 bytes: the whole's refusal multiplies a leg's units by
+   its price for each of five legs, and no product may pass 64 bits. No limit is near (below).
+3. **The judge of the tool.** What a step's units count is computed by numbers a stater wrote; the tool's judge now fails as
+   the script does past 64 bits, where it ended with a panic (found by `h4_the_edges`).
+4. **A liquidation of the paper's table changed.** `DESIGN-TOKEN-LIVE.md`, 3.2, has a whole at 7.1 KAS with the token at 0.3:
+   a step can be stated there, so that whole is WRONG now.
+
+| Script | Before | Paper **(e)** | Built **(m)** | Deepest stack of 244 |
+|---|---|---|---|---|
+| `KpfBiHandOver` | 489 | 560 | 580 | 20 |
+| `KpfOfferTakeBilateral` | 906 | 970 | 1,004 | 29 |
+| `KpfBiCloseBothBehind` | 542 and 550 | 620 | 576 | 15 |
+| `KpfBiHandOverBehind` | 1,648 | 1,550 | 1,545 | 34 |
+| `KpfOfferTakeBehind` | 1,973 | 1,780 | 1,779 | 38 |
+| `KpfBiStateTokenTake` | 1,638 | 1,330 | 1,379 | 41 |
+| `KpfBiStateTokenCut` | | 1,950 | 1,793 | 41 |
+| `KpfBiAnswerWithdrawToken` | 1,853 | 2,490 | 2,997 | 46 |
+| `KpfBiAnswerCloseToken` | 2,462 | 2,990 | 3,329 | 63 |
+| `KpfBiAnswerPriceToken` | 1,530 | 1,610 | 1,610 | 34 |
+| `KpfBiPayVaultWhole` | 810 | 810 | 810 | 23 |
+| `KpfBiPayVaultPart` | | 930 | 870 | 25 |
+
+| Transaction | Bytes | Compute | Storage |
+|---|---|---|---|
+| a step stated | 3,908 | 7,308 | 4,409 |
+| its end answered | 4,796 | 7,456 | 3,907 |
+| applied, with a part note | 2,300 | 5,590 | 208,302 |
+| a part paid, 1 KAS under its tokens | 5,568 | 9,408 | 122,294 (the paper: 85,000) |
+| the same, 0.2 KAS | 5,568 | 9,408 | 282,294 (the paper: 244,000) |
+
+**The rule held to a second model.** The reviewer's adversarial draw (a side a sompi or two under its line, a liquidation rate a
+point about the maintenance and the tolerance, legs of 2 units, tokens of 1 to 5, coins a sompi short), 50,000 positions
+below their line (`auditH4_step::h4_no_gap`, `H4_CASES=2500 H4_DUMP=FILE`): the builders' model and the Python model of
+section 3.5 agree on every refusal and every number of every step: 5,325 wholes refused, each with a step; 9,270 steps, 1,361 of
+them paid in tokens. 2,500 of the positions at the engine: 2,326 wholes and their steps each answered as the model says
+and by no other verdict, and 3,341 steps beside a right one (a unit of the cut or of the token more or less) WRONG.
+
+**The genesis**: 132 names, 145 outputs, 12,794 bytes, 443,017 grams at 13 KAS a copy **(m)**, as before.
+
+Not shown: the look at the node for a vault with part notes unpaid (`side_cmds::vault_seen`; no test has a node), anything on testnet-10, and a second reading of the scripts by anyone but their writer.

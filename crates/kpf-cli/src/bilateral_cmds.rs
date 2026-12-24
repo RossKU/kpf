@@ -1109,7 +1109,7 @@ fn families() -> Vec<(&'static str, Vec<String>)> {
         ("shared", own(&kpf_protocol::thin_artifacts::SHARED)),
         ("both margins in the position", own(&kpf_protocol::bilateral_artifacts::BILATERAL)),
         ("a reserve on either side", own(&ei::EITHER)),
-        ("token collateral", own(&[&to::TOKEN[..], &to::TOKEN_BEHIND, &to::TOKEN_WITHDRAW, &to::TOKEN_HAND].concat())),
+        ("token collateral", own(&[&to::TOKEN[..], &to::TOKEN_BEHIND, &to::TOKEN_WITHDRAW].concat())),
         ("options", own(&[&op::OPTION[..], &op::OPTION_LEGS, &op::OPTION_BEHIND, &op::OPTION_WRITER].concat())),
         ("a committee that says nothing, and the hold", own(&[&si::SILENCE[..], &ho::HOLD].concat())),
         ("one script a call, by the source it is of", parts),

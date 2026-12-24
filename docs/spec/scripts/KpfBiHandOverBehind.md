@@ -14,7 +14,7 @@ exactly.
 
 | Leaver | Newcomer | What the transaction does |
 |---|---|---|
-| in the position | in the position | the key changes and the margin stays (a taking adds `delta`), as the 183 form |
+| in the position | in the position | `KpfBiHandOver` and `KpfOfferTakeBilateral`, which serve both forms (`docs/DESIGN-H3-H4.md`, 2): these two refuse it |
 | behind | in the position | the newcomer brings the counter margin asked of the side, or more; the leaver's note takes the legs out asking nothing, holding the side's least and what the leaver is paid |
 | either | behind a reserve | refused (rebuild D) |
 
@@ -36,8 +36,8 @@ called (130..138), and it holds (67..75) what its owner's withdrawal keeps (`Kpf
 basis, the entries of its long legs and the bounds of the fees it pays, and each row's short units worth at the market's
 limit, the side's own legs among them. What leaves to the leaver's key beside the transaction is then free coins of
 the reserve, as a withdrawal would be. Otherwise the plain form serves: the leaver closes, its note pays its reserve,
-and the newcomer enters. The counts are `1 + lb` inputs (`2 + lb` in a taking) and `1 + 2 lb` outputs of the id. A leaver in the
-position shows nothing (`res` empty; `who` repeats the position, or the note in a taking).
+and the newcomer enters. The counts are two inputs (three in a taking) and three outputs of the id. No key is paid by either
+script, so neither asks to stand alone.
 
 **Unsafe, said.** The side that stays signs a backing measured at the leg's entry (the tool shows the market beside it);
 a leaver behind and a newcomer pay what they like beside the transaction, but only out of a reserve that keeps every
