@@ -1079,11 +1079,11 @@ fn the_library_of_the_live_forms() {
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
 const EITHER_MANIFEST: &str = "f91227eb5ffe82b85f321fe5580c557916f0cb09ea40d1dd42c0e4382c0b464e";
 const SPLIT_MANIFEST: &str = "8a8f636cbafc8feb510bfe2b52f8715aad3fc411444110134a8e94e4831d7b5a";
-const LIB_ALL: &str = "d45007d32da48275d299930b1c81d5d46859a0f3d56ea7ac21d47fad42b9f3b5";
-const LIB_GENESIS: &str = "7a24c801af7848c68908ef5deb36a7dccd501e92a1dab029d0ef3a97e4843617";
+const LIB_ALL: &str = "9bd37a67eedfc2271f166397921462a2742912a6bce8c382534f380c6107c5e8";
+const LIB_GENESIS: &str = "3d62e60cdfe1faeb26b5932c5118f3f5fba0088367c6f9856d8b71ae3756b966";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "3b1098dd2e52de70e039778892e31edf66f5c4ca46dbfee72d49794a0edcbd51";
+const REGISTRY_GENESIS: &str = "4ab68a8bdd9a0e64f09b78f5564cd22e32fd59da68ced94bc7d139b5ee6accbb";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
