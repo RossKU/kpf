@@ -682,8 +682,10 @@ pub fn bilateral_point(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScrip
 
 /// `bilateral_point` with `hint` as its payload (`thin_build::point_dispute_with`): a price point's dispute names the
 /// committee, the market and the time the members' posts are asked of, and the position's legs (`post::dispute_payload`).
-pub fn bilateral_point_asking(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
-    crate::thin_build::point_dispute_with(lib, obj, script, disputer, point, hint, p)
+/// `said`: the statement's words, shown where it stands again (`thin_build::point_dispute_said`).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_point_asking(lib: &[u8; 32], obj: &OLive<Statement>, said: &[u8], script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+    crate::thin_build::point_dispute_said(lib, obj, Some(said), script, disputer, point, hint, p)
 }
 
 /// `KpfStmtApply` of a bilateral statement nobody disputed (`thin_build::stated_apply`, as it is).
@@ -740,7 +742,7 @@ pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, s
         // 352: no sooner than RIGHT_AGE.)
         let pay = crate::thin_build::answer_pay(c.bond);
         d.held_to(crate::thin::RIGHT_AGE);
-        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(cite.is_some()).hash()), Some((0, id)), "bilateral statement", None);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood().hash()), Some((0, id)), "bilateral statement", None);
         keep_with(d, script, lid, 0)?;
         if let Some((copy, at)) = cite {
             crate::thin_build::cite_out(d, copy, at, lid)?;
@@ -762,7 +764,7 @@ pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, s
 /// The arguments the answers of a point share after the position: the statement, the dispute, the point answered,
 /// who answers and the verdict.
 pub(crate) fn point_args(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
-    let c = &q.st;
+    let c = &q.bound();
     vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.dispute_period), iv(c.max_delay), iv(c.held), bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)]
 }
 

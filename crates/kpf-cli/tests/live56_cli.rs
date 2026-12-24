@@ -584,13 +584,13 @@ fn the_loop_reads_its_own_freeze_and_voids_it() {
     let w = hold_world("live56-void");
     let dir = folder(&w.h, "wa", &[&w.again]);
     let rec = record_in(&w, &dir, "rec-struck-record.json");
-    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let mut base = standing(&w.base);
     let again = ObjFile::load(&w.again).unwrap();
     add(&mut base, &again, 31_100);
     add(&mut base, &rec, 35_000);
     coin(&mut base, &w.funder, 0xf0);
-    let st = Rc::new(RefCell::new(Shared { daa: 31_150, end: 31_400, mini: Some(Mini::new("c0", 31_150, base)), ..Default::default() }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_450, end: 31_700, mini: Some(Mini::new("c0", 31_450, base)), ..Default::default() }));
     let (a, f) = (w.a.clone(), w.funder.clone());
     run_args(loop_args(&dir, &a, &f, &["--listen", "--jobs", "freeze,void,thaw", "--feed-log", &fm]), st.clone());
     let subs = sent_by(&st, "submitTransaction");
@@ -611,13 +611,13 @@ fn the_loop_reads_its_own_freeze_and_voids_it() {
 fn the_loop_thaws_its_own_freeze_after_w_max() {
     let w = hold_world("live56-thaw");
     let dir = folder(&w.h, "wa", &[&w.again]);
-    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let mut base = standing(&w.base);
     let again = ObjFile::load(&w.again).unwrap();
     add(&mut base, &again, 31_100);
     coin(&mut base, &w.funder, 0xf0);
-    let later = 31_300 + W_MAX as u64;
-    let st = Rc::new(RefCell::new(Shared { daa: 31_150, end: later + 100, jump: Some((31_300, later)), mini: Some(Mini::new("c0", 31_150, base)), ..Default::default() }));
+    let later = 31_600 + W_MAX as u64;
+    let st = Rc::new(RefCell::new(Shared { daa: 31_450, end: later + 100, jump: Some((31_600, later)), mini: Some(Mini::new("c0", 31_450, base)), ..Default::default() }));
     let (a, f) = (w.a.clone(), w.funder.clone());
     run_args(loop_args(&dir, &a, &f, &["--listen", "--jobs", "freeze,thaw", "--feed-log", &fm]), st.clone());
     let subs = sent_by(&st, "submitTransaction");
@@ -719,7 +719,7 @@ fn the_feed_is_read_back_to_the_time_judged() {
     let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &lines));
     let coins = w.h.funding_at(1_000, 31_000);
     let (a, f) = (w.a.clone(), w.funder.clone());
-    let out = w.h.ok(&["executor", "run", "--dir", &dir, "--keys", &a, "--jobs", "freeze", "--feed-log", &fm, "--scripts", &w.lib.dir.clone(), "--daa", "31150", "--rounds", "1", "--funder", &f, "--funding", &coins, "--out-dir", &dir]);
+    let out = w.h.ok(&["executor", "run", "--dir", &dir, "--keys", &a, "--jobs", "freeze", "--feed-log", &fm, "--scripts", &w.lib.dir.clone(), "--daa", "31450", "--rounds", "1", "--funder", &f, "--funding", &coins, "--out-dir", &dir]);
     assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("== statement freeze"), "THE CORRECTION: {out}");
     drop(w.h);
 }

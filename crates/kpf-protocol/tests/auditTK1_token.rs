@@ -617,7 +617,7 @@ fn a_member_reads_a_disputed_token_price() {
     let ask = post::Ask { committee: pos.s.tl.committee, market: token().market(), t0: T0 };
     let hint = post::dispute_payload(&ask, &tkb::legs_token(&pos.s));
     let fd = w.coin(&w.c);
-    let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
+    let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &[], &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
     let ds = w.ok("the token's price disputed", &bp);
     let dd = post::disputes_in(&ds.tx).pop().expect("a dispute is read");
     assert!(dd.asks_price() && dd.point == Some(point) && dd.t0 == T0, "{dd:?}");
@@ -830,7 +830,7 @@ fn an_exit_of_a_token_position() {
 #[test]
 fn sizes_and_masses() {
     let w = world();
-    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_828), ("KpfBiAnswerCloseToken", 2_484), ("KpfBiAnswerPriceToken", 1_568), ("KpfBiPayVaultNote", 810)];
+    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_828), ("KpfBiAnswerCloseToken", 2_462), ("KpfBiAnswerPriceToken", 1_530), ("KpfBiPayVaultNote", 810)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");

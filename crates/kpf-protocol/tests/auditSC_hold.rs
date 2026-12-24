@@ -228,7 +228,7 @@ fn answer_right_keeps_the_bond_and_the_apply_shares_it() {
     // Decisions 215 and 354: not disputed again but at its first price.
     let f = w.coin(T0 as u64 + 40);
     assert!(tb::bilateral_point(&w.lib, &s.again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 0, w.payer(&f)).is_err(), "the model refuses a second dispute");
-    let (b, _) = thb::point_dispute_as(&w.lib, &s.again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 0, &[], w.payer(&f)).expect("the forged dispute");
+    let (b, _) = thb::point_dispute_as(&w.lib, &s.again, None, &w.script("KpfStmtDisputePoint"), xk(&w.q), 0, &[], w.payer(&f)).expect("the forged dispute");
     w.refused("a second dispute of a statement that stands again", &b);
     // Decision 201: applied a dispute period after it stood again, not a DAA sooner (its answer landed early, as built
     // it waited too; the age is the object's own).

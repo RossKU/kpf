@@ -1454,7 +1454,7 @@ fn answer_cmd(a: &Args) -> R<()> {
     }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again");
-        OptionObj::Statement { on, st: q.stood(name == "KpfBiAnswerPriceOption"), said }
+        OptionObj::Statement { on, st: q.stood(), said }
     } else {
         println!("answered: the point {at} is WRONG: the option position again (its stater's time written); the disputer's bond back");
         OptionObj::Position(on)

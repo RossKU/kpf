@@ -427,9 +427,9 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 111)), None).expect("the answer");
     assert!(right, "the liquidation's price is the committee's");
     let sg = ok("the price answered RIGHT", &b, &w.keys);
-    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &q.s.stood(true).hash()), "the statement stands again");
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &q.s.stood().hash()), "the statement stands again");
     let answered = DISPUTED + kpf_protocol::thin::RIGHT_AGE as u64;
-    let again = nth(&sg, 0, q.s.stood(true), answered);
+    let again = nth(&sg, 0, q.s.stood(), answered);
     // It is applied a period after the answer, as any statement that stands again in time.
     let ab = tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 112))).expect("applied");
     ok("the liquidation applied a period after the answer", &ab, &w.keys);
@@ -438,11 +438,11 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let restated = on.b_cooldown;
     assert_eq!((applied, restated), (T0 + 20 + 1_200 + 600, T0 + 2_601));
     assert!(applied < restated, "answered, the liquidation applies sooner than a lapse and a new statement");
-    // A second dispute (an even point beyond the trace): refused, by the builder and by the engine (decision 215 of
-    // docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again).
+    // A second dispute (an even point beyond the trace): refused, by the builder and by the engine (decision 366 of
+    // docs/DESIGN-STAKE-CAP.md: a statement that stands again is disputed at the price of a row of its own).
     let beyond = 2 * tk.rows.len() as i64 + 2;
     assert!(tb::bilateral_point(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, w.payer(&w.w, &coin(&w.w, 113))).is_err());
-    let (bp, _) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, &[], w.payer(&w.w, &coin(&w.w, 113))).expect("a second dispute, forged");
+    let (bp, _) = thb::point_dispute_as(&w.lib, &again, Some(&tk.said()), &w.script("KpfStmtDisputePoint"), xk(&w.w), beyond, &[], w.payer(&w.w, &coin(&w.w, 113))).expect("a second dispute, forged");
     assert!(!kpf_protocol::verify::verify(&bp.sign(&w.keys).expect("signed").tx, &bp.sign(&w.keys).expect("signed").entries).is_ok(), "the griefer's second dispute refused");
     let _ = (P_PRICE, &x);
 }

@@ -1098,15 +1098,32 @@ pub struct Statement {
     pub held: i64,
 }
 
-/// The mark, in the place of its max delay, of a statement that stands again after a point of it was answered
-/// right: it was held to its time when it was disputed, and is not held to it again. Its max delay is kept beside
-/// the mark (the place holds the two, added): the last time to dispute it is counted by it. One mark: a point no price
-/// note answered; two: a price was answered, or a late dispute dismissed; four more: thawed (decisions 354 to 356 of
-/// docs/DESIGN-STAKE-CAP.md).
+/// The mark, in the place of its max delay, of a statement that was disputed: it was held to its time then, and is not
+/// held to it again. Its max delay is kept beside the marks (the place holds the two, added). The marks are bits, one a
+/// dispute, set as it is made ([`mark_of`]); [`MARKS_ALL`] where a late dispute was dismissed; [`MARK_THAWED`] more
+/// where it thawed (decisions 364 and 365 of docs/DESIGN-STAKE-CAP.md).
 pub const LATE_AGAIN: i64 = 499_999_999_999;
 
-/// The point a statement that stands again with no price answered is disputed at: the price of its first row.
-pub const AGAIN_POINT: i64 = 2;
+/// The marks of a statement that is disputed no more: every one a dispute sets.
+pub const MARKS_ALL: i64 = 127;
+
+/// The mark a thaw adds.
+pub const MARK_THAWED: i64 = 128;
+
+/// The mark a dispute of `point` sets on a statement of `kind` (`KpfStmtDisputePoint.markOf`): 2 to 64 for the prices of
+/// rows 1 to 6 of a statement of kind 2 to 4, 1 for any other point.
+pub fn mark_of(kind: i64, point: i64) -> i64 {
+    if kind <= KIND_POSITION_CLOSE && point % 2 == 0 && (2..=12).contains(&point) {
+        1 << (point / 2)
+    } else {
+        1
+    }
+}
+
+/// The rows of what a statement of kind 2 to 4 says.
+pub fn rows_said(said: &[u8]) -> i64 {
+    (said.len().saturating_sub(116) / 112) as i64
+}
 
 /// `KpfStmtVoid.ENDER_PAY`: what whoever ends a statement on a bilateral position that landed late, before its stater may
 /// state again, is paid of its stake (its bond less what its ledger note would have held), or the whole stake where it is
@@ -1312,26 +1329,35 @@ impl Statement {
         self.max_delay >= LATE_AGAIN
     }
 
-    /// Whether it stands again with no price answered: its first price ([`AGAIN_POINT`]) is disputed once more, and it is
-    /// not frozen (decision 354).
-    pub fn price_open(&self) -> bool {
-        (LATE_AGAIN..2 * LATE_AGAIN).contains(&self.max_delay) && (KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&self.kind)
+    /// The marks it carries (0: it was never disputed).
+    pub fn marks(&self) -> i64 {
+        self.max_delay / LATE_AGAIN
     }
 
-    /// The point a dispute of it names where the point `pt` is wrong: `pt`, or of one whose price alone is open
-    /// [`AGAIN_POINT`], within whose dispute any wrong point is answered.
-    pub fn named(&self, pt: i64) -> i64 {
-        if self.price_open() {
-            AGAIN_POINT
-        } else {
-            pt
+    /// Whether `KpfStmtDisputePoint` takes a dispute of `point`, the time aside: a fresh statement at any; one that stands
+    /// again at a price of it that was not disputed yet (decision 364); a thawed one at none.
+    pub fn takes_dispute(&self, point: i64) -> bool {
+        let (m, k) = (self.marks(), mark_of(self.kind, point));
+        m == 0 || (k > 1 && m & k == 0 && m < MARK_THAWED)
+    }
+
+    /// The point a dispute of it names where the point `pt` of its `n` rows is wrong: `pt`; of one that stands again its
+    /// price `pt` if that was not disputed yet, and for an end or a row its first price not disputed yet, within whose
+    /// dispute any wrong point is answered. `None` where it is disputed no more for `pt`.
+    pub fn named(&self, pt: i64, n: i64) -> Option<i64> {
+        if self.takes_dispute(pt) {
+            return Some(pt);
         }
+        if is_price_point(self.kind, pt) {
+            return None;
+        }
+        (1..=n).map(|i| 2 * i).find(|p| self.takes_dispute(*p))
     }
 
-    /// The last time to dispute it, its object landed at `landed`: [`Statement::last_dispute`], or, of one whose price
-    /// is open, before the first DAA anyone may apply it.
+    /// The last time to dispute it, its object landed at `landed`: [`Statement::last_dispute`], or, of one that stands
+    /// again, before the first DAA anyone may apply it.
     pub fn dispute_by(&self, landed: i64) -> i64 {
-        if self.price_open() {
+        if self.stands_again() {
             landed + self.dispute_period
         } else {
             self.last_dispute()
@@ -1343,15 +1369,21 @@ impl Statement {
         Statement { max_delay: LATE_AGAIN + self.lateness(), ..*self }
     }
 
-    /// Whether `KpfStmtHold` freezes it: it stands again, nobody disputes it any more, and it thawed from no hold
-    /// (decisions 355 and 356).
+    /// Whether `KpfStmtHold` freezes it, its age aside ([`Statement::freeze_age`]): it stands again and thawed from no
+    /// hold (decisions 355 and 365).
     pub fn may_freeze(&self) -> bool {
-        (2 * LATE_AGAIN..4 * LATE_AGAIN).contains(&self.max_delay)
+        (1..MARK_THAWED).contains(&self.marks())
+    }
+
+    /// How long it stood again before anyone freezes it: half a dispute period, in which a price of it that is still open
+    /// is disputed (decision 365).
+    pub fn freeze_age(&self) -> i64 {
+        self.dispute_period / 2
     }
 
     /// The statement as it thaws (`KpfStmtHold.thaw`): frozen no more.
     pub fn thawed(&self) -> Statement {
-        self.marked(4)
+        self.marked(MARK_THAWED)
     }
 
     /// The first DAA at which the statement, its object landed at `landed`, is applied: a dispute period after that
@@ -1542,9 +1574,15 @@ pub struct Pointed {
     pub point: i64,
 }
 
+/// (`st` is the statement as it was disputed; its object binds it with the dispute's mark more, `Pointed::bound`.)
 impl Pointed {
+    /// The statement the disputed object binds: with the mark of its point (decision 364). It stands again so.
+    pub fn bound(&self) -> Statement {
+        self.st.marked(mark_of(self.st.kind, self.point))
+    }
+
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[i9(11), p33(&self.st.hash()), p33(&self.disputer), i9(self.point)].concat())
+        blake2b(&[i9(11), p33(&self.bound().hash()), p33(&self.disputer), i9(self.point)].concat())
     }
 
     /// How old the dispute is before anyone lapses it (`KpfStmtDisputePoint.lapse`): the dispute period, or
@@ -1559,15 +1597,14 @@ impl Pointed {
         !self.st.stands_again() && landed as i64 > self.st.last_dispute()
     }
 
-    /// The statement as it stands after the point is answered right by one of the live answers: `cited` where a price
-    /// note (or a day note) answered it.
-    pub fn stood(&self, cited: bool) -> Statement {
-        self.st.marked(1 + cited as i64)
+    /// The statement as it stands after the point is answered right.
+    pub fn stood(&self) -> Statement {
+        self.bound()
     }
 
-    /// The same, the point's own way: a price is answered by a note.
-    pub fn stood_right(&self) -> Statement {
-        self.stood(is_price_point(self.st.kind, self.point))
+    /// The statement as it stands after the dispute, late, is dismissed: disputed no more.
+    pub fn dismissed(&self) -> Statement {
+        self.st.marked(MARKS_ALL)
     }
 }
 

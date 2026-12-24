@@ -357,6 +357,22 @@ apply of a close of futures 1,846 and 4,656, of a withdrawal and of an option's 
 reserve 6,012 and 9,242, an option's 5,147 and 8,377; an option's note applied 4,300 and 7,420; an option's answer beside
 the companion 7,666 and 10,896. A trade of one futures leg, entry to exit, is 8,119 bytes.
 
+**After decisions 364 to 367** (the same day): 336,533 bytes, 293 fewer. The dispute writes the mark, so no answer builds a
+second hash of its statement.
+A dispute is 1,598 bytes and 3,698 of compute mass, from 1,420 and 3,520; an answer of the end with both margins 4,243 and
+6,903, from 4,261 and 6,921; of an option's beside the companion 7,572 and 10,802, from 7,590 and 10,820.
+
+| Script | Change |
+|---|---|
+| the other 13 answers of an end | -22 each; `KpfBiAnswerWithdrawToken` -27 |
+| `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`, `KpfBiAnswerRowOption` | -23, -21, -22 |
+| the 5 price answers of futures; of an option; of a token position | -28 each; -29; -38 |
+| `KpfStmtDisputeOpen` | 477 to 655 |
+| `KpfStmtDisputeLapse` | 663 to 715 |
+| `KpfStmtDisputeDismiss` | 697 to 746 |
+| `KpfStmtHold` | 1,925 to 1,924 |
+| `KpfBiAnswerNoPrice` | 949 to 964 (367) |
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

@@ -11,9 +11,9 @@ emptied member, `contracts/committee/KpfStruck.sil`, whose script before and aft
 
 | Entry | Who | What |
 |---|---|---|
-| `freeze(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held, back, f)` | anyone, signing nothing but its own coin | the change with two marks or three (its price answered, or a late dispute dismissed; never one that thawed), written again under `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding F more; F at least the statement's bond |
+| `freeze(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held, back, f)` | anyone, signing nothing but its own coin | the change with a mark (it was disputed and stands again; never one that thawed), half a dispute period after it stood again (decision 365), written again under `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding F more; F at least the statement's bond |
 | `void(the same, shown, said, i, prev, leg, first, end)` | anyone | beside a record at the second place of `who`, read by its own `read`: the position as the change binds it, holding `held`; the stater's bond at the last output; F to `back` at the one before; the kept bond to the side the statement was against at the one before that, where it is 0.1 KAS or more (else it stays in the copy) |
-| `thaw(the same as freeze)` | anyone, at an age of `W_MAX` (25,920,000 DAA, thirty days) | the change with four marks more, holding F less; F to the burn script at the last output (decisions 355, 356) |
+| `thaw(the same as freeze)` | anyone, at an age of `W_MAX` (25,920,000 DAA, thirty days) | the change with 128 marks more, holding F less; F to the burn script at the last output (decisions 355, 356) |
 | `release(l, k)` | as every script of the library | |
 
 ## The record

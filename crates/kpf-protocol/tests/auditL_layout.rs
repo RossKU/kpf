@@ -736,6 +736,6 @@ fn sizes_and_stacks_l() {
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
     // (Build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 131 to 138.)
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 54), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 41), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 54), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 41), ("KpfStmtDisputePoint", 27)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }

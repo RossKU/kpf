@@ -89,8 +89,11 @@ Since review A24A a right point asks the dispute to be `RIGHT_AGE` (1,200 DAA) o
 (decision 352); a wrong one asks nothing. A shield's wrong point is answered WRONG within the shield's own dispute (an
 answer may answer another point WRONG).
 
-A statement that stands again carries one mark where no price note answered (decision 354) and is then disputed once more,
-at point 2 alone: `dispute` refuses `maxDelay >= 2 LATE_AGAIN`. With two or more it is disputed by nobody (decision 215).
+The marks are bits, and the dispute sets them (`markOf`, decision 364): 2 to 64 for the prices of rows 1 to 6 (points 2 to
+12) of kinds 2 to 4, 1 for any other point. The disputed object binds the statement with its point's bit, so an answer
+RIGHT writes what it was shown. A statement that stands again is disputed at a price whose bit is not set and at nothing
+else, its words shown in the place of their hash (`arg`), so that the price is of a row of them (decision 366), so that a price whose source is silent stays open whatever other point its stater disputes and answers. `lapse` and
+`dismiss` count the last time to dispute without the dispute's own bit; a dismiss sets all 127, a thaw 128 more.
 The first disputer's kept bond goes to the copy at a lapse (`becomes` holds `held`); a wrong answer leaves it in the
 object, above what the position's margins are.
 
