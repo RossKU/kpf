@@ -488,8 +488,8 @@ fn note_what(l: &Leg) -> String {
 /// `--submit` and a node its file written to the folder as `day write` writes it, saying no DAA until the next round
 /// confirms it at the node.
 fn note_sent(w: &Watch, node: &mut N, l: &Leg, b: OBuilt, note: &DayNote) -> R<()> {
-    let sg = b.sign(&w.keys).map_err(e)?;
     let sa = send_args(w);
+    let sg = crate::fees::sign_due(&sa, node, &b, &w.keys)?;
     println!("day note written by the loop (job days): no note of the market {} at the day DAA {} stands and the members' posts reach the quorum: {} KAS, the band {} to {} KAS (spread {} bp), 1 KAS under the committee's id for good (docs/DESIGN-OPTIONS.md 2.8, 6; 8.1, 4)", &to_hex(&l.market)[..16], l.day, fmt_kas(note.price as i128), fmt_kas(note.lo as i128), fmt_kas(note.hi as i128), note.spread);
     crate::ocmds::finish_signed(&sa, "day write (the loop's)", &sg, w.net, node, sa.has("submit"))?;
     sent_kept(w, &sg, &[0; 32], &[]);
@@ -920,7 +920,7 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
     }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
-        None => b.sign(&w.keys).map_err(e)?,
+        None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
     };
     // (Decision 120: the folder's files of it in its record, written before it is sent.)
     if sa.has("submit") && node.is_some() {
@@ -2827,8 +2827,8 @@ pub(super) fn committees(w: &Watch, node: &mut N, now: i64) {
 /// The roll `b` signed by the funder and sent; with `--submit` its day tables kept in `DIR/rolled.jsonl` (what their
 /// retire, thirty days after their day, pays back to the funder's key: `day retire`).
 fn roll_sent(w: &Watch, node: &mut N, b: OBuilt, days: &[kpf_protocol::committee::DayTable]) -> R<()> {
-    let sg = b.sign(&w.keys).map_err(e)?;
     let sa = send_args(w);
+    let sg = crate::fees::sign_due(&sa, node, &b, &w.keys)?;
     crate::ocmds::finish_signed(&sa, "committee roll (the loop's, a day's epoch)", &sg, w.net, node, sa.has("submit"))?;
     sent_kept(w, &sg, &[0; 32], &[]);
     if sa.has("submit") && node.is_some() {

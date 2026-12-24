@@ -1339,7 +1339,7 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
     }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
-        None => b.sign(&w.keys).map_err(e)?,
+        None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
     };
     took(w);
     // (Decision 120: the folder's files of it in its record, written before it is sent.)
@@ -1495,6 +1495,14 @@ fn newest(w: &Watch, market: &[u8; 32]) -> Option<(i64, i64, String)> {
     let f = log_of(w, market)?;
     let text = std::fs::read_to_string(f).ok()?;
     crate::reserve_cmds::tick_readings(&text).into_iter().find(|(t, _, _)| t.rem_euclid(crate::reserve_cmds::GRID_DAA) == 0).map(|(t, _, p)| (t, p, f.clone()))
+}
+
+/// Whether a feed that runs (its newest reading of the grid four grid times old at the most) shows no reading of which
+/// a statement can still be signed, sent and land: its next one is looked for in a round soon.
+fn awaits_reading(w: &Watch, now: i64) -> bool {
+    use crate::reserve_cmds::{tick_readings, GRID_DAA};
+    let newest = |f: &String| tick_readings(&std::fs::read_to_string(f).ok()?).into_iter().map(|(t, _, _)| t).find(|t| t.rem_euclid(GRID_DAA) == 0);
+    w.feeds.iter().filter_map(|(_, f)| newest(f)).any(|t| (GRID_DAA - crate::fees::STATEMENT_MARGIN_DAA + 1..=4 * GRID_DAA).contains(&(now - t)))
 }
 
 /// A market's reading of the grid time `t0` itself, held to the leg's limit (review T42-8: an end states no reading of
@@ -3282,6 +3290,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         }
         if let Err(x) = exits(w, node, &all, now) {
             alarms.push(format!("the exit's tickets were not kept: {x}"));
+            unfinished.push("the exit's tickets".to_string());
+        }
+        // (Docs/LIVE-61.md, finding 2: a ticket is executed at a reading of which a statement can still land. The slow
+        // rounds are a whole number of grid times apart, so one that came late in its grid time was followed by others
+        // as late, and a ticket past its level or its time was never executed.)
+        if all.iter().any(|en| matches!(&en.l.obj, BilateralObj::Offer(o) if crate::exit_cmds::note_of(o).is_some())) && awaits_reading(w, now) {
+            retry.push((now + RETRY_DAA) as u64);
         }
         // (Review IR22-3: what the loop's own key of no side was paid at its executions' applies, moved to the funder.)
         state.executor_until = state.executor_until.max(w.rt.executed.replace(0));
@@ -6001,8 +6016,14 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let mut walked: Vec<(TransactionId, u64)> = vec![];
     let place = if missing.is_empty() {
         let p = follow::Place::at_begin(&snap.listed);
-        stood = p.stood.clone();
-        top.clear();
+        // (Docs/LIVE-61.md, finding 4: a transaction the virtual block accepted is given by the mempool for a moment more:
+        // its spent input is gone and its copy listed already, and it is read as waiting. The place then stays where it
+        // stood, so that the next round's walk finds it: moved past that copy, no walk read it again, and a lie on a
+        // watched position was never disputed.)
+        if spenders.is_empty() {
+            stood = p.stood.clone();
+            top.clear();
+        }
         p
     } else {
         let first: HashSet<TransactionOutpoint> = snap.first.union(&st.ops("left-first")).copied().collect();
@@ -6028,6 +6049,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         for t in &wk.txs {
             spenders.push((Some(t.daa), t.tx.clone()));
         }
+        // (One the mempool still gave, read in the chain by this walk, is read as landed: finding 4 again.)
+        spenders.sort_by_key(|(at, _)| at.is_none());
         let p = follow::Place::after(&stood, &pairs, &snap.listed, &wk.ahead, &wk.older.iter().filter(|(o, _)| snap.stand.contains(o)).copied().collect::<Vec<_>>());
         if wk.left.is_empty() {
             stood = p.stood.clone();

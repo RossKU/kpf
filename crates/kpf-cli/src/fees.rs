@@ -40,6 +40,8 @@ use crate::args::{fmt_kas, Args};
 use crate::cmds::{e, R};
 use crate::node::{Node, Transport, WsTransport};
 
+/// The seconds within which a loop's send bound to no time is to land (`sign_due`).
+const DUE_SECONDS: f64 = 30.0;
 /// DAA a second on testnet-10.
 const DAA_PER_SECOND: f64 = 10.0;
 /// The least a statement is priced before its time and max delay: about three seconds, for its signing, its sending and
@@ -247,6 +249,33 @@ pub fn sign_floor(a: &Args, b: OBuilt, keys: &KeySet, what: &str) -> R<OSigned> 
     Ok(sg)
 }
 
+/// Signs `b`, a send of a loop bound to no time of its own (an apply, a merge, a charge, a verdict). On a quiet node, and
+/// with `--fee-rate` or without a node, as it was built: the relay floor of its compute mass. Where the node's estimate
+/// for landing within half a minute is above that floor, it pays that rate of the mass a block counts, `--fee-max` at the
+/// most. The floor of the compute mass is a tenth of what a block ranks an apply by: on a busy node a loop's applies
+/// waited for minutes, a frozen position each, and the statements funded by their change waited behind them past their
+/// max delay (docs/LIVE-61.md, finding 10).
+pub fn sign_due(a: &Args, node: &mut Option<Node<WsTransport>>, b: &OBuilt, keys: &KeySet) -> R<OSigned> {
+    if a.has("submit") && !a.has("fee-rate") {
+        if let Some(n) = node.as_mut() {
+            if let Some(p) = due_rate(n.t.call("getFeeEstimate", json!({})).and_then(|v| Estimate::parse(&v)).ok()) {
+                let sg = OBuilt { rate: p.rate, mode: FeeMode::Priority, ..b.clone() }.sign(keys).map_err(e)?;
+                if held_to_cap(a, &p, sg.fee).is_ok() {
+                    println!("network fee: {}, of the mass a block counts", p.why);
+                    return Ok(sg);
+                }
+            }
+        }
+    }
+    b.sign(keys).map_err(e)
+}
+
+/// The rate of `sign_due` at an estimate: none where the relay floor lands within half a minute.
+fn due_rate(est: Option<Estimate>) -> Option<Priced> {
+    let p = pick(&est?, DUE_SECONDS * 2.0);
+    (p.rate > MIN_FEE_RATE).then(|| Priced { rate: p.rate, why: format!("a busy node: its estimate for landing within {DUE_SECONDS} s is {} sompi a gram (its bucket: {:.1} s)", p.rate, p.bucket.seconds) })
+}
+
 /// Pays the mass a block counts at the rate the transaction already has (the library's and a registry's genesis: live
 /// run 35, its third note).
 pub fn on_block_mass(b: &mut OBuilt) {
@@ -257,6 +286,18 @@ pub fn on_block_mass(b: &mut OBuilt) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    /// docs/LIVE-61.md, finding 10: a quiet node leaves a loop's unhurried send at the relay floor; the busy one of the run
+    /// (its floor estimated at no time, its low bucket at 11 to 15 s) has it pay that bucket; no estimate, the floor.
+    #[test]
+    fn an_unhurried_send_pays_a_busy_nodes_cheapest_bucket_within_half_a_minute() {
+        let est = |v: Value| Estimate::parse(&v).ok();
+        let quiet = json!({"priorityBucket": {"feerate": 100.0, "estimatedSeconds": 0.1}, "normalBuckets": [{"feerate": 100.0, "estimatedSeconds": 1.0}], "lowBuckets": [{"feerate": 100.0, "estimatedSeconds": 2.0}]});
+        assert!(due_rate(est(quiet)).is_none());
+        let busy = json!({"priorityBucket": {"feerate": 559.69, "estimatedSeconds": 0.1}, "normalBuckets": [{"feerate": 189.39, "estimatedSeconds": 2.54}, {"feerate": 139.21, "estimatedSeconds": 6.4}], "lowBuckets": [{"feerate": 114.86, "estimatedSeconds": 11.4}]});
+        assert_eq!(due_rate(est(busy)).map(|p| p.rate), Some(115));
+        assert!(due_rate(None).is_none());
+    }
 
     /// A node that answers from a table.
     #[derive(Default)]

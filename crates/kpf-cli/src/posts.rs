@@ -724,6 +724,10 @@ const DAY_ASKED: &str = "the day of its market (unasked)";
 /// How long after a day a member's loop says it holds no kept signature of it (thirty seconds: it signs a time 20 DAA
 /// after it, `--lag`).
 const DAY_QUIET: i64 = 300;
+/// The time a roll, a post or a day note is given to land, at whose half the node's estimate is asked (`rate_soon`).
+const SOON_DAA: i64 = 300;
+/// The most `rate_soon` pays, sompi a gram (a roll of 200,000 grams: 1 KAS); `--fee-rate` pays another.
+const SOON_RATE_MOST: u64 = 500;
 /// How long after its post of a day a member's loop sends it again where the post is neither waiting at the node nor in
 /// the chain (a minute: dropped, or lost with its process; decision 138).
 const DAY_REPOST: u64 = 600;
@@ -766,6 +770,16 @@ impl Member<'_> {
 
     fn rate(&self) -> u64 {
         crate::ocmds::rate(self.a).unwrap_or(kpf_protocol::tx::MIN_FEE_RATE)
+    }
+
+    /// The rate of what others wait for (a roll, a post, a day note): `--fee-rate`, or the node's estimate for landing
+    /// within half a minute (docs/LIVE-61.md, finding 5: at the relay floor a roll waited 76 s on a busy node, and no
+    /// price could be posted meanwhile).
+    fn rate_soon<T: crate::node::Transport>(&self, n: &mut Node<T>, now: u64) -> u64 {
+        if self.a.has("fee-rate") {
+            return self.rate();
+        }
+        crate::fees::priced(self.a, n, crate::fees::Bound::Before(now as i64 + SOON_DAA)).map_or(self.rate(), |p| p.rate.min(SOON_RATE_MOST))
     }
 
     /// The member key's own coins at the node, but those a waiting transaction spends and those `spent`.
@@ -1063,7 +1077,8 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             let n = node.as_mut().expect("a node");
             mb.coins(n, &spent)?.into_iter().next().ok_or_else(|| format!("no coin of the member's key {} at the node: a post spends one of its own", p2pk_address(&mb.key, mb.net)))?
         };
-        let b = kpf_protocol::post::post_tx(&coin, &post, mb.rate()).map_err(crate::cmds::e)?;
+        let rate = mb.rate_soon(node.as_mut().expect("a node"), now);
+        let b = kpf_protocol::post::post_tx(&coin, &post, rate).map_err(crate::cmds::e)?;
         let sg = b.sign(&mb.keys).map_err(crate::cmds::e)?;
         // (A budget a market: a stream of disputes in one market spends nothing of another's, review IR13, IR13-4.)
         let paid = spent_since(mb.key_path, &market, now.saturating_sub(DAY_DAA));
@@ -1205,7 +1220,8 @@ fn day_notes_duty(mb: &Member, node: &mut crate::tcmds::N, tables: &[OLive<Epoch
                 }
                 Ok(coins)
             };
-            let (b, note) = match day_note_due(n, tables, &committee, &market, d, mb.net, &mut coins_of, &mb.key, mb.rate())? {
+            let rate = mb.rate_soon(n, now);
+            let (b, note) = match day_note_due(n, tables, &committee, &market, d, mb.net, &mut coins_of, &mb.key, rate)? {
                 DayNoteDue::Built(b, note) => (b, note),
                 DayNoteDue::Written => {
                     println!("the day of its market at DAA {d}: its day note is written already (the day table was spent for one of this market): not written again");
@@ -1427,7 +1443,8 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64, f: &crate::cfoll
         if have < need {
             return Err(format!("the member's key holds {} KAS in its {} largest coins at the node, and the roll's {} epoch tables and fee need {} KAS: fund the key {}", crate::args::fmt_kas(have as i128), coins.len(), live.s.p.epoch_tables, crate::args::fmt_kas(need as i128), p2pk_address(&mb.key, mb.net)));
         }
-        let (b, r2, t, days) = kpf_protocol::committee_build::roll_days(&live, m, &coins, &mb.key, mb.rate()).map_err(crate::cmds::e)?;
+        let rate = mb.rate_soon(n, now);
+        let (b, r2, t, days) = kpf_protocol::committee_build::roll_days(&live, m, &coins, &mb.key, rate).map_err(crate::cmds::e)?;
         println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to the epoch [{}, {}), its {} epoch tables (serving [{}, {})) paid by this member's key{}", r2.from, r2.from + r2.p.epoch, live.s.p.epoch_tables, t.from, t.until, days.iter().map(|d| format!(", a day table of DAA {}", d.day)).collect::<String>());
         let sg = mb.send(node, "committee roll (a member's loop)", &b)?;
         let id = sg.tx.id();

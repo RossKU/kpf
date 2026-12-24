@@ -45,6 +45,7 @@ struct Fake {
     /// Methods whose next answer is a frame over the client's limit (16 MiB), once each: a reply too long, as a node of
     /// v2.1.0 sent three members of market m-o3b on 17 December 2026 (decision 137).
     oversize: Vec<String>,
+    busy: bool,
 }
 
 impl Fake {
@@ -142,7 +143,11 @@ impl Fake {
             "getBlockDagInfo" => Ok(json!({"network": "testnet-10", "virtualDaaScore": self.daa, "sink": self.chain.last().unwrap().0})),
             "getSinkBlueScore" => Ok(json!({"blueScore": self.daa})),
             "subscribe" | "unsubscribe" => Ok(json!({"id": 1})),
-            "getFeeEstimate" => Ok(json!({"estimate": {"priorityBucket": {"feerate": 100.0, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": 100.0, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": 100.0, "estimatedSeconds": 9.0}]}})),
+            // (`busy`: a node whose floor waits, its normal bucket at 180 sompi a gram.)
+            "getFeeEstimate" => {
+                let (fast, mid, slow, wait) = if self.busy { (600.0, 180.0, 100.0, 90.0) } else { (100.0, 100.0, 100.0, 9.0) };
+                Ok(json!({"estimate": {"priorityBucket": {"feerate": fast, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": mid, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": slow, "estimatedSeconds": wait}]}}))
+            }
             "getUtxosByAddresses" => {
                 let want: Vec<&str> = p["addresses"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
                 Ok(json!({"entries": self.outputs().into_values().filter(|(a, _)| want.contains(&a.as_str())).map(|(_, e)| e).collect::<Vec<_>>()}))
@@ -1074,6 +1079,27 @@ fn an_epoch_nobody_rolled_is_rolled_by_the_members_loop_before_it_posts() {
     w.mine(36_055);
     let out = w.answer(&w.members[0], 36_060, &["--committee", &w.committee]);
     assert!(!out.contains("== committee roll"), "{out}");
+}
+
+/// docs/LIVE-61.md, finding 5: on a node whose relay floor waits a minute and a half, the roll and the post pay the
+/// cheapest rate estimated to land within half a minute's half. Before: the floor, and no table and no price until then.
+#[test]
+fn a_roll_and_a_post_on_a_busy_node_pay_what_lands_soon() {
+    let mut w = world("roll-busy", "7", 35_900);
+    let a = w.a.clone();
+    let (_, _) = w.disputed(&a);
+    w.sign(&w.members[0], 35_920);
+    w.node.lock().unwrap().busy = true;
+    let out = w.answer(&w.members[0], 36_050, &["--committee", &w.committee]);
+    let paid = |title: &str| -> (f64, f64) {
+        let l = out.split(&format!("== {title}")).nth(1).and_then(|x| x.lines().find(|l| l.contains("fee ") && l.contains("compute mass"))).unwrap_or_else(|| panic!("{title}: {out}")).to_string();
+        let n = |k: &str| l.split(k).nth(1).unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap();
+        (n("fee ") * 1e8, n("compute mass ").max(n("storage mass ")))
+    };
+    for title in ["committee roll (a member's loop)", "price post"] {
+        let (fee, mass) = paid(title);
+        assert!((fee / mass - 180.0).abs() < 1.0, "{title}: {} sompi a gram: {out}", fee / mass);
+    }
 }
 
 /// The kept signature of `key` of the time `t0` in its folder (`posts::kept_name`).

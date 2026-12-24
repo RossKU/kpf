@@ -808,7 +808,7 @@ fn match_cmd(a: &Args) -> R<()> {
     println!("{}", crate::nprice_cmds::order_words_read(a, &mut node, net, s.terms.t.quiet_daa, Some(&ll.lib), &s.terms.committee, &s.terms.market));
     println!("matched: {} units of the {} at a premium of {} KAS a unit: {} KAS moves to the writer's margin; A (the holder) {} KAS, B (the writer) {} KAS; the base of every bond {} KAS ({} KAS a statement)", n as f64 / s.terms.scale as f64, if s.is_call() { "call" } else { "put" }, fmt_kas(x as i128), fmt_kas(m.premium as i128), fmt_kas(p.x.a_margin as i128), fmt_kas(p.x.b_margin as i128), fmt_kas(p.base as i128), fmt_kas(p.bond_of(1) as i128));
     let sg = b.sign(&keys).map_err(e)?;
-    let mut made = vec![OMade::Obj(0, OptionObj::Position(p.clone()))];
+    let mut made = vec![OMade::Obj(matched_at(&sg.tx, &ll.lib, p)?, OptionObj::Position(p.clone()))];
     let mut at = 1;
     for (rest, ser) in [(m.long, s), (m.short, s)] {
         if let BilateralRest::Order(o, _) = rest {
@@ -820,6 +820,13 @@ fn match_cmd(a: &Args) -> R<()> {
     let si = sg.tx.outputs.iter().position(|x| Some(&x.script_public_key) == tb::bilateral_script_spk("KpfOrderMatchOption").ok().as_ref()).unwrap_or(2);
     made.push(OMade::Script(si, "KpfOrderMatchOption"));
     sent(a, "order match --series", &sg, net, &mut node, &ll.lib, &made).map(|_| ())
+}
+
+/// The output of a match that holds its option position: 0, or the first one after what goes back to an order's owner
+/// (a used-up order that held more than its premium and its least; docs/LIVE-61.md, finding 1).
+fn matched_at(tx: &kaspa_consensus_core::tx::Transaction, lib: &[u8; 32], p: &OptionBilateral) -> R<usize> {
+    let spk = kpf_protocol::thin_build::hash_spk(lib, &p.hash());
+    tx.outputs.iter().position(|x| x.script_public_key == spk).ok_or_else(|| "the match writes no output of its position".into())
 }
 
 /// `order match --series` of a holder's order naming its reserve (step O3a, docs/DESIGN-OPTIONS.md 4.2): matched with a
@@ -842,7 +849,7 @@ fn match_behind_cmd(a: &Args, net: Network, node: &mut N, s: &Series) -> R<()> {
     println!("matched: {} units of the {} at a premium of {} KAS a unit: {} KAS out of the holder's order into the writer's margin; A (the holder) behind its reserve {}, which is not spent: its payoff comes into it at the end by a note of no legs; B (the writer) {} KAS; the base of every bond {} KAS ({} KAS a statement)", n as f64 / s.terms.scale as f64, if s.is_call() { "call" } else { "put" }, fmt_kas(x as i128), fmt_kas(m.premium as i128), &to_hex(&p.sid_a)[..16], fmt_kas(p.x.b_margin as i128), fmt_kas(p.base as i128), fmt_kas(p.bond_of(1) as i128));
     let sg = b.sign(&keys).map_err(e)?;
     let at_of = |h: &[u8; 32]| sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&ll.lib, h));
-    let mut made = vec![OMade::Obj(0, OptionObj::Position(p.clone()))];
+    let mut made = vec![OMade::Obj(matched_at(&sg.tx, &ll.lib, p)?, OptionObj::Position(p.clone()))];
     if let kpf_protocol::either::EitherRest::Order(o, _) = m.long {
         made.push(OMade::Either(at_of(&o.hash()).unwrap_or(1), kpf_protocol::either::EitherObj::Order(o), Some(*s)));
     }
@@ -1463,9 +1470,11 @@ fn apply_cmd(a: &Args) -> R<()> {
         println!("applied as stated: the position ends: {}", pays.join(", "));
     }
     let sg = b.sign(&keys).map_err(e)?;
+    // (What a withdrawal or a step leaves is the position, not a note: docs/LIVE-61.md, finding 3.)
+    let ends = !(st.kind == KIND_WITHDRAW || os::is_step(st.kind, &tk));
     // (Step O3a: an end with the holder behind writes a note of no legs to its reserve, the first output; its file is a
     // note's of the 249 form's family, as `reserve apply-note` reads it.)
-    if on.writer_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+    if ends && on.writer_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
         // (Step O3b: the note of the writer's reserve, of the leg's root, asking the holder's gain: its file keeps the
         // leg, as `reserve apply-note` reads it.)
         let hd = os::risk_head(&on, st.kind, st.t0, &said).ok_or("the companion fails on the statement's numbers")?;
@@ -1473,7 +1482,7 @@ fn apply_cmd(a: &Args) -> R<()> {
         let n = ob::written_note_of(&on, asked);
         let at = sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&l.lib, &n.hash())).ok_or("the note to the writer's reserve is not written")?;
         made.push(OMade::WrittenNote(at, n, on.legs[0]));
-    } else if on.holder_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
+    } else if ends && on.holder_behind() && st.outs.list().first().is_some_and(|o| !o.key) {
         let n = ob::holder_note_of(&on);
         let at = sg.tx.outputs.iter().position(|x| x.script_public_key == kpf_protocol::thin_build::hash_spk(&l.lib, &n.hash())).ok_or("the note to the holder's reserve is not written")?;
         made.push(OMade::Either(at, kpf_protocol::either::EitherObj::Note { n, legs: vec![], fees: vec![] }, None));

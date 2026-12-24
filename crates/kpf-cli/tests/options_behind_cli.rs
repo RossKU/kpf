@@ -82,6 +82,10 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let (d, said) = h.build(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
     assert!(said.contains("side B withdraws 9.75 KAS at 9 KAS") && said.contains("the bond 3 KAS"), "{said}");
     let stmt = h.obj(&d, "option statement", 31_010);
+    // Undisputed it is applied by hand: the position goes on (docs/LIVE-61.md, finding 3: refused before, "the note to
+    // the holder's reserve is not written").
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
+    assert_eq!(read(&h.obj(&d, "option position", 31_700))["amount"].as_u64(), Some(16 * KAS - 975_000_000), "9.75 KAS out of B's margin");
     let (d, _) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, said) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);
@@ -99,6 +103,14 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let note = h.obj(&d, "either-note", day as u64 + 20);
     let (_, said) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
     assert!(said.contains("the reserve pays 0 KAS") && said.contains("takes in 10.8 KAS"), "{said}");
+    // A holder's order that holds more than its premium and its least: the rest goes back to its owner at output 0, and
+    // the position's file names the output that holds it (docs/LIVE-61.md, finding 1: it named output 0).
+    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "8", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let more = h.obj(&d, "series-order-behind", 30_100);
+    let (d, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &more, "--short", &short, "--script", &s(&h, "KpfOrderMatchBehindOption")]);
+    let pos = read(&h.obj(&d, "option position", 30_600));
+    assert_eq!(pos["outpoint"]["index"].as_u64(), Some(1), "{pos}");
+    assert_eq!(pos["amount"].as_u64(), Some(16 * KAS), "B's 15 and A's least, 2 KAS back to A");
     // A holder's order naming its reserve ended by its owner at any time, and by anyone at its expiry.
     let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let other = h.obj(&d, "series-order-behind", 30_700);
