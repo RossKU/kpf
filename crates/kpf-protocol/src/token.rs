@@ -1653,6 +1653,11 @@ impl TokenPosition {
         if add(f, fc)? < PAY_MIN {
             f = -fc;
         }
+        // A24G-2 (decision 436): a step leaves the two margins at a payment's least together, else the position it goes
+        // on to could be closed or liquidated by nobody. The whole is liquidated instead.
+        if sub(add(am, bm)?, f)? < PAY_MIN {
+            return None;
+        }
         let mut nx = x.clone();
         (nx.a_margin, nx.b_margin) = if other == SIDE_A { (sub(am, f)?, bm) } else { (am, sub(bm, f)?) };
         (nx.a_counter_margin, nx.b_counter_margin) = (ca, cb);

@@ -222,14 +222,23 @@ fn auditA24H_2_an_ask_below_nothing_is_neither_written_nor_carried() {
     assert_eq!((written, carried), (false, false), "the lie written, and the out that carries it to Y");
     assert!(kpf_protocol::sort::out_refusal(&shown(&lp), &shown(&lq), lock, Default::default(), 0).is_some_and(|m| m.contains("A24H-2")));
     assert!(BilateralObj::decode(&BilateralObj::Position(o.r).encode()).is_err(), "what Y would stand in is read by no tool");
-    // At nothing the out is taken; a sompi below it is not. X's ask in P, and Y's in Q, where Q is the liar's and X honest.
+    // At nothing the out is taken; a sompi below it is not. (Y's is carried as a piece, rounded up: a sompi below nothing is
+    // nothing in R.) X's ask in P, and Y's in Q, where Q is the liar's and X honest.
     let (p, q) = pq(&w, &example());
-    for (ax, ay, taken) in [(0, 0, true), (-1, 0, false), (0, -1, false)] {
+    for (ax, ay, taken) in [(0, 0, true), (0, -1, true), (-1, 0, false), (0, -KAS, false)] {
         let (mut p, mut q) = (p.clone(), q.clone());
         (p.b_counter_margin, q.a_counter_margin) = (ax, ay);
         let b = out(&w.at(&p, 150), &w.at(&q, 151));
         if taken { ok(&w, "asks of nothing", &b); } else { refused_at(&w, &format!("asks of {ax} and {ay}"), &b, 2); }
     }
+}
+
+/// `v` scaled to `(n - w) / n` as the state scripts scale it, whatever `n` and `w` are.
+fn cut_as_scripts(v: i64, n: i64, w: i64) -> i64 {
+    let k = n / 2_147_483_648 + 1;
+    let nk = n / k;
+    let mk = ((n - w + k - 1) / k).min(nk);
+    (v / nk) * mk + ((v % nk) * mk + nk - 1) / nk
 }
 
 /// `KpfBiState`'s own arithmetic of a cut of `u` units of the one leg of `p` by `side`'s own key, at the entry's price, whose
@@ -240,10 +249,10 @@ fn cut_said(p: &Bilateral, side: i64, u: i64, n: i64, key: [u8; 32]) -> ((Statem
     let held = p.pot();
     let (st, mut tk) = roomy.take_cut(side, 0, 1, u, &[p.legs[0].entry], T0, roomy.pot()).expect("a part");
     tk.rows.last_mut().unwrap().wa = n;
-    let mk = n - worth(u, p.legs[0].entry, SC);
-    let up = |v: i64| (v / n) * mk + ((v % n) * mk + n - 1) / n;
+    let w = worth(u, p.legs[0].entry, SC);
+    let up = |v: i64| cut_as_scripts(v, n, w);
     let mo = if side == SIDE_A { p.b_margin } else { p.a_margin };
-    let f = (mo - (mo / n) * mk - ((mo % n) * mk + n - 1) / n).min(held - 20_000_000);
+    let f = (mo - up(mo)).min(held - 20_000_000);
     let f = if f < 10_000_000 { 0 } else { f };
     let mut after = p.bound_by(KIND_POSITION_WITHDRAW, side, T0, &key);
     after.legs[0].size -= u;
@@ -291,15 +300,22 @@ fn auditA24H_3_a_mark_that_cuts_above_the_notional_said_is_refused() {
         let f = coin(&w.a, 120);
         let s = w.script(pos.s.named("KpfBiStateBehind"));
         let (_, st, tk, m) = if several { eb::part_legs_behind(&w.lib, &pos, &s, SIDE_A, 0, 1, SC, &[P10, P10], T0, None, w.payer(&w.a, &f)) } else { eb::part_behind(&w.lib, &pos, &s, SIDE_A, 0, SC, P10, T0, None, w.payer(&w.a, &f)) }.expect("a part");
-        let (whole, piece) = (tk.rows.last().unwrap().wa, 10 * KAS);
+        let (whole, piece, honest) = (tk.rows.last().unwrap().wa, 10 * KAS, st);
         assert_eq!(st.outs.list()[0].to, m.next.hash(), "the model's own position after");
         for (n, taken) in [(whole, true), (piece, true), (piece - 1, false), (5 * KAS, false)] {
             let mut tk = tk.clone();
             tk.rows.last_mut().unwrap().wa = n;
-            let up = |v: i64| (v / n) * (n - piece) + ((v % n) * (n - piece) + n - 1) / n;
+            let up = |v: i64| cut_as_scripts(v, n, piece);
             let mut next = m.next.clone();
             (next.x.a_counter_margin, next.x.b_counter_margin) = (up(pos.s.x.a_counter_margin), up(pos.s.x.b_counter_margin));
+            if n == whole {
+                let asks = |e: &Either| (e.x.a_counter_margin, e.x.b_counter_margin);
+                assert_eq!(asks(&next), asks(&m.next), "the honest cut of {:?} by {piece} of {n}", asks(&pos.s));
+            }
             let st = Statement { arg: tk.arg(), outs: Outs::mark_paying(next.hash(), m.value, None), ..st };
+            if n == whole {
+                assert_eq!(st.hash(), honest.hash(), "the honest statement");
+            }
             assert_eq!((st.held, m.paid), (held, 0));
             let b = eb::state_behind(&w.lib, &pos, &s, &st, &tk.said(), m.behind, 0, w.payer(&w.a, &f)).expect("built");
             let what = format!("{} leg(s), a piece of 10 KAS of {n}", pos.s.x.legs.len());

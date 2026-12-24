@@ -1658,7 +1658,7 @@ ran while the build directory's `kpf` binary was another branch's, and pass, 39 
 389. **A small payment is filled up to what the whole transaction needs** (A24F-9), out of the sender's coin, by half a cent
      of a KAS at a time to 0.1 KAS at the most, in the two builders that pay a floor beside a claim.
 
-## Decisions 430 to 434 (the fixes of review A24H, 25 December 2026)
+## Decisions 430 to 436 (the fixes of reviews A24H and A24G, 25 December 2026)
 
 `docs/audit/REVIEW-A24H-colluding-sides.md`, "Fixed", holds the bytes, the ledgers and the tests.
 
@@ -1682,3 +1682,8 @@ ran while the build directory's `kpf` binary was another branch's, and pass, 39 
 434. **Two leftovers of 386 to 388.** The newcomer of a side of the 183 form (`position hand-over` without the leaver's key) gives
      `--committee` and the market's price, `--mark` or `--feed-log`; `--force` passes the price alone. `reserve deposit` reads the
      library and the registry of one's own reserve, as `position deposit` does.
+435. **The root a step or a withdrawal of a token position writes ends with its own token leg** (A24G-1;
+     `KpfBiStateTokenWithdraw`): the token row's second chain is computed from the chain before it, the leg shown and the units
+     that stay. So no position comes to carry another's token leg, and no vault answers to two.
+436. **A step leaves the two margins at a payment's least together** (A24G-2): a pot that no end could pay is not written.
+     `docs/audit/REVIEW-A24G-h3-h4.md`, "Fixed".

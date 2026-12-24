@@ -106,3 +106,47 @@ sides can be sold. A24E-E1 (a held copy of an answer) now also stops the answer 
 The loops and the commands were read, not run; nothing was seen on a node. H3 on 249 bytes was read here and not run again: the
 authors' `auditO3_options_249` and `either_engine` do. Positions of two to five futures legs were read and not walked. The token's own
 program was taken as KOB's reference. The fix was not compiled.
+
+## Fixed (25 December 2026)
+
+Both findings are fixed in `KpfBiStateTokenWithdraw.sil`, the one source of the step and the withdrawal of a token position,
+compiled into `KpfBiStateTokenTake` and `KpfBiStateTokenCut`. No other script, and no reserve payer, is touched. The artifacts
+were regenerated (`cargo run -p kpf-artifacts -- write`); `cargo test -p kpf-artifacts` agrees the pins are a fresh compile.
+
+**A24G-1.** The token row is the last row of every trace. Both parts now require its second chain — the chain the position goes
+on with as its root — to be `blake2b(the chain before it + the position's own token leg)`, the leg taken from the form (so held
+by the fixed part) with the units that stay (all but the `v` that a step pays out). This is exactly what
+`KpfBiAnswerPriceToken`'s token-row point already asks, so no right statement is refused; a stater can no longer put another
+position's leg in the root, and the later close that would pay that vault is never reached. Where the token leg leaves, the root
+is the chain before the token row instead: that chain carries no token leg (the plain position it becomes has none and names no
+vault), so a chain forged there reaches only the two parties' own pot, and the vault note the leaving writes is of the form's own
+leg, every unit back to the token side's own key. About 55 bytes in `KpfBiStateTokenTake` and the same in `KpfBiStateTokenCut`.
+
+**A24G-2.** A step now requires the two margins after it to be a payment's least (0.1 KAS) together (`require(am + bm - f >=
+PAY_MIN)` in the cut; the builder's `step_outs` returns none for a thinner step, so the loop states the whole instead). A
+position too thin for that is liquidated whole, which pays the pot as one entry. No side below its line is left unendable: over
+119,198 small positions below their line (the grid of `auditA24G_no_gap_exhaustive`), every refused whole has a step the
+statement takes, and no position with a pot of a payment's least or more is left with neither a step nor a payable whole (the 80
+that are, are dust of a pot below a payment, which no match, step or withdrawal reaches — each of those keeps at least that).
+About 10 bytes in `KpfBiStateTokenCut`.
+
+**Bytes and stack.** `KpfBiStateTokenTake` 1,379 to 1,434; `KpfBiStateTokenCut` 1,793 to 1,864; the two vault payers unchanged.
+The deepest stack is unmoved (the requires add no depth beyond the hash they build). The genesis and the copy counts are as
+before: the two are of `EXIT_COPIES` (`KpfBiStateTokenCut`) and the library's one-copy scripts.
+
+**Tests** (`auditA24G_*`, all pass; the holes now shown closed, with controls):
+
+- `auditA24G_1_another_positions_vault_is_closed`: a step of F's and a withdrawal of C's whose root carries the victim's token
+  leg are refused at the engine; the control is a genuine step ending in the position's own leg, taken and its part note paid.
+- `auditA24G_1_a_part_of_it_is_refused`: a step whose root carries the victim's leg, which would write the note of a part of the
+  victim's vault, is refused; the control writes and pays the note of a part of its own vault.
+- `auditA24G_1_the_out_path_reaches_no_vault`: a genuine token-leg-leaving withdrawal pays every unit of its own leg back to its
+  own key; a forged token-row chain in that path is refused by the same pin.
+- `auditA24G_2_a_step_that_thins_the_pot_is_refused`: the thinning step is refused, the under-line side is liquidated whole
+  (its end RIGHT), and a healthy step still passes and keeps the pot at a payment's least.
+- `auditA24G_no_gap_exhaustive`: the rules written again in 128 bits over the grid; every refused whole has a step, and no
+  reachable gap.
+- `auditA24G_walk`: 400 random lives (steps, part notes, additions, withdrawals, hand-overs, ends); coins and units counted
+  apart; every turn agrees with the chain, no coin made or lost, each key owed its units at the end.
+
+All of `kpf-protocol` and the token tests of `kpf-cli` (`token_cli`, `token249_cli`, `token_loop_cli`) pass with the fix.
