@@ -198,7 +198,7 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
     `KpfBiCloseBothBehind` (542): about 620 (e).
   - To check in review: the hand-over no longer reads what the position must hold, only that it holds no less after.
   - The side behind leaves an option by the close by both, or at the day.
-- **Now, in the next library.**
+- **Now, in the next library.** Designed: `DESIGN-H3-H4.md`, 2.
 
 **H4. A token position has no step.**
 - *Cannot*: be reduced part by part. `KpfBiStateToken` takes kinds 3 and 4 whole; `KpfBiAnswerWithdrawToken` requires
@@ -207,7 +207,8 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
 - *Takes*: a statement of a cut (about 1,900, e), its end (about 2,200, e), and in `KpfBiAnswerCloseToken` the refusal of
   a whole liquidation where a step restores (about 400 more, e). The step is paid from the side's coins. Where those do
   not cover it, the whole liquidation stays, which pays in tokens.
-- **Now, on 183, in the next library.** On 249 with H7, which needs the same apply.
+- **Now, on 183, in the next library.** On 249 with H7, which needs the same apply. Designed: `DESIGN-H3-H4.md`, 3, where a
+  step also pays in tokens what the side's coins do not pay.
 
 **H5. The loop merges and nets positions of 249. Built, with one side behind.**
 - *What it does*: the job `merge` makes one of two positions with one counterparty and one reserve, by nobody's signature

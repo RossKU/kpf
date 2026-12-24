@@ -692,7 +692,7 @@ fn a_record_another_wrote_is_read_and_voids() {
     let again = w.h.p("again-bilateral-statement.json");
     let mut va = v.clone();
     va["daa"] = json!(31_100);
-    write_obj(&va, &BilateralObj::Statement { on, st: st.again(), said }, &again);
+    write_obj(&va, &BilateralObj::Statement { on, st: st.marked(2), said }, &again);
     // Another key's work, every transaction of it: the charge of member 1 for 31,000, its contest, verdict and slash.
     let other = w.h.key("other");
     let sp = w.signed(1, 31_000, "11");

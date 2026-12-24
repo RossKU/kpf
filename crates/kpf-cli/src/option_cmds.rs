@@ -1399,7 +1399,7 @@ fn dispute_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", q.lapse_age());
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Pointed { on, q, said }), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
 }
 
@@ -1407,7 +1407,7 @@ fn dispute_cmd(a: &Args) -> R<()> {
 /// price at or after the option's day by the day note (`--day-note`). A price before the day (a citation of the
 /// statement's time) is the loop's to answer: refused here, said.
 fn answer_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "day-note", "script", "risk-script"])?;
+    let net = opts(a, &["statement", "at", "day-note", "script", "risk-script"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a, &mut node, net)?;
     let q = q.ok_or("the statement is not disputed: `kpf statement dispute` first")?;
@@ -1415,7 +1415,7 @@ fn answer_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..olive(&l, q) };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let at = q.point;
+    let at = int_or(a, "at", q.point)?;
     let n = on.legs.len() as i64;
     let mut extra: Vec<OMade> = vec![];
     let (b, right, name) = if at == 0 {
@@ -1431,7 +1431,7 @@ fn answer_cmd(a: &Args) -> R<()> {
         // (A row opened by the position's chain that hashes to it, whatever its place: reviews IR26-3 and IR26-4.)
         let name = ob::row_answer_name(&on, &tk, at).ok_or("the row carries a chain none of the position's: no chain of the position opens it (answer the row after it, or the end)")?;
         let s = script_in(a, &l.lib, name, &mut node, net)?;
-        let (b, r) = ob::option_answer_row(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
+        let (b, r) = ob::option_answer_row_at(&l.lib, &obj, &on, &tk, at, &s, fk, p, None).map_err(e)?;
         (b, r, name)
     } else if at % 2 == 0 && at <= 2 * n {
         if !os::priced_by_day(&on, (at / 2 - 1) as usize, st.t0) {
@@ -1439,16 +1439,20 @@ fn answer_cmd(a: &Args) -> R<()> {
         }
         let note: OLive<DayNote> = crate::ccmds::day_note_of(a.need("day-note")?, &mut node, net)?;
         let s = script_in(a, &l.lib, "KpfBiAnswerPriceOption", &mut node, net)?;
-        let (b, r) = ob::option_answer_price(&l.lib, &obj, &on, &tk, &s, ob::OptionPriceSource::Day(&note), fk, p, None).map_err(e)?;
+        let (b, r) = ob::option_answer_price_at(&l.lib, &obj, &on, &tk, &s, ob::OptionPriceSource::Day(&note), at, fk, p, None).map_err(e)?;
         (b, r, "KpfBiAnswerPriceOption")
     } else {
         let s = script_in(a, &l.lib, "KpfStmtAnswerRow", &mut node, net)?;
-        let (b, r) = ob::option_answer_row(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
+        let (b, r) = ob::option_answer_row_at(&l.lib, &obj, &on, &tk, at, &s, fk, p, None).map_err(e)?;
         (b, r, "KpfStmtAnswerRow")
     };
+    // (Decision 352 of docs/DESIGN-STAKE-CAP.md: an answer RIGHT waits RIGHT_AGE; one WRONG waits nothing.)
+    if right {
+        crate::bilateral_cmds::right_waits(a, &mut node, &obj.s, obj.daa as i64)?;
+    }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again");
-        OptionObj::Statement { on, st: st.again(), said }
+        OptionObj::Statement { on, st: q.stood(name == "KpfBiAnswerPriceOption"), said }
     } else {
         println!("answered: the point {at} is WRONG: the option position again (its stater's time written); the disputer's bond back");
         OptionObj::Position(on)

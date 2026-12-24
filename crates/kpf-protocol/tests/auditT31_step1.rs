@@ -922,7 +922,7 @@ fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
                 assert_eq!(pay(n - 3), (p2pk_spk(&st.stater_key), back), "late {case}: the note's coins back");
             }
         } else {
-            assert_eq!(pay(0), (hash_spk(&w.lib, &st.again().hash()), held + bond), "dismissed {case}: the statement again");
+            assert_eq!(pay(0), (hash_spk(&w.lib, &st.marked(2).hash()), held + bond), "dismissed {case}: the statement again");
             let split = bond / 4 >= 10_000_000;
             let part = if split { bond / 4 } else { bond / 2 };
             assert_eq!(pay(n - 1), (p2pk_spk(&st.stater_key), part), "dismissed {case}: the stater last");

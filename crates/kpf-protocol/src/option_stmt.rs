@@ -1116,8 +1116,9 @@ pub fn row_judged(on: &OptionBilateral, kind: i64, t0: i64, tk: &PosWithdraw, st
             if u != 0 {
                 if u <= 0 || u >= size || said[91..99] != lg[67..75] {
                     ok = false;
+                } else {
+                    left = sub(size, u)?;
                 }
-                left = sub(size, u)?;
             }
             let body = [&before.h[..], &lg[..85], &sm8(left), &lg[93..103], &sm8(a), &lg[111..129]].concat();
             h = blake2b(&[&body[..], &i9(wl)].concat());

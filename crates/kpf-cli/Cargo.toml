@@ -422,3 +422,7 @@ path = "tests/h2_signers_cli.rs"
 [[test]]
 name = "origin_cli"
 path = "tests/origin_cli.rs"
+
+[[test]]
+name = "auditA24D_loops_cli"
+path = "tests/auditA24D_loops_cli.rs"

@@ -413,21 +413,20 @@ pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: 
     Err(format!("no statement's own transaction within {STATEMENT_STEPS} steps back"))
 }
 
-/// The committee and the market of the leg a dispute of a price disputes, read without trusting anyone: the position's
+/// The committee and the market of each leg of the statement a dispute disputes, read without trusting anyone: the position's
 /// legs, from the dispute's own payload or from the statement's own transaction's payload (every statement the tool
 /// writes carries them), held to the statement's own transaction (`statement_of`, `Shown::holds`). No address a side
 /// writes to is read (review IR13, IR13-3: a side filled the walk of its own address with its own transactions, and the
 /// legs a loop wrote there were never read): the statement's own transaction is found from the dispute, and nobody but
 /// its stater wrote it. `Err`: why not (and then the member does not post: a hint alone is not believed).
-pub(crate) fn market_read<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<([u8; 32], [u8; 32], &'static str), String> {
-    let i = d.d.point.map(|p| (p / 2 - 1).max(0) as usize).ok_or("not a dispute of a point")?;
+#[allow(clippy::type_complexity)]
+pub(crate) fn markets_read<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<(Vec<([u8; 32], [u8; 32])>, &'static str), String> {
     let (shown, stx) = statement_of(n, d, net)?;
-    let at = |l: &kpf_protocol::post::Legs| l.market_of(i);
-    if let Some(l) = kpf_protocol::post::legs_in(&d.tx.payload).filter(|l| shown.holds(l)) {
-        return at(&l).map(|(c, m)| (c, m, "the dispute's own payload")).ok_or_else(|| "the legs hold no leg of that point".to_string());
-    }
-    if let Some(l) = kpf_protocol::post::legs_in(&stx.payload).filter(|l| shown.holds(l)) {
-        return at(&l).map(|(c, m)| (c, m, "the statement's own transaction")).ok_or_else(|| "the legs hold no leg of that point".to_string());
+    let all = |l: &kpf_protocol::post::Legs| -> Option<Vec<_>> { (0..l.legs.len()).map(|i| l.market_of(i)).collect::<Option<Vec<_>>>().filter(|v| !v.is_empty()) };
+    for (payload, from) in [(&d.tx.payload, "the dispute's own payload"), (&stx.payload, "the statement's own transaction")] {
+        if let Some(l) = kpf_protocol::post::legs_in(payload).filter(|l| shown.holds(l)) {
+            return all(&l).map(|v| (v, from)).ok_or_else(|| "the legs hold a leg of no market".to_string());
+        }
     }
     Err("neither the dispute nor the statement's own transaction carries the position's legs (a statement another tool wrote)".into())
 }
@@ -937,31 +936,34 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     for s in &disputes {
         let what = format!("the dispute {} ({} of the library {}, kind {} of DAA {})", &s.id[..16.min(s.id.len())], s.d.script, &to_hex(&s.lib)[..16], s.d.kind, s.d.t0);
         if !s.d.asks_price() {
-            println!("passed over: {what} disputes {}: it asks no post", match s.d.point { Some(0) => "an end".to_string(), Some(p) if p % 2 == 1 => format!("a row (point {p})"), Some(p) => format!("the point {p}, no price of a position"), None => "a whole statement".to_string() });
+            println!("passed over: {what} disputes {}: it asks no post", match s.d.point { Some(p) => format!("the point {p} of a statement on no position"), None => "a whole statement".to_string() });
             continue;
         }
-        // (A price point is answered until it may lapse: its period, or P_PRICE where that is longer.)
+        // (A point is answered until it may lapse: its period, or P_PRICE where that is longer.)
         if s.daa.is_some_and(|d| d as i64 + s.d.dispute_period.max(kpf_protocol::thin::P_PRICE) <= now as i64) {
             continue;
         }
-        // (The market of the leg disputed: the statement's legs, held to its own transaction, whatever the hint says.
+        // (Decision 357 of docs/DESIGN-STAKE-CAP.md: whichever point is disputed, a wrong price is answered WRONG within
+        // that dispute, so the price of every leg is posted.)
+        // (The markets of the statement's legs, held to its own transaction, whatever the hint says.
         // Where those are not read, nothing is posted: a hint alone is the disputer's word, and a post on it spends a
         // member's budget for any market a griefer names (review IR13, IR13-4).)
-        let (c, m) = match market_read(n, s, mb.net) {
-            Ok((c, m, from)) => {
+        let markets = match markets_read(n, s, mb.net) {
+            Ok((v, from)) => {
+                let named = v[s.d.point.map(|p| ((p + 1) / 2 - 1).max(0) as usize).filter(|i| *i < v.len()).unwrap_or(0)];
                 match s.ask {
-                    Some(a) if a.committee != c || a.market != m || a.t0 != s.d.t0 => println!("{what}: its hint names the market {} of DAA {}; the statement's legs (read from {from}, held to its own transaction) say the market {}: the statement's is taken", &to_hex(&a.market)[..16], a.t0, &to_hex(&m)[..16]),
-                    _ => println!("{what}: its market {} read from the statement's legs ({from}), held to its own transaction", &to_hex(&m)[..16]),
+                    Some(a) if !v.contains(&(a.committee, a.market)) || a.t0 != s.d.t0 => println!("{what}: its hint names the market {} of DAA {}; the statement's legs (read from {from}, held to its own transaction) say the market {}: the statement's is taken", &to_hex(&a.market)[..16], a.t0, &to_hex(&named.1)[..16]),
+                    _ => println!("{what}: its market {} read from the statement's legs ({from}), held to its own transaction", &to_hex(&named.1)[..16]),
                 }
-                (c, m)
+                v
             }
             Err(why) => {
                 let hint = s.ask.map(|a| format!(" (its hint names the market {} of DAA {})", &to_hex(&a.market)[..16], a.t0)).unwrap_or_default();
-                println!("passed over: {what} disputes a price whose market is not read{hint}: {why}; a hint alone is not believed, and no post is paid on it");
+                println!("passed over: {what} is of a statement whose market is not read{hint}: {why}; a hint alone is not believed, and no post is paid on it");
                 continue;
             }
         };
-        if c != committee || m != market {
+        if !markets.contains(&(committee, market)) {
             continue;
         }
         if !asked.iter().any(|(t, _)| *t == s.d.t0) {

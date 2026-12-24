@@ -414,7 +414,9 @@ contract KpfBiState(int CASE, int init_version) {
             require(u != 0 || lo == 0);
         }
         if (CASE == WITHDRAWAL) { require(iAt(said, 108) == 0); }
-        if (CASE == CLOSE) { require(kind == 4 || iAt(said, 16) != 0 || iAt(said, 108) == 0); }
+        // A close and a whole liquidation say no cut where they name no leg.
+        // Row k's answer would read it of the leg.
+        if (CASE == CLOSE || CASE == TICKET_CLOSE) { require(iAt(said, 16) != 0 || iAt(said, 108) == 0); }
         int step = 0;
         if (CASE == CUT) {
             require(u != 0);

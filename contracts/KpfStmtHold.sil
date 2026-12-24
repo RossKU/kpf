@@ -4,15 +4,16 @@ pragma silverscript ^0.1.0;
 // can speak. Anyone freezes such a statement with a bond F at least the
 // statement's. A record of an emptied member of the committee (KpfStruck)
 // voids it where its time lies in the record's window. With no record it
-// thaws after W_MAX and stands again as it stood. Rationale:
+// thaws after W_MAX and stands again, frozen no more. Rationale:
 // docs/spec/scripts/KpfStmtHold.md.
 //
 // Entries:
 //   freeze(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
 //          disputePeriod, maxDelay, held, back, f)
-//       Anyone, with F of `f`. The change carries the mark that it stands
-//       again. The object holds F more under the hash of the hold, and
-//       `back` is the key F goes back to at a void.
+//       Anyone, with F of `f`. The change carries two marks, so nobody
+//       disputes it, and it was not frozen before. The object holds F more
+//       under the hash of the hold, and `back` is the key F goes back to at a
+//       void.
 //   void(the same, shown, said, i, prev, leg, first, end)
 //       Anyone, beside the record at the second place of `who`, read by its
 //       own `read`. Leg i of the statement's trace is of the record's
@@ -20,8 +21,8 @@ pragma silverscript ^0.1.0;
 //       binds it. The stater has its bond, `back` F, and the side the
 //       statement was against the bond the answer kept.
 //   thaw(the same as freeze)
-//       Anyone, W_MAX after the freeze. The change stands again as it stood,
-//       and F goes to the stater.
+//       Anyone, W_MAX after the freeze. The change stands again with four
+//       marks more, and F is burned.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -38,8 +39,11 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
     int constant CHANGE_TAG = 10;
     // The tag of a hold's state.
     int constant HOLD_TAG = 41;
-    // A max delay of this or more marks a statement that stands again.
+    // A max delay of this or more marks a statement that stands again. Two
+    // marks are of one that nobody disputes again, and a thaw adds four.
     int constant LATE_AGAIN = 499999999999;
+    // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
+    byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
     // How long a frozen statement waits for a record: thirty days of DAA,
     // the judge's longest age.
     int constant W_MAX = 25920000;
@@ -116,12 +120,14 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
         int j = int(byte[8](wh));
         require(byte[](who) == wh + wh + wh);
 
-        // The statement. It stands again, so a fresh statement is disputed
-        // and not held in place of a dispute.
+        // The statement. It stands again and is disputed no more, so that no
+        // freeze stands in place of a dispute. It thawed from no hold, so a
+        // statement is frozen once.
         byte[] rs = slotOf(j, slotLen);
         byte[32] c0 = changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held);
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        require(maxDelay >= LATE_AGAIN);
+        require(maxDelay >= 2 * LATE_AGAIN);
+        require(maxDelay < 4 * LATE_AGAIN);
 
         // The hold. F is at least the statement's bond, and the object holds
         // it more under the hash of the hold.
@@ -226,13 +232,17 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
         require(blake2b(i9(HOLD_TAG) + p33(c0) + p33(back) + i9(f)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(int(ageb) >= W_MAX);
 
-        // The change again, as it stood, holding F less. F goes to the stater
-        // at the last output.
+        // The change again, marked so that it is not frozen once more, holding
+        // F less. F goes to the burn script at the last output, so that no
+        // freezer has it back.
         int v = tx.inputs[j].value;
         require(f > 0);
         require(v >= f);
-        becomes(j, rs, slotLen, c0, v - f);
-        pays(tx.outputs.length - 1 - 4 * j, stater, f);
+        becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay + 4 * LATE_AGAIN, held), v - f);
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
+        require(tx.outputs[m].value >= f);
         goesOn(0);
     }
 

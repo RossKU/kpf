@@ -915,19 +915,20 @@ fn a_claimants_loop_closes_answers_and_applies() {
     let (d, _) = k.h.build(&k.c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &copy]);
     k.ch.block(31_870, vec![tx_in(&d)]);
     let _ = step(&k, &w, 3, 31_880);
-    let sent = step(&k, &w, 4, 31_890);
+    // (RIGHT no sooner than 1,200 DAA after the dispute landed: decision 352 of docs/DESIGN-STAKE-CAP.md.)
+    let sent = step(&k, &w, 4, 33_080);
     assert!(titles(&sent).contains(&"statement answer".to_string()), "the end of its funder's close answered: {:?}", titles(&sent));
-    k.ch.block(31_900, sent.into_iter().filter(|(t, _)| t == "statement answer").map(|(_, t)| t).collect());
-    let _ = step(&k, &w, 5, 32_500);
-    let sent = step(&k, &w, 6, 32_510);
+    k.ch.block(33_090, sent.into_iter().filter(|(t, _)| t == "statement answer").map(|(_, t)| t).collect());
+    let _ = step(&k, &w, 5, 33_690);
+    let sent = step(&k, &w, 6, 33_700);
     assert!(titles(&sent).contains(&"statement apply".to_string()), "its own statement applied once it stood: {:?}", titles(&sent));
-    k.ch.block(32_520, sent.into_iter().filter(|(t, _)| t == "statement apply").map(|(_, t)| t).collect());
-    let _ = step(&k, &w, 7, 32_530);
-    let sent = step(&k, &w, 8, 32_540);
+    k.ch.block(33_710, sent.into_iter().filter(|(t, _)| t == "statement apply").map(|(_, t)| t).collect());
+    let _ = step(&k, &w, 7, 33_720);
+    let sent = step(&k, &w, 8, 33_730);
     assert!(titles(&sent).contains(&"reserve apply-note".to_string()), "the note into R applied by B's loop (IR1-6): {:?}", titles(&sent));
-    k.ch.block(32_550, sent.into_iter().filter(|(t, _)| t == "reserve apply-note").map(|(_, t)| t).collect());
-    let _ = step(&k, &w, 9, 32_560);
-    let sent = step(&k, &w, 10, 32_570);
+    k.ch.block(33_740, sent.into_iter().filter(|(t, _)| t == "reserve apply-note").map(|(_, t)| t).collect());
+    let _ = step(&k, &w, 9, 33_750);
+    let sent = step(&k, &w, 10, 33_760);
     assert!(titles(&sent).contains(&"reserve call-pay".to_string()), "B's claim paid its share: {:?}", titles(&sent));
 }
 

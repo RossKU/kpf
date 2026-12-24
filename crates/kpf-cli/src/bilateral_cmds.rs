@@ -276,7 +276,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    stater, within the committee's spread in its favour (that of --epoch-table, or the price and spread
                    of --price-note; else the most a citation may carry, a quarter of the tolerance)
   statement answer --statement FILE [--at N] [--price-note FILE --node URL]   the end, a row, or a price with a
-                   citation of a price note
+                   citation of a price note: the point disputed, or at once any other that is WRONG (--at N); RIGHT no
+                   sooner than 1,200 DAA after the dispute
   statement apply  --statement FILE   applied after its dispute period
   statement void   --statement FILE   a statement that landed outside its max delay
   statement lapse  --statement FILE   a disputed point nobody answered (both bonds back)
@@ -2753,9 +2754,9 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (a price point waits P_PRICE, the members' time to post)" } else { "" });
+    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (P_PRICE, whatever the point)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
@@ -2771,6 +2772,21 @@ pub(crate) fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32]
         prev = next;
     }
     (*g == [0; 32]).then(|| ([0; 32], x.legs[0], None))
+}
+
+/// Refuses an answer RIGHT before it may land, `RIGHT_AGE` after its dispute landed at `landed` (decision 352 of
+/// docs/DESIGN-STAKE-CAP.md), where the present is known; else says from when it may.
+pub(crate) fn right_waits(a: &Args, node: &mut N, q: &kpf_protocol::thin::Pointed, landed: i64) -> R<()> {
+    let from = landed + kpf_protocol::thin::RIGHT_AGE;
+    if a.has("daa") || node.is_some() {
+        let now = crate::ocmds::now(a, node)? as i64;
+        if now < from {
+            return Err(format!("REFUSED: the point {} is right, and an answer RIGHT may land from DAA {from}, {} DAA after its dispute (until then others may answer the statement WRONG: decision 352 of docs/DESIGN-STAKE-CAP.md); now {now}", q.point, kpf_protocol::thin::RIGHT_AGE));
+        }
+    } else {
+        println!("an answer RIGHT may land from DAA {from}");
+    }
+    Ok(())
 }
 
 /// `statement answer`: anyone answers a point of the disputed statement `--statement`: the point disputed, or `--at N`, another
@@ -2808,26 +2824,27 @@ pub fn answer_cmd(a: &Args) -> R<()> {
             (b, r, "KpfStmtAnswerRow", false)
         }
     } else {
-        if at != q.point {
-            return Err("a price is answered only where it is the point disputed".into());
-        }
         let n = node.as_mut().ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
         let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, n)?;
         kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
         let copy = crate::ncmds::copy_at(&l.lib, "KpfPriceCite", &mut node, net, &[])?;
         let name = if on.fee_of((at / 2 - 1) as usize).is_some() { "KpfBiAnswerPriceHoldingFee" } else { "KpfBiAnswerPrice" };
         let s = script_in(a, &l.lib, name, &mut node, net)?;
-        let (b, r) = tb::bilateral_answer_price(&l.lib, &obj, &on, &tk, &s, (&copy, &cited), fk, p, None).map_err(e)?;
+        let (b, r) = tb::bilateral_answer_price_at(&l.lib, &obj, &on, &tk, &s, (&copy, &cited), at, fk, p, None).map_err(e)?;
         (b, r, name, true)
     };
+    // (Decision 352 of docs/DESIGN-STAKE-CAP.md: an answer RIGHT waits RIGHT_AGE; one WRONG waits nothing.)
+    if right {
+        right_waits(a, &mut node, &obj.s, obj.daa as i64)?;
+    }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond");
-        BilateralObj::Statement { on, st: st.again(), said }
+        BilateralObj::Statement { on, st: q.stood(cited), said }
     } else {
         println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
     };
-    // (A dispute period after the dispute landed, a lapse may come first; of a price point, P_PRICE after: `Pointed::lapse_age`.)
+    // (A dispute period after the dispute landed, a lapse may come first, or P_PRICE after where that is longer: `Pointed::lapse_age`.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
     let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
     if cited {
@@ -2928,14 +2945,14 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let q = q.ok_or("the statement is not disputed: it is applied (statement apply)")?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
-    // (`KpfStmtDisputePoint.lapse` takes a point no younger than its age, `Pointed::lapse_age`: the period, or P_PRICE of a
-    // price point. Refused before it where the present is known.)
+    // (`KpfStmtDisputePoint.lapse` takes a point no younger than its age, `Pointed::lapse_age`: the period, or P_PRICE where
+    // that is longer. Refused before it where the present is known.)
     if !dismiss {
         let from = obj.daa as i64 + obj.s.lapse_age();
         if a.has("daa") || node.is_some() {
             let now = crate::ocmds::now(a, &mut node)? as i64;
             if now < from {
-                return Err(format!("REFUSED: the point {} may lapse from DAA {from} ({} DAA after its dispute landed{}); now {now}", obj.s.point, obj.s.lapse_age(), if obj.s.lapse_age() > obj.s.st.dispute_period { ": a price point waits P_PRICE, the members' time to post" } else { "" }));
+                return Err(format!("REFUSED: the point {} may lapse from DAA {from} ({} DAA after its dispute landed{}); now {now}", obj.s.point, obj.s.lapse_age(), if obj.s.lapse_age() > obj.s.st.dispute_period { ": P_PRICE, whatever the point" } else { "" }));
             }
         } else {
             println!("the point {} may lapse from DAA {from}", obj.s.point);
@@ -2948,7 +2965,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         let script = script_in(a, &l.lib, "KpfStmtDisputeDismiss", &mut node, net)?;
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
-        (b, BilateralObj::Statement { on, st: st.again(), said }, "statement dismiss")
+        (b, BilateralObj::Statement { on, st: st.marked(2), said }, "statement dismiss")
     } else {
         let script = script_in(a, &l.lib, "KpfStmtDisputeLapse", &mut node, net)?;
         let b = tb::bilateral_lapse(&l.lib, &obj, &script, p).map_err(e)?;
@@ -3244,8 +3261,9 @@ pub fn run_cmd(a: &Args) -> R<()> {
         None => match wrong {
             Some(pt) if st.stater_key != me => {
                 println!("WRONG at {} KAS: its point {pt} (0 the end, 2i - 1 a row, 2i a price)", fmt_kas(p as i128));
-                if (landed as i64) >= st.last_dispute() || now > st.last_dispute() {
-                    println!("but the last time to dispute it is past (DAA {}): a dispute is dismissed", st.last_dispute());
+                let (by, pt) = (st.dispute_by(landed as i64), st.named(pt));
+                if (st.stands_again() && !st.price_open()) || (landed as i64) >= by || now > by {
+                    println!("but it is disputed no more (its last time to dispute, DAA {by}, is past, or it stands again with its price answered)");
                 } else if wants.contains(&"dispute") {
                     next.set("point", &pt.to_string());
                     return dispute_cmd(&next);
@@ -3267,7 +3285,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
             println!("disputed at its point {} by {}", q.point, if q.disputer == me { "you" } else { "another key" });
             let answerable = |pt: i64| pt == 0 || pt % 2 == 1 || (pt as usize + 1) / 2 > tk.rows.len();
             if now >= landed as i64 + q.lapse_age() {
-                println!("nobody answered within the dispute period (of a price point, P_PRICE): it lapses (kpf statement lapse --statement {path}), the position again, both bonds back");
+                println!("nobody answered within the dispute period, or P_PRICE where that is longer: it lapses (kpf statement lapse --statement {path}), the position again, both bonds back");
                 return Ok(());
             }
             match wrong {

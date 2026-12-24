@@ -1932,9 +1932,6 @@ fn answer(a: &Args) -> R<()> {
             (b, r, "KpfStmtAnswerRow", false)
         }
     } else {
-        if at != q.point {
-            return Err("a price is answered only where it is the point disputed".into());
-        }
         let i = (at / 2) as usize;
         if i == 0 || i > on.x.legs.len() {
             return Err(format!("--at {at}: no leg's price"));
@@ -1945,13 +1942,17 @@ fn answer(a: &Args) -> R<()> {
         let copy = crate::ncmds::copy_at(&g.lib, "KpfPriceCite", &mut node, net, &[])?;
         let name = eb::price_twin_of(&on, i - 1);
         let s = bc::script_in(a, &g.lib, name, &mut node, net)?;
-        let (b, r) = eb::answer_price_behind(&g.lib, &obj, &on, &tk, &s, (&copy, &cited), fk, pay, None).map_err(e)?;
+        let (b, r) = eb::answer_price_behind_at(&g.lib, &obj, &on, &tk, &s, (&copy, &cited), at, fk, pay, None).map_err(e)?;
         (b, r, name, true)
     };
+    // (Decision 352 of docs/DESIGN-STAKE-CAP.md: an answer RIGHT waits RIGHT_AGE; one WRONG waits nothing.)
+    if right {
+        bc::right_waits(a, &mut node, &obj.s, obj.daa as i64)?;
+    }
     println!("the point {at} is {}", if right { "RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond" } else { "WRONG: the position again; the disputer's bond back, half of the stater's to the funder" });
     // (A dispute period after the dispute landed a lapse may come first.)
     let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
-    let made = if right { vec![Made::Statement(0, st.again(), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
+    let made = if right { vec![Made::Statement(0, q.stood(cited), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
     let mut scripts = vec![Made2::Script(1, name)];
     if cited {
         scripts.push(Made2::Script(2, "KpfPriceCite"));

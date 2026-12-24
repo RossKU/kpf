@@ -342,7 +342,9 @@ contract KpfBiStateBehind(int CASE, int init_version) {
                 step = 1;
             }
         }
-        if (CASE == CLOSE) { require(kind == 4 || iAt(said, 16) != 0 || iAt(said, 108) == 0); }
+        // A close and a whole liquidation say no cut where they name no leg.
+        // Row k's answer would read it of the leg.
+        if (CASE == CLOSE || CASE == TICKET_CLOSE) { require(iAt(said, 16) != 0 || iAt(said, 108) == 0); }
         if (CASE == MARK || CASE == TICKET_MARK) {
             // A mark. It is of one leg, with a holding fee or without, and
             // names no leg: its apply takes no other (docs/DESIGN-MARK-LIVE.md,

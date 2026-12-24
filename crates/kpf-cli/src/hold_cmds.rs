@@ -92,7 +92,7 @@ pub(crate) fn option_void_built(l: &OLoaded, script: &kpf_protocol::thin_build::
 pub(crate) fn option_thaw_built(l: &OLoaded, script: &kpf_protocol::thin_build::LibScript, daa: u64, p: Payer) -> R<(OBuilt, OptionObj)> {
     let OptionObj::Frozen { of, .. } = &l.obj else { return Err("not a frozen option statement".into()) };
     let fr = l.obj.frozen().ok_or("not a frozen option statement")?;
-    Ok((thaw_of(&l.lib, &l.f, fr, script, daa, p)?, (**of).clone()))
+    Ok((thaw_of(&l.lib, &l.f, fr, script, daa, p)?, thawed_option(of)))
 }
 
 /// Decision 265: the freeze of the token statement `l`, and the frozen object.
@@ -114,7 +114,7 @@ pub(crate) fn token_void_built(l: &TLoaded, script: &kpf_protocol::thin_build::L
 pub(crate) fn token_thaw_built(l: &TLoaded, script: &kpf_protocol::thin_build::LibScript, daa: u64, p: Payer) -> R<(OBuilt, TokenObj)> {
     let TokenObj::Frozen { of, .. } = &l.obj else { return Err("not a frozen token statement".into()) };
     let fr = l.obj.frozen().ok_or("not a frozen token statement")?;
-    Ok((thaw_of(&l.lib, &l.f, fr, script, daa, p)?, (**of).clone()))
+    Ok((thaw_of(&l.lib, &l.f, fr, script, daa, p)?, thawed_token(of)))
 }
 
 /// The file of a statement object the hold's commands take (decision 265): of the futures (`bilateral`), of an option
@@ -243,6 +243,33 @@ fn held_sent(a: &Args, title: &str, sg: &kpf_protocol::oracle_build::OSigned, ne
     }
 }
 
+/// The statement object `of` as it thaws, frozen no more (decision 356 of docs/DESIGN-STAKE-CAP.md).
+pub(crate) fn thawed(of: &BilateralObj) -> BilateralObj {
+    let mut o = of.clone();
+    if let BilateralObj::Statement { st, .. } | BilateralObj::Either(EitherObj::Statement { st, .. }) = &mut o {
+        *st = st.thawed();
+    }
+    o
+}
+
+/// `thawed` of an option statement.
+pub(crate) fn thawed_option(of: &OptionObj) -> OptionObj {
+    let mut o = of.clone();
+    if let OptionObj::Statement { st, .. } = &mut o {
+        *st = st.thawed();
+    }
+    o
+}
+
+/// `thawed` of a token statement.
+pub(crate) fn thawed_token(of: &TokenObj) -> TokenObj {
+    let mut o = of.clone();
+    if let TokenObj::Statement { st, .. } = &mut o {
+        *st = st.thawed();
+    }
+    o
+}
+
 /// The position a statement object binds, as an object of its form: what a void writes again.
 pub(crate) fn bound_position(of: &BilateralObj) -> Option<BilateralObj> {
     match of {
@@ -313,7 +340,7 @@ pub(crate) fn thaw_built(l: &Loaded, script: &kpf_protocol::thin_build::LibScrip
     let BilateralObj::Frozen { of, .. } = &l.obj else { return Err("not a frozen statement".into()) };
     let fr = l.obj.frozen().ok_or("not a frozen statement")?;
     let b = hold::thaw_tx(&l.lib, &OLive { daa, ..live(l, fr) }, script, p).map_err(e)?;
-    Ok((b, (**of).clone()))
+    Ok((b, thawed(of)))
 }
 
 /// `statement freeze --statement S.json [--back KEY|HEX|ADDR] [--f KAS]`: anyone freezes a statement that stands again
@@ -327,6 +354,12 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     if !st.stands_again() {
         return Err("REFUSED: the statement does not stand again: a fresh statement is disputed, not frozen (decision 202 of docs/DESIGN-STAKE-CAP.md)".into());
     }
+    if st.price_open() {
+        return Err("REFUSED: the statement stands again with no price answered: its price is disputed once more (`statement dispute --point 2`), not frozen (decision 354 of docs/DESIGN-STAKE-CAP.md)".into());
+    }
+    if !st.may_freeze() {
+        return Err("REFUSED: the statement thawed from a hold: it is frozen once (decision 356 of docs/DESIGN-STAKE-CAP.md)".into());
+    }
     let lib = l.lib();
     let script = script_in(a, &lib, "KpfStmtHold", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -338,7 +371,7 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     let f = if a.has("f") { crate::args::kas(a.need("f")?)? } else { st.bond };
     let daa = l.f().known_daa()?;
     let (b, made) = l.freeze(&script, back, f, daa, Payer { funds: &fu, change_to: fk, rate: rate(a)? })?;
-    println!("frozen: {} of DAA {} by {}, with F {} KAS back to {} at a void; a record of a refuted price of its leg's committee and market whose window holds its time voids it (the position back, the stater's bond to the stater, the kept bond to the side it was against, F back), else anyone thaws it {W_MAX} DAA (thirty days) after the freeze, F to the stater (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5)", kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), fmt_kas(f as i128), p2pk_address(&back, net));
+    println!("frozen: {} of DAA {} by {}, with F {} KAS back to {} at a void; a record of a refuted price of its leg's committee and market whose window holds its time voids it (the position back, the stater's bond to the stater, the kept bond to the side it was against, F back), else anyone thaws it {W_MAX} DAA (thirty days) after the freeze, F burned (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5)", kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), fmt_kas(f as i128), p2pk_address(&back, net));
     let sg = b.sign(&keys).map_err(e)?;
     held_sent(a, "statement freeze", &sg, net, &mut node, &lib, made)
 }
@@ -375,8 +408,8 @@ fn said_void(fr: &Frozen, shown: &[u8], net: Network) {
     println!("voided by the record: the position back as the statement bound it; the stater's bond {} KAS to {}; F {} KAS to {}; the bond the answer kept to {}, the side the statement was against", fmt_kas(fr.st.bond as i128), p2pk_address(&fr.st.stater_key, net), fmt_kas(fr.f as i128), p2pk_address(&fr.back, net), p2pk_address(&to, net));
 }
 
-/// `statement thaw --statement F.json`: anyone, `W_MAX` after the freeze: the statement stands again as it stood, F to
-/// the stater; it is applied a dispute period after (decision 201) or frozen again.
+/// `statement thaw --statement F.json`: anyone, `W_MAX` after the freeze: the statement stands again, F burned; it is
+/// applied a dispute period after (decision 201), and is frozen once (decision 356).
 pub fn thaw_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;
     let mut node = connect(a)?;
@@ -395,7 +428,7 @@ pub fn thaw_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &lib, "KpfStmtHold", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, made) = l.thaw(&script, daa, Payer { funds: &fu, change_to: fk, rate: rate(a)? })?;
-    println!("thawed: the statement stands again as it stood, F {} KAS to the stater; it is applied a dispute period after ({} DAA), or frozen again for another F", fmt_kas(fr.f as i128), fr.st.dispute_period);
+    println!("thawed: the statement stands again, F {} KAS burned; it is applied a dispute period after ({} DAA), and is not frozen again", fmt_kas(fr.f as i128), fr.st.dispute_period);
     let sg = b.sign(&keys).map_err(e)?;
     held_sent(a, "statement thaw", &sg, net, &mut node, &lib, made)
 }

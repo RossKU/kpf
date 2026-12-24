@@ -4477,7 +4477,7 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
     println!("dismissed: the dispute landed after the last time to dispute; the statement stands again (signed at the relay floor or --fee-rate: a dismiss loses nothing where it lands late)");
-    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfStmtDisputeDismiss"])
+    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.marked(2), said }], &["KpfStmtDisputeDismiss"])
 }
 
 /// `statement void`: anyone (the funder) ends the statement `--statement`, which landed outside the max delay of its time

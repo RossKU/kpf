@@ -315,16 +315,16 @@ fn the_loop_answers_and_lapses_disputes_of_a_token_statement() {
     let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
     // Its end disputed by B: answered RIGHT.
     let dir = folder(&w.h, "wa", &[&q0]);
-    let (ok, out, err) = looped(&mut w, &dir, "31150", &["--feed-log", &fm, "--feed-log", &ft]);
+    let (ok, out, err) = looped(&mut w, &dir, "32300", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("answer: the point 0 of the token statement is RIGHT") && out.contains("== statement answer"), "{out}");
     // Its token price disputed by B: answered by a committee's citation the loop does not hold: said.
     let dir4 = folder(&w.h, "wa4", &[&q4]);
     let (ok, out, _) = looped(&mut w, &dir4, "31150", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok && out.contains("the token's price of") && out.contains("(point 4) is disputed and not answered") && !out.contains("== statement answer"), "{out}");
-    // Past its period and a period more, nobody answered: lapsed.
+    // Past P_PRICE, nobody answered: lapsed.
     let dir2 = folder(&w.h, "wl", &[&q0]);
-    let (ok, out, err) = looped(&mut w, &dir2, "32400", &["--jobs", "keep"]);
+    let (ok, out, err) = looped(&mut w, &dir2, "32900", &["--jobs", "keep"]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("lapse: nobody answered the point 0 of the token statement") && out.contains("== statement lapse"), "{out}");
 }
@@ -372,10 +372,10 @@ fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
     let dir = folder(&w.h, "wa", &[&shield]);
     let (ok, out, err) = looped(&mut w, &dir, "31100", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
-    // (Decision 215 of docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again, so the shield is not
-    // answered right first; its wrong point 4 is a price, answered WRONG within the shield's dispute by the committee's
-    // note, which the loop says.)
-    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("the shield's wrong point 4 is a price"), "{out}");
+    // (Decision 357 of docs/DESIGN-STAKE-CAP.md: its wrong point 4 is a price, answered WRONG within the shield's dispute by
+    // the committee's note, cited or written from the members' prices; with none of them in reach here, said, and tried
+    // again each round.)
+    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("its wrong point 4 is answered WRONG within that dispute") && out.contains("was not countered:"), "{out}");
     assert!(!out.contains("== statement dispute") && !out.contains("== statement answer"), "{out}");
     let _ = (stated, written(&dir, "token-statement"));
 }

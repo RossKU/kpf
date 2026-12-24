@@ -332,6 +332,36 @@ fn a_cut_row_is_wrong_at_its_edges() {
     }
 }
 
+/// Decision 423, the holding fee's row: whatever cut a statement says of a fee leg, its row is answered. No state script
+/// takes a cut below 1; the disputed object is written here as if one had. `size - u` of -(2^63 - 1) passes 64 bits: as
+/// `KpfBiAnswerRowHoldingFee` was, neither verdict was taken.
+#[test]
+fn a24a_3_a_fee_legs_row_is_answered_whatever_the_cut() {
+    let w = world();
+    let t = w.tpl();
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0, seed: [0; 8] };
+    let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
+    let m = bilateral_match_at(&t, &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, [6_000, 6_000]).expect("a fee match");
+    let x = m.position.stamped(match_stamp(6_000, 6_000));
+    let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(2_400), daa: 6_000 };
+    let honest = PosWithdraw::of_cut(SIDE_A, 0, x.trace_cut_at(&[P10], T0, 1, SC), 1, SC, SC);
+    let (_, st) = stated(&w, &pos, &honest, &w.a, None, 2_401);
+    let on = pos.s.bound_by(KIND_POSITION_WITHDRAW, SIDE_A, T0, &st.stater_key);
+    for (i, u) in [SC, 0, -1, -SC, 10 * SC, i64::MAX, -i64::MAX].into_iter().enumerate() {
+        let mut said = honest.said();
+        said[108..116].copy_from_slice(&kpf_protocol::state::sm8(u));
+        let tk = PosWithdraw::read(&said).expect("read");
+        let st = Statement { arg: tk.arg(), ..st };
+        let q = OLive { s: Pointed { st, disputer: xk(&w.b), point: 1 }, value: (st.held + 2 * st.bond) as u64, id: pos.id, op: op(2_410 + i as u32), daa: DISPUTED };
+        let taken = [false, true].map(|v| {
+            let fc = coin(&w.c, 2_420 + i as u32);
+            let (b, _) = tb::bilateral_answer_row_fee(&w.lib, &q, &on, &tk, 1, &[0; 32], &w.script("KpfBiAnswerRowHoldingFee"), xk(&w.c), w.payer(&w.c, &fc), Some(v)).expect("built");
+            refused(&w, &b).is_empty()
+        });
+        assert_eq!(taken, if u == SC { [false, true] } else { [true, false] }, "a cut of {u}: (WRONG, RIGHT)");
+    }
+}
+
 /// A part of leg 2 of 3 (A takes out all above its floor on what stays), applied, then A's close at the same prices:
 /// each side paid, over the two, what a close alone pays, to the sompi; nothing left over.
 #[test]
@@ -678,7 +708,7 @@ fn a_ticket_follows_its_leg_to_another_place() {
 #[test]
 fn sizes_and_stacks_l() {
     let size = |n: &str| kpf_protocol::split::most_len(n);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_202, 2_456, 1_654, 1_643], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_202, 2_446, 1_646, 1_642], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];
@@ -706,6 +736,6 @@ fn sizes_and_stacks_l() {
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
     // (Build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 131 to 138.)
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 55), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 42), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 54), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 41), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }

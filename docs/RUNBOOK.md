@@ -317,11 +317,12 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
 4. Disputing: `kpf statement dispute --statement FILE (--point N | --price KAS | --price-note FILE)` (posts the stater's
    bond). Where the point is an end or a row, answer it wrong yourself at once, `kpf statement answer --statement FILE
    --at N`: the half of the liar's bond goes to whoever answers first (N4). A wrong price point waits for the stater's
-   citation; unanswered for a period (a price point: `P_PRICE`, 1,800 DAA at the least), `kpf statement lapse --statement FILE` (both bonds back).
+   citation; unanswered for 1,800 DAA (`P_PRICE`, whatever the point; the period where longer), `kpf statement lapse --statement FILE` (both bonds back).
 5. Letting it pass: a right statement is applied by anyone after its period.
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand `kpf
    statement answer --statement FILE` (the end or a row); a price asks the committee's price note: section 6.2. You have
-   one dispute period from the dispute's landing (a price point: 1,800 DAA at the least).
+   one dispute period from the dispute's landing (1,800 DAA at the least, whatever the point). An answer RIGHT lands no sooner than 1,200 DAA
+   after it; one WRONG at once, at any point (`--at N`).
 
 **The loop.** The loop does 1 to 6 each round and never exits:
 `kpf executor run --dir DIR --keys YOUR-KEY --feed-log M.json=FEED --coins 2 --registry REGISTRY-tx.json --node URL --funder
@@ -382,7 +383,8 @@ YOUR-DIR` and no key of yours. A dispute of the loop's answered right stops noth
 246): the loop alarms it once a statement that stands again, then says it in a short plain line every 20 rounds
 (decision 264), until that statement leaves the folder, a verdict of its lie, or a day, and disputes
 every later statement it judges wrong, on that position and on any new one of the same keys and terms; the statement
-that stands again is not disputed again (the job `freeze` holds it where the loop judges it a lie). Where the answers
+that stands again is disputed once more, at its first price, where no price of it was answered, and else not (the job
+`freeze` holds it where the loop judges it a lie: once, F burned where no record comes in thirty days). Where the answers
 right are your feed parting from an honest committee, each costs a bond: mend the feed, or raise `--margin-bps`.
 `--resume FILE` is no longer needed; it ends what is said of that position.
 
@@ -516,7 +518,7 @@ Each: how it is noticed, the clock, the act, what is lost if late.
 
 - **Noticed**: `kpf show --object STATEMENT.json` or `kpf executor run --statement FILE` ("disputed at its point
   N"); the loop alarms, and answers an end or a row at once and a price where it holds the committee's note.
-- **Clock**: one dispute period from the dispute's landing (a price point: 1,800 DAA at the least); then the point is
+- **Clock**: one dispute period from the dispute's landing (1,800 DAA at the least, whatever the point); then the point is
   anyone's to lapse (`KpfStmtDisputePoint.sil`). A citation took about 40 s on a node (LIVE-26): below a period of 60 s
   there is no time.
 - **Act**: a point that is computed (the end, a row): `kpf statement answer --statement FILE` (or `--jobs answer` of

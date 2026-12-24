@@ -572,7 +572,7 @@ fn option_lie(w: &mut Opt, behind: bool) -> String {
     let (d, _) = w.h.build(&w.funder.clone(), &["position", "withdraw", "--position", &w.pos.clone(), "--side", "b", "--amount", "1", "--price", "8", "--t0", "31000", "--key", &w.b.clone(), "--script", &st_script]);
     let low = w.h.obj(&d, "option statement", 31_010);
     let OptionObj::Statement { on, st, said } = option_of(&low) else { panic!("a statement") };
-    write_option(&low, &OptionObj::Statement { on, st: st.again(), said }, st.held + 2 * st.bond - ANSWER_PAY, 31_100, &w.h.p("again-option.json"))
+    write_option(&low, &OptionObj::Statement { on, st: st.marked(2), said }, st.held + 2 * st.bond - ANSWER_PAY, 31_100, &w.h.p("again-option.json"))
 }
 
 /// The hold's three jobs on an option statement that stands again, A's loop over folders alone: frozen at 31,150 (its
@@ -607,7 +607,7 @@ fn option_hold(w: &mut Opt, again: &str, tag: &str) -> String {
     assert!(out.contains("thaw: ") && out.contains("== statement thaw"), "THE CORRECTION: thawed by the loop: {out}");
     size_of(&format!("the thaw of an option ({tag})"), &out, "statement thaw");
     let OptionObj::Statement { st: back, .. } = option_of(&made(&dir, "option statement").expect("the statement again")) else { panic!("a statement") };
-    assert_eq!(back, st);
+    assert_eq!(back, st.thawed(), "frozen no more (decision 356)");
     frozen
 }
 
@@ -737,7 +737,7 @@ fn token_hold(w: &mut Tok, behind: bool, on_token: bool, tag: &str) {
     let (d, _) = w.h.build(&f, &["position", "liquidate", "--position", &w.tp.clone(), "--side", "a", "--price", "6", "--token-price", "0.1", "--t0", "31000", "--key", &b, "--script", &st_script]);
     let lie = w.h.obj(&d, "token-statement", 31_050);
     let TokenObj::Statement { on, st, said, u } = token_of(&lie) else { panic!("a statement") };
-    let again = write_token(&lie, &TokenObj::Statement { on: on.clone(), st: st.again(), said, u }, st.held + 2 * st.bond - ANSWER_PAY, 31_100, &w.h.p(&format!("again-token-{tag}.json")));
+    let again = write_token(&lie, &TokenObj::Statement { on: on.clone(), st: st.marked(2), said, u }, st.held + 2 * st.bond - ANSWER_PAY, 31_100, &w.h.p(&format!("again-token-{tag}.json")));
     let fm = format!("{}={}", w.market, log(&w.h, &format!("m-{tag}.jsonl"), &[(31_000, "6"), (31_100, "6")]));
     let ft = format!("{}={}", w.tm, log(&w.h, &format!("t-{tag}.jsonl"), &[(31_000, "0.5"), (31_100, "0.5")]));
     let lib = Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() };

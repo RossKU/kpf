@@ -350,7 +350,7 @@ contract KpfBiStateOptionBehind(int CASE, int init_version) {
                     require(u != 0);
                 }
             } else {
-                require(kind == 4 || skip != 0 || u == 0);
+                require(skip != 0 || u == 0);
             }
             if (plain == 1) {
                 // The writer's withdrawal, of the cell a. One row, no leg left

@@ -439,7 +439,7 @@ fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let (ba, right) = eb::answer_price_behind(&w.lib, &q, &e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0), &tk, &w.script("KpfBiAnswerPriceBehind"), (&w.script("KpfPriceCite"), &cited), xk(&w.b), w.payer(&w.b, &fb), None).unwrap();
     assert!(right, "the committee's price");
     let sa = ok("answered RIGHT by B", &ba, &w.keys);
-    let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), LANDED);
+    let again = find(&w, &sa, &live.s.marked(2).hash(), live.s.marked(2), LANDED);
     let note = applied(&w, &again, &en, 4_804);
     let (_, a, rl) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 4_805);
     assert_eq!((a.paid, rl.s.called, rl.s.owed), (5 * KAS, CALLED, 25 * KAS), "R called by the note, the leg's floor paid first");

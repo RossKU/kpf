@@ -1620,6 +1620,9 @@ pub fn deepest_step_at(legs: &[XLeg], rows: &[Row]) -> (i64, usize) {
     (wd, k)
 }
 
+/// Why no close says a cut (review A24A-3).
+pub const CLOSE_CUTS: &str = "a close that names no leg says no cut";
+
 /// Whether `tk`, said by a statement of `kind`, is a step: a liquidation that names no leg and cuts one.
 pub fn is_step(kind: i64, tk: &PosWithdraw) -> bool {
     kind == KIND_POSITION_LIQUIDATE && tk.skip == 0 && tk.cut() != 0
@@ -1824,6 +1827,10 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     // (Review IR23-1: a leg beyond the count's names no leg, and would take a piece of the stater's choosing.)
     if lo > a.legs_n() {
         return Some("a leg out names one of the position's legs, 1 to its count");
+    }
+    // (Review A24A-3: row k's answer would read the cut of its leg.)
+    if kind == KIND_POSITION_CLOSE && int8(&said[16..24]) == 0 && int8(&said[108..116]) != 0 {
+        return Some(CLOSE_CUTS);
     }
     let step = kind == KIND_POSITION_LIQUIDATE && said.len() >= 228 && int8(&said[16..24]) == 0 && int8(&said[108..116]) != 0;
     if (kind == KIND_POSITION_WITHDRAW || step) && said.len() >= 228 {
@@ -4424,10 +4431,10 @@ pub fn fee_row_judged_cut(prev: &[u8; 32], l: &XLeg, f: &HoldingFee, before: &Ro
     if !(*prev == before.g && row.a > 0 && row.a <= l.price_max && fee_leg_ok(l, f) && said) {
         return Some(false);
     }
-    // (Review IR26-1: in the script's order, the sums and the cut leg's units past 64 bits failing it (`None`), the cut's
-    // bounds judged after them.)
-    let after = fee_row_after_cut_checked(before, l, Some(f), row.a, leave.is_some(), cut.map(|(_, u)| u).unwrap_or(0), t0)?;
+    // (Review IR26-1: in the script's order, the sums past 64 bits failing it (`None`). Review A24A-3: a cut out of its
+    // bounds is wrong and is never taken from the size.)
     let cut_ok = cut.is_none_or(|(sc, u)| sc == l.scale && u > 0 && u < l.size);
+    let after = fee_row_after_cut_checked(before, l, Some(f), row.a, leave.is_some(), cut.filter(|_| cut_ok).map(|(_, u)| u).unwrap_or(0), t0)?;
     Some(cut_ok && *row == after)
 }
 
