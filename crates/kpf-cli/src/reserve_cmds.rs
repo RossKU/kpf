@@ -4435,7 +4435,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     };
     let s = script_of(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, q) = tb::point_dispute(&l.lib, &alive(&l, st, true)?, &s, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, q) = tb::point_dispute_said(&l.lib, &alive(&l, st, true)?, Some(&said), &s, fk, point, &[], Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     bound(crate::fees::Bound::Land(st.last_dispute()));
     let o = PosObj::Pointed { on, q, said };
     show(&o, net);

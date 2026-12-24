@@ -698,8 +698,10 @@ fn answer_by_day_note() {
     assert_eq!(h, Ending::Ended);
     let sg = w.ok("answered by D's day note, later than t0 + 1,800", &b);
     assert_eq!((paid_to(&sg, &xk(&w.c)), paid_to(&sg, &xk(&w.b))), (np::ENDER_PAY, st.bond - np::ENDER_PAY));
-    // "No day note of D", stated at D + 36,000: D's note alone answers it, the bond back less 0.1 KAS.
+    // "No day note of D", stated at D + 36,000: D's note alone answers it. The note landed after the statement: the bond
+    // back less 0.1 KAS.
     let t1 = d + 36_000;
+    let dn = OLive { daa: t1 as u64 + 700, ..dn };
     let (obj, st, said) = stated(&w, &s, held, 1, 1, t1, "A's no day note of D");
     let f = w.coin(t1 as u64);
     let (b, h) = np::no_price_answer(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&dn), xk(&w.c), w.payer(&f)).expect("the answer");
@@ -711,6 +713,23 @@ fn answer_by_day_note() {
     let f = w.coin(t1 as u64);
     let b = np::no_price_answer_as(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&dn), xk(&w.c), Ending::False, w.payer(&f)).expect("built");
     w.refused("D's note paid as a false statement", &b);
+    // Decision 367 of docs/DESIGN-STAKE-CAP.md: a note its stater could have seen, landed 600 DAA or more before t0, shows
+    // the statement false; one 599 before, or in any DAA after, does not, however late the statement itself landed.
+    for (landed, how) in [(d, Ending::False), (t1 - 601, Ending::False), (t1 - 600, Ending::False), (t1 - 599, Ending::Ended), (t1, Ending::Ended), (t1 + 5, Ending::Ended)] {
+        for late in [0u64, 5_000] {
+            let note = OLive { daa: landed as u64, ..dn.clone() };
+            let o = OLive { daa: obj.daa + late, ..obj.clone() };
+            let f = w.coin(t1 as u64);
+            let (b, h) = np::no_price_answer(&w.lib, &o, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&note), xk(&w.c), w.payer(&f)).expect("the answer");
+            assert_eq!(h, how, "a note landed at t0 {:+}", landed - t1);
+            let sg = w.ok("the day note's answer", &b);
+            let (pay, rest) = if how == Ending::False { (st.bond / 2, 0) } else { (np::ENDER_PAY, st.bond - np::ENDER_PAY) };
+            assert_eq!((paid_to(&sg, &xk(&w.c)), paid_to(&sg, &xk(&w.a))), (pay, rest));
+            let other = if how == Ending::False { Ending::Ended } else { Ending::False };
+            let b = np::no_price_answer_as(&w.lib, &o, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&note), xk(&w.c), other, w.payer(&f)).expect("built");
+            w.refused("the note paid the other way", &b);
+        }
+    }
     let later = w.day_note(mkt, t1 + 864_000 - 36_000, 11 * KAS);
     assert!(np::no_price_answer(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&later), xk(&w.c), w.payer(&f)).is_err());
     let b = np::no_price_answer_as(&w.lib, &obj, &said, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Day(&later), xk(&w.c), Ending::Ended, w.payer(&f)).expect("built");

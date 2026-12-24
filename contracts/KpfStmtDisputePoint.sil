@@ -120,7 +120,7 @@ contract KpfStmtDisputePoint(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry dispute(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point) {
+    entry dispute(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point) {
         require(version == 1);
 
         // One object. The three places name the same input.
@@ -128,10 +128,19 @@ contract KpfStmtDisputePoint(int init_version) {
         int j = int(byte[8](wh));
         require(byte[](who) == wh + wh + wh);
 
+        // The words. `arg` is their hash, or the words themselves, whose length
+        // tells the rows of kinds 2 to 4.
+        byte[] ah = arg;
+        int n = 0;
+        if (ah.length != 32) {
+            n = (arg.length - 116) / 112;
+            ah = byte[](blake2b(arg));
+        }
+
         // The statement. The object holds the statement that the arguments
         // name.
         byte[] rs = slotOf(j, slotLen);
-        byte[32] c0 = changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held);
+        byte[32] c0 = changeHash(position, kind, t0, byte[32](ah), outs, bond, stater, disputePeriod, maxDelay, held);
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // The kind. A point is disputed of a kind from 2 to 15, and kind 6 is
@@ -144,10 +153,12 @@ contract KpfStmtDisputePoint(int init_version) {
         // Once, and each price once. A statement that stands again is disputed
         // at a price of it that was not disputed yet, and at nothing else, so
         // that no right point keeps a price nobody has spoken of from its
-        // dispute. One that thawed is not disputed.
+        // dispute. Its words are shown, and the price is of a row of them. One
+        // that thawed is not disputed.
         int mark = markOf(kind, point);
         if (maxDelay >= LATE_AGAIN) {
             require(mark > LATE_AGAIN);
+            require(point <= 2 * n);
             require(maxDelay / mark % 2 == 0);
             require(maxDelay < 128 * LATE_AGAIN);
         }
@@ -167,7 +178,7 @@ contract KpfStmtDisputePoint(int init_version) {
         // The dispute. The object goes on under the hash of the change with the
         // mark more and its point disputed by dkey, and it holds the bond more.
         require(bond > 0);
-        becomes(j, rs, slotLen, blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay + mark, held)) + p33(dkey) + i9(point)), tx.inputs[j].value + bond);
+        becomes(j, rs, slotLen, blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, byte[32](ah), outs, bond, stater, disputePeriod, maxDelay + mark, held)) + p33(dkey) + i9(point)), tx.inputs[j].value + bond);
         require(int(ageb) >= 0);
         goesOn(0);
     }

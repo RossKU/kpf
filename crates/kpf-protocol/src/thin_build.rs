@@ -2317,14 +2317,25 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript,
 /// committee, the market and the time whose price the dispute asks, and the position's legs; no script reads it, and a
 /// member holds the legs to the statement's own transaction before it believes them).
 pub fn point_dispute_with(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+    point_dispute_said(lib, obj, None, script, disputer, point, hint, p)
+}
+
+/// `point_dispute_with`, the statement's words `said` shown where it stands again (decision 366: the script counts its
+/// rows by them, and takes a dispute of a price of one).
+#[allow(clippy::too_many_arguments)]
+pub fn point_dispute_said(lib: &[u8; 32], obj: &OLive<Statement>, said: Option<&[u8]>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+    if obj.s.stands_again() && said.is_none_or(|w| point > 2 * crate::thin::rows_said(w)) {
+        return invalid("the statement stands again: its words are shown, and the point is the price of a row of them (decision 366 of docs/DESIGN-STAKE-CAP.md)");
+    }
     if !obj.s.takes_dispute(point) {
         return invalid("the statement stands again: it is disputed at a price of it (2i) that was not disputed yet, and at nothing else (decision 364 of docs/DESIGN-STAKE-CAP.md); freeze it where a price answered is a lie (`statement freeze`)");
     }
-    point_dispute_as(lib, obj, script, disputer, point, hint, p)
+    point_dispute_as(lib, obj, said.filter(|_| obj.s.stands_again()), script, disputer, point, hint, p)
 }
 
-/// `point_dispute_with` of a statement that stands again too (a test's forgery: decision 215 at the engine).
-pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+/// `point_dispute_said` with neither rule of a statement that stands again checked (a test's forgery).
+#[allow(clippy::too_many_arguments)]
+pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, said: Option<&[u8]>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
     let c = &obj.s;
     if !c.in_time(obj.daa) || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::backed::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
         return invalid("the statement is not one on a position that landed in time, or the point is below zero");
@@ -2335,6 +2346,9 @@ pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScri
     let next = Pointed { st: *c, disputer, point };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
+    if let Some(w) = said {
+        args[6] = bv(w.to_vec());
+    }
     args.extend([bv(disputer.to_vec()), iv(point)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfStmtDisputePoint", "dispute", args, 0)?;
     d.out(obj.value + c.bond as u64, hash_spk(lib, &next.hash()), Some((0, id)), "disputed point", None);

@@ -804,7 +804,7 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     // (Review IR3-4: a copy held by a waiting transaction is met at once: `point_sent`.)
     let made = |q: Pointed| either(EitherObj::Pointed { on: on.clone(), q, said: said.to_vec(), note: *note });
     let named = st.named(pt, tk.rows.len() as i64).ok_or("the statement stands again, and is disputed no more for this point (decision 364 of docs/DESIGN-STAKE-CAP.md)")?;
-    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, named, super::hint_249(on, st, named), &coin, &made)?;
+    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, said, named, super::hint_249(on, st, named), &coin, &made)?;
     kept_dispute(w, node, state, &sg, &lib, &q, (l.f.redeem.as_slice(), l.f.op), &coin, st.dispute_by(landed as i64));
     state.disputed.push((super::dispute_key(st), position_id(&on.x), named));
     state.pending.push((to_hex(&q.hash()), now));
@@ -840,7 +840,7 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Either, st: &Statement
     let lib = l.lib;
     let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let named = st.named(pt, tk.rows.len() as i64).unwrap_or(pt);
-    let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, named, &super::hint_249(on, st, named), payer(w, coin)).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &tk.said(), &s, w.funder, named, &super::hint_249(on, st, named), payer(w, coin)).map_err(e)?;
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
     let built = if pt == 0 { end_answer_built(w, node, &lib, &obj, on, tk, coin) } else { row_answer_built(w, node, &lib, &obj, on, tk, pt, coin) };

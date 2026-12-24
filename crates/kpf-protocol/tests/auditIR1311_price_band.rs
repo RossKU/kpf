@@ -871,7 +871,7 @@ fn ir1311_11_sizes_and_stacks() {
         let sa = ok("an answer", &b, &w.keys);
         println!("an answer of the {} form: {} bytes, a fee of {} sompi", if k == 0 { 183 } else { 249 }, sa.mass.size, sa.fee);
         assert!(r);
-        assert_eq!((k, sa.mass.size), [(0, 6_302), (1, 6_367)][k], "the answer's transaction");
+        assert_eq!((k, sa.mass.size), [(0, 6_279), (1, 6_344)][k], "the answer's transaction");
         assert!(d.taken(&w, &c, true, 2_130 + 50 * k as u32));
         let d = close(&w, T * 10_020 / 10_000, 2_140 + 50 * k as u32);
         assert!(d.taken(&w, &c, false, 2_150 + 50 * k as u32));

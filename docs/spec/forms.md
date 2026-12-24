@@ -1085,7 +1085,7 @@ for any other point, all of them (127) by a dismiss, and 128 more by a thaw. A d
 already, and an answer RIGHT gives it back as it is. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
 0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
 it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
-to its copy. `KpfStmtDisputePoint.dispute` takes one at a price whose bit is not set, and at nothing else, and
+to its copy. `KpfStmtDisputePoint.dispute`, shown its words, takes one at the price of a row whose bit is not set, and at nothing else, and
 `KpfStmtHold.freeze` one that did not thaw, half a dispute period after it stood again (decision 365).
 
 **A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change

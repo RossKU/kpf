@@ -357,10 +357,10 @@ fn a24a_1_one_price_silent_beside_an_ended_option() {
     assert!(v);
     let again = nth(&w.ok("the call's price RIGHT", &b), 0, q.s.stood(), q.daa + 1_200);
     let f = w.coin(d as u64);
-    let (b, _) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 4, &[], w.payer(&f)).expect("the dispute");
+    let (b, _) = thb::point_dispute_as(&w.lib, &again, Some(&s.tk.said()), &w.script("KpfStmtDisputePoint"), xk(&w.q), 4, &[], w.payer(&f)).expect("the dispute");
     w.refused("the call's price disputed twice", &b);
     let f = w.coin(d as u64);
-    let (b, q2) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 2, &[], w.payer(&f)).expect("the dispute");
+    let (b, q2) = thb::point_dispute_as(&w.lib, &again, Some(&s.tk.said()), &w.script("KpfStmtDisputePoint"), xk(&w.q), 2, &[], w.payer(&f)).expect("the dispute");
     let q2 = nth(&w.ok("the futures' price disputed after it", &b), 0, q2, again.daa + 100);
     let f = w.coin(d as u64);
     let sg = w.ok("and lapsed", &thb::point_lapse(&w.lib, &q2, &w.script("KpfStmtDisputePoint"), w.payer(&f)).expect("the lapse"));

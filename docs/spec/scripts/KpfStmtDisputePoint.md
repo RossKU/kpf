@@ -92,7 +92,7 @@ answer may answer another point WRONG).
 The marks are bits, and the dispute sets them (`markOf`, decision 364): 2 to 64 for the prices of rows 1 to 6 (points 2 to
 12) of kinds 2 to 4, 1 for any other point. The disputed object binds the statement with its point's bit, so an answer
 RIGHT writes what it was shown. A statement that stands again is disputed at a price whose bit is not set and at nothing
-else, so that a price whose source is silent stays open whatever other point its stater disputes and answers. `lapse` and
+else, its words shown in the place of their hash (`arg`), so that the price is of a row of them (decision 366), so that a price whose source is silent stays open whatever other point its stater disputes and answers. `lapse` and
 `dismiss` count the last time to dispute without the dispute's own bit; a dismiss sets all 127, a thaw 128 more.
 The first disputer's kept bond goes to the copy at a lapse (`becomes` holds `held`); a wrong answer leaves it in the
 object, above what the position's margins are.

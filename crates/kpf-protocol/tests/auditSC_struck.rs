@@ -597,7 +597,7 @@ fn the_shield_is_frozen_and_voided_the_same() {
     let sg = w.ok("the shield answered RIGHT", &b);
     let open = nth(&sg, 0, st.marked(1), ANSWERED);
     let f = w.coin(&w.b);
-    let (b, q) = tb::bilateral_point(&w.lib, &open, &w.script("KpfStmtDisputePoint"), xk(&w.b), 2, w.payer(&w.b, &f)).expect("B disputes its price");
+    let (b, q) = tb::bilateral_point_asking(&w.lib, &open, &tk.said(), &w.script("KpfStmtDisputePoint"), xk(&w.b), 2, &[], w.payer(&w.b, &f)).expect("B disputes its price");
     let q = nth(&w.ok("the price disputed after the shield", &b), 0, q, ANSWERED + 10);
     let f = w.coin(&w.c);
     let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &lie), xk(&w.c), w.payer(&w.c, &f), None).expect("the answer");

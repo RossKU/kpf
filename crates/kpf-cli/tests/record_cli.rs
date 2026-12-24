@@ -710,23 +710,23 @@ fn a_record_another_wrote_is_read_and_voids() {
     txs.push((tx_in(&d), 31_230));
     // A's loop: the freeze in one round, and in the next the void beside the record it reads.
     let dir = folder(&w.h, "wa", &[&again]);
-    let fm = format!("{market}={}", log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{market}={}", log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let mut all = w.base.clone();
     all.extend([(tx_at(&lib.genesis), 30_050), (tx_at(&lib.registry), 30_050)]);
     let mut base = standing(&all);
     add(&mut base, &ObjFile::load(&again).unwrap(), 31_100);
     coin(&mut base, &funder, 0xf0);
-    let node = Node::start(31_150, base);
+    let node = Node::start(31_450, base);
     let go = |daa: u64| round(&w.h, &node, daa, &dir, &a, &funder, &["--jobs", "freeze,void,thaw", "--feed-log", &fm]);
     let k = node.submits();
-    let out = go(31_150);
+    let out = go(31_450);
     let freeze = sent(&node, k, &out);
-    node.mine(31_160);
+    node.mine(31_460);
     for (t, daa) in txs {
         node.block(daa, vec![t]);
     }
     let k = node.submits();
-    let out = go(31_300);
+    let out = go(31_600);
     assert!(out.contains("void: a record of the committee") && out.contains("read from the chain"), "{out}");
     let void = sent(&node, k, &out);
     assert!(spends(&void, &TransactionOutpoint { transaction_id: freeze.id(), index: 0 }), "the frozen lie voided: {out}");

@@ -363,7 +363,7 @@ fn answer_cmd(a: &Args) -> R<()> {
         (np::no_price_answer_as(&l.lib, &obj, &o.said, &script, NoPriceSource::Cite(&copy, &c), rkey, how, p).map_err(e)?, how, true)
     };
     match how {
-        Ending::False => println!("answered by a price of the statement's time (within 1,800 DAA of t0): the statement was false; half its bond, {} KAS, to the answer's key, the rest to the other side; the position again, its stater's time written", fmt_kas((o.st.bond / 2) as i128)),
+        Ending::False => println!("answered by a price of the statement's time (within 1,800 DAA of t0), or by a day note that stood a minute before it: the statement was false; half its bond, {} KAS, to the answer's key, the rest to the other side; the position again, its stater's time written", fmt_kas((o.st.bond / 2) as i128)),
         Ending::Ended => println!("answered by a later price{}: the silence ended; 0.1 KAS to the answer's key, {} KAS back to the stater; the position again, its stater's time written", if o.st.t0 > 0 && i64::from_le_bytes(o.said[16..24].try_into().expect("8")) > 0 { " (D's day note)" } else { "" }, fmt_kas((o.st.bond - np::ENDER_PAY) as i128)),
     }
     let sg = b.sign(&keys).map_err(e)?;

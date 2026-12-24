@@ -1769,7 +1769,8 @@ lapse, whatever was disputed before**. The ways differ in where that is kept.
 | C | the prices disputed in order: after the k-th, the next | about 60, by estimate | as D | as D; but whoever disputes a silent third price first loses a bond on each right one before it, to the liar's profit |
 | **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **346 fewer** (28 scripts: 24 answers -21 to -38 each, the dispute +140, the lapse +52, the dismiss +49, the hold -1; measured) | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
 
-D is taken. No transaction is added and none is longer.
+D is taken. No transaction is added; a second dispute is longer by the statement's words (some 230 bytes of one leg, 112 a
+leg more), an answer shorter.
 
 ### Decisions 364 to 366
 
@@ -1788,10 +1789,14 @@ D is taken. No transaction is added and none is longer.
      side a bond for each other price. Thirty seconds is less than the sixty a watch has elsewhere, and is enough because
      nothing in it comes as a surprise: the answer RIGHT cannot land before 1,200 DAA of its dispute, whose point is on chain. The loop wakes
      at each time.
-366. **What a griefer buys**: 1,800 DAA (three minutes) a dispute for a bond, as before, but a dispute for each price
-     besides the first, seven at the most (21 minutes for seven bonds). It was two. It cannot be fewer than the prices: each
-     must be able to lapse. Where a price's source is silent, one dispute of it undoes the statement and both bonds go back:
-     as before. A point beyond the trace takes a bit of its own and is answered RIGHT by anyone.
+366. **A second dispute shows the statement's words, and names the price of a row of them.** The script counts the rows by
+     their length; a first dispute shows their hash, as before. Without it a griefer could dispute the prices of rows that
+     are not there, five times more, on a statement of one price too: found by review PP's test of a griefer on a right
+     liquidation, and never kept. **What a griefer buys** is so 1,800 DAA (three minutes) a dispute for a bond, as before:
+     one for a row or the end, and one for each price. On a position of one price that is two, as it was (354). On one of
+     two prices, a token position's among them, it is three, and on six legs seven: 21 minutes for seven bonds. It cannot be
+     fewer than the prices, for each must be able to lapse. Where a price's source is silent one dispute of it undoes the
+     statement and both bonds go back: as before.
 
 ### By kind of position
 
@@ -1806,4 +1811,28 @@ D is taken. No transaction is added and none is longer.
 
 Each states the lie, spends every right price, is refused a second dispute of any, a row, the end and a freeze a DAA early,
 and has the silent price disputed and lapsed: the position holding what it held, both bonds back. On the library before,
-the last step is refused by the script on each of them, and the lie stands with one right answer. `a24a_1_each_price_is_disputed_once` runs a griefer to its end: seven disputes, then the apply.
+the last step is refused by the script on each of them, and the lie stands with one right answer. `a24a_1_each_price_is_disputed_once` runs a griefer to its end on two prices: three
+disputes, no point beyond, then the apply.
+
+### Decision 367: a false "no day note of D"
+
+`docs/audit/REVIEW-A24D-committee.md` (low): a side that says "no day note of D" where it stands holds the position until
+somebody shows the note, for 0.1 KAS, where any other false statement costs half its bond.
+
+367. **`KpfBiAnswerNoPrice` takes the day note for proof that the statement was false where its output landed 600 DAA or
+     more before t0.** The review proposed the statement's own landing. That is not safe for an honest stater: a
+     statement held up for more than a minute, and a note written while it waited, would cost it half its bond for a note it
+     could not have seen. Against `t0`, the time the stater names, every note that counts stood a minute before it; the
+     script is shorter, and a later landing changes nothing. The tool names a time of the present; one who signs ahead of
+     `t0` by more than a minute looks again before it sends. A stater who names an older `t0` to escape lands
+     late, and anyone voids it.
+
+     **What it does not do: it stops nobody who tries.** `KpfDayNote.read` is anyone's, alone, and writes the note again
+     with a new landing. A liar who reads every standing copy just before it states pays a fee a copy, and the note is then
+     younger than a minute. Older copies kept by others are read the same way, for they are all on chain. So the cost
+     falls on a careless loop or a stater that did not look. What bounds the loss stays the answer itself, which each side's loop now sends at
+     once (decisions 440 to 447). To close it the note would carry the time it was first written, in the day table's attest
+     and in every script that rebuilds the note: a new committee family, not worth it for a hold of one answer's time.
+
+     @@N367@@ bytes. Test: `auditS1_no_price.rs` `answer_by_day_note`, a DAA before and at the minute, and a statement
+     that landed late.

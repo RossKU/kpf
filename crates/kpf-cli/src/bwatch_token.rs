@@ -518,7 +518,7 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let pt = answer_first(w, node, en, on, st, tk, &obj, &s, pt, now, dead, &coin)?;
     let named = st.named(pt, tk.rows.len() as i64).ok_or("the statement stands again, and is disputed no more for this point (decision 364 of docs/DESIGN-STAKE-CAP.md)")?;
     let by = st.dispute_by(landed as i64);
-    let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&lib, &obj, said, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {named} of the token statement, a bond of {} KAS, by DAA {by}", fmt_kas(st.bond as i128));
     let made = TokenObj::Pointed { on: on.clone(), q, said: said.to_vec(), u };
     let sg = send(w, node, "statement dispute", b, Some(Bound::Land(by)), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtDisputePoint")])?;
@@ -629,7 +629,7 @@ fn answer_first(w: &Watch, node: &mut N, en: &TEntry, on: &TokenPosition, st: &S
     let lib = en.l.lib;
     let asked = |p: i64| -> R<OLive<Pointed>> {
         let named = st.named(p, tk.rows.len() as i64).unwrap_or(p);
-        let (b, q) = tb::bilateral_point_asking(&lib, obj, s, w.funder, named, &hint(on, st, named), payer(w, coin)).map_err(e)?;
+        let (b, q) = tb::bilateral_point_asking(&lib, obj, &tk.said(), s, w.funder, named, &hint(on, st, named), payer(w, coin)).map_err(e)?;
         let o = &b.tx.outputs[0];
         Ok(OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 })
     };

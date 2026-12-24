@@ -617,7 +617,7 @@ fn a_member_reads_a_disputed_token_price() {
     let ask = post::Ask { committee: pos.s.tl.committee, market: token().market(), t0: T0 };
     let hint = post::dispute_payload(&ask, &tkb::legs_token(&pos.s));
     let fd = w.coin(&w.c);
-    let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
+    let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &[], &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
     let ds = w.ok("the token's price disputed", &bp);
     let dd = post::dispute_of(&ds.tx).expect("a dispute is read");
     assert!(dd.asks_price() && dd.point == Some(point) && dd.t0 == T0, "{dd:?}");

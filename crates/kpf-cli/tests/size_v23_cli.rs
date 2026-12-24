@@ -27,10 +27,10 @@ const PINNED: &[(&str, u64, u64)] = &[
     ("both margins: order place", 1671, 5141),
     ("both margins: position close", 2678, 5878),
     ("both margins: position withdraw", 2926, 6226),
-    ("both margins: statement answer (the end)", 4261, 6921),
+    ("both margins: statement answer (the end)", 4243, 6903),
     ("both margins: statement apply (the close)", 1770, 4580),
     ("both margins: statement apply (the withdrawal)", 1805, 4625),
-    ("both margins: statement dispute", 1420, 3520),
+    ("both margins: statement dispute", 1560, 3660),
     ("futures: order match, beside the take", 8601, 12401),
     ("futures: order place, behind", 1837, 5307),
     ("futures: order place, in the position", 1667, 5137),
@@ -44,10 +44,10 @@ const PINNED: &[(&str, u64, u64)] = &[
     ("option: position withdraw (the holder's mark)", 3664, 7334),
     ("option: position withdraw (the writer's)", 4187, 7487),
     ("option: reserve apply-note", 4225, 7345),
-    ("option: statement answer, beside the companion", 7590, 10820),
+    ("option: statement answer, beside the companion", 7572, 10802),
     ("option: statement apply (the close)", 1805, 4625),
     ("option: statement apply, with the reserve", 5070, 8300),
-    ("option: statement dispute", 1419, 3519),
+    ("option: statement dispute", 1559, 3659),
 ];
 
 #[test]

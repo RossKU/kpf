@@ -802,32 +802,32 @@ fn a_rounds_voids_go_one_on_another_and_a_waiting_void_is_quiet() {
     let w = hold_world("live58-voids");
     let dir = folder(&w.h, "wa", &[&w.again[0], &w.again[1]]);
     let rec = record_in(&w, &dir);
-    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let mut base = standing(&w.base);
     for a in &w.again {
         add(&mut base, &ObjFile::load(a).unwrap(), 31_100);
     }
     add(&mut base, &rec, 30_900);
     coin(&mut base, &w.funder, 0xf0);
-    let node = Node::start(31_150, base);
+    let node = Node::start(31_450, base);
     let (a, f) = (w.a.clone(), w.funder.clone());
     let more = ["--jobs", "freeze,void", "--feed-log", fm.as_str()];
     let k = node.submits();
-    let out = round(&w.h, &node, 31_150, &dir, &a, &f, &more);
+    let out = round(&w.h, &node, 31_450, &dir, &a, &f, &more);
     assert_eq!(out.matches("== statement freeze").count(), 2, "both frozen: {out}");
     assert!(node.submits_from(k).iter().all(|(_, _, r)| r.is_none()), "{out}");
-    node.mine(31_151);
+    node.mine(31_451);
     let k = node.submits();
-    let out = round(&w.h, &node, 31_160, &dir, &a, &f, &more);
+    let out = round(&w.h, &node, 31_460, &dir, &a, &f, &more);
     let sent = node.submits_from(k);
     assert!(sent.iter().all(|(_, _, r)| r.is_none()), "THE CORRECTION: nothing refused: {:?}\n{out}", sent.iter().map(|(_, _, r)| r.clone()).collect::<Vec<_>>());
     let voids: Vec<Transaction> = sent.iter().filter(|(_, t, _)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == rec.op.transaction_id || sent.iter().any(|(_, u, _)| u.id() == i.previous_outpoint.transaction_id && u.inputs.iter().any(|j| j.previous_outpoint == rec.op)))).map(|(_, t, _)| t.clone()).collect();
     assert_eq!(voids.len(), 2, "THE CORRECTION: both voided in the round, the second beside the record the first wrote again: {out}");
     // (Waiting: a round says so, and alarms nothing of them.)
-    let out = round(&w.h, &node, 31_170, &dir, &a, &f, &more);
+    let out = round(&w.h, &node, 31_470, &dir, &a, &f, &more);
     assert_eq!(out.matches("is spent by a transaction waiting at the node (a void, or a thaw)").count(), 2, "THE CORRECTION: said in a plain line: {out}");
     assert!(!alarms(&out).iter().any(|l| l.contains("void")), "THE CORRECTION: no alarm of the waiting voids: {out}");
-    node.mine(31_171);
+    node.mine(31_471);
     assert!(voids.iter().all(|t| node.landed(t)), "both voids landed");
 }
 
@@ -842,10 +842,10 @@ fn a_lie_that_stands_again_is_frozen_whatever_the_committee_said() {
     let dir = folder(&w.h, "wa", &[&w.again[0]]);
     let note = json!({"kind": "price note", "market": to_hex(&w.mid), "committee": to_hex(&w.cid), "t0": 31_000, "least": 11 * KAS, "most": 11 * KAS, "price": 11 * KAS, "spreadBps": 10});
     std::fs::write(format!("{dir}/n-note.json"), serde_json::to_string_pretty(&note).unwrap()).unwrap();
-    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let coins = w.h.funding_at(1_000, 31_000);
     let (a, f, lib) = (w.a.clone(), w.funder.clone(), w.lib.dir.clone());
-    let out = w.h.ok(&["executor", "run", "--dir", &dir, "--keys", &a, "--jobs", "freeze", "--feed-log", &fm, "--scripts", &lib, "--daa", "31150", "--rounds", "1", "--funder", &f, "--funding", &coins, "--out-dir", &dir]);
+    let out = w.h.ok(&["executor", "run", "--dir", &dir, "--keys", &a, "--jobs", "freeze", "--feed-log", &fm, "--scripts", &lib, "--daa", "31450", "--rounds", "1", "--funder", &f, "--funding", &coins, "--out-dir", &dir]);
     assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("== statement freeze"), "THE CORRECTION: {out}");
 }
 

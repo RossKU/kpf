@@ -37,6 +37,8 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
     // The wait a price is given: a time within it of t0 is of the statement's
     // time.
     int constant P_PRICE = 1800;
+    // How long a day note stood before t0 for its stater to have seen it.
+    int constant SEEN = 600;
     // What whoever answers a true statement is paid. A block takes an output
     // of it.
     int constant ENDER_PAY = 10000000;
@@ -106,11 +108,14 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
         }
 
         // The time. A statement that asks a day is answered by that day's note
-        // alone. Any other is answered by a time at or after t0. Only a time
-        // from t0 to t0 and P_PRICE shows the statement false.
+        // alone, and it was false where this writing of the note landed
+        // SEEN or more before t0, so that its stater could have seen it. Any
+        // other is answered by a time at or after t0, and only a time from t0
+        // to t0 and P_PRICE shows it false.
         int late = 1;
         if (asked > 0) {
             require(tc == asked);
+            if (OpTxInputDaaScore(u) + SEEN <= t0) { late = 0; }
         } else {
             require(tc >= t0);
             if (tc - t0 <= P_PRICE) { late = 0; }

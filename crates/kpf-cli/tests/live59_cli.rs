@@ -606,17 +606,17 @@ fn record_in(w: &Hold, dir: &str) -> ObjFile {
 fn decision_255_the_loops_own_freeze_that_landed_is_read_from_its_file() {
     let w = hold_world("live59-ahead");
     let dir = folder(&w.h, "wa", &[&w.again[0]]);
-    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_100, "10")]));
+    let fm = format!("{}={}", w.market, log(&w.h, "m.jsonl", &[(31_000, "10"), (31_400, "10")]));
     let mut base = standing(&w.base);
     add(&mut base, &ObjFile::load(&w.again[0]).unwrap(), 31_100);
     coin(&mut base, &w.funder, 0xf0);
-    let node = Node::start(31_150, base);
+    let node = Node::start(31_450, base);
     let (a, f) = (w.a.clone(), w.funder.clone());
     let more = ["--jobs", "freeze", "--feed-log", fm.as_str()];
-    let out = round(&w.h, &node, 31_150, &dir, &a, &f, &more);
+    let out = round(&w.h, &node, 31_450, &dir, &a, &f, &more);
     assert!(out.contains("== statement freeze"), "frozen: {out}");
-    node.virt(31_151);
-    let out = round(&w.h, &node, 31_160, &dir, &a, &f, &more);
+    node.virt(31_451);
+    let out = round(&w.h, &node, 31_460, &dir, &a, &f, &more);
     assert!(!alarms(&out).iter().any(|l| l.contains("spender is not read yet")), "THE CORRECTION: no alarm of the loop's own freeze: {out}");
     assert!(out.contains("which landed (the loop's own send, or a file given): read from that file"), "said: {out}");
     let name = std::path::Path::new(&w.again[0]).file_name().unwrap().to_string_lossy().to_string();

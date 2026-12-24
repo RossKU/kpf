@@ -221,16 +221,27 @@ fn too_young(w: &W, what: &str, b: &OBuilt, age: i64) {
     w.refused(what, &c);
 }
 
+thread_local! {
+    static WORDS: RefCell<std::collections::HashMap<[u8; 32], Vec<u8>>> = RefCell::new(Default::default());
+}
+/// The words of a statement kept, so that a dispute of it once it stands again shows them.
+fn keep_words(tk: &PosWithdraw) {
+    WORDS.with(|m| m.borrow_mut().insert(blake2b(&tk.said()), tk.said()));
+}
+fn words_of(st: &Statement) -> Option<Vec<u8>> {
+    WORDS.with(|m| m.borrow().get(&st.arg).cloned())
+}
+
 /// The point `point` of `s` disputed by `who`, landed at `daa`.
 fn dispute(w: &W, s: &OLive<Statement>, who: &Keypair, point: i64, daa: u64) -> OLive<Pointed> {
     let f = w.coin(who);
-    let (b, q) = tb::bilateral_point(&w.lib, s, &w.script("KpfStmtDisputePoint"), xk(who), point, w.payer(who, &f)).expect("the dispute");
+    let (b, q) = thb::point_dispute_said(&w.lib, s, words_of(&s.s).as_deref(), &w.script("KpfStmtDisputePoint"), xk(who), point, &[], w.payer(who, &f)).expect("the dispute");
     nth(&w.ok("a dispute", &b), 0, q, daa)
 }
 /// A dispute of `s` at `point`, refused by the script.
 fn no_dispute(w: &W, s: &OLive<Statement>, who: &Keypair, point: i64) {
     let f = w.coin(who);
-    let (b, _) = thb::point_dispute_as(&w.lib, s, &w.script("KpfStmtDisputePoint"), xk(who), point, &[], w.payer(who, &f)).expect("the dispute");
+    let (b, _) = thb::point_dispute_as(&w.lib, s, words_of(&s.s).as_deref(), &w.script("KpfStmtDisputePoint"), xk(who), point, &[], w.payer(who, &f)).expect("the dispute");
     w.refused("a dispute refused", &b);
 }
 /// The answer of row 1 (point 1) of `q`, by `who`: the transaction and its verdict.
@@ -243,6 +254,7 @@ fn row_answer(w: &W, q: &OLive<Pointed>, tk: &PosWithdraw, leg: &kpf_protocol::c
 /// lands and answers it RIGHT. Two DAA later, as it was found, and at every age below 1,200, the script refuses it; at
 /// 1,200 the statement stands again, the mark of no price on it.
 fn shield(w: &W, s: &OLive<Statement>, tk: &PosWithdraw, leg: &kpf_protocol::cross::XLeg, who: &Keypair) -> (OLive<Pointed>, OLive<Statement>) {
+    keep_words(tk);
     let q = dispute(w, s, who, 1, s.daa + 2);
     let (b, right) = row_answer(w, &q, tk, leg, who);
     assert!(right, "the row is right at the price stated, whatever the price is");
@@ -268,9 +280,17 @@ fn wrong_at_once(w: &W, q: &OLive<Pointed>, by: &Keypair, b: OBuilt, right: bool
 /// (point 2; no row or end), which nobody answers: at 1,800 it lapses, the position holding what it held, both bonds back, and
 /// the shield's kept bond in the copy, not in the pot.
 fn lapses_after_the_shield(w: &W, again: &OLive<Statement>, victim: &Keypair) {
-    for point in [0, 1, 3, 5, 14, 40] {
+    for point in [0, 1, 3, 4, 5, 12, 14, 40] {
         no_dispute(w, again, victim, point);
     }
+    // (Its words not shown, or others': refused.)
+    let f = w.coin(victim);
+    let (b, _) = thb::point_dispute_as(&w.lib, again, None, &w.script("KpfStmtDisputePoint"), xk(victim), 2, &[], w.payer(victim, &f)).expect("the dispute");
+    w.refused("the words not shown", &b);
+    let mut longer = words_of(&again.s).expect("its words");
+    longer.extend([0; 112]);
+    let (b, _) = thb::point_dispute_as(&w.lib, again, Some(&longer), &w.script("KpfStmtDisputePoint"), xk(victim), 4, &[], w.payer(victim, &f)).expect("the dispute");
+    w.refused("other words", &b);
     let q = dispute(w, again, victim, 2, again.daa + 500);
     let st = q.s.st;
     let kept = again.value as i64 - st.held - st.bond;
@@ -579,6 +599,7 @@ fn a24a_1_one_price_silent_of_both_margins() {
         let f = w.coin(&w.a);
         let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &f)).expect("a statement");
         let s = nth(&w.ok(what, &b), 0, st, T0 as u64 + 10);
+        keep_words(&tk);
         let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
         let spoken: Vec<i64> = (1..=prices.len() as i64).filter(|i| *i != silent).map(|i| 2 * i).collect();
         one_price_silent(&w, what, &s, (&w.a, &w.b), &spoken, 2 * silent, &|q, at| {
@@ -605,6 +626,7 @@ fn a24a_1_one_price_silent_behind_a_reserve() {
         let prices: Vec<i64> = (1..=2).map(|i| if i == silent { lie } else { P10 }).collect();
         let (st, tk, _) = p.ends_by(KIND_POSITION_CLOSE, SIDE_A, &prices, T0, one.value as i64).expect("B's close at the lie");
         let on = p.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &st.stater_key);
+        keep_words(&tk);
         one_price_silent(&w, what, &on_chain(&w, st), (&w.b, &w.a), &[2 * (3 - silent)], 2 * silent, &|q, at| {
             let i = (at / 2 - 1) as usize;
             let c = w.cited_of(if i == 0 { m1 } else { M2 }, P10);
@@ -637,6 +659,7 @@ fn a24a_1_one_price_silent_of_a_token_position() {
             let tp = if silent == 2 { KAS / 10 } else { KAS };
             let (st, tk, _) = t.close(side, &[fx], tp, T0, held + kpf_protocol::token::VAULT_VALUE).expect("the token side's close at the lie");
             let on = t.bound_by(st.kind, side, T0, &st.stater_key);
+            keep_words(&tk);
             let liar = w.who_of(&st.stater_key);
             let victim = if xk(liar) == xk(&w.a) { &w.b } else { &w.a };
             one_price_silent(&w, &what, &on_chain(&w, st), (liar, victim), &[2 * (3 - silent)], 2 * silent, &|q, at| {
@@ -653,34 +676,50 @@ fn a24a_1_one_price_silent_of_a_token_position() {
     }
 }
 
-/// What a griefer buys (decision 364): of a true close of two markets every price is disputed once and the end once, three
-/// bonds; each answered RIGHT, the statement is disputed no more and applied. A point beyond the trace is a dispute of
-/// nothing, answered RIGHT by the row's answer for a bond more, and opens no price again.
+/// The point the loops name (`Statement::named`) for a wrong point of a statement of two rows, by what was disputed before.
+#[test]
+fn a24a_1_the_point_a_second_dispute_names() {
+    let w = world();
+    let x = with_legs(&p183(&w).s, &[(M2, 0)]);
+    let (st, _, _) = x.leave(SIDE_A, &[P10, P10], T0, x.pot()).expect("A's close");
+    let after = |points: &[i64]| points.iter().fold(st, |s, p| Pointed { st: s, disputer: xk(&w.b), point: *p }.stood());
+    let named = |s: Statement| [0, 1, 2, 3, 4].map(|pt| s.named(pt, 2));
+    assert_eq!(named(st), [0, 1, 2, 3, 4].map(Some), "a fresh one, at the point itself");
+    assert_eq!(named(after(&[1])), [Some(2), Some(2), Some(2), Some(2), Some(4)], "a row or the end within the first price");
+    assert_eq!(named(after(&[2])), [Some(4), Some(4), None, Some(4), Some(4)], "the first price answered: the second is open");
+    assert_eq!(named(after(&[4])), [Some(2), Some(2), Some(2), Some(2), None]);
+    assert_eq!(named(after(&[4, 2])), [None; 5], "both answered: the freeze");
+    assert_eq!(named(st.thawed()), [None; 5]);
+    assert!(after(&[4, 2]).may_freeze() && !st.may_freeze() && !after(&[2]).thawed().may_freeze());
+}
+
+/// What a griefer buys (decision 366): of a true close of two markets the end is disputed once and each price once, three
+/// bonds; each answered RIGHT, the statement is disputed no more, at no point beyond its rows either, and is applied.
 #[test]
 fn a24a_1_each_price_is_disputed_once() {
     let w = world();
     let x = with_legs(&p183(&w).s, &[(M2, 0)]);
     let (st, tk, _) = x.leave(SIDE_A, &[P10, P10], T0, x.pot()).expect("A's close");
     let on = x.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    keep_words(&tk);
     let mut at = on_chain(&w, st);
-    for point in [0i64, 2, 4, 6, 8, 10, 12] {
+    for point in [0i64, 2, 4] {
         let q = dispute(&w, &at, &w.b, point, at.daa + 590);
         let f = w.coin(&w.a);
         let p = w.payer(&w.a, &f);
         let (b, right) = match point {
             0 => tb::bilateral_answer_by(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerClose"), true, xk(&w.a), p, true).map(|b| (b, true)),
-            2 | 4 => {
+            _ => {
                 let c = w.cited_of(if point == 2 { w.market.id() } else { M2 }, P10);
                 tb::bilateral_answer_price_at(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &c), point, xk(&w.a), p, None)
             }
-            _ => tb::bilateral_answer_row(&w.lib, &q, &tk, point, &[0; 32], &x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.a), p, Some(true)),
         }
         .expect("the answer");
         assert!(right);
         at = nth(&w.ok(&format!("point {point} answered RIGHT"), &b), 0, q.s.stood(), q.daa + RIGHT_AGE as u64);
         no_dispute(&w, &at, &w.b, point);
     }
-    assert_eq!(at.s.marks(), 127);
+    assert_eq!(at.s.marks(), 7);
     for point in 0..=16 {
         no_dispute(&w, &at, &w.b, point);
     }

@@ -2759,7 +2759,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
-    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &said, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (P_PRICE, whatever the point)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
