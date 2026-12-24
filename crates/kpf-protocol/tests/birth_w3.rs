@@ -634,6 +634,8 @@ fn birth_of_the_other_writers_in(w: &W) {
     let ep = one.s.net_entry(0, 1).expect("an entry");
     let f = vec![fund_at(xk(&w.f), 627, 6_400)];
     let (b, net) = tb::bilateral_net_fee(&w.lib, &one, &w.script("KpfBiNetHoldingFee"), 0, 1, ep, 0, By::Both, w.payer(&w.f, &f)).expect("the two legs made one");
+    // (A script that pays at an output counted from the last refuses it beside a script it does not know: A24C-F5.)
+    assert_eq!(b.refused_beside_a_stranger(&w.keys).unwrap(), 1);
     let BilateralNet::Goes(y) = net else { panic!("goes on") };
     assert_eq!((y.legs.len(), y.birth), (1, one.s.birth), "KpfBiNetHoldingFee carries both births");
     ok(w, "the fee legs made one", &b);

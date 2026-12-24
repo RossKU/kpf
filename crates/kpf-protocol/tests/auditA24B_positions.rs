@@ -109,6 +109,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (A script that pays at an output counted from the last refuses it beside a script it does not know: A24C-F5.)
+        b.refused_beside_a_stranger(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
