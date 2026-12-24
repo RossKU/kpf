@@ -316,13 +316,14 @@ fn whole_end(w: &W, id: Option<Hash>, on: &TokenPosition, st: &Statement, tk: &P
 
 // ------------------------------------------------------------------ finding 1
 
-/// The attackers' own position: C long against F, 2 KAS a side, two units of tokens of C's in a vault of its own.
+/// The attackers' own position: C (side A) against F (side B), 10 KAS a side, A's token in a vault of its own, as any
+/// position of C's and F's. From it the attackers state a true-looking statement whose root is forged.
 fn attackers(w: &W) -> Dep {
-    let mut pos = pos183(w, 2 * KAS, 2 * KAS);
+    let mut pos = pos183(w, 10 * KAS, 10 * KAS);
     (pos.s.a_key, pos.s.b_key) = (xk(&w.c), xk(&w.f));
-    let mine = tokens_of(xk(&w.c), 2, w.k());
+    let mine = tokens_of(xk(&w.c), KEEP + 50, w.k());
     let fw = w.coin(&w.f);
-    let (b, d) = tkb::token_deposit(&w.lib, &pos, &w.script("KpfBiDepositToken"), &mine, SIDE_A, 2, TSC, CAP, H, None, w.payer(&w.f, &fw)).expect("a deposit");
+    let (b, d) = tkb::token_deposit(&w.lib, &pos, &w.script("KpfBiDepositToken"), &mine, SIDE_A, KEEP, TSC, CAP, H, None, w.payer(&w.f, &fw)).expect("a deposit");
     let sg = w.ok("the attackers' own deposit", &b);
     Dep { pos: nth(&sg, 0, d.position, 6_100), vault: nth(&sg, 2, d.vault, 6_100), custody: nth(&sg, 3, d.custody, 6_100), sg }
 }
@@ -339,8 +340,10 @@ fn runs(w: &W, pos: &OLive<TokenPosition>, st: &Statement, tk: &PosWithdraw) -> 
     applied_at(w, &sg, st, st.t0 as u64 + 10)
 }
 
-/// The attackers' position with the victim's token leg for its own: by a step of F's, or by a withdrawal of C's.
-fn forged(w: &W, own: &Dep, leg: TokenLeg, by_step: bool) -> OLive<TokenPosition> {
+/// A statement on the attackers' own position (a step of F's, or a withdrawal of C's) whose last row's second chain is
+/// forged to end with `leg`: the built transaction, for the test to show the engine refuses it. A24G-1's fix pins that
+/// chain to the position's own token leg, so a stater cannot write there a chain that carries another position's leg.
+fn forged_built(w: &W, own: &Dep, leg: &TokenLeg, by_step: bool) -> OBuilt {
     let held = own.pos.value as i64;
     let (mut st, mut tk) = if by_step {
         own.pos.s.step_stated(SIDE_A, 1, SC, &[P10], CAP, T0, held, None, None).expect("a step: no line is read where it is stated")
@@ -348,10 +351,9 @@ fn forged(w: &W, own: &Dep, leg: TokenLeg, by_step: bool) -> OLive<TokenPosition
         let mut x = own.pos.s.clone();
         (x.x.a_margin, x.x.b_margin) = (x.x.a_margin + 100 * KAS, x.x.b_margin + 100 * KAS);
         // (The model refuses a withdrawal below the floor, the script does not: the numbers are stated of a richer twin.)
-        let (st, tk) = x.take(SIDE_A, KAS / 10, &[P10], CAP, T0, held + 200 * KAS, 0, 0, false).expect("a withdrawal");
-        (st, tk)
+        x.take(SIDE_A, KAS / 10, &[P10], CAP, T0, held + 200 * KAS, 0, 0, false).expect("a withdrawal")
     };
-    // The lie, in 32 bytes nobody's position but the attackers' own has: the last row's second chain ends with the victim's leg.
+    // The lie, in 32 bytes nobody's position but the attackers' own has: the last row's second chain ends with `leg`.
     let n = tk.rows.len();
     tk.rows[n - 1].h = blake2b(&[&tk.rows[n - 2].h[..], &leg.bytes()].concat());
     st.arg = tk.arg();
@@ -359,73 +361,104 @@ fn forged(w: &W, own: &Dep, leg: TokenLeg, by_step: bool) -> OLive<TokenPosition
     st.outs = if by_step { own.pos.s.step_outs(&tk, T0, held) } else { own.pos.s.take_outs(&tk, T0, held) }.expect("outputs");
     st.position = own.pos.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key).hash();
     st.bond = own.pos.s.bond_of(if by_step { SIDE_B } else { SIDE_A });
-    let after = own.pos.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key).change_after(st.kind, &tk, T0).expect("after");
-    let (TakeAfter::Stepped(mut t, _) | TakeAfter::Token(mut t)) = after else { panic!("goes on") };
-    t.tl = leg;
-    let sa = runs(w, &own.pos, &st, &tk);
-    println!("  the forging statement's bond: {} sompi, given back", st.bond);
-    assert_eq!(sa.tx.outputs[0].script_public_key, hash_spk(&w.lib, &t.hash()), "a position of the attackers whose token leg is the victim's");
-    nth(&sa, 0, t, 7_200)
+    let who = who_states(w, &st.stater_key);
+    let f = vec![KeyUtxo { amount: 10_000_000 * KAS as u64, ..w.coin(&who)[0].clone() }];
+    tkb::token_take_state(&w.lib, &own.pos, &w.script("KpfBiStateTokenWithdraw"), &st, &tk.said(), w.payer(&who, &f)).expect("built")
 }
 
-/// Two keys of one owner take the whole vault of a position they are no side of. No statement of theirs but the first is
-/// wrong, and that one is on their own position, which no other loop watches.
+/// A24G-1 closed: a step of F's or a withdrawal of C's whose last row's second chain, the root the position goes on with,
+/// ends with another position's token leg, so a later close of theirs would pay that vault to them, is refused at the
+/// engine. The control: a genuine statement ending in the position's own token leg is taken.
 #[test]
 #[allow(non_snake_case)]
-fn auditA24G_1_another_positions_vault_is_taken_whole() {
+fn auditA24G_1_another_positions_vault_is_closed() {
     let w = world();
     for by_step in [true, false] {
         let victim = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
         let own = attackers(&w);
-        let f = forged(&w, &own, victim.pos.s.tl, by_step);
-        // C closes at the true prices: a right statement by the tool's own model, with nothing left to dispute.
-        let t = f.s.x.a_cooldown.max(f.s.x.b_cooldown) / 100 * 100 + 100;
-        let (st, tk, e) = f.s.close(SIDE_A, &[P10], CAP, t, f.value as i64).expect("the tool states it");
-        assert_eq!(e.u, 0, "every unit back to `its` owner");
-        let fc = w.coin(&w.c);
-        let sg = w.ok("the attackers' close", &tkb::token_state(&w.lib, &f, &w.script("KpfBiStateToken"), &st, &tk.said(), e.u, w.payer(&w.c, &fc)).expect("built"));
-        let on = f.s.bound_by(st.kind, SIDE_A, t, &st.stater_key);
-        assert_eq!(whole_end(&w, f.id, &on, &st, &tk), [false, true], "its end is RIGHT, and no other");
-        let sa = applied_at(&w, &sg, &st, t as u64 + 10);
-        let on = f.s.bound_by(st.kind, SIDE_A, t, &st.stater_key);
-        let (states, _) = vault_paid(&w, &victim, &sa, &on, e.u);
-        assert_eq!(states.iter().map(|s| (s.amount, s.owner)).collect::<Vec<_>>(), vec![(KEEP, xk(&w.c))], "all of A's tokens are C's");
-        println!("by_step {by_step}: {KEEP} units of A's paid to C; the close's bond {} sompi", st.bond);
+        assert!(!w.takes(&forged_built(&w, &own, &victim.pos.s.tl, by_step)), "the forged root is refused (by_step {by_step})");
+        println!("by_step {by_step}: a root carrying the victim's leg is refused");
     }
+    // The control: a genuine step whose last row carries the position's own token leg is taken, applied, and its position
+    // after and part note carry that same leg; the vault paid is the position's own.
+    let g = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
+    let (next, note, ..) = stepped(&w, &g.pos, SIDE_A, 900_000_000, 5_000_000, T0);
+    assert_eq!(next.s.tl.vault, g.pos.s.tl.vault, "the position after carries its own token leg");
+    let n = note.expect("units go");
+    assert_eq!(n.s.leg.vault, g.pos.s.tl.vault, "the part note is of its own vault");
+    part_paid(&w, &g.vault, &g.custody, &n, 9_000);
+    println!("the control: a genuine step ending in its own token leg is taken and its part note paid");
 }
 
-/// The same through the note of a part: some of the units go, the victim's vault goes on at an amount no leg of the victim's
-/// names, and no note of its own position is ever paid out of it.
+/// A24G-1 closed for the part note too: a step of F's whose root carries the victim's token leg, which would write the
+/// note of a part of the victim's vault, is refused. The control: a genuine step writes and pays the note of a part of
+/// its own vault.
 #[test]
 #[allow(non_snake_case)]
-fn auditA24G_1_a_part_of_it_taken_locks_the_rest() {
+fn auditA24G_1_a_part_of_it_is_refused() {
     let w = world();
     let victim = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
     let own = attackers(&w);
-    let f = forged(&w, &own, victim.pos.s.tl, true);
-    let t = f.s.x.b_cooldown / 100 * 100 + 100;
-    // A second statement on their own position, F's, that pays one unit: nobody disputes it either.
-    let held = f.value as i64;
-    let (st, tk) = f.s.step_stated(SIDE_A, 1, SC, &[700_000_000], CAP, t, held, None, None).expect("a step in tokens");
-    let v = TokenPosition::step_units(st.kind, &tk);
-    assert!(v > 0);
-    let sa = runs(&w, &f, &st, &tk);
-    let note = f.s.part_note(v);
-    let note = find(&w, &sa, &note.hash(), note, 9_000);
-    let (vault, custody, _) = part_paid(&w, &victim.vault, &victim.custody, &note, 9_100);
-    // The victim closes: a right close, whose vault note no vault answers.
-    let (st, tk, e) = victim.pos.s.close(SIDE_A, &[P10], CAP, T0, victim.pos.value as i64).expect("the victim's close");
-    let sg = w.ok("the victim's close", &state(&w, &victim.pos, &st, &tk, e.u));
-    let sa = applied(&w, &sg, &st);
-    let on = victim.pos.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
-    let n = on.vault_note(e.u);
-    let live = find(&w, &sa, &n.hash(), n, 9_200);
-    let fc = w.coin(&w.a);
-    // (The builder refuses it; at the script the same transaction with the vault and the tokens as they stand now.)
-    assert!(tkb::token_pay_vault(&w.lib, &vault, &live, &custody, &w.script("KpfBiPayVaultNote"), w.payer(&w.a, &fc)).is_err());
-    let (b, _) = tkb::token_pay_vault(&w.lib, &victim.vault, &live, &victim.custody, &w.script("KpfBiPayVaultNote"), w.payer(&w.a, &fc)).expect("built of the old vault");
-    assert!(!w.takes(&set_object(&w, &b, 0, &vault.s.hash())), "the vault as it is now does not take the note");
-    println!("{v} units of A's to F, {} locked", vault.s.amount);
+    // The attackers step their own underwater side, but forge the root to carry the victim's leg: refused.
+    let mut built = {
+        let held = own.pos.value as i64;
+        let (mut st, mut tk) = own.pos.s.step(SIDE_A, 1, &[900_000_000], 5_000_000, T0, held).expect("a step in tokens");
+        let v = TokenPosition::step_units(st.kind, &tk);
+        assert!(v > 0, "the forged step pays tokens");
+        let n = tk.rows.len();
+        tk.rows[n - 1].h = blake2b(&[&tk.rows[n - 2].h[..], &victim.pos.s.tl.bytes()].concat());
+        st.arg = tk.arg();
+        st.outs = own.pos.s.step_outs(&tk, T0, held).expect("outputs");
+        st.position = own.pos.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key).hash();
+        st.bond = own.pos.s.bond_of(SIDE_B);
+        let fund = vec![KeyUtxo { amount: 10_000_000 * KAS as u64, ..w.coin(&w.f)[0].clone() }];
+        tkb::token_take_state(&w.lib, &own.pos, &w.script("KpfBiStateTokenWithdraw"), &st, &tk.said(), w.payer(&w.f, &fund)).expect("built")
+    };
+    assert!(!w.takes(&built), "a step whose root carries the victim's leg is refused: no part note of the victim's vault");
+    // The control: a genuine step writes and pays the note of a part of its own vault.
+    let g = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
+    let (_, note, ..) = stepped(&w, &g.pos, SIDE_A, 900_000_000, 5_000_000, T0);
+    let note = note.expect("units go");
+    assert_eq!(note.s.leg.vault, g.pos.s.tl.vault);
+    part_paid(&w, &g.vault, &g.custody, &note, 9_100);
+    built.tx.outputs.clear();
+    println!("a part note carrying the victim's vault is refused; a genuine part note of its own vault is paid");
+}
+
+/// A24G-1, the token-leg-leaving path: the token row's second chain is pinned the same way, so a withdrawal that takes
+/// the token leg out cannot carry another position's leg in that row either; and the new root (the chain before the token
+/// row) belongs to a plain position, which holds no token leg and names no vault, so a chain forged there reaches no
+/// vault. The genuine out-withdrawal's vault note pays every unit of the position's own leg back to its own key.
+#[test]
+#[allow(non_snake_case)]
+fn auditA24G_1_the_out_path_reaches_no_vault() {
+    let w = world();
+    let own = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
+    let victim = deposit_of(&w, SIDE_B, 10 * KAS, 10 * KAS, KEEP);
+    // A genuine out-withdrawal of A's: the token leg leaves, its vault note is of A's own leg, every unit back to A.
+    let (st, tk) = own.pos.s.take(SIDE_A, 0, &[P10], CAP, T0, own.pos.value as i64, 0, 0, true).expect("the token leg leaving");
+    let sg = w.ok("the token leg leaving", &take_state(&w, &own.pos, &st, &tk));
+    let sa = applied_at(&w, &sg, &st, T0 as u64 + 10);
+    let on = own.pos.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
+    let n = on.vault_note(0);
+    assert_eq!(n.leg.vault, own.pos.s.tl.vault, "the vault note is of the position's own leg");
+    let live = find(&w, &sa, &n.hash(), n, 9_000);
+    let f = w.coin(&w.a);
+    let (_, states) = tkb::token_pay_vault(&w.lib, &own.vault, &live, &own.custody, &w.script("KpfBiPayVaultNote"), w.payer(&w.a, &f)).expect("paid");
+    assert_eq!(states.iter().map(|s| (s.amount, s.owner)).collect::<Vec<_>>(), vec![(KEEP, xk(&w.a))], "every unit back to A's own key");
+    // Forging the token row's chain in an out-withdrawal to carry the victim's leg is refused by the same pin.
+    let mut tk2 = tk.clone();
+    let m = tk2.rows.len();
+    tk2.rows[m - 1].h = blake2b(&[&tk2.rows[m - 2].h[..], &victim.pos.s.tl.bytes()].concat());
+    let mut st2 = st;
+    st2.arg = tk2.arg();
+    st2.outs = own.pos.s.take_outs(&tk2, T0, own.pos.value as i64).expect("outputs");
+    st2.position = own.pos.s.bound_by(st2.kind, SIDE_A, T0, &st2.stater_key).hash();
+    let fund = w.coin(&w.a);
+    let forged = tkb::token_take_state(&w.lib, &own.pos, &w.script("KpfBiStateTokenWithdraw"), &st2, &tk2.said(), w.payer(&w.a, &fund)).expect("built");
+    assert!(!w.takes(&forged), "a forged token-row chain in an out-withdrawal is refused");
+    let _ = victim;
+    println!("the out path: the vault note is the position's own leg, and a forged token row is refused");
 }
 
 /// `b` with input `i` an object of the state `h`.
@@ -537,10 +570,10 @@ impl Small {
         }
         let f1 = self.fee(self.w(u));
         let v = self.units(f1 - self.raw);
-        if v == 0 {
-            return self.pot - self.raw >= 0;
-        }
-        v < self.tu && self.unit_small() && self.pot - self.raw.max(0) - NM >= 0
+        let ok = if v == 0 { self.pot - self.raw >= 0 } else { v < self.tu && self.unit_small() && self.pot - self.raw.max(0) - NM >= 0 };
+        // A24G-2 (decision 425): the two margins after the step are a payment's least together, else the step is refused.
+        let (a, b, _, _) = self.after(u);
+        ok && a + b >= PM
     }
     /// The coins after a step: the side's, the other's, and what the other's key is paid.
     fn after(&self, u: i128) -> (i128, i128, i128, i128) {
@@ -564,7 +597,7 @@ impl Small {
 fn auditA24G_no_gap_exhaustive() {
     let w = world();
     let base = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP).pos.s;
-    let (mut seen, mut steps, mut refused, mut dead, mut dust) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut seen, mut steps, mut refused, mut dead, mut dust, mut dust_pos) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
     for (mmr, g, liq) in [(500i128, 50i128, 50i128), (300, 100, 399), (300, 100, 400), (300, 100, 401), (100, 10, 300)] {
         for n in 2..=6i128 {
             for x in [40_000_000i128, 98_000_001, 1_000_000_007] {
@@ -590,7 +623,13 @@ fn auditA24G_no_gap_exhaustive() {
                                 let us: Vec<i128> = (1..n).filter(|u| s.step(*u)).collect();
                                 steps += u64::from(!us.is_empty());
                                 refused += u64::from(s.refused());
-                                assert!(!s.refused() || !us.is_empty(), "a whole refused and no step: {s:?}");
+                                // A refused whole must leave a floor-valid step, else the side can be ended by nobody. A
+                                // position of a pot below a payment's least is dust no valid op reaches (a match and a
+                                // step both leave at least that): it is counted apart and never asserted a gap.
+                                if s.refused() && us.is_empty() {
+                                    assert!(s.pot < PM, "a reachable whole refused and no step (a gap): {s:?}");
+                                    dust_pos += 1;
+                                }
                                 if us.is_empty() && !s.pays_one() { dead += 1; assert!(s.pot < PM + NM, "{s:?}") }
                                 if let Some(u) = us.first() {
                                     let (a, b, _, v) = s.after(*u);
@@ -616,31 +655,33 @@ fn auditA24G_no_gap_exhaustive() {
             }
         }
     }
-    println!("{seen} below their line: {steps} with a step, {refused} wholes refused, {dead} with no step and a whole that pays no entry, {dust} steps that leave a pot below 0.1 KAS");
+    println!("{seen} below their line: {steps} with a step, {refused} wholes refused, {dead} with no step and a whole that pays no entry, {dust} steps that leave a pot below 0.1 KAS, {dust_pos} refused-whole dust positions below a payment (unreachable)");
 }
 
 // ------------------------------------------------------------------ finding 2
 
-/// Of a small pot, a right step leaves less than any end can pay: no close and no whole of it is RIGHT until coins are added.
+/// A24G-2 closed: a step that would thin the pot below a payment's least is refused, so the side it would strand is not
+/// left unendable. The under-line side is liquidated whole instead (no gap), and a healthy step still passes.
 #[test]
 #[allow(non_snake_case)]
-fn auditA24G_2_a_step_can_leave_a_pot_no_end_pays() {
+fn auditA24G_2_a_step_that_thins_the_pot_is_refused() {
     let w = world();
+    // The thin position of the hole: A below its line on a pot of 0.26 KAS. A step that pays tokens would leave 0.06 KAS,
+    // which no end can pay. The builder refuses it, naming the floor; step_outs returns none.
     let d = deposit_of(&w, SIDE_A, KAS / 100, KAS / 4, KEEP);
-    let (pos, note, ..) = stepped(&w, &d.pos, SIDE_A, 999_000_000, 4_300_000, T0);
-    println!("the pot after: {} sompi, the note {:?} units", pos.s.pot(), note.as_ref().map(|n| n.s.v));
-    assert!(note.is_some() && (pos.s.pot() as i128) < PM);
-    let t = pos.s.x.b_cooldown / 100 * 100 + 100;
-    for side in [SIDE_A, SIDE_B] {
-        for p in [999_000_000, 800_000_000, 1_200_000_000] {
-            assert!(pos.s.close(side, &[p], CAP, t, pos.value as i64).is_err(), "no close of side {side} at {p}");
-        }
-    }
-    // The way out: anyone adds coins, 0.2 KAS at the least.
-    let f = vec![fund_at(xk(&w.a), w.k(), 8_000)];
-    let (b, y) = tkb::token_add(&w.lib, &pos, &w.script("KpfBiDeposit"), SIDE_A, NM as i64, w.payer(&w.a, &f)).expect("coins added");
-    w.ok("coins added", &b);
-    assert!(y.close(SIDE_A, &[999_000_000], CAP, t, pos.value as i64 + NM as i64).is_ok());
+    let held = d.pos.value as i64;
+    let e = d.pos.s.step(SIDE_A, 1, &[999_000_000], 4_300_000, T0, held).expect_err("the thinning step is refused");
+    println!("the builder refuses the thinning step: {e}");
+    // No gap: the same under-line side is liquidated whole instead, which pays the pot (0.26 KAS) as one entry. The
+    // whole's end is RIGHT and taken.
+    let (st2, tk2, e2) = d.pos.s.liq(SIDE_A, &[999_000_000], 4_300_000, T0, held).expect("the whole liquidation");
+    w.ok("the whole of the thin position", &state(&w, &d.pos, &st2, &tk2, e2.u));
+    assert!(whole_end(&w, d.pos.id, &d.pos.s.bound_by(st2.kind, SIDE_A, T0, &st2.stater_key), &st2, &tk2)[1], "the whole's end is RIGHT");
+    // The control: a step on a healthy pot still passes and leaves the margins at a payment's least together.
+    let h = deposit_of(&w, SIDE_A, 10 * KAS, 10 * KAS, KEEP);
+    let (after, ..) = stepped(&w, &h.pos, SIDE_A, 900_000_000, 5_000_000, T0);
+    assert!((after.s.pot() as i128) >= PM, "a healthy step leaves the pot at a payment's least");
+    println!("the whole liquidates the thin side; a healthy step keeps the pot >= 0.1 KAS");
 }
 
 // ------------------------------------------------------------------ the walk
@@ -708,7 +749,7 @@ fn auditA24G_walk() {
                 if !s.below() || s.raw > s.pot { continue }
                 let u = (1..=62).fold((0i128, s.n), |(lo, hi), _| { let m = (lo + hi) / 2; if hi - lo <= 1 { (lo, hi) } else if s.restores(m) { (lo, m) } else { (m, hi) } }).1;
                 let mine = u < s.n && s.step(u);
-                assert!(mine || !s.refused(), "a whole refused and no step: {s:?}");
+                assert!(mine || !s.refused() || s.pot < PM, "a whole refused and no step: {s:?}");
                 let theirs = pos.s.step(side, 1, &[fx], p, t, pos.value as i64);
                 assert_eq!(mine, theirs.is_ok(), "{s:?} {:?}", theirs.err());
                 if !mine { ended = Some((KIND_POSITION_LIQUIDATE, side)); break }

@@ -294,19 +294,19 @@
     },
     "KpfBiStateTokenCut": {
       "artifact": "KpfBiStateTokenCut.json",
-      "artifact_sha256": "e9c2c1b532f25b40e48f995a6aa5e5b3251eea133ff2f9e1d2c1ad117383c1f4",
+      "artifact_sha256": "f6fa3614ae3fbc458c05dc49c2d042d4f7b42a34205c040c22f598415f2df482",
       "case": 2,
-      "script_len": 1793,
+      "script_len": 1864,
       "source": "contracts/KpfBiStateTokenWithdraw.sil",
-      "source_sha256": "935705279338ef73bcb8ab10820628bc6503e927a33d0e03eb8588e0eb27e0f4"
+      "source_sha256": "fe9f6952c5c474cc4d8b54db71fff987da4695fd2b72a69c420269cc7d44084e"
     },
     "KpfBiStateTokenTake": {
       "artifact": "KpfBiStateTokenTake.json",
-      "artifact_sha256": "704916b92bca4a28b5041b7e65e846b352315a7cd3a636d44acd051b2f9921f8",
+      "artifact_sha256": "32042f160a6f2d8b6cdfdf32fa97db6c5dbc23c73127f0cd1dc214aca9cee65a",
       "case": 1,
-      "script_len": 1379,
+      "script_len": 1434,
       "source": "contracts/KpfBiStateTokenWithdraw.sil",
-      "source_sha256": "935705279338ef73bcb8ab10820628bc6503e927a33d0e03eb8588e0eb27e0f4"
+      "source_sha256": "fe9f6952c5c474cc4d8b54db71fff987da4695fd2b72a69c420269cc7d44084e"
     },
     "KpfBiStateWithdraw": {
       "artifact": "KpfBiStateWithdraw.json",

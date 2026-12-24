@@ -326,7 +326,28 @@ contract KpfBiStateTokenWithdraw(int CASE, int init_version) {
             f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
             if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
             if (f + step * fc < PAY_MIN) { f = 0 - step * fc; }
+            // A24G-2 (decision 425). A step leaves the two margins at a
+            // payment's least together, so that the side it stepped can later
+            // be closed or liquidated: an end folds a due below the least into
+            // the other, and two below it leave no entry an end can pay. A
+            // position so thin a step would thin it past this is liquidated
+            // whole instead, which pays the pot as one entry.
+            if (step == 1) { require(am + bm - f >= PAY_MIN); }
         }
+
+        // The token row's second chain. A24G-1 (decision 424): it appends
+        // this position's own token leg, from the form and so held by the
+        // fixed part, with the units that stay (all but `v`), to the chain
+        // before it, as KpfBiAnswerPriceToken's token-row point asks. The mark
+        // keeps it the root (below). So no stater writes for its root a chain
+        // that carries another position's token leg, whose vault a later close
+        // would then pay to the stater. Where the token leg leaves, the root is
+        // the chain before it instead, which carries no token leg (the plain
+        // position has none): a chain forged there reaches only this position's
+        // own pot, and the vault note is of the form's own leg, every unit
+        // back.
+        byte[] tlOn = tl.slice(0, 85) + byte[]((amt - v) as byte[8]) + tl.slice(93, 144);
+        require(row.slice(80, 112) == byte[](blake2b(said.slice(said.length - 144, said.length - 112) + tlOn)));
 
         // The position after. Its root is the last row's second chain, the
         // mark kept. Where the token leg leaves, it is the row before's, the
