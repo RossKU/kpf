@@ -89,6 +89,17 @@ pub const EXIT_COPIES: [&str; 20] = [
 /// by side.
 pub const SORT_COPIES: [&str; 1] = ["KpfBiOut"];
 
+/// The script that writes the committee's price notes, of which `library create` writes three more copies after the
+/// genesis as it writes those of `EXIT_COPIES` (review A24E-1, decision 376 of docs/DESIGN-STAKE-CAP.md): every market of
+/// the library writes its notes through it, and with one copy held by a waiting transaction no disputed price is
+/// answered.
+pub const NOTE_COPIES: [&str; 1] = ["KpfPriceWrite"];
+
+/// The scripts of which `library create` writes three more copies after the genesis, in its order.
+pub fn more_copies() -> impl Iterator<Item = &'static str> {
+    EXIT_COPIES.into_iter().chain(SORT_COPIES).chain(NOTE_COPIES)
+}
+
 /// The scripts a match of a side behind a reserve runs, of which a library's genesis of one copy each writes two
 /// (review IR10-1): a match spends its copy and each take's only where it stood `QUIET_DAA` unspent, so that a copy
 /// spent just before a rest's end gives no match built on it an edge; with two of each, a match of one side behind

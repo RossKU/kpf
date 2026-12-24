@@ -469,8 +469,9 @@ or kill them past their time; so its disputes past the last time to dispute.
    (K2; `KpfStmtAnswerPrice.sil`). The dispute is the request (form P, `RESEARCH-COMMITTEE-ONCHAIN.md` 9): run
    `kpf member run ... --answer --lib GENESIS-tx.json --epoch-table T.json --committee R.json --submit`, and the loop
    posts the signature it kept of that `t0` on chain, from a coin of the member's own key (keep a few coins there; at most
-   `--post-max` KAS a day a market: three quarters for the disputes and the days, a quarter for the statements of no
-   price), rolls the committee where no epoch table covers the present, and never posts a second price
+   `--post-max` KAS a day a market, 30 unless said: three quarters for the disputes, a sixtieth for its options' days, the
+   rest for the statements of no price; an alarm where a tenth of one is left. It is a bound: with nobody attacking a
+   member pays 0.0026 KAS a disputed price), rolls the committee where no epoch table covers the present, and never posts a second price
    (its journal of posts beside the key, and the chain). By hand: `kpf price post --signed-price FILE --key MEMBER --node
    URL --submit`. The journal beside the key refuses a second price for a time it signed: keep it, or a restart is proof
    against you (`member forfeit`). It posts for a statement of no price (`position no-price`) once, while it stands. Its

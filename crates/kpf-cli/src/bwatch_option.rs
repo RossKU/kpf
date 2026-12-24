@@ -910,23 +910,14 @@ fn hint(on: &OptionBilateral, st: &Statement, pt: i64) -> Vec<u8> {
 /// its files written as `option_cmds` writes them, and with `--submit` into the folder as well; what it spent and wrote
 /// kept for the round's next sends.
 fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[OMade]) -> R<OSigned> {
-    let sa = send_args(w);
-    // (Decision 256 of docs/DESIGN-STAKE-CAP.md: not built again on what the loop's own send waiting at the node spends.)
-    if let Some(x) = super::own_held(w, &b.tx) {
-        return Err(x);
-    }
-    let sg = match bound {
-        Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
-        None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
-    };
-    // (Decision 120: the folder's files of it in its record, written before it is sent.)
-    if sa.has("submit") && node.is_some() {
-        crate::sending::plan(&sg.tx, &w.dir, crate::option_cmds::made_files(&sg.tx, made, lib, w.net)?);
-    }
-    if let Err(x) = crate::option_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
-        return Err(super::refused_aside(w, node, &sg.tx, x));
-    }
-    if sa.has("submit") && node.is_some() {
+    let sg = super::ladder::sent(w, node, title, b, bound, lib, &mut |sa, node, sg| {
+        // (Decision 120: the folder's files of it in its record, written before it is sent.)
+        if sa.has("submit") && node.is_some() {
+            crate::sending::plan(&sg.tx, &w.dir, crate::option_cmds::made_files(&sg.tx, made, lib, w.net)?);
+        }
+        crate::option_cmds::sent(sa, title, sg, w.net, node, lib, made).map(|_| ())
+    })?;
+    if w.a.has("submit") && node.is_some() {
         crate::option_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
     }
     let scripts: Vec<(usize, &'static str)> = made.iter().filter_map(|m| match m {
@@ -957,6 +948,7 @@ fn kept_send(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8; 32
         landed_at: p2sh_address(&kpf_protocol::thin_artifacts::kit().object(lib, made), w.net),
         on: Some((p2sh_address(&en.l.f.redeem, w.net), en.l.f.op)),
         deadline,
+        before: None,
         coin: coin.clone(),
         rate: crate::ocmds::rate_paid(sg.fee, sg.mass.priority_mass),
     };
@@ -985,8 +977,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let (b, q) = tb::bilateral_point_asking(&lib, &obj, said, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {named} of the option statement, a bond of {} KAS, by DAA {by}", fmt_kas(st.bond as i128));
     let made = OptionObj::Pointed { on: on.clone(), q, said: said.to_vec() };
-    let sg = send(w, node, "statement dispute", b, Some(Bound::Land(by)), &lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtDisputePoint")])?;
-    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, by);
+    let sg = send(w, node, "statement dispute", b, Some(crate::fees::dispute_bound(st, landed as i64)), &lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtDisputePoint")])?;
+    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, st, landed as i64);
     state.disputed.push((super::dispute_key(st), pid(on), named));
     state.pending.push((to_hex(&q.hash()), now));
     if pt == 0 && dead {
@@ -1044,7 +1036,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let made = if right { OptionObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
     let mut m = vec![OMade::Obj(0, made)];
     m.extend(scripts);
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &m).map(|_| ())
+    send(w, node, "statement answer", b, Some(crate::fees::answer_bound(&q, obj.daa as i64, right, at)), lib, &m).map(|_| ())
 }
 
 /// Reviews IR25-1, IR26-3 and IR26-5, joined to the options (decision 75), as `super::answer_first`: the point the loop
@@ -1120,7 +1112,7 @@ fn shield(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, on: &Op
     println!("answer: the shield's wrong point {pt} of the option statement is WRONG: the option position again; half the stater's bond to the funder");
     let mut m = vec![OMade::Obj(0, OptionObj::Position(on.clone()))];
     m.extend(scripts);
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &m).map(|_| ())
+    send(w, node, "statement answer", b, Some(crate::fees::answer_bound(q, obj.daa as i64, right, pt)), &lib, &m).map(|_| ())
 }
 
 /// What proves a disputed price of row `i` (from 0) of `st` either way: an ended option's by the day notes of the folder,
@@ -1150,7 +1142,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, o
     let obj = olive(&en.l, *q);
     let verdict = |right: bool| if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the option position again; half the stater's bond to the funder" };
     let made = |right: bool| if right { OptionObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
-    let by = Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age()));
+    let by = |right: bool| Some(crate::fees::answer_bound(q, en.l.f.daa.unwrap_or(0) as i64, right, at));
     if os::priced_by_day(on, i - 1, st.t0) {
         let (path, note) = day_notes(w, &l).into_iter().find(|(_, n)| os::price_verdict(on, tk, &st.stater_key, i - 1, n.s.lo, n.s.hi, n.s.spread) == Some(want.right)).ok_or_else(|| format!("no day note of DAA {} in the folder proves it {}", l.day, if want.right { "RIGHT" } else { "WRONG" }))?;
         let note = day_note_at(w, node, &path, note)?;
@@ -1163,7 +1155,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, o
         if right && !due() {
             return Ok(format!("the day note {path} of DAA {} proves the day's price of {} RIGHT", l.day, en.path));
         }
-        let sg = send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption")])?;
+        let sg = send(w, node, "statement answer", b, by(right), &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption")])?;
         if send_args(w).has("submit") && node.is_some() {
             note_again(&sg.tx, &note.s, &w.dir, w.net)?;
         }
@@ -1183,7 +1175,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, o
     if right && !due() {
         return Ok(format!("the committee's price note of DAA {} proves the price of {} RIGHT", st.t0, en.path));
     }
-    send(w, node, "statement answer", b, by, &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption"), OMade::Script(2, "KpfPriceCite")])?;
+    send(w, node, "statement answer", b, by(right), &lib, &[OMade::Obj(0, made(right)), OMade::Script(1, "KpfBiAnswerPriceOption"), OMade::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, at, st.t0, verdict(right)))
 }
 
@@ -1418,7 +1410,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             // left to it.)
             let late = q.late(landed);
             if keep && (late || lapse_from(q, landed as i64) <= now) {
-                if let Some(who) = super::hold::waits_on(w, node, &en.l.f) {
+                if let Some(who) = super::ladder::left_to(w, node, &en.l.f, Bound::Race) {
                     println!("{}: {} is spent by {who} waiting at the node: looked at again once it lands or leaves", if late { "dismiss" } else { "lapse" }, en.path);
                     continue;
                 }
