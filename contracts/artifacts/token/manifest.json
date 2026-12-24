@@ -73,10 +73,10 @@
     },
     "KpfBiStateTokenWithdraw": {
       "artifact": "KpfBiStateTokenWithdraw.json",
-      "artifact_sha256": "bfc0028c8d8e27e8afd82dd26f06b5fbbfbfcd056e394910d0800abc81b46700",
-      "script_len": 1623,
+      "artifact_sha256": "33693d0ead6ad7bc1f3771edd130abc4330881e6bba64aacb1d44097e6f70039",
+      "script_len": 1638,
       "source": "contracts/KpfBiStateTokenWithdraw.sil",
-      "source_sha256": "9fff0b077cf6daf9e030454d0794509f93ef79eed99ec4afe7b76114eaf3fcd0"
+      "source_sha256": "dff71c70575f29be3e0070713e82aedc74b1209ed454c96679225b774f334181"
     }
   },
   "format": "kpf-artifacts/token-1",

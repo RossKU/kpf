@@ -57,6 +57,8 @@ contract KpfBiStateTokenWithdraw(int init_version) {
     int constant BOND_PART = 5;
     // The price grid.
     int constant GRID = 100;
+    // The most a leg's scale is (KpfOrderMatch.SCALE_MAX).
+    int constant SCALE_MAX = 1000000000;
     // Where the moving part has each number. Layouts: docs/spec/forms.md.
     int constant AMARGIN_AT = 67;
     int constant BMARGIN_AT = 76;
@@ -252,6 +254,11 @@ contract KpfBiStateTokenWithdraw(int init_version) {
             require(kc >= 1);
             require(kc < n);
             int sc = iAt(said, 91);
+            // The scale said is a leg's, 1 to SCALE_MAX, and the cut is above
+            // nothing, so that no answer of this statement passes 64 bits on
+            // them.
+            require(SCALE_MAX / sc > 0);
+            require(u > 0);
             int x = iAt(said, 4 + 112 * kc);
             int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
             int nw = iAt(row, 16);

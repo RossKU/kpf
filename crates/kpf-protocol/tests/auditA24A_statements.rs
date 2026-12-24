@@ -479,3 +479,179 @@ fn edges_every_answer_waits() {
     }
     assert_eq!(n, 23);
 }
+
+// ---------------------------------------------------------------- a point nobody can answer
+
+const MAX: i64 = i64::MAX;
+
+/// The number `v` written at `at` of what a statement says.
+fn put(said: &mut [u8], at: usize, v: i64) {
+    said[at..at + 8].copy_from_slice(&kpf_protocol::state::sm8(v));
+}
+/// `st` saying `said` and paying `outs`.
+fn restated(st: &Statement, said: &[u8], outs: Outs) -> Statement {
+    Statement { arg: blake2b(said), outs, ..*st }
+}
+/// Whether the engine takes `b`.
+fn takes(w: &W, b: &OBuilt) -> bool {
+    b.sign(&w.keys).is_ok_and(|sg| kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok())
+}
+
+/// How the point `at` (0 or 1) of the statement `s` of both margins on `on` is answered: (WRONG taken, RIGHT taken).
+fn answered(w: &W, s: &OLive<Statement>, on: &Bilateral, tk: &PosWithdraw, at: i64) -> (bool, bool) {
+    let q = OLive { s: Pointed { st: s.s, disputer: xk(&w.b), point: at }, value: s.value + s.s.bond as u64, id: s.id, op: op(w.k()), daa: s.daa + 5 };
+    let f = w.coin(&w.f);
+    let one = |right: bool| {
+        let b = if at == 0 {
+            let cut = s.s.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(s.s.kind, tk);
+            tb::bilateral_answer_by(&w.lib, &q, on, tk, &w.script(if cut { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" }), !cut, xk(&w.f), w.payer(&w.f, &f), right)
+        } else {
+            tb::bilateral_answer_row(&w.lib, &q, tk, at, &[0; 32], &on.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.f), w.payer(&w.f, &f), Some(right)).map(|(b, _)| b)
+        };
+        b.is_ok_and(|b| takes(w, &b))
+    };
+    (one(false), one(true))
+}
+
+/// A24A-3. A, long 10 at 10, closes at the true price of 10 and says a cut of -(2^63 - 1) of its one leg, a gain past
+/// every margin in its row, and 39.5 of the 40 KAS for itself. As the scripts were, `KpfBiState` took it (a close may say
+/// a cut: "one that does is wrong"), the row's answer failed at `size - cut` and the end's at the margin and the gain,
+/// each for both verdicts; the price, true, was answered RIGHT, and the statement was final. Now it is not stated; and
+/// stated all the same, its row is answered WRONG.
+#[test]
+fn a24a_3_a_close_that_says_a_cut_is_not_stated_and_its_row_is_answered() {
+    let w = world();
+    let pos = p183(&w);
+    let (st, tk, _) = pos.s.leave(SIDE_A, &[P10], T0, pos.value as i64).expect("A's close");
+    let mut said = tk.said();
+    put(&mut said, 16, 0);
+    put(&mut said, 100, 1);
+    put(&mut said, 108, -MAX);
+    put(&mut said, 124, MAX);
+    let outs = Outs::of(&[Out { key: true, to: xk(&w.a), value: 3_950_000_000 }, Out { key: true, to: xk(&w.b), value: 50_000_000 }]).unwrap();
+    let st = restated(&st, &said, outs);
+    let f = w.coin(&w.a);
+    let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &said, w.payer(&w.a, &f)).expect("built");
+    let stated = takes(&w, &b);
+    let tk = PosWithdraw::read(&said).expect("read");
+    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    let s = OLive { s: st, value: (st.held + st.bond) as u64, id: pos.id, op: op(w.k()), daa: T0 as u64 + 10 };
+    let (end, row) = (answered(&w, &s, &on, &tk, 0), answered(&w, &s, &on, &tk, 1));
+    println!("stated {stated}, the end (WRONG, RIGHT) {end:?}, the row {row:?}");
+    assert!(!stated, "stated");
+    assert_eq!(row, (true, false), "its row is WRONG");
+}
+
+/// The same on a position facing a reserve (`KpfBiStateBehind`): a close that names no leg says no cut.
+#[test]
+fn a24a_3_a_close_behind_says_no_cut() {
+    let w = world();
+    let pos = p249(&w);
+    let f = w.coin(&w.b);
+    let (b, st, tk, end) = eb::end_behind_at(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, w.payer(&w.b, &f)).expect("B's close");
+    w.ok("B's close", &b);
+    for u in [1, SC, MAX, -1, -SC, -MAX] {
+        let mut said = tk.said();
+        put(&mut said, 16, 0);
+        put(&mut said, 100, 1);
+        put(&mut said, 108, u);
+        let f = w.coin(&w.b);
+        let b = eb::state_behind(&w.lib, &pos, &w.script("KpfBiStateBehind"), &restated(&st, &said, st.outs), &said, end.note.side, end.note.asked, w.payer(&w.b, &f)).expect("built");
+        assert!(!takes(&w, &b), "a close that says a cut of {u}");
+    }
+}
+
+/// The same looked for in a row only its stater opens (held before this review: IR26-3). A's close writes in its one row a
+/// chain of a leg of its own and a gain past 64 bits. Nobody else answers the row; the end reads a last row only where
+/// its chain is the legs' root, so no number of this one, and is WRONG.
+#[test]
+fn a24a_3_a_row_only_its_stater_opens_leaves_the_end_answered() {
+    let w = world();
+    let pos = p183(&w);
+    let (st, tk, _) = pos.s.leave(SIDE_A, &[P10], T0, pos.value as i64).expect("A's close");
+    let mut own = pos.s.legs[0];
+    own.size = 1;
+    let mut said = tk.said();
+    said[164..196].copy_from_slice(&blake2b(&[&[0u8; 32][..], &kpf_protocol::thin::leg_bytes(&own)].concat()));
+    put(&mut said, 124, MAX);
+    let outs = Outs::of(&[Out { key: true, to: xk(&w.a), value: 3_950_000_000 }, Out { key: true, to: xk(&w.b), value: 50_000_000 }]).unwrap();
+    let st = restated(&st, &said, outs);
+    let f = w.coin(&w.a);
+    let stated = takes(&w, &tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &said, w.payer(&w.a, &f)).expect("built"));
+    let tk = PosWithdraw::read(&said).expect("read");
+    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    let s = OLive { s: st, value: (st.held + st.bond) as u64, id: pos.id, op: op(w.k()), daa: T0 as u64 + 10 };
+    assert!(stated, "stated");
+    assert_eq!(answered(&w, &s, &on, &tk, 0), (true, false), "the end is WRONG");
+}
+
+/// Every number a statement of both margins says, at its edges and two at a time with the cut: where the state script
+/// takes it, some point of it is answered WRONG, or both points RIGHT. A close, a part and a step.
+#[test]
+fn a24a_3_whatever_is_stated_is_answered() {
+    let w = world();
+    let pos = p183(&w);
+    let held = pos.value as i64;
+    let edges = [0, 1, -1, 2, SC, -SC, 7 * SC, 10 * SC, 1 << 31, -(1 << 31), 1 << 62, -(1 << 62), MAX - 1, MAX, -MAX, -(MAX / 7)];
+    let fields = [0usize, 8, 16, 91, 100, 108, 116, 124, 132, 140, 148, 156];
+    let close = pos.s.leave(SIDE_A, &[P10], T0, held).map(|(s, t, _)| (s, t)).expect("a close");
+    let part = pos.s.take_cut(SIDE_A, 0, 1, 5 * SC, &[P10], T0, held).expect("a part");
+    let step = pos.s.liq_or_step(SIDE_A, &[820_000_000], T0, held).expect("a step").map(|(s, t, _)| (s, t)).expect("below its line");
+    // (The outputs the script asks of a withdrawal are the model's.)
+    assert_eq!(kpf_protocol::bilateral::take_outs_of(&pos.s, SIDE_A, T0, &part.1.said(), &part.0.stater_key, held), Some(part.0.outs.bytes()));
+    let raid = Outs::of(&[Out { key: true, to: xk(&w.a), value: 3_950_000_000 }, Out { key: true, to: xk(&w.b), value: 50_000_000 }]).unwrap();
+    let (mut n, mut stood, mut dead) = (0, 0, vec![]);
+    for (what, (st0, tk0)) in [("a close", close), ("a part", part), ("a step", step)] {
+        let on = pos.s.bound(st0.kind, tk0.side, T0);
+        // (With every cut on the row's own chain, and with no cut on a chain nobody opens.)
+        for (cut, foreign) in [(None, false), (None, true)].into_iter().chain(edges.iter().map(|x| (Some(*x), false))) {
+            for at in fields {
+                for v in edges {
+                    let mut said = tk0.said();
+                    if let Some(c) = cut {
+                        put(&mut said, 16, 0);
+                        put(&mut said, 100, 1);
+                        put(&mut said, 108, c);
+                    }
+                    put(&mut said, at, v);
+                    if foreign {
+                        said[164..196].copy_from_slice(&[7; 32]);
+                    }
+                    let outs = if st0.kind == KIND_POSITION_CLOSE {
+                        raid
+                    } else {
+                        let of = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kpf_protocol::bilateral::take_outs_of(&pos.s, i64::from(said[0]), T0, &said, &st0.stater_key, held)));
+                        match of.ok().flatten().and_then(|b| outs_read(&b)) {
+                            Some(o) => o,
+                            None => continue,
+                        }
+                    };
+                    n += 1;
+                    let st = restated(&st0, &said, outs);
+                    let who = if st0.stater_key == xk(&w.a) { &w.a } else { &w.b };
+                    let f = w.coin(who);
+                    let Ok(b) = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &said, w.payer(who, &f)) else { continue };
+                    if !takes(&w, &b) {
+                        continue;
+                    }
+                    stood += 1;
+                    let Some(tk) = PosWithdraw::read(&said) else { continue };
+                    let s = OLive { s: st, value: (st.held + st.bond) as u64, id: pos.id, op: op(w.k()), daa: T0 as u64 + 10 };
+                    let (end, row) = (answered(&w, &s, &on, &tk, 0), answered(&w, &s, &on, &tk, 1));
+                    if !(end.0 || row.0 || (end.1 && row.1)) {
+                        dead.push((what, foreign, cut, at, v, end, row));
+                    }
+                }
+            }
+        }
+    }
+    println!("{n} statements, {stood} taken, {} with no answer: {:?}", dead.len(), &dead[..dead.len().min(12)]);
+    assert!(stood > 100, "{stood}");
+    assert!(dead.is_empty(), "a statement nobody can answer");
+}
+
+/// Outputs read from their bytes (41 an entry).
+fn outs_read(b: &[u8]) -> Option<Outs> {
+    let list: Vec<Out> = b.chunks(41).map(|e| Out { key: e[0] == 1, to: e[1..33].try_into().expect("32 bytes"), value: kpf_protocol::state::int8(&e[33..41]) }).collect();
+    Outs::of(&list).filter(|o| o.bytes() == b)
+}

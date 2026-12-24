@@ -6,7 +6,8 @@
 answerer. No script and no tool code is changed. Tests: `crates/kpf-protocol/tests/auditA24A_statements.rs`, at the
 script engine, on the 183 form and the 249 form.
 
-**Closed the same day** (`docs/DESIGN-STAKE-CAP.md`, "As built, after review A24A", decisions 352 to 359, a new library):
+**Closed the same day** (`docs/DESIGN-STAKE-CAP.md`, "As built, after review A24A", decisions 352 to 359, a new library; A24A-3, a
+point nobody can answer, was found after this review, 360 to 363 there):
 what follows is the library at `1566af1e`, and its tests showed the holes; under the same file they now show them closed.
 The fix differs from the one proposed below in one thing: an age alone leaves the lie standing wherever no price of its
 time is had within that age, so an unanswered price is disputed once more.

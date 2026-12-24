@@ -17,10 +17,10 @@
     },
     "KpfBiAnswerRowOption": {
       "artifact": "KpfBiAnswerRowOption.json",
-      "artifact_sha256": "a4acb35193263000004cff511d01939ad2ecb577c6e865ee50627fc10bbb8593",
-      "script_len": 1874,
+      "artifact_sha256": "e9ffe9797c669afb423ff4679545f74dcf41747bb3f92191a66214fc4b1cdf2a",
+      "script_len": 1876,
       "source": "contracts/KpfBiAnswerRowOption.sil",
-      "source_sha256": "c29a0b401a12d5fe6d0b145a34040eaf34d0754cd6bc3e576bfd4244833f44b1"
+      "source_sha256": "f3bdb7f820b3cff25192af1444f5de73a4a1495f2d91c7fa7dc5faadef52c6a5"
     },
     "KpfBiAnswerWithdrawOption": {
       "artifact": "KpfBiAnswerWithdrawOption.json",

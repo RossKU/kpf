@@ -532,6 +532,62 @@ fn the_points_of_a_withdrawal() {
     w.ok("the part's row answered", &b);
 }
 
+/// Review A24A-3 on a token position (docs/DESIGN-H3-H4.md 4.1). A's part says the cut -(2^63 - 1) and the scale
+/// -(2^63 - 1) / 7, whose piece is 7 units, and writes in its row's second chain a leg of its own: 3 units entered at 1.
+/// As the scripts were, `KpfBiStateTokenWithdraw` took it and its row was answered by neither verdict: the position after
+/// was of A's own writing. Now it is not stated, nor any part whose scale or cut is out of its bounds; and stated all the
+/// same, the row of each is answered WRONG.
+#[test]
+fn a24a_3_a_part_whose_cut_passes_64_bits() {
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+    let pos = &d.pos;
+    let held = pos.value as i64;
+    let put = |said: &mut Vec<u8>, at: usize, v: i64| said[at..at + 8].copy_from_slice(&kpf_protocol::state::sm8(v));
+    let (honest, tk) = forged(pos, SIDE_A, 0, 10 * KAS, CAP, 1, 7 * SC, false);
+    let on = pos.s.bound_by(honest.kind, SIDE_A, T0, &honest.stater_key);
+    // Whether it is stated; its row (WRONG, RIGHT); its end (WRONG, RIGHT).
+    let run = |outs: Outs, said: &[u8]| {
+        let st = Statement { arg: kpf_protocol::committee::blake2b(said), outs, ..honest };
+        let tk = PosWithdraw::read(said).expect("read");
+        let f = w.coin(&w.a);
+        let stated = w.takes(&tkb::token_take_state(&w.lib, pos, &w.script("KpfBiStateTokenWithdraw"), &st, said, w.payer(&w.a, &f)).expect("built"));
+        let at = |point: i64| OLive { s: Pointed { st, disputer: xk(&w.c), point }, value: (st.held + 2 * st.bond) as u64, id: pos.id, op: op(w.k()), daa: LANDED + 10 };
+        let f = w.coin(&w.f);
+        let row = [false, true].map(|v| w.takes(&tb::bilateral_answer_row(&w.lib, &at(1), &tk, 1, &[0; 32], &pos.s.x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.f), w.payer(&w.f, &f), Some(v)).expect("built").0));
+        let end = [false, true].map(|v| w.takes(&tkb::token_answer_take(&w.lib, &at(0), &on, &tk, &w.script("KpfBiAnswerWithdrawToken"), xk(&w.f), w.payer(&w.f, &f), Some(v)).expect("built").0));
+        (stated, row, end)
+    };
+    let real = run(honest.outs, &tk.said());
+    assert_eq!(real, (true, [false, true], [false, true]), "the honest part");
+    // The leg of A's own writing, the outputs as the script asks them of it.
+    let mut leg = pos.s.x.legs[0];
+    (leg.size, leg.entry) = (3 * SC, KAS);
+    let h1 = kpf_protocol::committee::blake2b(&[&[0u8; 32][..], &kpf_protocol::thin::leg_bytes(&leg)].concat());
+    let h2 = kpf_protocol::committee::blake2b(&[&h1[..], &pos.s.tl.bytes()].concat());
+    let mut said = tk.said();
+    said[196..228].copy_from_slice(&h1);
+    said[308..340].copy_from_slice(&h2);
+    let outs = pos.s.take_outs(&PosWithdraw::read(&said).expect("read"), T0, held).expect("the outputs");
+    put(&mut said, 91, -(i64::MAX / 7));
+    put(&mut said, 108, -i64::MAX);
+    let raid = run(outs, &said);
+    println!("the raid: stated, its row (WRONG, RIGHT), its end: {raid:?}");
+    let mut open = vec![];
+    for (sc, u) in [(-SC, -7 * SC), (-1, -7), (-(i64::MAX / 7), -i64::MAX), (i64::MAX / 7, i64::MAX), (-(1 << 60), -7 * (1 << 60)), (SC * 10 + 1, 7 * (SC * 10 + 1)), (0, 7), (SC, 0), (SC, -7 * SC), (SC, i64::MAX), (SC, -i64::MAX)] {
+        let mut x = tk.said();
+        put(&mut x, 91, sc);
+        put(&mut x, 108, u);
+        let got = run(honest.outs, &x);
+        println!("scale {sc}, cut {u}: {got:?}");
+        if got.0 || (u != 0 && got.1 != [true, false]) {
+            open.push((sc, u));
+        }
+    }
+    assert_eq!((raid.0, raid.1), (false, [true, false]), "the raid is not stated, and its row is WRONG");
+    assert!(open.is_empty(), "stated, or its row not WRONG: {open:?}");
+}
+
 /// Over random books (margins 1 to 30 KAS, a price of 5 to 15, a token of 0 to 1 KAS): the most a side takes out is the
 /// same at any token price (no coin leaves on the token); each withdrawal the tool states is right where it is bound and
 /// accounts every coin (the margins after, the amount and what a part pays the other side are the pot); the token leg
@@ -592,7 +648,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_623), ("KpfBiAnswerWithdrawToken", 1_804)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_804)]);
     let w = world();
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);
