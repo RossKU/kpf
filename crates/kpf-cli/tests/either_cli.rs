@@ -493,7 +493,7 @@ fn an_addition_to_a_called_reserve() {
     let owed = |x: &str| x.split("owed: ").nth(1).and_then(|t| t.split(',').next()).map(String::from);
     assert!(called(&now).is_some_and(|t| t != "0") && called(&now) == called(&was) && owed(&now) == owed(&was), "still called, its claim as it was:\n{was}\n{now}");
     let (_, out) = h.build(&c, &["reserve", "back", "--reserve", &rc2, "--script", &back]);
-    assert!(out.contains("is brought back: not called") && out.contains("its claims (25 KAS)"), "{out}");
+    assert!(out.contains("is brought back: not called") && out.contains("its claims (still owed 25 KAS)"), "{out}");
 }
 
 /// A hand-over and an offered side at the command line (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered
