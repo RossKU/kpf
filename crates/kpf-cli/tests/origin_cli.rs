@@ -639,3 +639,6 @@ impl H {
 }
 
 const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";
+
+/// Review A24F, on this file's world.
+mod a24f;

@@ -754,3 +754,11 @@ path = "tests/auditA24C_reserves.rs"
 [[test]]
 name = "auditA24D_committee"
 path = "tests/auditA24D_committee.rs"
+
+[[test]]
+name = "auditA24E_fixes"
+path = "tests/auditA24E_fixes.rs"
+
+[[test]]
+name = "auditA24E_options"
+path = "tests/auditA24E_options.rs"
