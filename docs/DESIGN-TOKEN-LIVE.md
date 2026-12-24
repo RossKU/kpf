@@ -414,7 +414,8 @@ whether `KpfStmtApply`'s four entries can grow for a second token leg without a 
 ## As built, T1 (10 December 2026)
 
 Built from `main` at `2546ffe`, after run W3 on a node (`docs/LIVE-38.md`) and with `position exit` on main, as section
-0's item 8 asked. Section 3 alone: nothing of the 249 step (T2) and nothing of a reserve. Not run on testnet-10 (no
+0's item 8 asked. Section 3 alone: nothing of the 249 step (T2) and nothing of a reserve. Run on testnet-10 since (`LIVE-39.md` to
+`LIVE-41.md`; when this was written, no
 node was used): the run section 9 orders after T1 is the next step.
 
 ### What was built
@@ -834,7 +835,7 @@ The three duties "As built, the loop's token duties" left out, built as the loop
 ## As built, T2 (11 December 2026)
 
 Built from `main` at `ca2abee`, after T1 ran on testnet-10 (`docs/LIVE-39.md`), as section 9's order asks: section 4,
-the 249 form. Not run on testnet-10 (no node was used): its run is the next step.
+the 249 form. Run on testnet-10 since (`LIVE-40.md`).
 
 ### What was built
 
@@ -989,7 +990,7 @@ B's reserve 6,773 bytes, storage 3,407; the payment 5,864 bytes, storage 82,852.
 - The registry's folder (`registry sync`) and the Indexer keep no token object (as T1).
 - A token position of several markets is not stated at the command line or liquidated by the loop (one `--price`), as
   T1's.
-- Not run on testnet-10: the run of section 9's order (a deposit on a position of a side behind, a close paid partly in
+- Run on testnet-10 since (`LIVE-40.md`). Not run when this was written: the run of section 9's order (a deposit on a position of a side behind, a close paid partly in
   tokens with the note applied to the reserve, a liquidation by the side behind's loop, a vault paid by a stranger).
 
 ## T3 design (12 December 2026)
@@ -1110,7 +1111,7 @@ The library grows by each step's names, read as T2's was: a library without a st
 ## As built, T3 (12 December 2026)
 
 Built from `main` at `1e9f0a8`, after T2 ran on testnet-10 (`docs/LIVE-40.md`), as "T3 design" orders: T3.1 on the 183
-form, then T3.3 (T3.2 is larger than one build: below). Not run on testnet-10 (no node was used).
+form, then T3.3 (T3.2 is larger than one build: below). Run on testnet-10 since (`LIVE-41.md`).
 
 ### What was built: T3.1, kind 2 of a token position of both margins
 
@@ -1257,7 +1258,7 @@ token leaves: the vault note's output among it).
 - **An offer of a token position's side** (`offer place`, the offered side taken): refused, as before; a hand-over is the
   way a side changes hands with its tokens.
 - The loop states no withdrawal of a token position of its own (no `--withdraw-surplus` of one).
-- Not run on testnet-10.
+- Run on testnet-10 since (`LIVE-41.md`).
 
 
 ### The corrections of review IR26 on the token form (11 December 2026)

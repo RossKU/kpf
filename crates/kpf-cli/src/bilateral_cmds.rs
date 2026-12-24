@@ -39,6 +39,7 @@ use crate::fees::{sign_bound, Bound};
 use crate::reserve_cmds::{fresh_coin_at, LATE_COIN};
 use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
 use crate::cmds::{at_node, connect, e, int_or, price, with_node_facts, R};
+use crate::partial::Seen;
 use crate::files::{read_json, write_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, now, only, out_dir, rate};
 use crate::tcmds::{file_of, found, side_of, tx_file, N};
@@ -295,11 +296,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    flags and never withdrawing a surplus): two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,days,sort,no-price,freeze,void,thaw,charge,decide]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,days,sort,no-price,freeze,void,thaw,charge,decide,deposit-token]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
                    [--pay-bps 5] [--withdraw-surplus] [--withdraw-first] [--no-price-after 36000] [--judge-stake FILE...]
-                   [--answer-max KAS]
+                   [--answer-max KAS] [--accept-token TOKEN=CAP:HAIRCUT:DEPTH[:SCALE] ...]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now]]
@@ -387,7 +388,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    either position (it closes the whole position, and merged would close the other market's legs too:
                    the loop does not change what a stop does; one market merges as before; not held in a library that
                    takes a leg out, docs/DESIGN-LEG-OUT.md, where such a stop takes its own market's leg out); not a position whose side a note of yours offers; not a merge that lifts a bond above
-                   --bond-max where it is said; a net, where not named, only
+                   --bond-max where it is said; positions facing one reserve too (with one side behind: by the same
+                   guards, only into a position of one leg a market and four at the most, which a mark, a part and a
+                   step still take, so that two legs of one market are merged only where the job net is named, and then
+                   set off; a market-only position only within its market); a net, where not named, only
                    one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
                    position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
                    surplus only your own withdrawal takes out (review T32-5), and a position with a holding fee; each
@@ -403,7 +407,17 @@ of both forms read the form from the file; these are the bilateral form's flags
                    committee's price of the token's market the loop holds, else at the token's log (--feed-log
                    TOKEN-MARKET=FILE, `tools/feed/kob_token.py`) held to the cap; with liquidate, the other side
                    liquidated whole, its token counted at that log's reading of the market's grid time; their vault
-                   notes paid, the vault and its tokens read from DIR;
+                   notes paid, the vault and its tokens read from DIR; a ticket on one executed past its line with
+                   the token at its log's reading of that time;
+                   the other side's deposit of tokens (job deposit-token, off unless named, with --accept-token: the
+                   token's id, the most KAS a unit counts, the least haircut in basis points, the most KAS its market
+                   pays for the units, and the units its price is of, 1): what `position deposit-token
+                   --ask-counterparty` carried on chain, or a file of it in DIR, signed last and landed within one of
+                   the terms named; any other left in DIR and said once;
+                   the jobs liquidate and days are on by default where the loop holds a watched key: the other side
+                   of a position of yours stepped or liquidated, by your key alone (never a position of strangers; a
+                   loop given no key of --keys leaves it out and says so), and the day's duties of options, whose
+                   note keeps 1 KAS for good;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; a dispute answered right is said until its statement
                    leaves the folder, a verdict of its lie, or a day, and stops nothing (--resume FILE ends what is said
@@ -484,8 +498,16 @@ of both forms read the form from the file; these are the bilateral form's flags
                    of one direction keep the two days summed, two that cancel and owe each other a fee on balance pay
                    it to the coin's landing and are signed by the side it is paid to (--alone or --both); each sum is
                    rounded against its payer unless its payee signs; no --withdraw-surplus
-  key sign         --tx PARTIAL.json --key YOURS --lib GENESIS-tx.json --price KAS --node URL --submit   the leaver of
-                   a hand-over signs last and lands it
+  key sign         --tx PARTIAL.json --key YOURS --lib GENESIS-tx.json [--price KAS] [--least-margin KAS]
+                   [--agree-merge] [--token ID --cap KAS --haircut BP --depth KAS [--scale N]] [--spend KAS] --node URL
+                   (--submit | --out NEXT.json)   a transaction another wrote and signed (`--partial FILE` of a
+                   hand-over, a merge, a net, a deposit of tokens, a taking from a leaver behind, an option closed by
+                   both): every input looked up at the node, what it does to you said in plain words, and nothing signed
+                   that is not within your terms: --price the least you are paid for a side you leave or an option you
+                   end; --least-margin what a newcomer brings where the side against you changes what backs it;
+                   --agree-merge two positions of yours facing a reserve made one; --token, --cap, --haircut and --depth
+                   the token you take as a margin against you, the most a unit counts, the least taken off, the most its
+                   market pays for the units; --spend the most it takes of your own coins (nothing unless said)
   offer place      --position FILE --price KAS [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS]
                    (--anchor FILE --registry REGISTRY-tx.json | --registry REGISTRY-tx.json --node URL) [--dir DIR]
                    [--committee FILE [--judge-stake FILE]] [--small] [--force]   your side offered by a note beside the
@@ -3016,7 +3038,7 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
 /// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
 /// bilateral object whose state the file gives; anything else is refused. The inputs are looked up at the node.
 pub fn cosign_cmd(a: &Args) -> R<()> {
-    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price"])?;
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price", "spend", "least-margin", "agree-merge", "token", "cap", "haircut", "depth", "scale"])?;
     let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
@@ -3034,15 +3056,16 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|x| format!("{path}: {x}"))?;
     part.check_signed().map_err(|x| format!("REFUSED: {x}"))?;
     let keys = crate::keys::keyset(&a.all("key"))?;
-    let pool: Vec<BilateralObj> = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| BilateralObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<BilateralObj>>>()).unwrap_or(Ok(vec![]))?;
+    let pool: Vec<Seen> = crate::partial::states_of(&v, path)?;
     let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| tb::bilateral_lib_names().into_iter().find(|n| tb::bilateral_script_spk(n).ok().as_ref() == Some(spk));
-    let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| hash_spk(&lib, &o.hash()) == *spk);
+    let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| o.spk(&lib) == *spk);
     println!("== key sign (the writer calls it {:?}; what follows is read from the transaction)", v["title"].as_str().unwrap_or(""));
     if part.tx.inputs.len() != part.entries.len() {
         return Err("REFUSED: the file's inputs and their UTXO entries do not match".into());
     }
     let mut ids = vec![];
-    let (mut spent, mut written): (Vec<BilateralObj>, Vec<BilateralObj>) = (vec![], vec![]);
+    let (mut spent, mut written): (Vec<(usize, Seen)>, Vec<(usize, Seen)>) = (vec![], vec![]);
+    let mut scripts: Vec<(usize, &'static str)> = vec![];
     for (i, en) in part.entries.iter().enumerate() {
         let spk = &en.script_public_key;
         let (open, waits) = (part.open.iter().any(|(j, _)| *j == i), part.open_sigs.iter().any(|(j, _, _)| *j == i));
@@ -3060,6 +3083,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
             if en.covenant_id.map(|c| c.as_bytes()) != Some(lib) {
                 return Err(format!("REFUSED: input {i} has the script {name} and is not under the library's id. Nothing was signed"));
             }
+            scripts.push((i, name));
             println!("  in  {i}: the script {name} of the library");
             for (_, _, k) in part.open_sigs.iter().filter(|(j, _, _)| *j == i) {
                 println!("         it waits for the signature of {}{}", p2pk_address(k, net), if keys.has(k) { "   YOU SIGN THIS" } else { "" });
@@ -3071,8 +3095,8 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         };
         let Some(id) = en.covenant_id.filter(|_| !waits) else { return Err(format!("REFUSED: input {i} is an {} under no covenant id. Nothing was signed", o.kind())) };
         ids.push(id);
-        spent.push(o.clone());
-        println!("  in  {i}: {} KAS in an {}: {o:?}", fmt_kas(en.amount as i128), o.kind());
+        spent.push((i, o.clone()));
+        println!("  in  {i}: {} KAS in an {}: {}", fmt_kas(en.amount as i128), o.kind(), o.said());
     }
     match &mut node {
         Some(n) => {
@@ -3115,40 +3139,20 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         let Some(obj) = object_at(spk) else {
             return Err(format!("REFUSED: output {i} is neither a plain output, a script of the library, nor an object whose state the file gives. Nothing was signed"));
         };
-        if !part.bound(i).is_some_and(|c| ids.contains(&c)) {
+        // (A vault is born here, under an id of its own: the script recomputes it and holds it to the token leg.)
+        let born = matches!(obj, Seen::Tok(kpf_protocol::token::TokenObj::Vault(v)) if ids.iter().any(|c| c.as_bytes() == v.rid));
+        if !born && !part.bound(i).is_some_and(|c| ids.contains(&c)) {
             return Err(format!("REFUSED: output {i} is an {} not under the id of an object spent. Nothing was signed", obj.kind()));
         }
-        println!("  out {i}: {} KAS in an {}: {obj:?}", fmt_kas(o.value as i128), obj.kind());
-        made.push(Made2::Obj(i, obj.clone(), None));
-        written.push(obj.clone());
+        println!("  out {i}: {} KAS in an {}: {}", fmt_kas(o.value as i128), obj.kind(), obj.said());
+        written.push((i, obj.clone()));
     }
     if !(part.open.iter().any(|(_, k)| keys.has(k)) || part.open_sigs.iter().any(|(_, _, k)| keys.has(k))) {
         return Err("nothing in this transaction waits for a key given with --key: nothing was signed".into());
     }
-    // Review T29-5: the one that leaves a side, signing here, is held to the price agreed (`--price`): what the
-    // transaction pays its key less what it spends of it.
-    let leavers: Vec<[u8; 32]> = spent
-        .iter()
-        .filter_map(|o| if let BilateralObj::Position(x) = o { Some(x) } else { None })
-        .flat_map(|x| written.iter().filter_map(move |o| if let BilateralObj::Position(y) = o { Some((x, y)) } else { None }))
-        .flat_map(|(x, y)| [(x.a_key != y.a_key && x.b_key == y.b_key).then_some(x.a_key), (x.b_key != y.b_key && x.a_key == y.a_key).then_some(x.b_key)])
-        .flatten()
-        .filter(|k| keys.has(k))
-        .collect();
-    match (leavers.first(), a.has("price")) {
-        (Some(k), true) => {
-            let want = price(a, "price")?;
-            let to_it: i128 = part.tx.outputs.iter().filter(|o| kpf_protocol::tx::p2pk_key(&o.script_public_key) == Some(*k)).map(|o| o.value as i128).sum();
-            let of_it: i128 = part.entries.iter().filter(|en| kpf_protocol::tx::p2pk_key(&en.script_public_key) == Some(*k)).map(|en| en.amount as i128).sum();
-            if to_it - of_it < want as i128 {
-                return Err(format!("REFUSED: you leave a side here ({}) and are paid {} KAS net, less than the price agreed (--price {} KAS). Nothing was signed", p2pk_address(k, net), fmt_kas(to_it - of_it), fmt_kas(want as i128)));
-            }
-            println!("you leave a side ({}) and are paid {} KAS net: the price agreed is {} KAS", p2pk_address(k, net), fmt_kas(to_it - of_it), fmt_kas(want as i128));
-        }
-        (Some(k), false) => return Err(format!("REFUSED: you leave a side here ({}): say the price agreed (--price KAS; 0 for nothing), and the transaction is held to it. Nothing was signed", p2pk_address(k, net))),
-        (None, true) => return Err("--price is the price agreed for a side you leave, and no side of a key given is handed on here. Nothing was signed".into()),
-        (None, false) => {}
-    }
+    // (Review T29-5, and docs/GOAL-COVERAGE.md, H2: what it does said to whoever signs here, and held to its terms: the one
+    // that leaves a side to the price agreed, the others each to its own.)
+    crate::partial::terms_held(a, &crate::partial::Read { part: &part, spent, written: written.clone(), scripts }, &keys, net)?;
     let more = part.sign_more(&keys).map_err(e)?;
     if !more.open.is_empty() || !more.open_sigs.is_empty() {
         let out = a.get("out").ok_or("signatures are still missing: give --out FILE for the file to pass on")?;
@@ -3159,7 +3163,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         return Ok(());
     }
     let sg = more.finished().map_err(e)?;
-    sent(a, "key sign", &sg, net, &mut node, &lib, &made)
+    crate::partial::sent(a, "key sign", &sg, net, &mut node, &lib, &made, &written)
 }
 
 /// `executor run`: one pass over one position or one statement (docs/DESIGN-BILATERAL-STEP2.md 6.3): what stands on it,
@@ -3168,7 +3172,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after", "judge-stake", "answer-max"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first", "vol-log", "no-price-after", "judge-stake", "answer-max", "accept-token"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -4038,7 +4042,7 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
 /// The positions of the folder `dir` as the committee's line counts their pots: of both margins in the position (183
 /// bytes) and of a side behind a reserve (249 bytes: its 183 bytes' pot, the margin of a side in the position and the
 /// least of a side behind; review IR10-9).
-fn positions_in(dir: &str, node: &mut N, net: Network) -> R<Vec<Bilateral>> {
+pub(crate) fn positions_in(dir: &str, node: &mut N, net: Network) -> R<Vec<Bilateral>> {
     Ok(loaded_in(dir, node, net)?.into_iter().filter_map(|(_, l)| match l.obj {
         BilateralObj::Position(y) => Some(y),
         BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p)) => Some(p.x),
@@ -4111,7 +4115,7 @@ fn committees_given(a: &Args, node: &mut N, net: Network) -> R<Vec<([u8; 32], kp
 /// weight: `quorum_of(total)`). `Err`: why the offer is not taken and not ranked, with no way to force it; `Ok`: what
 /// was shown.
 #[allow(clippy::too_many_arguments)]
-fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&[i64]>, delta: i64, node: &mut N, net: Network) -> R<Result<Vec<String>, String>> {
+pub(crate) fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&[i64]>, delta: i64, node: &mut N, net: Network) -> R<Result<Vec<String>, String>> {
     let given = committees_given(a, node, net)?;
     let mut ids: Vec<[u8; 32]> = vec![];
     for l in &x.legs {

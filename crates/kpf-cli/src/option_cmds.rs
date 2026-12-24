@@ -116,6 +116,18 @@ series a book of its own; a position of both margins with one option leg, its ri
                    anyone's close of the writer's side behind a called reserve, before the day too
   position liquidate --position P.json --side a|b (--price KAS | --day-note N.json) (--t0 DAA | --next-grid)   by the
                    other side's key: the least step that restores the side, else the whole
+  (A SIDE OF AN OPTION POSITION SOLD before its day, both margins in the position (docs/GOAL-COVERAGE.md, H1; a side
+    facing a reserve, or behind one, is not: H3). `offer place --position P.json --price KAS [--gift KAS] [--to KEY]
+    [--expiry DAA] [--dir DIR] --anchor A.json --registry R-tx.json` offers yours by a note, which additions leave
+    standing and your own statement ends. `offer take --offer O.json --position P.json (--price KAS | --day-note N.json)
+    [--delta KAS] --committee C.json --lib GENESIS-tx.json --registry R-tx.json`: the buyer signs alone, after it is
+    shown each leg's day, strike and kind, whether it HOLDS or WROTE it, that its premium is paid and not owed again, both
+    margins, how each side stands at --price against its line, and the price asked. Refused: a library or a registry
+    whose genesis it did not read, a note of another option, a side below its line, an option whose day has come (--force
+    for the last two). `position hand-over --side a|b --to KEY --price KAS [--partial FILE]`: the newcomer funds and signs
+    first, the leaver last (`key sign --price KAS`). `position close --both --to-a KAS --to-b KAS [--partial FILE]`: both
+    end it with no price, the last held to what it is paid. `position deposit --side a|b --amount KAS`: anyone adds coins
+    (of a side facing a reserve too). `book --series S.json --dir DIR` lists the sides offered beside the orders)
   (--next-grid, with --node URL and in place of --t0, of an option position: the statement's time chosen from the
     node's DAA score, the present grid time where it leaves 50 DAA or more of the max delay, else the next, no earlier
     than the stater's own time; no feed's log, the price --price or the day note's. The command then waits for its
@@ -150,7 +162,7 @@ series a book of its own; a position of both margins with one option leg, its ri
                    (KpfResApplyLeftOptionBilateral), the reserve's file in DIR
 ";
 
-const ON_POSITION: [&str; 9] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net"];
+const ON_POSITION: [&str; 11] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net", "offer place", "offer take"];
 const ON_STATEMENT: [&str; 7] = ["statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss", "statement kill"];
 
 fn is_option_file(a: &Args, flag: &str) -> bool {
@@ -202,12 +214,16 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     if ON_POSITION.contains(&cmd) && is_option_file(a, "position") {
         return Some(match cmd {
             "position withdraw" => withdraw_cmd(a),
-            "position close" if a.has("both") => Err("REFUSED: a close by both of an option position is not built at the command line in O1 (`KpfBiCloseBoth` takes it, docs/DESIGN-OPTIONS.md 3.2; the tool's close by both reads a futures position's file)".into()),
+            // (docs/GOAL-COVERAGE.md, H1: `side_cmds.rs`.)
+            "position close" if a.has("both") => crate::side_cmds::option_close_both_cmd(a),
+            "position deposit" => crate::side_cmds::option_deposit_cmd(a),
+            "position hand-over" => crate::side_cmds::option_hand_over_cmd(a),
+            "offer place" => crate::side_cmds::option_offer_place_cmd(a),
+            "offer take" => crate::side_cmds::option_offer_take_cmd(a),
             "position close" => state_cmd(a, KIND_CLOSE),
             "position liquidate" => state_cmd(a, KIND_LIQUIDATE),
             "position exit" => crate::option_exit::exit_cmd(a),
-            // (Live run 54, its second finding: a side behind its reserve adds to the reserve, which is built.)
-            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\": its addition, hand-over and offer by the built scripts){}", if cmd == "position deposit" { "; a side behind its own reserve adds to the reserve: `reserve deposit --reserve R.json --amount KAS`" } else { "" })),
+            _ => Err(format!("REFUSED: `{cmd}` of an option position is not built at the command line (docs/DESIGN-OPTIONS.md, \"As built, O1\" and \"As built, O2\")")),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_option_file(a, "statement") {
@@ -222,7 +238,7 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     None
 }
 
-fn opts(a: &Args, extra: &[&str]) -> R<Network> {
+pub(crate) fn opts(a: &Args, extra: &[&str]) -> R<Network> {
     only(a, extra)?;
     let said = a.get("network").unwrap_or("testnet-10");
     match Network::parse(said) {
@@ -886,6 +902,15 @@ fn book_cmd(a: &Args) -> R<()> {
     println!("the book of the {} at {} KAS, day DAA {}: {} buying (holders), {} selling (writers)", if s.is_call() { "call" } else { "put" }, fmt_kas(s.strike as i128), s.day, longs.len(), shorts.len());
     for (f, o) in &shorts {
         println!("sell {} units at {} KAS (expires DAA {}){}  {f}", o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry, if o.behind() { ", the writer behind its reserve" } else { "" });
+    }
+    // (The sides of option positions offered whole, docs/GOAL-COVERAGE.md, H1: beside the orders, not ranked with them:
+    // what is asked is for the side as it stands, its margin with it.)
+    let offered = crate::side_cmds::offered_options(a.need("dir")?, &mut node, net)?;
+    for (f, o, pf, p) in offered.iter().filter(|(_, _, _, p)| p.legs.iter().any(|l| l.is_option() && l.market == s.terms.market && l.committee == s.terms.committee && l.is_call() == s.is_call() && l.strike() == s.strike && l.day == s.day)) {
+        println!("side {} of an option position for {} KAS, its margin of {} KAS with it (expires DAA {}, soft)  {f}  (position {pf})", word(o.side), fmt_kas(o.price as i128), fmt_kas(p.x.margin_of(o.side) as i128), o.expiry);
+        for l in &p.legs {
+            println!("     {}", crate::partial::option_leg_words(l, o.side, true));
+        }
     }
     for (f, o) in &longs {
         println!("buy  {} units at {} KAS (expires DAA {}){}  {f}", o.left as f64 / s.terms.scale as f64, fmt_kas(o.price as i128), o.expiry, if o.behind() { ", the holder behind its reserve" } else { "" });

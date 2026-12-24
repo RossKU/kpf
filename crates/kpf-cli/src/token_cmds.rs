@@ -50,11 +50,14 @@ pub const HELP: &str = "
 Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step T1) and on a position of one side behind
 its reserve (the 249 form, step T2):
   position deposit-token --position FILE --tokens FILE --amount N --cap KAS --haircut BP --depth KAS [--side a|b]
-                   [--scale N] [--script FILE]
+                   [--scale N] [--script FILE] [--partial FILE | --ask-counterparty]
                    N of one side's tokens (--tokens: a holding of KOB's reference KCC-20 program, the side's own; any
                    other program is refused) enter its margin (--side, a by default) as a token leg, the last leg, and a
-                   vault is born that owns them. Both sides sign (--key twice: the two keys), for the token, the amount,
-                   the cap, the haircut and the committee (the first leg's). The leg counts its worth at min(the stated
+                   vault is born that owns them. Both sides sign, for the token, the amount, the cap, the haircut and the
+                   committee (the first leg's): --key twice; or two people: the token's side writes it signed
+                   (--partial FILE to pass on, --ask-counterparty carried on chain to the other side's loop, which
+                   takes two coins), and the other side signs last, held to its own terms (`key sign --token ID --cap
+                   KAS --haircut BP --depth KAS`, or its loop's job deposit-token). The leg counts its worth at min(the stated
                    price, --cap) less --haircut basis points (at least the liquidation rate and twice the tolerance) in its
                    side's standing alone: no coin leaves against it. Refused where its worth at the cap is above --depth
                    (what the token's market sells for, a tenth of its book at the most: docs/DESIGN-TOKEN-LIVE.md S2).
@@ -84,9 +87,13 @@ its reserve (the 249 form, step T2):
    and `statement void` (one that landed beyond its max delay: the token position again). Its end pays the token side's
    coins first, then what it owes beyond them in its tokens at the same price and haircut, to the other side's key; a
    token price of 0 in a close by either side's key is right with no citation. A
-   token position is liquidated whole, at one --price (no --prices), and is not merged, netted, offered, exited,
-   closed by both or taken out of the middle (`position out`). `position hand-over
-   --side a|b --to KEY [--price KAS]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
+   token position is liquidated whole, at one --price (no --prices), and is not merged, netted,
+   closed by both or taken out of the middle (`position out`). On the form of both margins a side is offered (`offer
+   place`) and taken (`offer take`, the buyer shown the tokens, their cap and haircut, the vault looked up at the node)
+   as an option position's is, and has its ticket (`position exit --stop KAS | --take KAS | --after DAA | --anyone`,
+   `--execute --ticket T.json --price KAS --token-price KAS --t0 DAA`, `--cancel`): it closes the whole, and one placed
+   before the tokens entered still holds. `position hand-over
+   --side a|b --to KEY [--price KAS] [--partial FILE]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
    on the 249 form the side in the position alone (the token's), to a newcomer in the position. On the form of
    both margins `position withdraw --side a|b [--amount KAS | --leave KAS] [--cut UNITS [--leg K]] [--token-out]` with
    the prices of a close (step T3.1): the side's own withdrawal, every leg entered again at its price (a mark), its
@@ -106,13 +113,13 @@ its reserve (the 249 form, step T2):
 /// The commands this module answers where the file they are given is a token object's, and their refusals. The sort's
 /// out (`position out`, docs/DESIGN-SORT-LIVE.md, "As built, S1") is among them: `KpfBiOut` opens a position of one
 /// futures leg and no mark of the fixed part, so it never takes a token position, at P or at Q.
-const ON_POSITION: [&str; 11] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net", "offer place", "position out"];
+const ON_POSITION: [&str; 12] = ["position close", "position liquidate", "position deposit", "position withdraw", "position mark", "position hand-over", "position merge", "position exit", "leg net", "offer place", "offer take", "position out"];
 /// The flags of a position's file each of them reads: `--position`, and the merge's second `--with`, the out's
 /// `--long` and `--short`.
 const POSITION_FLAGS: [&str; 4] = ["position", "with", "long", "short"];
 const ON_STATEMENT: [&str; 7] = ["statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss", "statement kill"];
 
-fn is_token_file(a: &Args, flag: &str) -> bool {
+pub(crate) fn is_token_file(a: &Args, flag: &str) -> bool {
     a.get(flag).and_then(|p| read_json(p).ok()).is_some_and(|v| v.get("token").is_some())
 }
 
@@ -139,8 +146,12 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
             "position deposit" => add_cmd(a),
             "position withdraw" => withdraw_cmd(a),
             "position hand-over" => hand_over_cmd(a),
+            // (docs/GOAL-COVERAGE.md, H1: `side_cmds.rs`, `token_exit.rs`.)
+            "offer place" => crate::side_cmds::token_offer_place_cmd(a),
+            "offer take" => crate::side_cmds::token_offer_take_cmd(a),
+            "position exit" => crate::token_exit::exit_cmd(a),
             "position mark" => Err("REFUSED: on the form of both margins in the position a mark is `position withdraw` (every leg entered again at its price, the gain moved to the winner's margin, at least 0.1 KAS out); on the 249 form a token position is not marked (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.1)".into()),
-            _ => Err(format!("REFUSED: `{cmd}` of a token position is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\": its merges, nets, offers and exits wait for the later steps of T3)")),
+            _ => Err(format!("REFUSED: `{cmd}` of a token position is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\": its merges and nets are not built)")),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_token_file(a, "statement") {
@@ -278,7 +289,7 @@ fn word(side: i64) -> &'static str {
 /// `position deposit-token`: the tokens of `--tokens` enter the position `--position` as `--side`'s margin: a position of
 /// both margins in it (T1), or of one side behind its reserve, the token's side the side in the position (T2).
 pub fn deposit_token_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "tokens", "amount", "cap", "haircut", "depth", "side", "scale", "script"])?;
+    let net = opts(a, &["position", "tokens", "amount", "cap", "haircut", "depth", "side", "scale", "script", "partial", "ask-counterparty"])?;
     let mut node = connect(a)?;
     let path = a.need("position")?;
     if is_token_file(a, "position") {
@@ -317,17 +328,44 @@ pub fn deposit_token_cmd(a: &Args) -> R<()> {
     let name = if behind.is_some() { "KpfBiDepositTokenBehind" } else { "KpfBiDepositToken" };
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    for k in [x.a_key, x.b_key] {
-        if !keys.has(&k) {
-            return Err(format!("REFUSED: both sides sign a token deposit (the token, the amount, the cap, the haircut, the committee): the key of {} is not given (--key FILE)", p2pk_address(&k, net)));
+    // (Two people, docs/GOAL-COVERAGE.md, H2: the token's side writes the file and signs first, the other side last, held
+    // to its own terms: `key sign`, or its loop's job deposit-token.)
+    let ask = a.has("ask-counterparty");
+    let apart = a.has("partial") || ask;
+    let (own, other) = (x.key_of(side).ok_or("a side is a or b")?, x.key_of(3 - side).ok_or("a side is a or b")?);
+    for k in [own, other] {
+        if !keys.has(&k) && (k == own || !apart) {
+            return Err(format!("REFUSED: both sides sign a token deposit (the token, the amount, the cap, the haircut, the committee): the key of {} is not given (--key FILE){}", p2pk_address(&k, net), if k == own { ": the token's side signs first" } else { "; or --partial FILE (or --ask-counterparty) for the other side to sign last" }));
         }
     }
-    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let (b, d) = match &behind {
-        None => tkb::token_deposit(&l.lib, &OLive { daa: l.f.known_daa()?, ..live(&l, x.clone()) }, &script, &tokens, side, amount, scale, cap, h, None, pay),
-        Some(en) => tkb::token_deposit_behind(&l.lib, &OLive { daa: l.f.known_daa()?, ..live(&l, en.clone()) }, &script, &tokens, amount, scale, cap, h, None, pay),
+    if ask && a.has("partial") {
+        return Err("--partial writes a file for you to pass on, --ask-counterparty carries it on chain: one of them".into());
     }
-    .map_err(e)?;
+    // (Carried on chain, the partial spends one coin and its carrier another: the partial's signature covers its coin.)
+    let (fu, carriers) = if ask {
+        let mut v = fu;
+        v.sort_by_key(|c| std::cmp::Reverse(c.amount));
+        if v.len() < 2 || v[0].amount < 500_000_000 {
+            return Err("REFUSED: --ask-counterparty takes two coins of the funder, one of 5 KAS or more for the deposit and one for the transaction that carries it: send yourself one (`key send`)".into());
+        }
+        let rest = v.split_off(1);
+        (v, rest)
+    } else {
+        (fu, vec![])
+    };
+    let r = rate(a)?;
+    let landed = l.f.known_daa()?;
+    let build = |f: kpf_protocol::thin_build::Swap| {
+        let sx = Bilateral { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() };
+        let st = OLive { s: TokenState { owner: f(tokens.s.owner), ..tokens.s.clone() }, ..tokens.clone() };
+        let funds = kpf_protocol::thin_build::swap_funds(&fu, f);
+        let pay = Payer { funds: &funds, change_to: f(fk), rate: r };
+        match &behind {
+            None => tkb::token_deposit(&l.lib, &OLive { daa: landed, ..live(&l, sx) }, &script, &st, side, amount, scale, cap, h, None, pay),
+            Some(en) => tkb::token_deposit_behind(&l.lib, &OLive { daa: landed, ..live(&l, kpf_protocol::either::Either { x: sx, ..en.clone() }) }, &script, &st, amount, scale, cap, h, None, pay),
+        }
+    };
+    let (b, d) = build(&|k| k).map_err(e)?;
     let t = &d.position.tl;
     println!("{amount} of the token enter side {}'s margin as the position's last leg; a vault is born that owns them ({})", word(side), to_hex(&t.vault));
     if behind.is_some() {
@@ -336,6 +374,25 @@ pub fn deposit_token_cmd(a: &Args) -> R<()> {
     println!("they count at min(the stated price, {} KAS) less {} basis points: {} KAS at the cap, in side {}'s standing alone; no coin leaves against them. Its end pays side {}'s coins first, then what it owes beyond them in these tokens at the same count, to side {}", fmt_kas(cap as i128), h, fmt_kas(t.tk_cap() as i128), word(side), word(side), word(3 - side));
     println!("a statement on it stakes {} KAS more (a fifth of what the token counts at its cap); the position holds {} KAS more for its vault note", fmt_kas((t.tk_cap() / kpf_protocol::token::BOND_PART) as i128), fmt_kas(VAULT_VALUE as i128));
     println!("the token's market (its name, of the token): {}; a close states it from its log (--token-feed FILE), and the loop judges it by --feed-log {}=FILE", to_hex(&t.market), to_hex(&t.market));
+    if apart {
+        use crate::partial::{self, Seen};
+        let mk = |f: kpf_protocol::thin_build::Swap| build(f).map(|t| t.0).map_err(e);
+        let was = match &behind {
+            None => BilateralObj::Position(x.clone()),
+            Some(en) => BilateralObj::Either(EitherObj::Position(en.clone())),
+        };
+        let ph = was.hash();
+        let mut states = vec![Seen::Bil(was), Seen::Held(tokens.s.clone()), Seen::Tok(TokenObj::Position(d.position.clone())), Seen::Tok(TokenObj::Vault(d.vault)), Seen::Held(d.custody.clone())];
+        if tokens.s.amount > amount {
+            states.push(Seen::Held(TokenState { amount: tokens.s.amount - amount, ..tokens.s.clone() }));
+        }
+        let last = format!("--token {} --cap {} --haircut {h} --depth KAS (their own terms: what they take){}", to_hex(&tokens.id.map(|h| h.as_bytes()).unwrap_or_default()), fmt_kas(cap as i128), if scale == 1 { String::new() } else { format!(" --scale {scale}") });
+        if ask {
+            return crate::exit_cmds::carried(a, "position deposit-token", net, &mut node, &l.lib, &mk, &keys, &states, ph, other, &carriers, r);
+        }
+        partial::written(a, "position deposit-token", &mk, &keys, net, &l.lib, &states, &last)?;
+        return Ok(());
+    }
     let sg = b.sign(&keys).map_err(e)?;
     let change = (tokens.s.amount > amount).then(|| TokenState { amount: tokens.s.amount - amount, ..tokens.s.clone() });
     let mut made = vec![Made::Obj(0, TokenObj::Position(d.position)), Made::Script(1, name), Made::Obj(2, TokenObj::Vault(d.vault)), Made::Tokens(3, d.custody)];
@@ -345,7 +402,7 @@ pub fn deposit_token_cmd(a: &Args) -> R<()> {
     sent(a, "position deposit-token", &sg, net, &mut node, &l.lib, &made).map(|_| ())
 }
 
-fn token_position_at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition)> {
+pub(crate) fn token_position_at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition)> {
     let l = tload(a.need("position")?, node, net)?;
     let TokenObj::Position(t) = l.obj.clone() else { return Err(format!("--position is a {}, not a token position", l.obj.kind())) };
     Ok((l, t))
@@ -515,7 +572,7 @@ pub(crate) fn withdraw_cmd(a: &Args) -> R<()> {
 /// transaction. The side goes with its tokens. On the form of both margins either side (`KpfBiHandOver`); on the 249 form
 /// the side in the position alone, the token's, to a newcomer in the position (`KpfBiHandOverTokenBehind`).
 pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "to", "price", "script"])?;
+    let net = opts(a, &["position", "side", "to", "price", "script", "partial", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -528,18 +585,39 @@ pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
-    for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {
-        if !keys.has(&k) {
-            return Err(format!("REFUSED: {who}'s key signs a hand-over ({}): it is not given (--key FILE)", p2pk_address(&k, net)));
+    if !keys.has(&leaver) {
+        // (The newcomer's own tool: the side is another's to sell.)
+        crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
+        crate::side_cmds::vault_seen(&mut node, net, &l, &t)?;
+    }
+    if !a.has("partial") {
+        for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {
+            if !keys.has(&k) {
+                return Err(format!("REFUSED: {who}'s key signs a hand-over ({}): it is not given (--key FILE); or --partial FILE for the other to sign last", p2pk_address(&k, net)));
+            }
         }
     }
     let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t.clone()) };
-    let (b, next) = tkb::token_hand_over(&l.lib, &pos, &script, side, to, paid, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let r = rate(a)?;
+    let build = |f: kpf_protocol::thin_build::Swap| {
+        let s = TokenPosition { x: Bilateral { a_key: f(t.x.a_key), b_key: f(t.x.b_key), ..t.x.clone() }, ..t.clone() };
+        let funds = kpf_protocol::thin_build::swap_funds(&fu, f);
+        tkb::token_hand_over(&l.lib, &OLive { s, ..pos.clone() }, &script, side, f(to), paid, Payer { funds: &funds, change_to: f(fk), rate: r }).map_err(|x| format!("REFUSED: {x}"))
+    };
+    let (b, next) = build(&|k| k)?;
     println!("side {} of the token position to {}: the key at its place changes, its time is DAA {} after it; the margins, the legs and the token leg are as they were", word(side), p2pk_address(&to, net), next.x.time_of(side).unwrap_or(0));
     if side == t.tl.side {
         println!("the side goes with its {} tokens: the vault note of the end pays the key at its place, the newcomer's; the newcomer pays the leaver {} KAS in the same transaction", t.tl.amount, fmt_kas(paid as i128));
     } else {
         println!("the newcomer faces the token side's {} tokens as the leaver did; it pays the leaver {} KAS in the same transaction", t.tl.amount, fmt_kas(paid as i128));
+    }
+    println!("  {}", crate::partial::token_leg_words(&t.tl, side, true));
+    {
+        use crate::partial::Seen;
+        let states = [Seen::Tok(TokenObj::Position(t.clone())), Seen::Tok(TokenObj::Position(next.clone()))];
+        if crate::partial::written(a, "position hand-over", &|f| build(f).map(|x| x.0), &keys, net, &l.lib, &states, &format!("--price {}", fmt_kas(paid as i128)))? {
+            return Ok(());
+        }
     }
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "position hand-over", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Position(next)), Made::Script(1, name)]).map(|_| ())

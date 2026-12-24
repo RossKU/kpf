@@ -1131,6 +1131,164 @@ pub(super) fn liquidations(w: &Watch, now: i64, alarms: &mut Vec<String>, retry:
     }
 }
 
+/// The bonds the loop stakes on token statements through other keys' tickets, not yet applied (as `staked_on_exits`).
+pub(super) fn staked_on_exits(w: &Watch) -> i64 {
+    folder(w).0.iter().filter_map(|en| match &en.l.obj {
+        TokenObj::Statement { on, st, .. } => Some((on, *st)),
+        TokenObj::Pointed { on, q, .. } => Some((on, q.st)),
+        _ => None,
+    }).filter(|(on, st)| super::loop_key(w, &st.stater_key) && on.x.key_of(SIDE_A) != Some(st.stater_key) && on.x.key_of(SIDE_B) != Some(st.stater_key)).map(|(_, st)| st.bond).sum()
+}
+
+/// Duty 9 on the token positions of both margins (docs/GOAL-COVERAGE.md, H1; as `opt::ticket_exits`): each ticket of the
+/// folder that fits one and whose trigger holds is executed through it, closing the whole at the ticket's line and the
+/// token at its log's reading of the same grid time; by a key of no side, another key's within `budget` KAS of bonds; the
+/// loop's own, where it has no key of no side, by the side's own close. Then the sides of the loop's keys with none, at
+/// the folder's levels that keep nothing (a ticket parts no token position).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::ExitNote)], levels: &[crate::exit_cmds::Levels], base: &[&str], bonds: &mut i64, budget: i64, now: i64) -> super::opt::TicketExits {
+    use crate::exit_cmds as xc;
+    use kpf_protocol::thin::KIND_POSITION_CLOSE;
+    let mut r = super::opt::TicketExits::default();
+    let (all, _) = folder(w);
+    let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
+    let mut closing: Vec<String> = vec![];
+    for (path, tk) in tickets {
+        for en in &all {
+            let (t, stands) = match &en.l.obj {
+                TokenObj::Position(t) => (t, true),
+                TokenObj::Statement { on, .. } | TokenObj::Pointed { on, .. } => (on, false),
+                _ => continue,
+            };
+            let Some(n) = (if t.on_249() { None } else { tk.on_183(&t.x) }) else { continue };
+            r.live.insert(path.clone());
+            if !stands || closing.contains(&en.path) || r.spent.contains(path) || w.rt.spent.borrow().contains(&en.l.f.op) {
+                continue;
+            }
+            let k = n.k as usize - 1;
+            let (t0, read) = match super::readings_at(w, &t.x.legs, n.k as usize) {
+                Ok(Some(x)) => x,
+                Ok(None) => continue,
+                Err(why) => {
+                    println!("exits: the ticket {path} waits: {why}");
+                    continue;
+                }
+            };
+            if now - t0 > t.x.t.late_daa || t0 < t.x.time_of(n.side).unwrap_or(0) {
+                continue;
+            }
+            let g = t.x.t.g_bps;
+            let room = super::spread_known(w, &t.x.legs[k], g).0 - super::band_width_bps(w, &t.x.legs[k], t0);
+            let line = xc::executed_at(&n, read[k], t0, g, room);
+            if line.is_none() && !(mine(&n.key) && xc::own_crossed(&n, read[k], t0)) {
+                continue;
+            }
+            let pt = match log_of(w, &t.tl.market).map(|f| crate::token_cmds::token_feed_at(f, t0)) {
+                Some(Ok(p)) => t.tl.p_star(p),
+                Some(Err(x)) => {
+                    println!("exits: the ticket {path} on {} waits for its token's price: {x}", en.path);
+                    continue;
+                }
+                None => {
+                    r.failed.push(format!("the ticket {path} on {} is past its level and is not executed: the token's market {} has no log (--feed-log {}=FILE)", en.path, &to_hex(&t.tl.market)[..16], to_hex(&t.tl.market)));
+                    continue;
+                }
+            };
+            let side_key = t.x.key_of(SIDE_A) == Some(w.funder) || t.x.key_of(SIDE_B) == Some(w.funder);
+            let by = if side_key { w.executor.as_ref().map(|(k, f)| (*k, Some(f.clone()))) } else { Some((w.funder, None)) };
+            if let (Some(at), Some((by, file))) = (line, by) {
+                let prices: Vec<i64> = t.x.legs.iter().zip(&read).map(|(l, a)| if l.market == t.x.legs[k].market { at } else { *a }).collect();
+                let bond = t.bond_of(stater_of(KIND_POSITION_CLOSE, n.side));
+                // (Judged as `position exit --execute` builds it: a side whose coins cannot pay the ticket's fee is closed
+                // by its own key alone.)
+                match super::unpanicked(|| t.end_by(KIND_POSITION_CLOSE, n.side, &prices, pt, t0, en.l.f.amount as i64, by, Some(n.fee))) {
+                    Ok(Ok(_)) => {
+                        if !mine(&n.key) && *bonds + bond > budget {
+                            println!("exits: another key's ticket {path} is past its level: not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS", fmt_kas(bond as i128), fmt_kas(budget as i128));
+                            continue;
+                        }
+                        println!("exits: {} ticket {path} of side {} of the token position {} is past its level or its time (grid time {t0}): closed through it at {} KAS, the token at {} KAS", if mine(&n.key) { "your" } else { "another key's" }, side_word(n.side), en.path, fmt_kas(at as i128), fmt_kas(pt as i128));
+                        let mut b = w.a.with_only(base);
+                        b.set("token-price", &format!("{pt}s"));
+                        match xc::execute_other(&b, path, &en.path, &prices, t0, super::script_file(w, "KpfBiStateToken"), file.as_deref()) {
+                            Ok(()) => {
+                                if !mine(&n.key) {
+                                    *bonds += bond;
+                                }
+                                closing.push(en.path.clone());
+                                r.spent.push(path.clone());
+                                if file.is_some() {
+                                    w.rt.executed.set(w.rt.executed.get().max(t0 + t.x.t.late_daa + 4 * t.x.dispute_period));
+                                }
+                            }
+                            Err(x) => r.failed.push(format!("the ticket {path} on {} was not executed: {x}", en.path)),
+                        }
+                        continue;
+                    }
+                    Ok(Err(why)) => println!("exits: the ticket {path} on {} is past its level and is not executed through it: {why}", en.path),
+                    Err(x) => {
+                        r.failed.push(format!("the ticket {path} on {}: {x}", en.path));
+                        continue;
+                    }
+                }
+            }
+            if !(mine(&n.key) && xc::own_crossed(&n, read[k], t0)) || t.x.legs.iter().any(|l| l.market != t.x.legs[0].market) {
+                continue;
+            }
+            println!("exits: your ticket {path} of side {} of the token position {} is crossed at {} KAS (grid time {t0}): your own close, at once", side_word(n.side), en.path, fmt_kas(read[k] as i128));
+            let mut b = w.a.with_only(base);
+            b.command = "position close".into();
+            b.set("position", &en.path);
+            b.set("side", if n.side == SIDE_A { "a" } else { "b" });
+            b.set("price", &format!("{}s", shade(read[k], KIND_POSITION_CLOSE, n.side, &t.x.legs[k], g)));
+            b.set("token-price", &format!("{pt}s"));
+            b.set("t0", &t0.to_string());
+            b.set("no-wait", "");
+            if let Some(s) = super::script_file(w, "KpfBiStateToken") {
+                b.set("script", &s);
+            }
+            crate::reserve_cmds::picks_anew();
+            match crate::token_cmds::state_cmd(&b, KIND_POSITION_CLOSE) {
+                Ok(()) => closing.push(en.path.clone()),
+                Err(x) => r.failed.push(format!("the close of {} at its ticket {path} was not sent: {x}", en.path)),
+            }
+        }
+    }
+    for en in all.iter().filter(|en| !closing.contains(&en.path) && !w.rt.spent.borrow().contains(&en.l.f.op)) {
+        let TokenObj::Position(t) = &en.l.obj else { continue };
+        if t.on_249() {
+            continue;
+        }
+        for side in [SIDE_A, SIDE_B] {
+            let Some(key) = t.x.key_of(side).filter(|k| mine(k)) else { continue };
+            for (k, id) in xc::ticket_legs(&t.x) {
+                let l = t.x.legs[k as usize - 1];
+                let name = super::renewal_id(&t.x, side, &key, Some(&id));
+                if tickets.iter().any(|(p, x)| !r.spent.contains(p) && x.side == side && x.on_183(&t.x).is_some_and(|n| kpf_protocol::exit::leg_identity(&t.x, n.k).as_deref() == Some(&id[..]))) {
+                    r.stand.push(name);
+                    continue;
+                }
+                let long = (l.dir == kpf_protocol::state::LONG) == (side == SIDE_A);
+                let Some(lv) = levels.iter().find(|x| x.market == l.market && x.long == long) else { continue };
+                let (stop, take) = (if lv.stop_keep == 0 { lv.stop } else { 0 }, if lv.take_keep == 0 { lv.take } else { 0 });
+                let (lo, hi) = kpf_protocol::exit::levels(long, (stop > 0).then_some(stop), (take > 0).then_some(take));
+                let Ok(hu) = kpf_protocol::exit::ticket_h_183(&t.x, side, k, 0, 0) else { continue };
+                if lo == 0 && hi == 0 {
+                    continue;
+                }
+                let n = kpf_protocol::exit::ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(kpf_protocol::exit::fee_cap(t.bond_of(stater_of(KIND_POSITION_CLOSE, side)))), k, keep_lo: 0, keep_hi: 0 };
+                if n.check(lv.coins).is_err() {
+                    r.failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), en.path));
+                    continue;
+                }
+                xc::ticket_known(&n);
+                r.wanted.push((n, lv.coins, name, en.path.clone()));
+            }
+        }
+    }
+    r
+}
+
 /// Duty 6: the liquidation `d` of the token position of `en`, sent as `position liquidate` sends it.
 fn liquidate(w: &Watch, en: &TEntry, t: &TokenPosition, d: &Due, now: i64) -> R<()> {
     let mine = 3 - d.other;
@@ -1173,7 +1331,7 @@ pub(super) fn landed_at(paths: &[String], daa: u64) -> R<()> {
 /// position with the token leg its arguments show, its cooldown written from the position's landing
 /// (`token::deposited`), held to the output's script; or `KpfBiDepositTokenBehind` of a position of the 249 form
 /// (`token::deposited_behind`). `None` where `tx` is no such deposit of `l`.
-pub(super) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, TokenObj)> {
+pub(crate) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, TokenObj)> {
     let (name, p) = spender_of(tx, &l.f.op)?;
     if p.len() < 7 {
         return None;
@@ -1195,12 +1353,17 @@ pub(super) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, Token
 /// of a disputed one. Nothing of a vault note paid or a vault ended (their tokens are under the token's id). `Err` where
 /// it made something not rebuilt.
 pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, TokenObj)>, String> {
-    let lib = en.l.lib;
-    let under = under_id(tx, &en.l.f.covenant_id);
+    made_by(tx, &en.l)
+}
+
+/// `made_of` of a token object read from any folder (the Indexer's: `bsync`).
+pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, TokenObj)>, String> {
+    let lib = l.lib;
+    let under = under_id(tx, &l.f.covenant_id);
     if under.is_empty() {
         return Ok(vec![]);
     }
-    let (name, args) = match spender_of(tx, &en.l.f.op) {
+    let (name, args) = match spender_of(tx, &l.f.op) {
         Some((n, a)) => (n, Some(a)),
         None => ("an unknown script", None),
     };
@@ -1208,13 +1371,13 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
     let mut cands: Vec<TokenObj> = vec![];
     // (What is under the id and no token object: the note of the side behind an apply of the 249 form writes
     // (`made_beside`), and a reserve shown written again as it was, at the script of an input the transaction spent.)
-    let beside: Vec<usize> = made_beside(tx, en).into_iter().map(|(i, _)| i).collect();
+    let beside: Vec<usize> = beside_by(tx, l).into_iter().map(|(i, _)| i).collect();
     let again = |i: usize| beside.contains(&i) || tx.inputs.iter().any(|x| crate::bwatch::pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
     // (Decision 265 of docs/DESIGN-STAKE-CAP.md: the hold of an end, as of the futures.)
     if name == "KpfStmtHold" {
-        cands.extend(hold_candidates(&en.l.obj, args.as_deref()));
+        cands.extend(hold_candidates(&l.obj, args.as_deref()));
     }
-    match &en.l.obj {
+    match &l.obj {
         TokenObj::Frozen { .. } => {}
         TokenObj::Position(t) => match name {
             // (The 249 form's statement: its note's side and ask, and the reserve it showed, whose `held` bounds the ask
@@ -1227,15 +1390,15 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                     let rh = (p[14].len() == 171 && p[14].iter().any(|b| *b != 0)).then(|| kpf_protocol::state::int8(&p[14][67..75]));
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
                         let on = t.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of_end(kind, tk.side, ns, asked, &stater_key, rh), stater_key, held: en.l.f.amount as i64 };
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of_end(kind, tk.side, ns, asked, &stater_key, rh), stater_key, held: l.f.amount as i64 };
                         cands.push(TokenObj::Statement { on, st, said, u });
                     }
                 }
             }
             "KpfBiDepositBehind" => {
-                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                let delta = tx.outputs[under[0]].value as i64 - l.f.amount as i64;
                 for side in [SIDE_A, SIDE_B] {
-                    if let Ok(y) = t.either().deposited(side, delta, en.l.f.daa.unwrap_or(0) as i64, i64::MAX) {
+                    if let Ok(y) = t.either().deposited(side, delta, l.f.daa.unwrap_or(0) as i64, i64::MAX) {
                         cands.push(TokenObj::Position(TokenPosition { x: y.x, ..t.clone() }));
                     }
                 }
@@ -1248,7 +1411,7 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                     let said = p[7].clone();
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
                         let on = t.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(tk.side), stater_key, held: en.l.f.amount as i64 };
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(tk.side), stater_key, held: l.f.amount as i64 };
                         cands.push(TokenObj::Statement { on, st, said, u: 0 });
                     }
                 }
@@ -1260,7 +1423,7 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                     let said = p[7].clone();
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
                         let on = t.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(stater_of(kind, tk.side)), stater_key, held: en.l.f.amount as i64 };
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 };
                         cands.push(TokenObj::Statement { on, st, said, u });
                     }
                 }
@@ -1270,16 +1433,23 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                 let p = args_of(name).ok_or("its arguments are not read")?;
                 if p.len() == 10 {
                     if let (Some(side), Ok(to)) = (num(&p[5]), <[u8; 32]>::try_from(&p[6][..])) {
-                        if let Ok(y) = t.handed(side, to, en.l.f.daa.unwrap_or(0) as i64, i64::MAX, en.l.f.amount as i64) {
+                        if let Ok(y) = t.handed(side, to, l.f.daa.unwrap_or(0) as i64, i64::MAX, l.f.amount as i64) {
                             cands.push(TokenObj::Position(y));
                         }
                     }
                 }
             }
+            // (A side taken from a note, docs/GOAL-COVERAGE.md, H1.)
+            "KpfOfferTakeBilateral" => {
+                let p = args_of(name).ok_or("its arguments are not read")?;
+                if let Some(y) = super::side_taken(&t.x, &p, l.f.daa.unwrap_or(0) as i64) {
+                    cands.push(TokenObj::Position(TokenPosition { x: y, ..t.clone() }));
+                }
+            }
             "KpfBiDeposit" => {
-                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                let delta = tx.outputs[under[0]].value as i64 - l.f.amount as i64;
                 for side in [SIDE_A, SIDE_B] {
-                    if let Ok(y) = t.x.added(side, delta, en.l.f.daa.unwrap_or(0) as i64, i64::MAX) {
+                    if let Ok(y) = t.x.added(side, delta, l.f.daa.unwrap_or(0) as i64, i64::MAX) {
                         cands.push(TokenObj::Position(TokenPosition { x: y, ..t.clone() }));
                     }
                 }
@@ -1289,7 +1459,7 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
         TokenObj::Statement { on, st, said, u } => {
             cands.push(TokenObj::Position(on.clone()));
             // (A late void writes it again with the other side's quarter in its margin: `TokenPosition::voided`.)
-            if let Some(d) = en.l.f.daa {
+            if let Some(d) = l.f.daa {
                 cands.push(TokenObj::Position(on.voided(st, d)));
             }
             cands.push(TokenObj::Note(on.vault_note(*u)));
@@ -1346,22 +1516,27 @@ pub(crate) fn hold_candidates(obj: &TokenObj, args: Option<&[Vec<u8>]>) -> Vec<T
 /// vault note: the note of the side behind at the statement's place, its end's (`token_cmds::stated_note`), with the
 /// futures legs, which the reserve's payer is shown. Written as a file of that form. Nothing else.
 pub(super) fn made_beside(tx: &Transaction, en: &TEntry) -> Vec<(usize, BilateralObj)> {
-    let TokenObj::Statement { on, st, said, .. } = &en.l.obj else { return vec![] };
-    if spender_of(tx, &en.l.f.op).map(|(n, _)| n) != Some("KpfStmtApply") {
+    beside_by(tx, &en.l)
+}
+
+/// `made_beside` of a token object read from any folder.
+pub(crate) fn beside_by(tx: &Transaction, l: &TLoaded) -> Vec<(usize, BilateralObj)> {
+    let TokenObj::Statement { on, st, said, .. } = &l.obj else { return vec![] };
+    if spender_of(tx, &l.f.op).map(|(n, _)| n) != Some("KpfStmtApply") {
         return vec![];
     }
     // (A withdrawal applied where the token leg left, step T3.1: the plain position at the statement's place.)
     if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
         let Some(kpf_protocol::token::TakeAfter::Plain(x, _)) = PosWithdraw::read(said).and_then(|tk| on.take_after(&tk, st.t0)) else { return vec![] };
         let o = BilateralObj::Position(x);
-        return under_id(tx, &en.l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&en.l.lib, &o.hash())).map(|i| (i, o.clone())).collect();
+        return under_id(tx, &l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&l.lib, &o.hash())).map(|i| (i, o.clone())).collect();
     }
     if !on.on_249() {
         return vec![];
     }
     let Some(n) = crate::token_cmds::stated_note(on, st, said) else { return vec![] };
     let o = BilateralObj::Either(kpf_protocol::either::EitherObj::Note { n, legs: on.x.legs.clone(), fees: vec![] });
-    under_id(tx, &en.l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&en.l.lib, &o.hash())).map(|i| (i, o.clone())).collect()
+    under_id(tx, &l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&l.lib, &o.hash())).map(|i| (i, o.clone())).collect()
 }
 
 #[cfg(test)]

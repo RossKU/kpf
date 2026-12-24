@@ -33,7 +33,7 @@ pub fn is_switch(name: &str) -> bool {
 
 /// The switches of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9), and of token collateral
 /// (`--token-out`: a token position's token leg leaving by its side's withdrawal, docs/DESIGN-TOKEN-LIVE.md, "T3 design").
-const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace", "end", "give-back", "token-out"];
+const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace", "end", "give-back", "token-out", "agree-merge"];
 
 /// The switches of the bilateral form's commands.
 const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest", "anyone", "ask-counterparty", "cancel", "execute", "no-copies", "whole", "withdraw-first"];
