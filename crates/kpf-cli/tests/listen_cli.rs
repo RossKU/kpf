@@ -39,6 +39,8 @@ struct Shared {
     submits: Vec<u64>,
     mini: Option<Mini>,
     sent_at: Vec<u64>,
+    /// Transactions the mempool still gives, by the address of what they spend, before a score.
+    lingers: Vec<(u64, String, Transaction)>,
 }
 
 /// A node of a chain (`Shared::mini`): its chain blocks, each with the DAA score it landed at and the transactions it
@@ -255,7 +257,12 @@ impl Wire for FakeNode {
                 json!({ "entries": entries })
             }
             "subscribe" | "unsubscribe" => json!({"id": 1}),
-            "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            // (A transaction given as waiting before the score `until`, though the chain holds it: `lingers`.)
+            "getMempoolEntriesByAddresses" => {
+                let asked: Vec<String> = v["params"]["addresses"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+                let entries: Vec<Value> = st.lingers.iter().filter(|(until, a, _)| st.daa < *until && asked.contains(a)).map(|(_, a, t)| json!({"address": a, "sending": [{"fee": 1, "isOrphan": false, "transaction": kpf_protocol::tx::rpc_json(t)}], "receiving": []})).collect();
+                json!({ "entries": entries })
+            }
             "getFeeEstimate" => json!({"estimate": {"priorityBucket": {"feerate": 700.4, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": 400.0, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": 115.0, "estimatedSeconds": 900.0}]}}),
             "submitTransaction" => {
                 let t = kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap();
@@ -752,6 +759,25 @@ fn a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again() 
     assert!(!undone.iter().any(|n| n.ends_with("-bilateral-statement.json") && !n.contains("-disputed-")), "the lie, accepted again, not undone: {undone:?}");
     let _ = &lie_at;
     drop(m.h);
+}
+
+/// docs/LIVE-61.md, finding 4. B's lie lands at 31,010 and the node's mempool still gives it as waiting to the round that
+/// its landing wakes: the position is gone, the lie's copy listed. The next rounds read it from the chain and dispute it.
+/// Before: the loop's place had moved past the copy, its spender was found by no walk, and nothing was disputed.
+#[test]
+fn a_lie_that_landed_while_the_mempool_still_gives_it_is_disputed() {
+    let mut m = made("lingers");
+    let (lie, _) = the_lie(&mut m);
+    let (table, at) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.sends.push((31_010, lie.clone()));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_300, mini: Some(mini), lingers: vec![(31_012, at, lie.clone())], ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let id = lie.id();
+    let disputes: Vec<u64> = subs_of(&st).iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id)).map(|(d, _)| *d).collect();
+    assert!(disputes.first().is_some_and(|d| *d < 31_060), "read from the chain and disputed soon: {disputes:?}");
 }
 
 /// Live run 44: as the test before, the loop sharing its folder with another loop. Both read the dispute in the same

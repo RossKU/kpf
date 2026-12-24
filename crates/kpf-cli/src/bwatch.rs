@@ -6016,8 +6016,14 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let mut walked: Vec<(TransactionId, u64)> = vec![];
     let place = if missing.is_empty() {
         let p = follow::Place::at_begin(&snap.listed);
-        stood = p.stood.clone();
-        top.clear();
+        // (Docs/LIVE-61.md, finding 4: a transaction the virtual block accepted is given by the mempool for a moment more:
+        // its spent input is gone and its copy listed already, and it is read as waiting. The place then stays where it
+        // stood, so that the next round's walk finds it: moved past that copy, no walk read it again, and a lie on a
+        // watched position was never disputed.)
+        if spenders.is_empty() {
+            stood = p.stood.clone();
+            top.clear();
+        }
         p
     } else {
         let first: HashSet<TransactionOutpoint> = snap.first.union(&st.ops("left-first")).copied().collect();
@@ -6043,6 +6049,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         for t in &wk.txs {
             spenders.push((Some(t.daa), t.tx.clone()));
         }
+        // (One the mempool still gave, read in the chain by this walk, is read as landed: finding 4 again.)
+        spenders.sort_by_key(|(at, _)| at.is_none());
         let p = follow::Place::after(&stood, &pairs, &snap.listed, &wk.ahead, &wk.older.iter().filter(|(o, _)| snap.stand.contains(o)).copied().collect::<Vec<_>>());
         if wk.left.is_empty() {
             stood = p.stood.clone();
