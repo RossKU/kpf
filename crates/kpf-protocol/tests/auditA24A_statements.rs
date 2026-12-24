@@ -95,6 +95,8 @@ impl W {
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
+        // (A24C-F5: whatever pays at an output counted from the last refuses a stranger's input, the second disputes' too.)
+        b.refused_beside_a_stranger(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         sg
     }
     fn refused(&self, what: &str, b: &OBuilt) {

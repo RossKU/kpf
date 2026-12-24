@@ -1836,3 +1836,12 @@ somebody shows the note, for 0.1 KAS, where any other false statement costs half
 
      949 to 964 bytes. Test: `auditS1_no_price.rs` `answer_by_day_note`, a DAA before and at the minute, and a statement
      that landed late.
+
+### Beside the fixes of audits B and C (the same day)
+
+- **A24C-F5** (a script that pays counted from the last takes no input it does not know) is asked by the 24 answers, the
+  lapse, the dismiss, the void and the thaw. The dispute and the freeze pay nothing so counted and ask nothing. An answer needs
+  its object, the copies, a price's citation or a day note, and coins: all taken. So no point became one that nobody can
+  answer: `a24a_3_whatever_is_stated_is_answered` was run on both together, and every transaction of
+  `auditA24A_statements.rs` that pays, a second dispute's lapse among them, refuses a stranger's input.
+- **Sizes together**: the library is 340,618 bytes, from 340,910 with the fixes of B and C alone.

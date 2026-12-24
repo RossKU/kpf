@@ -59,7 +59,7 @@ const BUDGET: usize = 230;
 /// said and the cut held), 123 items as before. The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further),
 /// 121 items as before.
 const STATE_LEN: usize = 2_362;
-const ANSWER_LEN: usize = 2_692;
+const ANSWER_LEN: usize = 2_670;
 const APPLY_LEN: usize = 3_361;
 const SETTLE_LEN: usize = 1_708;
 const STATE_STACK: usize = 47;
