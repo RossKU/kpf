@@ -116,6 +116,11 @@ impl TokenLeg {
         haircut(worth(x, p, self.scale), self.h)
     }
 
+    /// `counts` of units a stater wrote (`None`: past 64 bits, where the script fails).
+    pub fn counts_checked(&self, x: i64, p: i64) -> Option<i64> {
+        crate::bilateral::engine::worth(x, p, self.scale).map(|w| haircut(w, self.h))
+    }
+
     /// The price the token counts at for a stated price `a`: held to the cap, and not below 0.
     pub fn p_star(&self, a: i64) -> i64 {
         a.min(self.cap).max(0)
@@ -1152,7 +1157,7 @@ impl TokenPosition {
         }
         let rows = self.trace_at(a, p, t0);
         let b = self.bound_by(kind, side, t0, &stater_key);
-        let e = b.ended(kind, side, 0, &rows, &stater_key).ok_or_else(|| Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance at these prices, its token counted".into() } else { "the side does not stand at its maintenance at these prices, its token counted, nor the other side below its own: it is the other side's to liquidate".into() }))?;
+        let e = b.ended(kind, side, 0, &rows, &stater_key).ok_or_else(|| Error::Invalid(if kind == KIND_POSITION_LIQUIDATE && b.whole_refused(side, &rows) == Some(true) { "the side is not liquidated whole at these prices: a step that leaves it at its floor can be stated (docs/DESIGN-H3-H4.md, 3.3)".into() } else if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance at these prices, its token counted".into() } else { "the side does not stand at its maintenance at these prices, its token counted, nor the other side below its own: it is the other side's to liquidate".into() }))?;
         let (e, outs) = match exit_fee {
             None => (e, b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("no payment of 0.1 KAS comes first: add coins first".into()))?),
             Some(fee) => {
@@ -1200,11 +1205,13 @@ impl TokenPosition {
         tk.leave.map(|(_, u)| u).unwrap_or(0)
     }
 
-    /// The piece a withdrawal's cut is worth at its row's price: the cut leg is `said`'s 100..108 and its scale 91..99.
+    /// The piece a withdrawal's cut is worth at its row's price: the cut leg is `said`'s 100..108 and its scale 91..99
+    /// (`None` too where it passes 64 bits: a stater wrote the numbers, and the script fails there).
     fn said_piece(tk: &PosWithdraw) -> Option<i64> {
         let (h, u) = tk.leave?;
         let row = tk.rows.get((h.price_max as usize).wrapping_sub(1))?;
-        (h.scale > 0).then(|| worth(u, row.a, h.scale))
+        (h.scale > 0).then_some(())?;
+        crate::bilateral::engine::worth(u, row.a, h.scale)
     }
 
     /// The outputs `KpfBiStateTokenWithdraw` holds a withdrawal `tk` of `t0` on this position (as it is, before the
@@ -1739,7 +1746,7 @@ impl TokenPosition {
             false
         } else {
             let p = self.tl.p_star(last.a);
-            self.tl.counts(v, p) >= need && self.tl.counts(v - 1, p) < need && self.unit_pays(&last)?
+            self.tl.counts_checked(v, p)? >= need && self.tl.counts_checked(v - 1, p)? < need && self.unit_pays(&last)?
         };
         Some(ok)
     }

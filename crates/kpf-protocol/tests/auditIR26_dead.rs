@@ -444,7 +444,7 @@ fn ir26_2_the_sweep_of_token_ends() {
                 let amount = if place == 7 { v } else { e.map(|e| e.fee).unwrap_or(0) };
                 let tk = PosWithdraw { side, amount, rows: r, skip: 0, leave: None };
                 let verdict = calm(&what, || on.end_judged(kind, &tk, &stater, &outs, held));
-                calm(&what, || (on.end_right(kind, &tk, &stater, &outs, held), on.answer_u(kind, &tk, &stater), on.wrong_row(st.kind, &tk), on.chain_wrong(&tk.rows)));
+                calm(&what, || (on.end_right(kind, &tk, &stater, &outs, held), on.answer_u(kind, &tk, &stater), on.wrong_row(kind, &tk), on.chain_wrong(&tk.rows)));
                 let st = Statement { position: on.hash(), dispute_period: pos.s.x.dispute_period, max_delay: pos.s.x.t.late_daa, kind, t0: T0, arg: tk.arg(), outs, bond: pos.s.bond_of(stater_of(kind, side)), stater_key: stater, held };
                 let q = token_disputed(&w, &st, 0);
                 let (yes, no) = (token_end_taken(&w, &q, &on, &tk, true), token_end_taken(&w, &q, &on, &tk, false));

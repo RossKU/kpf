@@ -37,8 +37,8 @@ use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::either_build as eb;
 use kpf_protocol::kob::TokenState;
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
-use kpf_protocol::state::LONG;
-use kpf_protocol::thin::{Pointed, PosWithdraw, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
+
+use kpf_protocol::thin::{Pointed, PosWithdraw, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Cited, LibScript, Payer};
 use kpf_protocol::token::*;
 use kpf_protocol::token_build::{self as tkb};
@@ -296,7 +296,8 @@ fn k4(v: i64) -> f64 {
 /// The withdrawal `st` (saying `tk`) stated by its stater through `KpfBiStateTokenWithdraw`.
 fn take_state(w: &W, pos: &OLive<TokenPosition>, st: &Statement, tk: &PosWithdraw) -> OBuilt {
     let who = [&w.a, &w.b, &w.c].into_iter().find(|k| xk(k) == st.stater_key).expect("a key of the world");
-    let f = w.coin(who);
+    // (A drawn position's bond may be of 100,000 KAS.)
+    let f = vec![KeyUtxo { amount: 10_000_000 * KAS as u64, ..w.coin(who)[0].clone() }];
     tkb::token_take_state(&w.lib, pos, &w.script("KpfBiStateTokenWithdraw"), st, &tk.said(), w.payer(who, &f)).expect("built")
 }
 
@@ -588,9 +589,9 @@ fn h4_a_step_lies() {
         assert!(!w.takes(&take_state(&w, pos, &s, &tk)), "output {i} a sompi less");
     }
     // A unit that counts more than the tolerance of the notional pays no step: the whole is right there.
-    for (what, tokens, p, step) in [("11 units that count 0.35 KAS each", 11, CAP, false), ("1,100 that count 0.0035", 1_100, CAP / 100, true)] {
+    for (what, tokens, p, step) in [("3 units that count 1.05 KAS each", 3, 150_000_000, false), ("900 that count 0.0035", 900, CAP / 100, true)] {
         let mut y = pos.s.clone();
-        (y.tl.scale, y.tl.amount) = (1, tokens);
+        (y.tl.scale, y.tl.amount, y.tl.cap) = (1, tokens, 150_000_000);
         let live = OLive { s: y.clone(), op: op(w.k()), ..pos.clone() };
         let got = y.liq_or_step(SIDE_A, &[900_000_000], p, T0, held).expect("one of the two").expect("below its line");
         assert_eq!(got.2.is_none(), step, "{what}");
@@ -639,9 +640,8 @@ fn h4_ends_do_not_cross() {
     // The answers of a futures position open the marked fixed part by neither verdict.
     for v in [false, true] {
         let f = w.coin(&w.f);
-        if let Ok((b, _)) = tb::bilateral_answer(&w.lib, &held_point(&w, pos.id, &st, 0), &pos.s.x, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.f), w.payer(&w.f, &f), Some(v)) {
-            assert!(!w.takes(&b));
-        }
+        let b = tb::bilateral_answer_by(&w.lib, &held_point(&w, pos.id, &st, 0), &pos.s.x, &tk, &w.script("KpfBiAnswerWithdraw"), false, xk(&w.f), w.payer(&w.f, &f), v).expect("built");
+        assert!(!w.takes(&b));
     }
 }
 
@@ -877,7 +877,7 @@ fn h4_the_vault_pays_parts() {
         assert!(!w.takes(&b), "{what} a sompi less");
     }
     let mut b = honest.clone();
-    b.tx.outputs.remove(3);
+    (b.tx.outputs[3].covenant, b.tx.outputs[3].script_public_key) = (None, p2pk_spk(&xk(&w.c)));
     assert!(!w.takes(&b), "the vault ended by a part's payment");
     // The end's script: a vault note of the same leg, key and units is another state, and the part's note is none.
     let as_end = OLive { s: VaultNoteLive { leg: notes[0].s.leg, to: notes[0].s.to, u: notes[0].s.v, owner: xk(&w.a) }, value: notes[0].value, id: notes[0].id, op: notes[0].op, daa: notes[0].daa };

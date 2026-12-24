@@ -1006,7 +1006,7 @@ fn h3_a_tokens_side_offered_facing_a_reserve() {
     }
     let after = nth(&sg, 0, next, 6_300);
     let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("C's close");
-    assert_eq!((e.u, st.stater_key), (15, xk(&w.c)));
+    assert_eq!((e.u, st.stater_key), (12, xk(&w.c)), "C added 1 KAS, so 4 are owed in tokens");
     w.ok("C's close", &state(&w, &after, &st, &tk, e.u));
     // The close by both, both signing: its fixed part's own preimage, the futures one, and each cut to another length.
     let e2 = pos.s.either();

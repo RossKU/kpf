@@ -385,6 +385,7 @@ fn the_withdrawals_of_t3_1() {
         assert_eq!(paid_to(&sa, &st.stater_key), amount + st.bond, "{what}: the amount and the bond to the stater");
         println!("{what}: the statement {} bytes (storage {}), the apply {} bytes (storage {})", sg.mass.size, sg.mass.storage, sa.mass.size, sa.mass.storage);
         match after {
+            TakeAfter::Stepped(..) => panic!("a withdrawal is no step"),
             TakeAfter::Token(t) => {
                 assert_eq!(t.tl, d.pos.s.tl, "{what}: the token leg kept");
                 assert_eq!(t.x.legs[0].entry, fx, "{what}: the leg entered again at its price (a mark)");
@@ -650,7 +651,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = ["KpfBiStateTokenTake", "KpfBiStateTokenCut", "KpfBiAnswerWithdrawToken"].into_iter().map(|n| (n, tb::code_of(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_853)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenTake", 1_379), ("KpfBiStateTokenCut", 1_793), ("KpfBiAnswerWithdrawToken", 2_997)]);
     let w = world();
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);

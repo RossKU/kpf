@@ -336,7 +336,7 @@ fn a24b_1_two_vault_notes_paid_by_one_output_refused() {
     let (d1, n1) = closed_with_note(&w, w.oid);
     let (d2, n2) = closed_with_note(&w, Hash::from_bytes(OID2));
     // A second copy of the script, which anybody writes with KpfLibCopy.
-    let one = w.script("KpfBiPayVaultNote");
+    let one = w.script("KpfBiPayVaultWhole");
     let f = w.coin(&w.c);
     let sg = w.ok("one more copy", &tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), &one, 1, w.payer(&w.c, &f)).expect("a copy"));
     let at = |i: usize| LibScript { s: one.s, value: sg.tx.outputs[i].value, id: one.id, op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa: 7_000 };
@@ -1358,7 +1358,7 @@ fn a24b_walk_of_tokens() {
                     // A step of the side `side`, at the first price of a scan that asks for one.
                     let t0 = (now.max(pos.s.x.time_of(3 - side).unwrap()) + 99) / 100 * 100;
                     let pt = r.range(20, 60) * 1_000_000;
-                    let toward = if pos.s.x.legs[0].a_long == (side == 1) { -1 } else { 1 };
+                    let toward = if (pos.s.x.legs[0].dir == 1) == (side == 1) { -1 } else { 1 };
                     let from = pos.s.x.legs[0].entry / 1_000_000;
                     let found = (1..500).find_map(|d| {
                         let fx = (from + toward * d) * 1_000_000;
@@ -1373,8 +1373,8 @@ fn a24b_walk_of_tokens() {
                     let f = vec![fund_at(xk(&w.f), w.k(), now as u64)];
                     let sg = w.ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("an apply"));
                     let on = pos.s.bound_by(st.kind, side, t0, &st.stater_key);
-                    let Some(TakeAfter::Stepped(next, note)) = on.take_after(&tk, t0) else { panic!("a step goes on") };
-                    let coins = paid_to(&sg, &pos.s.key_of(3 - side).unwrap());
+                    let (next, note) = on.step_after(&tk, t0).expect("a step goes on");
+                    let coins = paid_to(&sg, &pos.s.x.key_of(3 - side).unwrap());
                     let part = if note.is_some() { 20_000_000 } else { 0 };
                     assert_eq!(pos.s.x.pot() + st.bond, next.x.pot() + coins + part, "every coin of a step");
                     assert_eq!(pos.s.tl.amount, next.tl.amount + note.as_ref().map_or(0, |n| n.v), "every unit of a step");
