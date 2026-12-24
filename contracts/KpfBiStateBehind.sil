@@ -163,7 +163,8 @@ contract KpfBiStateBehind(int CASE, int init_version) {
         // hashes to no fixed part.
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
-        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, form.length)) == fixed);
+        require(form.length == 122);
+        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
         // LOCK_TIME_THRESHOLD. It is a time of the price grid. It has come:
@@ -453,6 +454,8 @@ contract KpfBiStateBehind(int CASE, int init_version) {
                 int x = iAt(said, 116);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(said, 132);
+                require(n > 0);
+                require(w <= n);
                 require(w * BPS >= n * iAt(form, G_AT) || step == 1);
                 require(w >= SETTLE_LEAST || step == 1);
                 int k = n / 2147483648 + 1;

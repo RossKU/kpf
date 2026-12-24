@@ -326,6 +326,11 @@ fn out_of(ps: &Shown, qs: &Shown, lock: i64, signs: OutSigns, top_up: i64) -> Re
         return no("the pot rule (ii): X's margin less K's locked gain is below K's margin on the piece of Q");
     }
     let (fx, fy) = (out_floor(p), out_floor_y(p, q));
+    // (Review A24H-2, decision 430: an ask below nothing, which a statement nobody disputed may have written, is read by
+    // no tool, so no out carries one. The script holds the leg's push bytes too, which `leg_read` holds here.)
+    if d.ax < 0 || qy < 0 {
+        return no("the asks: one that R carries is below nothing (review A24H-2)");
+    }
     if d.ax > qk.max(fy) {
         return no("the asks: X's ask is above K's ask of Y on the piece and Y's floor at its own entry (Q's, review IR21-1)");
     }

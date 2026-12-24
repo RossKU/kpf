@@ -42,6 +42,9 @@ contract KpfResTakeLeg(int init_version) {
     int constant ORDER_TAG = 32;
     int constant BPS = 10000;
     int constant MARGIN_MAX = 1152921504606846975;
+    // The most a reserve's claims may come to: forty billion KAS, above every
+    // coin there will be.
+    int constant ASKS_MAX = 4000000000000000000;
     // The exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md). The side's order
     // is REST unspent from its landing before it is taken, and stays takeable
     // OPEN after that where it has an expiry. The reserve's own output is
@@ -286,11 +289,13 @@ contract KpfResTakeLeg(int init_version) {
             if (an0 < 0) { an0 = 0 - an0; }
             int gneed = up(wof(an, x, sc), gn) + up(wof(rg, x, sc), gg);
             int gneed0 = up(wof(an0, x, sc), gn) + up(wof(iAt(row, 88), x, sc), gg);
+            int most = (rg / sc + 1) * iAt(t, 166);
             int wsum = 0;
             int esum = 0;
             for (q, 0, 4, 4) {
                 int g2 = iAt(rw, 105 * q + 88);
                 if (q != r && g2 > 0) {
+                    most = most + (g2 / iAt(rw, 105 * q + 61) + 1) * iAt(rw, 105 * q + 70);
                     int a2 = iAt(rw, 105 * q + 79);
                     if (a2 < 0) { a2 = 0 - a2; }
                     int e2 = iAt(rw, 105 * q + 97);
@@ -301,6 +306,16 @@ contract KpfResTakeLeg(int init_version) {
                     esum = esum + e2;
                 }
             }
+
+            // What its notes can ask. A payer counts an ask no higher than
+            // eight times what the legs are worth at their markets' limits. So
+            // that, of every row and rounded up to a whole unit, beside what
+            // the reserve owes or is owed already, stays within ASKS_MAX, and
+            // no payer's sum passes 64 bits, whatever an end nobody disputes
+            // asks.
+            int o = iAt(sm, 76);
+            if (iAt(sm, 85) > o) { o = iAt(sm, 85); }
+            require(o + 8 * most <= ASKS_MAX);
             require(held - iAt(sm, 76) >= gneed + bound + up(wsum, gn) + up(esum, gg) || gneed + bound <= gneed0);
         }
 

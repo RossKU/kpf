@@ -285,7 +285,9 @@ of both forms read the form from the file; these are the bilateral form's flags
   statement lapse  --statement FILE   a disputed point nobody answered (both bonds back)
   statement dismiss --statement FILE   a dispute that came too late
   position hand-over --position FILE --side a|b --to KEY [--price KAS] [--partial FILE]   the side's key and the
-                   newcomer sign (the newcomer funds and pays the leaver); the side that stays is not asked. With
+                   newcomer sign (the newcomer funds and pays the leaver); the side that stays is not asked. The
+                   newcomer without the leaver's key gives --lib and --registry, --committee FILE and the market's
+                   price, --mark KAS a market or --feed-log FILE (--force passes the price, not the committee). With
                    --partial the newcomer signs first, and the leaver lands it: `kpf key sign --tx FILE --lib GENESIS
                    --key LEAVER --price KAS --node URL --submit` (refused where the leaver is paid less than its
                    price). A side is handed over from its side cooldown, which no deposit moves
@@ -3002,7 +3004,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
 /// newcomer's sign, each the whole; the side that stays is not asked. Both keys here (`--key`), or the newcomer
 /// first (`--partial FILE`, the newcomer the funder) and the leaver last, who lands it (`key sign --tx FILE`).
 pub fn hand_over_cmd(a: &Args) -> R<()> {
-    let net = opts_with(a, &["position", "side", "to", "price", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"], true)?;
+    let net = opts_with(a, &["position", "side", "to", "price", "mark", "feed-log", "committee", "dir", "judge-stake", "force", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"], true)?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     let landed = l.f.known_daa()?;
@@ -3014,6 +3016,7 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     if !x.key_of(side).is_some_and(|k| keys.has(&k)) {
         // (The newcomer's own tool: the side is another's to sell.)
         crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
+        newcomer_judged(a, &x, side, &mut node, net)?;
     }
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let r = rate(a)?;
@@ -4309,6 +4312,44 @@ pub(crate) fn warnings_43(late: i64, period: i64, which: &[usize], next_end: Opt
         format!("a side near its maintenance can be liquidated at a grid time up to a max delay ({late} DAA) before you take it: take it with --delta"),
     ];
     which.iter().filter_map(|n| all.get(n - 1).map(|w| format!("WARNING (4.3, {n}): {w}"))).collect()
+}
+
+/// What the newcomer of a hand-over of the 183 form is held to before it signs (decision 434, as 386 and 388 of the 249
+/// form): the legs' committees and how the side stands at the market's price, `--mark` (or `--feed-log`), for `--price` is
+/// what the leaver is paid. `--force` passes the price, not the committee.
+fn newcomer_judged(a: &Args, x: &Bilateral, side: i64, node: &mut N, net: Network) -> R<()> {
+    let j = crate::side_cmds::marked(a);
+    let sets = maintenance_prices(&j, x)?;
+    let under = match a.get("dir") {
+        Some(d) => positions_in(d, node, net)?,
+        None => vec![],
+    };
+    match committee_line(&j, x, &under, sets.first().map(|s| s.1.as_slice()), 0, node, net)? {
+        Ok(said) => said.iter().for_each(|s| println!("{s}")),
+        Err(why) => return Err(format!("REFUSED: {why}. No side under it is taken, and --force does not take it")),
+    }
+    if sets.is_empty() {
+        if !a.has("force") {
+            return Err("REFUSED: how the side stands is judged at the market's price before it is bought: give --mark KAS (--price is what the leaver is paid) or --feed-log FILE; or --force".into());
+        }
+        println!("WARNING: the side was judged at no price (--force)");
+    }
+    if x.has_fee() && node.is_none() && !a.has("force") {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --node URL, or --force. Nothing is sent".into());
+    }
+    let t = if node.is_some() { now(a, node)? as i64 } else { 0 };
+    for (what, p) in &sets {
+        if x.short_of_maintenance_at(side, 0, p, t).unwrap_or(true) {
+            if !a.has("force") {
+                return Err(format!("REFUSED: at {what} ({}) the side stands below its maintenance and the tolerance: the stayer may liquidate it at once. --force takes it", p.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", ")));
+            }
+            println!("WARNING: at {what} the side stands below its maintenance and the tolerance (--force)");
+        }
+    }
+    if let Some((what, p)) = sets.first() {
+        println!("the side's equity at {what}: {} KAS", fmt_kas(kpf_protocol::bilateral::due_at_t(x, side, p, t) as i128));
+    }
+    Ok(())
 }
 
 /// The prices of the legs of `x` to judge a side's maintenance by (4.3, review T33's Q8): `--price` (a price a market),

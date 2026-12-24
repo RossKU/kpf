@@ -860,6 +860,37 @@ impl Reserve {
     }
 }
 
+/// The most a reserve's claims may come to (`KpfResTakeLeg`, `KpfResTakeOption`; review A24H-1, decision 431), sompi:
+/// forty billion KAS, above every coin there will be.
+pub const ASKS_MAX: i64 = 4_000_000_000_000_000_000;
+
+/// What `size` units of a leg of the scale and limit are worth at the limit, rounded down (`None`: past 64 bits).
+fn at_limit(size: i64, scale: i64, price_max: i64) -> Option<i64> {
+    crate::bilateral::worth_checked(size, price_max, scale)
+}
+
+/// The most a payer counts of what a note of `legs` asks (review A24H-1, decision 431): once what they are worth at
+/// their markets' limits, or eight times that where one carries a holding fee. No true end asks more: a gain by the
+/// price is once it at the most, a fee is a 200th of the limit a day for 1,000 days at the most, and a net of two legs
+/// counts one's to the other's clock and both from there. Saturating: the takes keep the sum of a reserve's rows far below.
+pub fn ask_most(legs: &[XLeg], fees: bool) -> i64 {
+    legs.iter().fold(0i64, |a, l| a.saturating_add(at_limit(l.size, l.scale, l.price_max).unwrap_or(i64::MAX))).saturating_mul(if fees { 8 } else { 1 })
+}
+
+/// Whether the claims a reserve's rows can come to pass `ASKS_MAX` with `gross` units in the row `r` of the head `head`:
+/// eight times what every row's units are worth at their limits, beside what the reserve owes or is owed on claims, the
+/// greater (the takes' refusal; decision 431).
+pub fn asks_past(rs: &Reserve, r: usize, head: &RowHead, gross: i64) -> bool {
+    // (Rounded up to a whole unit of the scale, as the takes count it.)
+    let at = |g: i64, scale: i64, limit: i64| g.checked_div(scale)?.checked_add(1)?.checked_mul(limit);
+    let mut sum = at(gross, head.scale, head.price_max);
+    for (_, x) in rs.rows.iter().take(RESERVE_ROWS).enumerate().filter(|(i, x)| *i != r && x.gross > 0) {
+        sum = sum.and_then(|a| a.checked_add(at(x.gross, x.scale, x.price_max)?));
+    }
+    sum.and_then(|s| s.checked_mul(8)).and_then(|s| s.checked_add(rs.owed.max(owed_to(rs)))).is_none_or(|s| s > ASKS_MAX)
+}
+pub(crate) const ASKS_REFUSAL: &str = "what its rows' legs could ask at their markets' limits, eight times their worth there, is beyond forty billion KAS with this one (review A24H-1)";
+
 /// `KpfResTakeLeg`'s ledger: the reserve with the leg it backs as `side` in its row `r`, refused as the script refuses
 /// it (not called; the row the leg's market's, or one of no market where the market has none; within bounds; the gate
 /// over every row: what it holds less what it owes covers the row's upper requirement with the leg at the leg's entry
@@ -914,6 +945,9 @@ pub fn take_adding(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r:
         if held - rs.owed < all {
             return no("the gate over every row: what the reserve holds, less what it owes, is below the upper requirement of the leg's row with the leg, the bound of a fee it pays and every other row at what its legs were entered at, and the leg raises it (docs/DESIGN-IR-CORRECTIONS.md E4)");
         }
+    }
+    if asks_past(rs, r, &head, gross) {
+        return no(ASKS_REFUSAL);
     }
     let Some(floors) = floor_in(&rs.t, side, l, f).and_then(|e| rs.floors().checked_add(e)) else { return no("its books are beyond what is counted") };
     if held - rs.owed < floors {
@@ -1133,6 +1167,8 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
     if n.asked < 0 {
         return no("what it asks is nothing or more");
     }
+    // (Review A24H-1, decision 431: the payers count an ask no higher than its legs could come to.)
+    let ask = if legs.is_empty() { n.asked } else { n.asked.min(ask_most(legs, fees.iter().any(|f| f.is_some()))) };
     if legs.len() > LEGS_MAX {
         return no("a note has six legs at the most");
     }
@@ -1177,9 +1213,9 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
             return no("a note with no key names no payee");
         }
         if with_leg {
-            s.cooldown = s.cooldown.checked_add(n.asked).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+            s.cooldown = s.cooldown.checked_add(ask).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
         } else {
-            s.cooldown = s.cooldown.checked_sub(n.asked).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+            s.cooldown = s.cooldown.checked_sub(ask).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
         }
         return Ok(nothing(s));
     }
@@ -1190,13 +1226,13 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         if rs.called != 0 {
             return no("a claim on a called reserve is paid its share by KpfResCallPayBilateral");
         }
-        if n.asked > s.owed {
+        if ask > s.owed {
             // (A claim never counted: spent, and nothing paid.)
             return Ok(nothing(s));
         }
         // (Outside a call every claim is counted whole, so `Cr` is what the reserve owes: each falls by what is paid,
         // and nothing is paid from the floors.)
-        let paid = n.asked.min(s.held - s.floors());
+        let paid = ask.min(s.held - s.floors());
         if paid <= 0 {
             return no("a claim is applied where the reserve pays something of it beyond its floors");
         }
@@ -1204,17 +1240,17 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         s.basis -= paid;
         s = s.with_level(s.eu(), (s.cr() - paid).max(0), s.calls());
         paid
-    } else if rs.called != 0 || n.asked > s.held - s.owed - s.floors() || own_move_calls_legs(&s, n.side, legs, n.asked) {
+    } else if rs.called != 0 || ask > s.held - s.owed - s.floors() || own_move_calls_legs(&s, n.side, legs, ask) {
         // (The fact that calls a reserve: a note asks more than it holds free of its floors and its claims, or its own
         // move asks more of what the reserve's rows keep on its legs' sides, of every market, beyond their floors, than
         // the reserve then holds free: E4 (4b), review IR5-2, rebuild D 4.2. Its legs' floors are paid at once, called
         // or not, and the rest is a claim.)
-        n.asked.min(el)
+        ask.min(el)
     } else {
-        n.asked
+        ask
     };
     s.held -= paid;
-    let rest = n.asked - paid;
+    let rest = ask - paid;
     if rest > 0 {
         // (Written where it was not called: a later claim puts no wait of the call off, review A24F-2.)
         s.called = if rs.called == 0 { CALLED } else { rs.called };
@@ -2563,6 +2599,9 @@ fn at8(b: &[u8], at: i64) -> Option<i64> {
 /// them.
 pub(crate) fn piece_said_refusal(tk: &PosWithdraw) -> Option<&'static str> {
     let (_, u, sc) = tk.piece();
+    if let Some(why) = tk.rows.last().filter(|_| u > 0).and_then(|r| crate::bilateral::piece_over_refusal(tk.piece_worth(), r.wa)) {
+        return Some(why);
+    }
     (u != 0 && (!(1..=crate::state::SCALE_MAX).contains(&sc) || u < 0 || tk.piece_worth_checked().is_none())).then_some("a part, a leg out or a step says its leg's scale, 1 to 1,000,000,000, and cuts above nothing, its piece within 64 bits")
 }
 

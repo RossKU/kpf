@@ -474,6 +474,8 @@ contract KpfBiStateLegsBehind(int CASE, int init_version) {
                 int x = iAt(said, 4 + 112 * kc);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int nn = iAt(said, last + 16);
+                require(nn > 0);
+                require(w <= nn);
                 require(w * BPS >= nn * iAt(form, G_AT) || step + lo > 0);
                 require(w >= SETTLE_LEAST || step + lo > 0);
                 int k = nn / 2147483648 + 1;

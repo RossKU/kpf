@@ -121,7 +121,7 @@ fn the_story_of_two_bilateral_positions() {
     let partial = h.p("pass.json");
     let fund = h.funding_at(1_000, 31_200);
     let out_dir = h.p("pass-out");
-    let out = h.ok(&["position", "hand-over", "--lib", &lib.genesis, "--registry", &lib.registry, "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
+    let out = h.ok(&["position", "hand-over", "--lib", &lib.genesis, "--registry", &lib.registry, "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir, "--committee", &staked, "--mark", "11"]);
     assert!(out.contains("waits for the signature of") && out.contains("key sign"), "{out}");
     let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");

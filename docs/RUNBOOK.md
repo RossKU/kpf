@@ -160,7 +160,7 @@ Anyone may hold a reserve; the owner is a participant like any other, and the re
 1. `kpf reserve open --form bilateral --market M.json --held KAS --lib GENESIS-tx.json --anchor FILE --registry R-tx.json
    [--bond-bps 1000]` (the reserve is of one market's terms and committee, and an order behind it takes that market's
    file and the same `--bond-bps`; its dispute period is nothing, and the tool writes none: no `--dispute-period`).
-2. Hold little (header). `kpf reserve deposit --reserve FILE --amount KAS` adds (its owner's key).
+2. Hold little (header). `kpf reserve deposit --reserve FILE --amount KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json` adds (its owner's key).
 3. Price your entries yourself: the `--fee-bps` you sign on your orders and the `--positions` each may become. A side
    behind that pays a fee keeps thirty days of it in the reserve.
 

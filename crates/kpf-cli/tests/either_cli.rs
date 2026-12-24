@@ -446,9 +446,12 @@ fn a_part_withdrawn_while_a_leg_is_open() {
     assert!(err.contains("REFUSED") && err.contains("market's limit"), "{err}");
     let (_, out) = h.build(&a, &["reserve", "withdraw", "--reserve", &ra2, "--amount", "200", "--script", &s(&h, "KpfResWithdrawBilateral")]);
     assert!(out.contains("it keeps 100 KAS") && out.contains("the reserve holds 100 KAS"), "{out}");
-    let err = h.refused(&b, &["reserve", "deposit", "--reserve", &ra2, "--amount", "5", "--script", &s(&h, "KpfBackedDeposit")]);
+    let err = h.refused(&b, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &ra2, "--amount", "5", "--script", &s(&h, "KpfBackedDeposit")]);
     assert!(err.contains("by its owner alone"), "{err}");
-    let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &ra2, "--amount", "5", "--script", &s(&h, "KpfBackedDeposit")]);
+    // (Decision 434: whose library and registry one's own reserve is of, is read where coins go in.)
+    let err = h.refused(&a, &["reserve", "deposit", "--reserve", &ra2, "--amount", "5", "--script", &s(&h, "KpfBackedDeposit")]);
+    assert!(err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let (d, out) = h.build(&a, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &ra2, "--amount", "5", "--script", &s(&h, "KpfBackedDeposit")]);
     assert!(out.contains("the reserve holds 305 KAS"), "{out}");
     let after = h.obj(&d, "either-reserve", 30_400);
     assert_eq!(read(&after)["held"], json!(305 * KAS));
@@ -485,7 +488,7 @@ fn an_addition_to_a_called_reserve() {
     let back = s(&h, "KpfResWithdrawBilateral");
     let err = h.refused(&c, &["reserve", "back", "--reserve", &rc, "--script", &back]);
     assert!(err.contains("holds less than its claims are still owed"), "{err}");
-    let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &rc, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
+    let (d, out) = h.build(&a, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &rc, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
     assert!(out.contains("the owner adds 30 KAS"), "{out}");
     let rc2 = h.obj(&d, "either-reserve", 31_300);
     let (was, now) = (read(&rc)["state"].as_str().unwrap().to_string(), read(&rc2)["state"].as_str().unwrap().to_string());

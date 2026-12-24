@@ -411,6 +411,7 @@ contract KpfBiStateOption(int CASE, int init_version) {
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(row, 16);
                 if (iAt(row, 24) > n) { n = iAt(row, 24); }
+                require(n > 0);
                 require(w <= n);
                 require(w * BPS >= n * iAt(form, G_AT) || step + lo != 0);
                 require(w >= SETTLE_LEAST || step + lo != 0);

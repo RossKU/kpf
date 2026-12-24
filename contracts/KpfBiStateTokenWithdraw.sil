@@ -314,6 +314,8 @@ contract KpfBiStateTokenWithdraw(int CASE, int init_version) {
             int x = iAt(said, 4 + 112 * kc);
             int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
             int nw = iAt(row, 16);
+            require(nw > 0);
+            require(w <= nw);
             require(step > 0 || w * BPS >= nw * iAt(form, G_AT));
             require(step > 0 || w >= SETTLE_LEAST);
             int k = nw / 2147483648 + 1;

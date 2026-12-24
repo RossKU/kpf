@@ -121,7 +121,7 @@ fn futures_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &ra, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
+    let (d, out) = h.build(&a, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &ra, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
     sizes.insert("futures: reserve deposit".into(), h.measured(&out));
     let ra = h.obj(&d, "either-reserve", 30_150);
     let (d, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);

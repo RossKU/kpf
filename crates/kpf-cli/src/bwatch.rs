@@ -1114,7 +1114,7 @@ fn folder(w: &Watch) -> (Vec<Entry>, Vec<String>) {
 fn folder_at(dir: &Path, net: Network) -> (Vec<Entry>, Vec<String>) {
     let mut out = vec![];
     let mut unread = vec![];
-    let w = SpentHome { dir: dir.to_path_buf(), net };
+    let w = SpentHome { dir: dir.to_path_buf(), net, own: false };
     let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
     paths.sort();
@@ -6289,7 +6289,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         }
         p
     };
-    let home = SpentHome { dir: w.dir.clone(), net: w.net };
+    let home = SpentHome { dir: w.dir.clone(), net: w.net, own: true };
     let by = folder_spends(w, Some(&live));
     let unread_before = unread_of(&st);
     let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut, st: &mut st, alarms: &mut *alarms, whole: true, made: vec![], unfound: vec![], by, seen, unread_before, unread_now: HashMap::new() };
@@ -6388,6 +6388,8 @@ fn undone_round(st: &mut Store, undone: &[follow::Act], stood: &HashSet<Transact
 struct SpentHome {
     dir: PathBuf,
     net: Network,
+    /// Whether what is read holds a key of the loop's own: what it cannot read of it is said loudly (`unread_own`).
+    own: bool,
 }
 
 /// What a round's reading applies of the objects gone (`read_chain`): each followed to its spender (waiting at the node,
@@ -6499,6 +6501,15 @@ impl<'a> Spent<'a> {
         self.st.record(follow::act_since(&self.w.dir, before, t, daa));
     }
 
+    /// An object of the loop's own key whose spender made what the loop cannot read (review A24H-2, the second wall): the
+    /// alarm says that a side of it may stand unwatched, and what to do. Another's is said as it was.
+    fn unread_own(&self, said: String) -> String {
+        if !self.w.own {
+            return said;
+        }
+        format!("UNWATCHED, ACT NOW: {said}. YOUR KEY MAY HOLD A SIDE THIS LOOP CANNOT READ, and a false statement on it is applied within minutes. What to do: (1) `registry sync` the registry into a folder and run the loop with `--sync-dir` of it, which reads what this folder lacks; (2) if it is still not read, ask the counterparty for `position close --both` at once, add no coins to it and place no order from this key; (3) dispute by hand any statement on that output before its last time")
+    }
+
     /// Review IR25-2: the object of `path`, whose spender `t` (landed at `daa`) the model could not read (a panic, or a
     /// statement whose spender made an output not rebuilt), moved aside to `spent/` and read no more, said in an alarm: no
     /// blind dispute (3.1), a human reads that transaction.
@@ -6507,7 +6518,8 @@ impl<'a> Spent<'a> {
         if let Some(name) = p.file_name() {
             let _ = std::fs::rename(p, self.w.dir.join("spent").join(name));
         }
-        self.alarms.push(format!("{path} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {why}. Moved to {} and read no more: no blind dispute (3.1); a human reads that transaction and disputes by hand", op.transaction_id, op.index, t.id(), self.w.dir.join("spent").display()));
+        let said = self.unread_own(format!("{path} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {why}. Moved to {} and read no more: no blind dispute (3.1); a human reads that transaction and disputes by hand", op.transaction_id, op.index, t.id(), self.w.dir.join("spent").display()));
+        self.alarms.push(said);
     }
 
     /// Review A24D-1: the object of `path` (its file `v`, `f`) spent by a transaction of the committee's silence (stated on
@@ -6594,7 +6606,10 @@ impl<'a> Spent<'a> {
                 self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }));
                 println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
             }
-            Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
+            Err(x) => {
+                let said = self.unread_own(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index));
+                self.alarms.push(said);
+            }
         }
         Ok(())
     }
@@ -6663,7 +6678,10 @@ impl<'a> Spent<'a> {
                 self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }).chain(beside.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 })));
                 println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
             }
-            Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
+            Err(x) => {
+                let said = self.unread_own(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index));
+                self.alarms.push(said);
+            }
         }
         Ok(())
     }
@@ -6704,7 +6722,10 @@ impl<'a> Spent<'a> {
             // mark applied, its apply's files the loop's own, stayed and was applied again every round, "the writer's
             // reserve's file is not in the folder".)
             Err(x) if matches!(en.l.obj, kpf_protocol::option_stmt::OptionObj::Statement { .. } | kpf_protocol::option_stmt::OptionObj::Pointed { .. }) => self.aside(&en.path, op, t, daa, x),
-            Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),
+            Err(x) => {
+                let said = self.unread_own(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index));
+                self.alarms.push(said);
+            }
         }
         Ok(())
     }
@@ -6776,7 +6797,7 @@ fn read_tx_into(dir: &Path, net: Network, t: &Transaction, daa: u64) -> R<()> {
     let spenders = vec![(Some(daa), t.clone())];
     let walked = vec![(id, daa)];
     let place = follow::Place::default();
-    let home = SpentHome { dir: dir.to_path_buf(), net };
+    let home = SpentHome { dir: dir.to_path_buf(), net, own: false };
     let mut alarms = vec![];
     let mut rd = Spent { w: &home, spenders: &spenders, walked: &walked, place: &place, cut: false, st: &mut st, alarms: &mut alarms, whole: true, made: vec![], unfound: vec![], by: HashMap::new(), seen: daa, unread_before: HashMap::new(), unread_now: HashMap::new() };
     let others: Vec<&Loaded> = all.iter().map(|en| &en.l).collect();

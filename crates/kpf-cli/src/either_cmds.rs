@@ -138,7 +138,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve apply-note --note N --reserve R [--counter C]   the note an end wrote, applied to its reserve; of a claim
                    of a called reserve, its share; a claim to a reserve swept by age shows --counter C, that payee's
                    own claim to the reserve, which must hold all the reserve is owed (review IR4-1)
-  reserve deposit --reserve R --amount KAS   its owner adds to what it holds, 0.2 KAS at the least (KpfBackedDeposit,
+  reserve deposit --reserve R --amount KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json   its owner adds to what
+                   it holds, 0.2 KAS at the least; whose library and registry it is, is read, for the coins are gone
+                   where another made them (or --lib-unchecked, --registry-unchecked) (KpfBackedDeposit,
                    a shared script of the library, its signature): with orders resting on it, called or not, its rows
                    and floors as they were; a take of an order on it waits 20 DAA after it lands, a firm end 40
   reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond the most each leg's
@@ -236,7 +238,8 @@ pub(crate) fn trade_flags(a: &Args) -> R<()> {
 pub(crate) fn reserve_flags(cmd: &str, a: &Args) -> R<()> {
     let flags: &[&str] = match cmd {
         "reserve open" => &["form", "market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "script"],
-        "reserve deposit" | "reserve withdraw" => &["reserve", "amount", "script"],
+        "reserve deposit" => &["reserve", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"],
+        "reserve withdraw" => &["reserve", "amount", "script"],
         "reserve apply-note" => &["note", "reserve", "script", "end", "counter"],
         _ => &["reserve", "script"],
     };
@@ -730,7 +733,7 @@ fn withdraw(a: &Args) -> R<()> {
 /// family took it too): it raises what the reserve holds and nothing else, so its rows, floors, claims and call stand as
 /// they were (live run 54, its second finding).
 fn deposit_reserve(a: &Args) -> R<()> {
-    let net = net_of(a, &["reserve", "amount", "script"])?;
+    let net = net_of(a, &["reserve", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let delta = price(a, "amount")?;
@@ -745,6 +748,8 @@ fn deposit_reserve(a: &Args) -> R<()> {
     if !keys.has(&r.owner) {
         return Err("REFUSED: a reserve is added to by its owner alone (KpfBackedDeposit asks its signature): its key was not given (--key, or --funder)".into());
     }
+    // (Decision 434, as 387: whose registry it is, is read of one's own reserve too, where coins go in.)
+    crate::partial::coins_in_checked(a, &g.lib, g.f.covenant_id)?;
     let (b, next) = kpf_protocol::thin_build::reserve_deposit(&g.lib, &g.live(r), &s, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the owner adds {} KAS; the reserve holds {} KAS", fmt_kas(delta as i128), fmt_kas(next.held as i128));
     let sg = b.sign(&keys).map_err(e)?;

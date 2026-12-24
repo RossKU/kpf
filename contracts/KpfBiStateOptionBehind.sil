@@ -392,6 +392,8 @@ contract KpfBiStateOptionBehind(int CASE, int init_version) {
                     int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                     int n = iAt(said, 132);
                     if (iAt(said, 140) > n) { n = iAt(said, 140); }
+                    require(n > 0);
+                    require(w <= n);
                     int k = n / 2147483648 + 1;
                     int nk = n / k;
                     int mk = (n - w + k - 1) / k;

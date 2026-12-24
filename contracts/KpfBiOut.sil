@@ -183,6 +183,9 @@ contract KpfBiOut(int init_version) {
         // holding fee.
         require(m1.slice(93, 120) == m2.slice(93, 120));
         require(byte[](lp).slice(0, 84) == byte[](lq).slice(0, 84));
+        // R keeps P's leg byte for byte, and a statement nobody disputed may
+        // have written one that no reader opens. Its other push bytes are held.
+        require(byte[](lp).slice(84, 85) + byte[](lp).slice(93, 94) + byte[](lp).slice(102, 103) == byte[](0x080808));
         int cp = iAt(m1, 157);
         int cq = iAt(m2, 157);
         require(cp == 1 || cp == MARK + 1);
@@ -298,6 +301,11 @@ contract KpfBiOut(int init_version) {
             int cy = (wq / BPS) * r + ((wq % BPS) * r + BPS - 1) / BPS;
             if (cy < qk) { cy = qk; }
             require(iAt(m1, 130 - 9 * kp) <= cy);
+
+            // Neither ask that R carries is below nothing, whatever a statement
+            // nobody disputed wrote in P or in Q.
+            require(iAt(m1, 130 - 9 * kp) >= 0);
+            require(qy >= 0);
             int cx = iAt(m1, 121 + 9 * kp);
             int fx = (wp / BPS) * r + ((wp % BPS) * r + BPS - 1) / BPS;
             if (cx < fx) { cx = fx; }

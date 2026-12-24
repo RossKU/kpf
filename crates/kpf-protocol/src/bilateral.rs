@@ -1337,6 +1337,12 @@ pub fn part_least_refusal_w(w: i64, n: i64, g_bps: i64) -> Option<&'static str> 
     None
 }
 
+/// Why a cut whose piece is worth `w` is refused of a notional said `n` (review A24H-3, decision 432): a piece above it
+/// would pay the other side more than its margin and leave that margin below nothing.
+pub fn piece_over_refusal(w: i64, n: i64) -> Option<&'static str> {
+    (n <= 0 || w > n).then_some("a cut's piece is worth no more than the notional the last row says, which is above nothing (review A24H-3)")
+}
+
 /// `part_least_refusal_w` of a position of one leg `l` cut by `u` at the price `x` (the notional the leg's at `x`).
 pub fn part_least_refusal(l: &XLeg, u: i64, x: i64, g_bps: i64) -> Option<&'static str> {
     if l.scale <= 0 || x <= 0 {
@@ -1855,6 +1861,9 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
             }
             let Some(w) = tk.piece_worth_checked() else { return Some("the piece's notional at its row's price passes 64 bits") };
             let n = tk.rows.last().map(|r| r.wa).unwrap_or(0);
+            if let Some(why) = piece_over_refusal(w, n) {
+                return Some(why);
+            }
             if let Some(why) = part_least_refusal_w(w, n, a.t.g_bps).filter(|_| !step && lo == 0) {
                 return Some(why);
             }
