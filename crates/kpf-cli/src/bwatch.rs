@@ -440,7 +440,7 @@ fn notes_ready(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32],
 /// docs/DESIGN-STAKE-CAP.md: its remedy is the hold's freeze), or `None`: a fresh one, or one with a price that may be
 /// disputed for it (`Statement::named`).
 pub(crate) fn stands_again_said(st: &Statement, pt: i64, n: usize) -> Option<String> {
-    st.named(pt, n as i64).is_none().then(|| "it stands again, and the price it is wrong at was answered right (or no price of it is left to dispute): each price is disputed once (decision 364 of docs/DESIGN-STAKE-CAP.md): the job freeze holds it where the loop judges it a lie".to_string())
+    st.named(pt, n as i64).is_none().then(|| "it stands again, and each price is disputed once: the one it is wrong at was, or none is left (decision 364 of docs/DESIGN-STAKE-CAP.md): the job freeze holds it where the loop judges it a lie".to_string())
 }
 
 /// The market, in hex, of the leg of the price point `k` (2i: row i's price) of a position of `legs`; none of an end or

@@ -352,7 +352,7 @@ and 7,370.
 
 **After decisions 364 to 367** (the same day): 336,533 bytes, 293 fewer. The dispute writes the mark, so no answer builds a
 second hash of its statement.
-A dispute is 1,560 bytes and 3,660 of compute mass, from 1,420 and 3,520; an answer of the end with both margins 4,243 and
+A dispute is 1,598 bytes and 3,698 of compute mass, from 1,420 and 3,520; an answer of the end with both margins 4,243 and
 6,903, from 4,261 and 6,921; of an option's beside the companion 7,572 and 10,802, from 7,590 and 10,820.
 
 | Script | Change |

@@ -304,11 +304,11 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     assert!(out.contains("frozen: a close alone (kind 4) of DAA 31000") && out.contains("== statement freeze"), "{out}");
     let frozen = h.obj(&dd, "frozen-statement", 31_430);
     let shown = h.ok(&["show", "--object", &frozen]);
-    assert!(shown.contains("FROZEN") && shown.contains("it thaws from DAA 25951130"), "{shown}");
+    assert!(shown.contains("FROZEN") && shown.contains("it thaws from DAA 25951430"), "{shown}");
     // Its thaw: refused before W_MAX, built at it.
     let err = h.try_build_at(&c, 31_500, &["statement", "thaw", "--statement", &frozen, "--daa", "31500", "--script", &hold]).unwrap_err();
-    assert!(err.contains("thaws from DAA 25951130"), "{err}");
-    let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951130", "--script", &hold]);
+    assert!(err.contains("thaws from DAA 25951430"), "{err}");
+    let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951430", "--script", &hold]);
     assert!(out.contains("thawed: the statement stands again, F 4 KAS burned") && out.contains("== statement thaw"), "{out}");
     // A record of an emptied member under the committee's id, of the market and a window holding DAA 31,000: the
     // void; one of another market refused.
