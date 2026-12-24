@@ -237,3 +237,11 @@ shown open above is shown closed by the same tests, each with its control. The l
 | A24F-7 | 387: who made one's own position is read | none | `a24f_7_coins_added_to_ones_own_position_ask_who_made_it` |
 | A24F-8 | 386, 388: committee, price and the reserve faced, of futures, options and tokens on 249 bytes | none | `a24f_8_a_side_facing_a_reserve_is_judged_before_it_is_bought`, `a24f_8_a_token_side_facing_a_reserve_is_judged_too` |
 | A24F-9 | 389: a small payment filled up by its sender | none | `a24f_9_a_small_floor_beside_a_claim_is_filled_up_by_its_sender` |
+
+**Run**: `kpf-protocol` 1,178 passed and `kpf-cli` 551, none failed. The walk above with the new `back`: eight seeds of
+1,500 acts passed, and 200 races of two equal claimants. It found one mistake of the fix itself: the model of the option's
+payer wrote a call anew where the script keeps its time, so the tool would have sent nothing for such a note.
+
+**Not covered**: nothing was run on a node. A cut's ticket with both sides behind still dies after as many failures as it
+holds fees. `position hand-over` on 183 bytes asks its newcomer neither committee nor price, and `reserve deposit` does not
+read who made one's own reserve: both as before.
