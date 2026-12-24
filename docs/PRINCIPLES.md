@@ -69,7 +69,8 @@ kept is a party whose role is to clear for others.
   closed at its day at a day note's price, the coins added before the day, the holder's line written and the writer's
   surplus withdrawn where its owner says; with job `days`, a series' order ended at its expiry, the roll in the day's
   epoch and the day note written; the registry's folder and the Indexer keeping a series' orders, its positions and
-  statements, its matches and closes at the day, and the day notes), of one option leg a position; and of O2 ("As
+  statements, its matches and closes at the day, and the day notes), of one option leg a position; a side of it sold before the day by a note or a hand-over, or the position closed by both
+  (docs/GOAL-COVERAGE.md, H1; not with a side behind a reserve: H3); and of O2 ("As
   built: before O2, the migration, and O2"), a futures market's book moved to the committee that writes day tables, the
   merge of a position of options with futures or with options of the same two (two to five legs, a companion of several
   legs and its ends) and its ended options settled and dropped at their day; and of O3a ("As built, O3a", library of
@@ -91,20 +92,23 @@ kept is a party whose role is to clear for others.
   in the position (step T2, "As built, T2"; a reserve holds no token, so a position of both sides behind takes none):
   one a position, one side's margin, counted for its standing and never for a coin out, its end paying that side's
   coins first and then its tokens, the units owed to a side behind to its owner's key, not into its reserve (a
-  ticket's close among its ends on the 183 form, at the engine; `position exit` refuses it, and the 249 form takes no
-  exit). On the 183 form a token position is withdrawn from by its side's own key (step T3.1, "As built, T3": the mark of
+  ticket's close among its ends on the 183 form; the 249 form takes no ticket). On the 183 form a token position is withdrawn from by its side's own key (step T3.1, "As built, T3": the mark of
   that form, a part of a futures leg, the token leg leaving with every unit paid back), the floor counting no token and
   both lines counting it; on both forms a side is handed over with its tokens (step T3.3; on the 249 form the side in the
-  position alone); its steps, merges, nets and offers are not, nor any withdrawal on the 249 form. Parts are built on both forms (a part is
-  the side's own withdrawal (183) or mark (249) that cuts its one leg by at least the least, from the one exit, `position
+  position alone); on the 183 form a side is offered and taken by a note too. Its steps, merges and nets are not built, nor
+  a withdrawal, an offer or a ticket on the 249 form (docs/GOAL-COVERAGE.md, H3, H4, H7). Parts are built on both forms (a part is
+  the side's own withdrawal (183) or mark (249) that cuts one leg by at least the least, from the one exit, `position
   exit --units N`, and pays the other side, where it is in the position, its margin on the cut units: review IR19):
-  with both margins in the position, one leg, no holding fee (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form
-  (P1)"); with a side behind a reserve, one leg, with a holding fee or without, in all three cells, every reserve behind
-  taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs not, and parts sold to a
+  with both margins in the position, any leg of it, one with a holding fee by reading alone, no test of it at the
+  engine (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form
+  (P1)"); with a side behind a reserve, with a holding fee or without, of a position of one leg in all three
+  cells and of two to four legs with one side behind, every reserve behind
+  taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs with both sides behind not, and parts sold to a
   newcomer are dropped for good; marks are built in their first three steps
   (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As built, step 1", "As
   built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, beside
-  `KpfResSettleBilateral`); several legs are not. A library written before the present one is not read: its positions are
+  `KpfResSettleBilateral`), and of two to four legs, one a market, with one side behind (`KpfBiApplyWithdrawLegsBehind`);
+  several legs with both behind are not. A library written before the present one is not read: its positions are
   operated and closed with the tool of its own scripts' bytes (docs/DESIGN-SPLIT.md, decision 274).
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
@@ -142,8 +146,8 @@ kept is a party whose role is to clear for others.
   output and writing it again: no script reads an output it does not spend); coins that come into that reserve before
   the note is applied may pay the note more than its bond counted, and anyone's close of a called reserve's side whose
   note asks the other side's reserve stakes the whole ask. Not built on it: a
-  withdrawal from the position other than a mark of one leg (a withdrawal of the whole, `position withdraw` and
-  `position mark`) or a part of one leg (the same with `--cut`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
+  withdrawal from the position other than a mark (a withdrawal of the whole, `position withdraw` and `position mark`), a
+  part of a leg (the same with `--cut`) or a leg out; at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's
@@ -151,7 +155,7 @@ kept is a party whose role is to clear for others.
   whole brought back; a late statement voided). A disputed price is answered with the committee's price note, which
   the loop writes from the members' posts on chain (each member's loop posts its kept signature of the time a dispute
   asks: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9), from signed prices it is given, or by hand; where members
-  holding the quorum do not post, by nobody. Not run on testnet-10 yet (run W3).
+  holding the quorum do not post, by nobody. Run on testnet-10 (docs/LIVE-37.md, 38, 40 and 52 to 60).
 - One book a market (the founder's decision of 8 December 2026: docs/DESIGN-ONE-BOOK.md): every order of a market, a
   side in the position or behind its own reserve, with a holding fee or without, is of one form and crosses every other.
   A holding fee is one signed number on each order (`--fee-bps N`, 0 by default: what this side pays a day, below zero

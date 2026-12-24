@@ -19,7 +19,7 @@
 //! in that reserve (what a close is paid at once), or the fee's clock nears the 1,000 days a statement counts.
 
 use kpf_protocol::bilateral::{BilateralTerms, HoldingFee};
-use kpf_protocol::either::{self as ei, Either, EitherNote, EitherObj, EitherOrder, EitherRest};
+use kpf_protocol::either::{self as ei, By, Either, EitherNote, EitherObj, EitherOrder, EitherRest};
 use kpf_protocol::either_build as eb;
 use kpf_protocol::reserve::Reserve;
 use kpf_protocol::thin::Statement;
@@ -1718,6 +1718,225 @@ fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
         b.set("script", &f);
     }
     crate::either_cmds::route("position liquidate", &b).unwrap_or_else(|| Err("not a position of this form".into()))
+}
+
+// ---------------------------------------------------------------- the merge and the net (docs/GOAL-COVERAGE.md, H5)
+
+/// What a pass of `merge_net` found to send.
+enum Join<'a> {
+    Merge(&'a Entry, &'a Entry, By),
+    Net(&'a Entry, usize, usize, By),
+}
+
+/// Duty 7 on the positions of this form with one side behind its reserve, as `bwatch::merge_net` of both margins: one
+/// merge or net a round, the round's last act, on a coin of the round's own that no other send of it spends. The two
+/// oldest positions with one counterparty and the same reserves are made one (`KpfBiMergeBehind`) by nobody's signature,
+/// else by the watched side's key alone. What a merge must keep, or it is not made:
+///
+/// - the market-only mark: positions of several markets only where both carry the orders' mark (the script's rule);
+/// - a position that can still be marked, parted and stepped, one leg a market and four at the most
+///   (`Either::legs_markable`): two legs of one market and opposite directions are joined only where the net after it is
+///   the loop's to make too (`net` named in --jobs), and two of one direction never (the script refuses them);
+/// - every ticket of the loop's keys that it would not place again (`keeps`), and, across markets, a library that takes
+///   one leg out by a stop (`lib_takes_out`);
+/// - a side a note of the keys offers, a fee's flag (its merge asks both keys), `--bond-max` where it is said.
+///
+/// Two legs of one market in one position are set off (`KpfBiNetBehind`) only where `net` is named: a net here always
+/// leaves the margin that stood behind the units that go, a surplus the side takes out itself (`position withdraw`), as
+/// a net of the 183 form that leaves one is the key's to ask. Its note is applied by the loops of the two sides
+/// (`reserve apply-note`). None with both sides behind: a position of several legs there takes no mark.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
+    // (One merge or net at a time, of either form: `bwatch::merge_net` cleared `state.merged` where its last landed.)
+    if state.merged.is_some() {
+        return;
+    }
+    let (merges, nets) = (w.jobs.contains(&"merge"), w.jobs.contains(&"net") && w.a.has("jobs"));
+    let coins: Vec<KeyUtxo> = {
+        let spent = w.rt.spent.borrow();
+        let mut v: Vec<KeyUtxo> = vec![];
+        for c in pool.iter().chain(w.rt.change.borrow().iter()) {
+            if !spent.contains(&c.outpoint) && !v.iter().any(|x| x.outpoint == c.outpoint) {
+                v.push(c.clone());
+            }
+        }
+        v
+    };
+    let offers: Vec<BilateralOffer> = all.iter().filter_map(|en| if let BilateralObj::Offer(o) = &en.l.obj { Some(*o) } else { None }).collect();
+    let mut found: Vec<(&Entry, &Either)> = all
+        .iter()
+        .filter_map(|en| match &en.l.obj {
+            BilateralObj::Either(EitherObj::Position(p)) if ours(w, &p.x) && p.nb() == 1 && !w.rt.spent.borrow().contains(&en.l.f.op) => Some((en, p)),
+            _ => None,
+        })
+        .filter(|(_, p)| !offers.iter().any(|o| w.me.contains(&o.key) && crate::exit_cmds::note_of(o).is_none() && p.offer_of(o)))
+        .collect();
+    found.sort_by_key(|(en, _)| en.l.f.daa.unwrap_or(0));
+    if found.is_empty() || coins.is_empty() {
+        return;
+    }
+    let held = |en: &Entry| en.l.f.amount as i64;
+    let landed = |en: &Entry| en.l.f.daa.unwrap_or(0) as i64;
+    // (Who may sign: nobody, else a watched side's own key.)
+    let bys = |p: &Either| -> Vec<By> {
+        let mut v = vec![By::Nobody];
+        if !w.delegate {
+            if w.me.contains(&p.x.a_key) && w.keys.has(&p.x.a_key) {
+                v.push(By::A);
+            } else if w.me.contains(&p.x.b_key) && w.keys.has(&p.x.b_key) {
+                v.push(By::B);
+            }
+        }
+        v
+    };
+    // (The coin the act shows: the smallest of a KAS or more that landed late enough, as the 183 form's.)
+    let coin = |ok: &dyn Fn(i64) -> bool| -> Option<KeyUtxo> {
+        let mut late: Vec<&KeyUtxo> = coins.iter().filter(|c| ok(c.daa as i64)).collect();
+        late.sort_by_key(|c| (c.amount < 100_000_000, c.amount));
+        late.first().map(|c| (*c).clone())
+    };
+    let say_held = |line: String| {
+        if w.rt.merge_held.borrow_mut().insert(line.clone()) {
+            println!("{line}");
+        }
+    };
+    let mut sent: Option<(Join, KeyUtxo)> = None;
+    if nets {
+        'net: for (en, p) in &found {
+            for ia in 0..p.x.legs.len() {
+                for ib in ia + 1..p.x.legs.len() {
+                    if p.x.legs[ia].market != p.x.legs[ib].market || p.x.legs[ia].dir == p.x.legs[ib].dir || (w.delegate) {
+                        continue;
+                    }
+                    for by in bys(p) {
+                        let takes = |f: i64| if p.flagged() { p.netted_fee(held(en), ia, ib, p.x.net_fee_time(ia, ib, f), landed(en), f, by).is_ok() } else { p.netted(held(en), ia, ib, landed(en), f, by).is_ok() };
+                        if let Some(c) = coin(&takes) {
+                            sent = Some((Join::Net(en, ia, ib, by), c));
+                            break 'net;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if merges && sent.is_none() {
+        'merge: for (i, (e1, p1)) in found.iter().enumerate() {
+            for (e2, p2) in &found[i + 1..] {
+                if e1.l.lib != e2.l.lib || e1.l.f.covenant_id != e2.l.f.covenant_id || p1.flagged() || p2.flagged() {
+                    continue;
+                }
+                for by in bys(p1) {
+                    let one = |f: i64| Either::merged(p1, held(e1), landed(e1), p2, held(e2), landed(e2), f, by).ok().map(|(one, _)| one);
+                    let Some(m) = one(i64::MAX) else { continue };
+                    // (What stays apart, and why: said once.)
+                    let pair = format!("merge: {} and {} are left as they are", e1.path, e2.path);
+                    let twice = (0..m.x.legs.len()).find_map(|a| (a + 1..m.x.legs.len()).find(|b| m.x.legs[a].market == m.x.legs[*b].market).map(|b| (a, b)));
+                    match twice {
+                        Some((a, b)) if nets => {
+                            // (The net of them, once two max delays have passed: judged as if they had.)
+                            let after = m.netted(held(e1) + held(e2), a, b, 0, i64::MAX, by).map(|t| t.0);
+                            if !after.is_ok_and(|y| y.x.legs.len() == 1 || y.legs_markable()) {
+                                say_held(format!("{pair}: their legs of one market do not set off into a position that is still marked"));
+                                continue;
+                            }
+                        }
+                        Some(_) => {
+                            say_held(format!("{pair}: they hold two legs of one market, and a position facing a reserve is marked, parted and stepped with one leg a market. Name the job net (`--jobs ...,merge,net`), or merge and net by hand"));
+                            continue;
+                        }
+                        None if !m.legs_markable() => {
+                            say_held(format!("{pair}: one position of {} legs facing a reserve takes no mark, part or step (four markets at the most)", m.x.legs.len()));
+                            continue;
+                        }
+                        None => {}
+                    }
+                    if p1.x.legs[0].market != p2.x.legs[0].market && !super::lib_takes_out(w, &e1.l.lib) {
+                        say_held(format!("{pair}: the library holds no copy found that takes one market's leg out, so a stop would close the other market's legs too"));
+                        continue;
+                    }
+                    if w.bond_said && m.x.bond_of(SIDE_A).max(m.x.bond_of(SIDE_B)) > w.bond_max.get() {
+                        say_held(format!("{pair}: the bond of the one position would be above --bond-max"));
+                        continue;
+                    }
+                    if let Some(why) = keeps(w, all, [p1, p2], &m) {
+                        say_held(format!("{pair}: {why}"));
+                        continue;
+                    }
+                    if let Some(c) = coin(&|f| one(f).is_some()) {
+                        sent = Some((Join::Merge(e1, e2, by), c));
+                        break 'merge;
+                    }
+                    say_held(format!("merge: {} and {} wait for a coin of the funder that landed after both (a position that carries a time asks one two max delays after it; the funder's next send writes one)", e1.path, e2.path));
+                }
+            }
+        }
+    }
+    let Some((what, c)) = sent else { return };
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    let (cmd, by, took) = match &what {
+        Join::Merge(e1, e2, by) => {
+            println!("merge: {} and {} (one counterparty, the same reserve, {})", e1.path, e2.path, by.word());
+            b.set("position", &e1.path);
+            b.set("with", &e2.path);
+            if let Some(f) = super::script_file(w, "KpfBiMergeBehind") {
+                b.set("script", &f);
+            }
+            ("position merge", *by, vec![e1.l.f.op, e2.l.f.op])
+        }
+        Join::Net(en, ia, ib, by) => {
+            println!("net: the legs {ia} and {ib} of {} ({})", en.path, by.word());
+            b.set("position", &en.path);
+            b.set("legs", &format!("{ia},{ib}"));
+            let fee = matches!(&en.l.obj, BilateralObj::Either(EitherObj::Position(p)) if p.flagged());
+            if let Some(f) = super::script_file(w, if fee { "KpfBiNetHoldingFeeBehind" } else { "KpfBiNetBehind" }) {
+                b.set("script", &f);
+            }
+            ("leg net", *by, vec![en.l.f.op])
+        }
+    };
+    if by != By::Nobody {
+        b.set("alone", "");
+    }
+    b.command = cmd.into();
+    println!("{}: on the funder's coin {}:{} ({} KAS)", if cmd == "leg net" { "net" } else { "merge" }, c.outpoint.transaction_id, c.outpoint.index, fmt_kas(c.amount as i128));
+    crate::ocmds::ledger_next(c);
+    match crate::either_cmds::route(cmd, &b).unwrap_or_else(|| Err("not a position of this form".into())) {
+        Ok(()) => {
+            state.merged = Some((took, now));
+            if let Join::Net(en, ..) = &what {
+                alarms.push(format!("the net on {} left the margin that stood behind the units set off in the position: take it out (`position withdraw`), and until then a false close of it stakes the least bond against the whole pot (review T32-5)", en.path));
+            }
+        }
+        Err(x) if super::refused_input(&x) || x.contains("already") => unfinished.push(format!("the {cmd} waits for a coin, a position or a copy another send took ({x})")),
+        Err(x) => alarms.push(format!("the {cmd} was not sent: {x}")),
+    }
+}
+
+/// A ticket of the loop's keys live on either position of a merge and not on what it makes (`one`), which the job exits
+/// would not place again: why the merge is not made (`bwatch::merge_keeps`, of this form).
+fn keeps(w: &Watch, all: &[Entry], two: [&Either; 2], one: &Either) -> Option<String> {
+    use crate::exit_cmds as xc;
+    let levels = xc::levels_read(&w.dir);
+    all.iter().find_map(|en| {
+        let BilateralObj::Offer(o) = &en.l.obj else { return None };
+        let n = xc::note_of(o).filter(|n| w.me.contains(&n.key))?;
+        let (p, on) = two.iter().find_map(|p| n.on_249(p).map(|on| (*p, on)))?;
+        if n.on_249(one).is_some() {
+            return None;
+        }
+        let leg = p.x.legs.get((on.k as usize).wrapping_sub(1))?;
+        let long = xc::side_long_in(&p.x, n.side, on.k);
+        let why = if !w.jobs.contains(&"exits") {
+            "the job exits is off"
+        } else if on.after > 0 {
+            "it carries a time, which the loop never writes"
+        } else if !levels.iter().any(|l| l.market == leg.market && Some(l.long) == long) {
+            "no levels of its market and direction are kept in the folder"
+        } else {
+            return None;
+        };
+        Some(format!("your ticket {} on leg {} ({why}) is one the loop would not place again, and the merge would end it, so its leg would have no stop", en.path, on.k))
+    })
 }
 
 // ---------------------------------------------------------------- the settle of a fee a reserve pays (step 2)

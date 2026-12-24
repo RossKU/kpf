@@ -827,3 +827,21 @@ fn writer_called() {
     assert_eq!((c.asked, c.key, cv), (475_000_000, xk(&w.a), kpf_protocol::reserve::NOTE_MIN));
     w.ok("a written call's note applied to its called reserve: the floor at once, the rest a claim", &b);
 }
+/// H1 (docs/GOAL-COVERAGE.md): coins added to the side in the position of an option position of 249 bytes, in both cells
+/// (`KpfBiDepositBehind` takes the marked fixed part by its hash); to the side behind refused by the builder, and by the
+/// script where it is forged.
+#[test]
+fn h1_coins_added_beside_a_reserve() {
+    let w = world();
+    let r = reserve_of_a(&w);
+    let p1 = p249o(&w, r.s.sid);
+    let (rb, seed) = reserve_of(&w, &w.b, 50 * KAS);
+    let (p2, _, _) = p249w(&w, &rb, seed);
+    for (pos, inside) in [(p1, 2i64), (p2, 1)] {
+        let f = w.coin(LANDED + 200);
+        let (b, next) = ob::option_deposit(&w.lib, &pos, &w.script("KpfBiDepositBehind"), inside, 2 * KAS, w.payer(&f)).expect("an addition");
+        w.ok("coins added beside a reserve", &b);
+        assert_eq!(next.x.a_margin + next.x.b_margin, pos.s.x.a_margin + pos.s.x.b_margin + 2 * KAS);
+        assert!(ob::option_deposit(&w.lib, &pos, &w.script("KpfBiDepositBehind"), 3 - inside, 2 * KAS, w.payer(&f)).is_err(), "a side behind adds to its reserve");
+    }
+}

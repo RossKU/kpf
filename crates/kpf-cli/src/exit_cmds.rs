@@ -1072,6 +1072,50 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
     Ok(())
 }
 
+/// The transaction `mk` builds, signed by one side, carried on chain to the other in the payload of a transaction of the
+/// writer's own (docs/GOAL-COVERAGE.md, H2): the counterparty's loop reads it there (job deposit-token) and signs it within
+/// what its owner named. The partial stands until the position or a coin it spends is spent.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn carried(a: &Args, title: &str, net: Network, node: &mut N, lib: &[u8; 32], mk: &dyn Fn(thb::Swap) -> R<OBuilt>, keys: &KeySet, states: &[crate::partial::Seen], position: [u8; 32], counterparty: [u8; 32], coins: &[KeyUtxo], r: u64) -> R<()> {
+    let part = crate::partial::apart(title, mk, keys, net)?;
+    let note = exit::AskNote { lib: *lib, position, counterparty, states: states.iter().map(|o| o.encode()).collect(), part: part.clone() };
+    let fk = coins.first().map(|c| c.key).ok_or("no coin for the carrier")?;
+    let payload = note.payload().map_err(e)?;
+    println!("THE CARRIER: it goes on chain in the payload ({} bytes) of a transaction of yours paid to your own key; the counterparty's loop reads it there. It holds signatures over that one transaction and no key", payload.len());
+    let cs = exit::ask_carrier(coins, &fk, payload, r).map_err(e)?.sign(keys).map_err(e)?;
+    bc::sent(a, &format!("{title} --ask-counterparty: carried in the payload"), &cs, net, node, lib, &[])?;
+    let v = deposit_file_of(&note, title, net)?;
+    let dir = out_dir(a, false);
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let f = dir.join(format!("{TOKEN_ASK}{}.json", &part.tx.id().to_string()[..16]));
+    write_json(&f, &v)?;
+    println!("written: {}. To take it back, spend a coin it spends (your coin of {} KAS, or the tokens) before the counterparty lands it", f.display(), part.entries.iter().find(|en| kpf_protocol::tx::p2pk_key(&en.script_public_key) == Some(fk)).map(|en| fmt_kas(en.amount as i128)).unwrap_or_default());
+    Ok(())
+}
+
+/// How the files of token deposits asked of a side begin (`deposit-token --ask-counterparty`, and the loop's reading of
+/// one from the chain).
+pub(crate) const TOKEN_ASK: &str = "token-ask-";
+
+/// Whether a carried partial is a deposit of tokens: a token position among its states.
+pub(crate) fn is_token_ask(n: &exit::AskNote) -> bool {
+    n.states.iter().any(|b| matches!(crate::partial::Seen::decode(b), Ok(crate::partial::Seen::Tok(kpf_protocol::token::TokenObj::Position(_)))))
+}
+
+/// The file of a token deposit asked of a side.
+pub(crate) fn deposit_file_of(n: &exit::AskNote, title: &str, net: Network) -> R<Value> {
+    Ok(json!({
+        "format": bc::BILATERAL_PARTIAL,
+        "title": title,
+        "network": net.name(),
+        "library": to_hex(&n.lib),
+        "partial": serde_json::to_value(&n.part).map_err(e)?,
+        "states": n.states.iter().map(|b| to_hex(b)).collect::<Vec<_>>(),
+        "position": to_hex(&n.position),
+        "counterparty": to_hex(&n.counterparty),
+    }))
+}
+
 /// The file of a partial read from a carrier (`exit::AskNote`), as `--ask-counterparty` writes its own: the format of a
 /// partly signed bilateral transaction, and the coins (the partial's own, the one its carrier spent and the one it
 /// wrote) read from the two transactions.
@@ -1259,6 +1303,9 @@ pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, prices: &
     crate::reserve_cmds::picks_anew();
     if crate::option_cmds::of_option_position(&b) {
         return crate::option_exit::exit_cmd(&b);
+    }
+    if crate::token_cmds::is_token_file(&b, "position") {
+        return crate::token_exit::exit_cmd(&b);
     }
     exit_cmd(&b)
 }

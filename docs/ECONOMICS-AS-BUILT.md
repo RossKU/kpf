@@ -251,7 +251,8 @@ the reserve's own 1 KAS; set off, the gate on the way counts one leg one-sided (
 - **Coins out while legs are open**: the owner keeps the basis and every short unit at its market's limit
   (`KpfResWithdrawBilateral.sil` 102-131): at the testnet's limit any short leg keeps the whole reserve; a long-only
   book keeps its whole entry notional. No gain of the reserve is counted. So what it holds is locked until its legs
-  close. F249's side in the position withdraws nothing either (not built); F183 withdraws above its floor by a statement.
+  close. F249's side in the position marks and withdraws above its floor by a statement the reserve
+  behind the other side pays (`position withdraw`; not a token position's), as F183 does.
 
 **Where it saves**: a book set off within one market: 3.13 % of the gross at the gate against 5 % a position, and
 about half the margins' capital to survive a move (57 against 100 at w = 100, N = 10; 507 against 1,000 at

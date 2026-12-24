@@ -44,7 +44,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use kaspa_consensus_core::tx::{ScriptPublicKey, TransactionId, TransactionOutpoint};
+use kaspa_consensus_core::tx::{ScriptPublicKey, Transaction, TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::bilateral::{anchor_bilateral_hash, BilateralObj, BilateralOffer, BilateralOrder};
 use kpf_protocol::bilateral_build as tb;
@@ -96,6 +96,9 @@ struct Folder {
     items: Vec<(PathBuf, Loaded)>,
     /// The option objects under the registry (`option_cmds`' files).
     opts: Vec<(PathBuf, crate::option_cmds::OLoaded)>,
+    /// The token objects under the registry (`token_cmds`' files): a token position from the deposit that made it, its
+    /// statements, its vault note (docs/GOAL-COVERAGE.md, H1). Its vault stands under an id of its own.
+    toks: Vec<(PathBuf, crate::token_cmds::TLoaded)>,
     terms: Vec<Book>,
     markets: Vec<String>,
 }
@@ -113,7 +116,7 @@ impl Folder {
         for m in &markets {
             crate::ccmds::market_parts(m).map_err(|x| format!("--market {m}: {x}"))?;
         }
-        let mut f = Folder { dir, lib, id, net, items: vec![], opts: vec![], terms: vec![], markets };
+        let mut f = Folder { dir, lib, id, net, items: vec![], opts: vec![], toks: vec![], terms: vec![], markets };
         f.reload();
         Ok(f)
     }
@@ -123,6 +126,7 @@ impl Folder {
     fn reload(&mut self) {
         self.items.clear();
         self.opts = opt::load(&self.dir, &self.lib, &self.id, self.net);
+        self.toks = tokens_in(&self.dir, &self.lib, &self.id, self.net);
         for t in terms_kept(&self.dir) {
             self.learn(t);
         }
@@ -215,9 +219,51 @@ impl Folder {
         v.push(p2sh_address(&pinned::kit().object(&self.lib, &anchor_bilateral_hash()), self.net));
         v.extend(self.items.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
         v.extend(self.opts.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
+        v.extend(self.toks.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
         v.sort();
         v.dedup();
         v
+    }
+}
+
+/// The token objects of the folder `dir` of the library `lib` under the registry `rid` (the files with `token`).
+fn tokens_in(dir: &Path, lib: &[u8; 32], rid: &[u8; 32], net: Network) -> Vec<(PathBuf, crate::token_cmds::TLoaded)> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|x| x.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json")).collect()).unwrap_or_default();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let s = p.display().to_string();
+            read_json(&s).ok().filter(|v| v.get("token").is_some())?;
+            crate::token_cmds::tload(&s, &mut None, net).ok().filter(|l| l.lib == *lib && l.f.covenant_id.as_bytes() == *rid).map(|l| (p, l))
+        })
+        .collect()
+}
+
+/// The token objects of this library that `tx` spent and that are in `DIR/spent/` already, not among the folder's (as
+/// `opt::aside`), each with its name there.
+fn tokens_aside(f: &Folder, tx: &Transaction) -> Vec<(String, crate::token_cmds::TLoaded)> {
+    let ours = |i: &kaspa_consensus_core::tx::TransactionInput| pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| pinned::kit().read(&r).is_some_and(|(lib, _)| lib == f.lib));
+    let ops: Vec<TransactionOutpoint> = tx.inputs.iter().filter(|i| ours(i) && !f.toks.iter().any(|(_, l)| l.f.op == i.previous_outpoint)).map(|i| i.previous_outpoint).collect();
+    if ops.is_empty() {
+        return vec![];
+    }
+    tokens_in(&f.dir.join("spent"), &f.lib, &f.id, f.net).into_iter().filter(|(_, l)| ops.contains(&l.f.op)).filter_map(|(p, l)| Some((p.file_name()?.to_str()?.to_string(), l))).collect()
+}
+
+/// The vault a deposit of tokens gave birth to and the tokens it owns, of the arguments its copy showed (the token, its
+/// extension, the places of the two outputs), each held to its output's script.
+fn vault_born(tx: &Transaction, l: &Loaded) -> Vec<crate::token_cmds::Made> {
+    let Some((_, p)) = spender_of(tx, &l.f.op).filter(|(n, p)| n.starts_with("KpfBiDepositToken") && p.len() >= 15) else { return vec![] };
+    let b32 = |k: usize| <[u8; 32]>::try_from(&p[k][..]).ok();
+    let (Some(tl), Some(id), Some(ext), Some(vo), Some(co)) = (kpf_protocol::token::TokenLeg::read(&p[6]), b32(7), b32(11), num(&p[13]), num(&p[14])) else { return vec![] };
+    let vault = kpf_protocol::token::VaultLive { rid: l.f.covenant_id.as_bytes(), token: kpf_protocol::backed::TokenOf::reference(id, ext), amount: tl.amount };
+    let custody = kpf_protocol::kob::TokenState::covid(tl.amount, Hash::from_bytes(tl.vault), Hash::from_bytes(ext));
+    let at = |i: i64, spk: ScriptPublicKey| tx.outputs.get(i as usize).is_some_and(|o| o.script_public_key == spk);
+    if at(vo, hash_spk(&l.lib, &vault.hash())) && at(co, custody.spk()) {
+        vec![crate::token_cmds::Made::Obj(vo as usize, kpf_protocol::token::TokenObj::Vault(vault)), crate::token_cmds::Made::Tokens(co as usize, custody)]
+    } else {
+        vec![]
     }
 }
 
@@ -387,7 +433,10 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     // (The option objects it spent: the folder's, and those a loop that keeps the folder put in `spent/` first.)
     let ospent: Vec<usize> = f.opts.iter().enumerate().filter(|(_, (_, l))| tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|(k, _)| k).collect();
     let oaside = opt::aside(f, tx);
-    if under.is_empty() && spent.is_empty() && aside.is_empty() && ospent.is_empty() && oaside.is_empty() {
+    // (The token objects it spent: the folder's, and those a loop put in `spent/` first.)
+    let tspent: Vec<usize> = f.toks.iter().enumerate().filter(|(_, (_, l))| tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|(k, _)| k).collect();
+    let taside = tokens_aside(f, tx);
+    if under.is_empty() && spent.is_empty() && aside.is_empty() && ospent.is_empty() && oaside.is_empty() && tspent.is_empty() && taside.is_empty() {
         return Ok(Applied::default());
     }
     // (Options, decisions 49 to 51: what may be made of them, the series this transaction shows (an order's payload, a
@@ -519,6 +568,35 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             Err(x) => why.push(format!("{}: reading what it made panicked ({x})", p.display())),
         }
     }
+    // (Token positions, docs/GOAL-COVERAGE.md, H1: one a deposit made of a position of the folder, and what followed each,
+    // read as the loop reads it; the vault and its tokens, born under ids of their own, written beside it.)
+    let mut born: Vec<crate::token_cmds::Made> = vec![];
+    for (p, l) in &read {
+        if let Ok(Some((_, o))) = crate::bwatch::unpanicked(|| crate::bwatch::token_deposited(tx, l)) {
+            born.extend(vault_born(tx, l));
+            tcands.push(o);
+        } else if matches!(spender_of(tx, &l.f.op), Some((n, _)) if n.starts_with("KpfBiDepositToken")) {
+            why.push(format!("{}: its deposit of tokens does not rebuild", p.display()));
+        }
+    }
+    let tread: Vec<(PathBuf, &crate::token_cmds::TLoaded)> = tspent.iter().map(|k| (f.toks[*k].0.clone(), &f.toks[*k].1)).chain(taside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
+    for (p, l) in &tread {
+        if let Ok((nb, no, nt)) = crate::bwatch::unpanicked(|| crate::nprice_cmds::sync_candidates(tx, &l.v, l.f.amount, l.f.daa)) {
+            cands.extend(nb);
+            ocands.extend(no);
+            tcands.extend(nt);
+        }
+        match crate::bwatch::unpanicked(|| (crate::bwatch::token_made(tx, l), crate::bwatch::token_beside(tx, l))) {
+            Ok((made, beside)) => {
+                cands.extend(beside.into_iter().map(|(_, o)| o));
+                match made {
+                    Ok(v) => tcands.extend(v.into_iter().map(|(_, o)| o)),
+                    Err(x) => why.push(format!("{}: {x}", p.display())),
+                }
+            }
+            Err(x) => why.push(format!("{}: reading what it made panicked ({x})", p.display())),
+        }
+    }
     // (Decision 186: the Indexer's line of each statement of no price it spent, its answer, fallback close or void.)
     let ended: Vec<Value> = read.iter().filter_map(|(_, l)| if let BilateralObj::NoPrice(no) = &l.obj { crate::nprice_cmds::ended_line(t, l, no) } else { None }).collect();
     // (The option objects it spent: what each may have made, read as the loop reads it (`bwatch::option_candidates`); the
@@ -618,6 +696,9 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         paths.extend(crate::option_cmds::write_made(tx, &o2, &f.lib, f.net, &f.dir)?);
     }
     // (A token position's file again and the vault note, as the token commands write them: decision 187.)
+    if tmade.iter().any(|m| matches!(m, crate::token_cmds::Made::Obj(_, kpf_protocol::token::TokenObj::Position(_)))) {
+        tmade.append(&mut born);
+    }
     if !tmade.is_empty() {
         paths.extend(crate::token_cmds::write_made(tx, &tmade, &f.lib, f.net, &f.dir)?);
     }
@@ -644,6 +725,14 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             let _ = std::fs::rename(&p, f.dir.join("spent").join(name));
         }
     }
+    let mut ks = tspent.clone();
+    ks.sort_unstable();
+    for k in ks.into_iter().rev() {
+        let (p, _) = f.toks.remove(k);
+        if let Some(name) = p.file_name() {
+            let _ = std::fs::rename(&p, f.dir.join("spent").join(name));
+        }
+    }
     let mut out = Applied::default();
     for p in &paths {
         if let Ok(l) = load(p, &mut None, f.net) {
@@ -654,6 +743,12 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             out.made.push(l.f.op);
             f.opts.retain(|(_, x)| x.f.op != l.f.op);
             f.opts.push((PathBuf::from(p), l));
+        } else if let Ok(l) = crate::token_cmds::tload(p, &mut None, f.net) {
+            if l.f.covenant_id.as_bytes() == f.id {
+                out.made.push(l.f.op);
+                f.toks.retain(|(_, x)| x.f.op != l.f.op);
+                f.toks.push((PathBuf::from(p), l));
+            }
         }
     }
     // (The day note an answer read, written again at its output: its file, the one of the output it spent to `spent/`.)
@@ -706,7 +801,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     out.line = Some(line);
     out.unread = unread.iter().map(|i| TransactionOutpoint { transaction_id: tx.id(), index: *i as u32 }).collect();
-    out.aside = aside.into_iter().map(|(n, _)| n).chain(oaside.into_iter().map(|(n, _)| n)).collect();
+    out.aside = aside.into_iter().map(|(n, _)| n).chain(oaside.into_iter().map(|(n, _)| n)).chain(taside.into_iter().map(|(n, _)| n)).collect();
     Ok(out)
 }
 
@@ -733,6 +828,15 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
     for (p, l) in &f.items {
         let BilateralObj::Offer(o) = &l.obj else { continue };
         let Some(n) = crate::exit_cmds::note_of(o) else { continue };
+        // (On a position of options, or with a token leg, of both margins: docs/GOAL-COVERAGE.md, H1.)
+        let marked = f.opts.iter().find_map(|(q, l)| match &l.obj {
+            kpf_protocol::option_stmt::OptionObj::Position(p) => n.on_option(p).map(|_| (q, true)),
+            o => (o.frozen().is_none() && n.on_option(o.position()).is_some()).then_some((q, false)),
+        }).or_else(|| f.toks.iter().find_map(|(q, l)| match &l.obj {
+            kpf_protocol::token::TokenObj::Position(t) if !t.on_249() => n.on_183(&t.x).map(|_| (q, true)),
+            kpf_protocol::token::TokenObj::Statement { on: t, .. } | kpf_protocol::token::TokenObj::Pointed { on: t, .. } if !t.on_249() => n.on_183(&t.x).map(|_| (q, false)),
+            _ => None,
+        }));
         let on = positions.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, false)).or_else(|| bound.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, true)));
         let g = on.map(|(_, x, _)| x.x().t.g_bps);
         let (lf, hf) = g.map(|g| exit::fills_at(n.lo, n.hi, g)).unwrap_or((None, None));
@@ -753,10 +857,10 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
             "fee": n.fee,
             "coins": l.f.amount,
             "expiry": n.expiry,
-            "state": match on { Some((_, _, false)) => "live", Some((_, _, true)) => "live under a statement", None => "dead" },
-            "on": on.map(|(q, _, _)| name(q)),
+            "state": match on.map(|(q, _, s)| (*q, (), s)).or(marked.map(|(q, live)| (q, (), !live))) { Some((_, _, false)) => "live", Some((_, _, true)) => "live under a statement", None => "dead" },
+            "on": on.map(|(q, _, _)| name(q)).or(marked.map(|(q, _)| name(q))),
         }));
-        let state = match on {
+        let state = match on.map(|(q, _, s)| (*q, (), s)).or(marked.map(|(q, live)| (q, (), !live))) {
             Some((q, _, false)) => {
                 live += 1;
                 format!("LIVE on {}", q.display())
@@ -869,7 +973,7 @@ fn classify(f: &Folder, seen: &Seen, st: &mut Store, ahead: bool, made: &[Transa
     let before = owed_in(st);
     let (mut objects, mut owed) = (HashSet::new(), HashMap::new());
     // (The option objects as the others: decision 49.)
-    let all: Vec<(&PathBuf, &ObjFile)> = f.items.iter().map(|(p, l)| (p, &l.f)).chain(f.opts.iter().map(|(p, l)| (p, &l.f))).collect();
+    let all: Vec<(&PathBuf, &ObjFile)> = f.items.iter().map(|(p, l)| (p, &l.f)).chain(f.opts.iter().map(|(p, l)| (p, &l.f))).chain(f.toks.iter().map(|(p, l)| (p, &l.f))).collect();
     for (p, of) in all {
         let op = of.op;
         let name = p.display().to_string();
@@ -1098,13 +1202,13 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     // (And the series learnt and the day notes by market and day: decision 55.)
     write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks, "series": opt::series_listed(&f.dir), "dayNotes": opt::notes_listed(&f.dir), "frozen": frozen, "records": records}))?;
     let count = |k: &str| f.items.iter().filter(|(_, l)| l.obj.kind() == k).count();
-    let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).chain(f.opts.iter().map(|(_, l)| l.f.daa)).collect();
+    let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).chain(f.opts.iter().map(|(_, l)| l.f.daa)).chain(f.toks.iter().map(|(_, l)| l.f.daa)).collect();
     let (op_n, os_n, oq_n, so_n, se_n, dn_n) = opt::counts(&f);
     // A series' order is of a side in the position or names a reserve (decision 115): each is taken off its own kind's count.
     let so_of = |k: &str| f.items.iter().filter(|(_, l)| opt::is_series_order(l) && l.obj.kind() == k).count();
     let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above: read on, `registry sync` again in a moment; a loop that keeps it reads on in a round soon)", owes.keep.len()) };
     println!(
-        "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); of options {} series' order(s) of {} series, {} option position(s), {} option statement(s), {} disputed, {} day note(s); {}; {} copies of the library's scripts (in {}); {owing}",
+        "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); of options {} series' order(s) of {} series, {} option position(s), {} option statement(s), {} disputed, {} day note(s); {} token position(s) or statement(s) on one; {}; {} copies of the library's scripts (in {}); {owing}",
         f.dir.display(),
         count("bilateral position"),
         if locked > 0 { format!(" ({locked} side(s) LOCKED, said above)") } else { String::new() },
@@ -1125,6 +1229,7 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         os_n,
         oq_n,
         dn_n,
+        f.toks.len(),
         settled_said(&landed, daa),
         seen.copies.len(),
         f.dir.join("scripts").display()

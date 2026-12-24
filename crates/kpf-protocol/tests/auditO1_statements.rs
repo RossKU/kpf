@@ -17,6 +17,10 @@
 //! - `a_members_reading_of_an_option_statement`: a member reads a disputed price's market from an option statement's own
 //!   transaction and the legs it carries (the loop's duties, 8.1 and 8.2).
 //! - `the_companion_is_the_model`: R, W and the lines of random one-leg positions, as `options::Position` counts them.
+//! - `h1_an_option_side_handed_over`, `h1_an_option_side_offered_and_taken`, `h1_an_option_position_closed_by_both` and
+//!   `h1_coins_added` (docs/GOAL-COVERAGE.md, H1): the futures family's scripts take the marked fixed part by its hash; the
+//!   newcomer's own statement stands after; every forgery that would give the buyer another option, or the leaver less
+//!   than its price, refused.
 //! - `sizes_and_masses`: each script's bytes against the page's, the deepest stack each asked, the transactions' sizes.
 
 #![allow(dead_code)]
@@ -449,4 +453,121 @@ fn sizes_and_the_library() {
     }
     let w = world();
     let _ = w;
+}
+
+/// H1: either side of the option position handed to C by `KpfBiHandOver`, the legs, the base and the margins as they were;
+/// the writer's side in C's hands withdraws by C's key; the leaver's own signature missing, or the holder's line changed
+/// on the way, refused.
+#[test]
+fn h1_an_option_side_handed_over() {
+    use kpf_protocol::side;
+    let w = world();
+    for s in [1i64, 2] {
+        let pos = p183o(&w);
+        let f = w.coin(LANDED + 200);
+        let (b, next) = side::hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), s, xk(&w.c), 3 * KAS, w.payer(&f)).expect("a hand-over");
+        let sg = w.ok("an option's side handed over", &b);
+        assert_eq!((next.key_of(s), next.key_of(3 - s)), (Some(xk(&w.c)), pos.s.key_of(3 - s)));
+        assert_eq!((&next.legs, next.base, next.x.a_margin, next.x.b_margin), (&pos.s.legs, pos.s.base, pos.s.x.a_margin, pos.s.x.b_margin), "what the option is stays");
+        let leaver = pos.s.key_of(s).unwrap();
+        assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&leaver) && o.value == 3 * KAS as u64), "the leaver is paid beside it");
+        // (Another state than the position with C at the side's place: the holder's line set to exercised on the way.)
+        let mut lied = next.clone();
+        lied.legs[0].line = 1;
+        let mut bad = b.clone();
+        bad.tx.outputs[0].script_public_key = kpf_protocol::thin_build::hash_spk(&w.lib, &lied.hash());
+        w.refused("the option changed under a hand-over", &bad);
+        // (Without the leaver: C's signature in its place.)
+        let mut keys = KeySet::new();
+        for k in [&w.c, &w.f] {
+            keys.add_keypair(*k);
+        }
+        assert!(b.sign(&keys).is_err(), "the leaver's key signs a hand-over");
+        if s == 2 {
+            let pos = nth(&sg, 0, next, LANDED + 210);
+            let t0 = LANDED as i64 + 400;
+            let st = pos.s.take(2, 5 * KAS, &[9 * KAS], t0, pos.value as i64, (0, 0), None).expect("C, the writer now, withdraws");
+            assert_eq!(st.st.stater_key, xk(&w.c));
+            let q = stated_and_disputed(&w, &pos, &st.st, &st.tk.said(), &w.a, 0, "C's withdrawal");
+            end_answered(&w, &q, &pos.s.bound_by(KIND_WITHDRAW, 2, t0, &xk(&w.c)), &st.tk, "KpfBiAnswerWithdrawOption", true, "C's withdrawal");
+        }
+    }
+}
+
+/// H1: a side of the option position offered through the registry's anchor and taken by C alone; the leaver paid its price,
+/// the margin added since and the note's coins less the gift. Refused: the leaver paid a sompi less; another option written
+/// in the position's place (its strike, its day, its line, its base); the taking of a note of another option.
+#[test]
+fn h1_an_option_side_offered_and_taken() {
+    use kpf_protocol::side;
+    let w = world();
+    for s in [1i64, 2] {
+        let pos = p183o(&w);
+        let leaver = if s == 1 { &w.a } else { &w.b };
+        let o = side::offered(&pos.s, s, 7 * KAS, KAS / 2, [0; 32], 90_000).expect("offered");
+        assert!(side::is_offer_of(&pos.s, &o));
+        let anchor: kpf_protocol::thin_build::Anchor = OLive { s: (), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+        let f = vec![KeyUtxo { key: xk(leaver), ..w.coin(LANDED)[0].clone() }];
+        let b = tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, 2 * KAS as u64, Payer { funds: &f, change_to: xk(leaver), rate: MIN_FEE_RATE }).expect("placed");
+        let note = nth(&w.ok("an option's side offered", &b), 0, o, LANDED + 50);
+        // (A KAS and a half added to the side after the offer: the leaver has it back.)
+        let f = w.coin(LANDED + 10);
+        let (bd, added) = ob::option_deposit(&w.lib, &pos, &w.script("KpfBiDeposit"), s, 150_000_000, w.payer(&f)).expect("an addition");
+        let pos = nth(&w.ok("coins added", &bd), 0, added, LANDED + 60);
+        assert!(side::is_offer_of(&pos.s, &o), "the note outlives an addition");
+        let f = vec![KeyUtxo { key: xk(&w.c), ..w.coin(LANDED + 400)[0].clone() }];
+        let p = Payer { funds: &f, change_to: xk(&w.c), rate: MIN_FEE_RATE };
+        let (b, next) = side::offer_take(&w.lib, &pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 2 * KAS, p).expect("a taking");
+        let sg = w.ok("an option's side taken", &b);
+        assert_eq!((next.key_of(s), &next.legs, next.base), (Some(xk(&w.c)), &pos.s.legs, pos.s.base));
+        let paid = sg.tx.outputs.iter().find(|x| x.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(leaver))).expect("the leaver's").value as i64;
+        assert_eq!(paid, 7 * KAS + 150_000_000 + 2 * KAS - KAS / 2);
+        let value = pos.value + 2 * KAS as u64;
+        let as_ = |what: &str, y: &OptionBilateral, value: u64, paid: i64| {
+            let b = side::offer_take_as(&w.lib, &pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 2 * KAS, y, value, paid, 2 + 1, p).expect("built");
+            w.refused(what, &b);
+        };
+        as_("the leaver paid a sompi less", &next, value, paid - 1);
+        as_("the position holding less", &next, value - 1, paid);
+        let mut y = next.clone();
+        y.legs[0].line = 1;
+        as_("the holder's line changed", &y, value, paid);
+        let mut y = next.clone();
+        y.legs[0].day += DAY_DAA;
+        as_("another day", &y, value, paid);
+        as_("another base", &OptionBilateral { base: next.base - 1, ..next.clone() }, value, paid);
+        // (A note of the same key and side on another option: not this position's, by the model and by the script.)
+        let mut other = pos.s.clone();
+        other.legs[0].dir += 8 * KAS;
+        let lie = side::offered(&other, s, KAS, 0, [0; 32], 90_000).expect("an offer of another strike");
+        assert!(!side::is_offer_of(&pos.s, &lie));
+        let live = OLive { s: lie, value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+        assert!(side::offer_take(&w.lib, &pos, &live, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, p).is_err());
+        let b = side::offer_take_as(&w.lib, &pos, &live, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, &OptionBilateral { x: kpf_protocol::bilateral::Bilateral { a_margin: next.x.a_margin - if s == 1 { 2 * KAS } else { 0 }, b_margin: next.x.b_margin - if s == 2 { 2 * KAS } else { 0 }, ..next.x.clone() }, ..next.clone() }, pos.value, 2 * KAS, 3, p).expect("built");
+        w.refused("a note of another option", &b);
+    }
+}
+
+/// H1: an option position ended before its day by both keys (`KpfBiCloseBoth`), paid as they say; by one key's signature in
+/// both places refused.
+#[test]
+fn h1_an_option_position_closed_by_both() {
+    use kpf_protocol::side;
+    let w = world();
+    let pos = p183o(&w);
+    let f = w.coin(LANDED);
+    let (to_a, to_b) = (4 * KAS, pos.value as i64 - 4 * KAS);
+    let b = side::close_both(&w.lib, &pos, &w.script("KpfBiCloseBoth"), to_a, to_b, w.payer(&f)).expect("a close by both");
+    let sg = w.ok("an option closed by both", &b);
+    for (k, v) in [(&w.a, to_a), (&w.b, to_b)] {
+        assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(k)) && o.value as i64 == v));
+    }
+    assert!(side::close_both(&w.lib, &pos, &w.script("KpfBiCloseBoth"), to_a, to_b - 1, w.payer(&f)).is_err(), "the two parts are all it holds");
+    // (B's signature in A's place: a position told with B at both sides is another state, and its hash is not the one held.)
+    let twice = OLive { s: OptionBilateral { x: kpf_protocol::bilateral::Bilateral { a_key: xk(&w.b), ..pos.s.x.clone() }, ..pos.s.clone() }, ..pos.clone() };
+    let bad = side::close_both(&w.lib, &twice, &w.script("KpfBiCloseBoth"), 1, pos.value as i64 - 1, w.payer(&f));
+    if let Ok(mut b) = bad {
+        b.entries[0].script_public_key = kpf_protocol::thin_build::hash_spk(&w.lib, &pos.s.hash());
+        w.refused("both signatures one key's", &b);
+    }
 }

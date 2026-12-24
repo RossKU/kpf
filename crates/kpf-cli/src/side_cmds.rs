@@ -1,0 +1,502 @@
+//! A side of an option position or of a token position of both margins, sold at the command line (docs/GOAL-COVERAGE.md,
+//! H1), and what else an option position of that form does without a statement: a side handed over (`position
+//! hand-over`), offered (`offer place`) and taken by whoever signs alone (`offer take`), the position closed by both
+//! (`position close --both`), coins added (`position deposit`, a side beside a reserve too). The scripts are the futures
+//! position's: they take the marked fixed part by its hash (`kpf_protocol::side`). A token position's hand-over is
+//! `token_cmds::hand_over_cmd`; its close by both stays refused.
+//!
+//! A buyer is another person than the seller. Before it signs it is shown every leg it takes in its own words (an
+//! option's day, strike, kind, whether it holds or wrote it, that its premium is paid and not owed again, its line; the
+//! tokens, their cap and haircut), both margins, how each side stands at a price it gives, and the price asked; and the
+//! tool refuses what a seller could hide: a position of a registry or a library whose genesis the buyer has not read, a
+//! note of another state of the position, a vault that does not hold the tokens, a side at or below its line, an option
+//! whose day has come, a committee below the line.
+
+use kpf_protocol::bilateral::{Bilateral, BilateralObj, BilateralOffer, NOTE_MIN, OFFER_EXPIRY_DEFAULT, OFFER_MAX_DELAY_MIN};
+use kpf_protocol::bilateral_build as tb;
+use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
+use kpf_protocol::kob::TokenState;
+use kpf_protocol::network::{p2pk_address, Network};
+use kpf_protocol::option_build as ob;
+use kpf_protocol::option_stmt::{as_xleg, OptionObj};
+use kpf_protocol::options::OptionBilateral;
+use kpf_protocol::oracle_build::OLive;
+use kpf_protocol::side::{self, Sided};
+use kpf_protocol::thin::GRID;
+use kpf_protocol::thin_build::{self as thb, Payer};
+use kpf_protocol::token::{TokenObj, TokenPosition, VaultLive};
+
+use crate::args::{fmt_kas, Args};
+use crate::bilateral_cmds::{self as bc, script_in, Made2};
+use crate::cmds::{connect, e, int_or, price, R};
+use crate::bilateral_cmds::TOOL_MIN;
+use crate::ocmds::{funding, now, rate};
+use crate::option_cmds::{leg_prices, olive, position_at, OLoaded, OMade};
+use crate::partial::{self, option_leg_words, token_leg_words, Seen};
+use crate::tcmds::{side_of, N};
+use crate::token_cmds::{tlive, token_position_at, TLoaded};
+
+/// A position whose side is sold here.
+trait Sold: Sided {
+    fn seen(&self) -> Seen;
+    /// Its legs as a committee's line reads them (a market and a committee each).
+    fn xlegs(&self) -> Vec<XLeg>;
+    /// What `side` is, a line a leg, to whoever would hold it.
+    fn words(&self, side: i64) -> Vec<String>;
+    /// `side`'s due at the prices read, with `delta` more, and the line below which the other side's key liquidates it
+    /// (its close's line, the tolerance above its maintenance).
+    fn stands(&self, side: i64, delta: i64, at: &Prices) -> R<(i64, i64)>;
+}
+
+/// The prices a side is judged at: one a leg, the token's, and their grid time.
+struct Prices {
+    legs: Vec<i64>,
+    token: i64,
+    t0: i64,
+}
+
+impl Sold for OptionBilateral {
+    fn seen(&self) -> Seen {
+        Seen::Opt(OptionObj::Position(self.clone()))
+    }
+    fn xlegs(&self) -> Vec<XLeg> {
+        self.legs.iter().map(as_xleg).collect()
+    }
+    fn words(&self, side: i64) -> Vec<String> {
+        self.legs.iter().map(|l| option_leg_words(l, side, true)).collect()
+    }
+    fn stands(&self, side: i64, delta: i64, at: &Prices) -> R<(i64, i64)> {
+        let mut m = self.position();
+        *(if side == SIDE_A { &mut m.a_margin } else { &mut m.b_margin }) += delta;
+        Ok((m.due(side, &at.legs), m.line(side, &at.legs, at.t0, m.t.line_rate()).map_err(e)?))
+    }
+}
+
+impl Sold for TokenPosition {
+    fn seen(&self) -> Seen {
+        Seen::Tok(TokenObj::Position(self.clone()))
+    }
+    fn xlegs(&self) -> Vec<XLeg> {
+        self.x.legs.clone()
+    }
+    fn words(&self, side: i64) -> Vec<String> {
+        let mut v: Vec<String> = self.x.legs.iter().map(|l| option_leg_words(&kpf_protocol::options::Leg::futures(l.market, l.committee, l.scale, l.size, l.dir == kpf_protocol::state::LONG, l.entry), side, true)).collect();
+        v.push(token_leg_words(&self.tl, side, true));
+        v
+    }
+    fn stands(&self, side: i64, delta: i64, at: &Prices) -> R<(i64, i64)> {
+        let mut x = self.x.clone();
+        *(if side == SIDE_A { &mut x.a_margin } else { &mut x.b_margin }) += delta;
+        let rows = x.trace_at(&at.legs, at.t0);
+        let last = rows.last().ok_or("the position has no leg")?;
+        let (w, more) = last.asked(side);
+        // (What the side owes beyond its coins counts against its token, as its end counts it.)
+        let raw = if side == SIDE_A { x.a_margin.saturating_add(last.gain) } else { x.b_margin.saturating_sub(last.gain) }.min(x.pot());
+        let tk = if side == self.tl.side { self.tl.tk_at(at.token) } else { 0 };
+        Ok((raw.saturating_add(tk), kpf_protocol::bilateral::rate_up(w, x.t.mmr_bps + x.t.g_bps).saturating_add(more)))
+    }
+}
+
+fn word(side: i64) -> &'static str {
+    crate::option_cmds::word(side)
+}
+
+const PLACE: &[&str] = &["position", "price", "to", "gift", "expiry", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "dir", "small", "force"];
+const TAKE: &[&str] = &["offer", "position", "delta", "committee", "dir", "price", "day-note", "token-price", "token-feed", "t0", "script", "force", "judge-stake", "lib", "lib-unchecked", "registry", "registry-unchecked"];
+
+/// `position deposit` of an option position: anyone adds coins to a side's margin (`KpfBiDeposit`; beside a reserve
+/// `KpfBiDepositBehind`, to the side in the position alone).
+pub(crate) fn option_deposit_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, &["position", "side", "amount", "script"])?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    let side = side_of(a.need("side")?)?;
+    let amount = price(a, "amount")?;
+    if (side == SIDE_A && p.holder_behind()) || (side == SIDE_B && p.writer_behind()) {
+        return Err(format!("REFUSED: side {} is behind its reserve and keeps no margin in the position: its owner adds to the reserve (`reserve deposit --reserve R.json --amount KAS`)", word(side)));
+    }
+    let name = ob::deposit_of(&p);
+    let script = script_in(a, &l.lib, name, &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p) };
+    let (b, next) = ob::option_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("{} KAS added to side {}'s margin of the option position: {} KAS; its legs and the base of its bonds stay", fmt_kas(amount as i128), word(side), fmt_kas(next.x.margin_of(side) as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    crate::option_cmds::sent(a, "position deposit", &sg, net, &mut node, &l.lib, &[OMade::Obj(0, OptionObj::Position(next)), OMade::Script(1, name)]).map(|_| ())
+}
+
+/// `position close --both` of an option position: both keys end it as they say, before its day too; `--partial FILE` for
+/// the other to sign last, held there to the least it is paid.
+pub(crate) fn option_close_both_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, &["position", "both", "to-a", "to-b", "script", "partial"])?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    if p.behind() {
+        return Err("REFUSED: a close by both of an option position with a side behind its reserve is not built: no script of the library writes its note (docs/GOAL-COVERAGE.md, H3). It closes at its day".into());
+    }
+    let (to_a, to_b) = (price(a, "to-a")?, price(a, "to-b")?);
+    kpf_protocol::bilateral::both_paid(l.f.amount as i64, to_a, to_b).map_err(|m| format!("REFUSED: {m}. The position holds {} KAS: --to-a and --to-b are all of it", fmt_kas(l.f.amount as i128)))?;
+    let script = script_in(a, &l.lib, "KpfBiCloseBoth", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (pos, r, lib) = (olive(&l, p.clone()), rate(a)?, l.lib);
+    println!("the option position ends by both sides' word, with no price: A ({}) is paid {} KAS and B ({}) {} KAS, all it holds", p2pk_address(&p.x.a_key, net), fmt_kas(to_a as i128), p2pk_address(&p.x.b_key, net), fmt_kas(to_b as i128));
+    p.words(p.legs[0].holder()).iter().for_each(|s| println!("  the holder's side: {s}"));
+    let mk = |f: thb::Swap| side::close_both(&lib, &OLive { s: swapped(&pos.s, f), ..pos.clone() }, &script, to_a, to_b, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map_err(e);
+    if partial::written(a, "position close --both", &mk, &keys, net, &lib, &[p.seen()], "--price KAS (the least it is paid)")? {
+        return Ok(());
+    }
+    let sg = both_or(a, mk(&|k| k)?, &keys, &p.x, net)?;
+    crate::option_cmds::sent(a, "position close --both", &sg, net, &mut node, &lib, &[OMade::Script(1, "KpfBiCloseBoth")]).map(|_| ())
+}
+
+/// Signed whole, both sides' keys at hand; said where one is not.
+fn both_or(a: &Args, b: kpf_protocol::oracle_build::OBuilt, keys: &kpf_protocol::tx::KeySet, x: &Bilateral, net: Network) -> R<kpf_protocol::oracle_build::OSigned> {
+    let _ = a;
+    if let Some(k) = [x.a_key, x.b_key].iter().find(|k| !keys.has(k)) {
+        return Err(format!("REFUSED: both sides sign it, and the key of {} is not given (--key FILE); or --partial FILE for the other to sign last", p2pk_address(k, net)));
+    }
+    b.sign(keys).map_err(e)
+}
+
+/// The position with `f` of each key in its place (`thin_build::sign_apart`'s twin).
+fn swapped<T: Sided>(p: &T, f: thb::Swap) -> T {
+    let x = p.bilateral();
+    p.with(Bilateral { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() })
+}
+
+/// `position hand-over` of an option position: a side to a newcomer that pays the leaver beside it; both sign, or the
+/// newcomer first (`--partial FILE`) and the leaver last (`key sign --price`).
+pub(crate) fn option_hand_over_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, &["position", "side", "to", "price", "script", "partial", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    if p.behind() {
+        return Err(NOT_BEHIND.into());
+    }
+    let side = side_of(a.need("side")?)?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let paid = if a.has("price") { price(a, "price")? } else { 0 };
+    let script = script_in(a, &l.lib, "KpfBiHandOver", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
+    if !keys.has(&leaver) {
+        partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
+    }
+    let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p.clone()) };
+    let (r, lib) = (rate(a)?, l.lib);
+    let (_, next) = side::hand_over(&lib, &pos, &script, side, to, paid, Payer { funds: &fu, change_to: fk, rate: r }).map_err(|x| format!("REFUSED: {x}"))?;
+    shown(&p, side, l.f.amount as i64);
+    println!("side {} to {}, which pays the leaver ({}) {} KAS in the same transaction; its time is DAA {} after it", word(side), p2pk_address(&to, net), p2pk_address(&leaver, net), fmt_kas(paid as i128), next.x.time_of(side).unwrap_or(0));
+    day_come(a, &p, &mut node)?;
+    watch(&p.x);
+    let mk = |f: thb::Swap| side::hand_over(&lib, &OLive { s: swapped(&p, f), ..pos.clone() }, &script, side, f(to), paid, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e);
+    if partial::written(a, "position hand-over", &mk, &keys, net, &lib, &[p.seen(), next.seen()], &format!("--price {}", fmt_kas(paid as i128)))? {
+        return Ok(());
+    }
+    for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {
+        if !keys.has(&k) {
+            return Err(format!("REFUSED: {who}'s key signs a hand-over ({}): it is not given (--key FILE); or --partial FILE for the other to sign last", p2pk_address(&k, net)));
+        }
+    }
+    let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
+    crate::option_cmds::sent(a, "position hand-over", &sg, net, &mut node, &lib, &[OMade::Obj(0, OptionObj::Position(next)), OMade::Script(1, "KpfBiHandOver")]).map(|_| ())
+}
+
+pub(crate) const NOT_BEHIND: &str = "REFUSED: the side of an option position facing a reserve, or behind one, is not sold: no script of the library takes it (docs/GOAL-COVERAGE.md, H3). It closes at its day";
+
+/// What a side is, before anyone signs for it.
+fn shown<T: Sold>(p: &T, side: i64, held: i64) {
+    let x = p.bilateral();
+    println!("the side sold, side {} of an {}, as whoever holds it has it:", word(side), T::LABEL);
+    p.words(side).iter().for_each(|s| println!("  {s}"));
+    println!("  its margin {} KAS, the other side's {} KAS; the position holds {} KAS", fmt_kas(x.margin_of(side) as i128), fmt_kas(x.margin_of(3 - side) as i128), fmt_kas(held as i128));
+    let t = x.time_of(side).unwrap_or(0);
+    println!("  the counter margin asked of it {} KAS (its withdrawal's floor, where its line is not above), of the other side {} KAS; its time DAA {t}{}, the other side's DAA {}", fmt_kas(x.counter_margin_of(side) as i128), fmt_kas(x.counter_margin_of(3 - side) as i128), if t % 2 != 0 { " (ODD: its holder stated; your key alone never merges this position)" } else { "" }, x.time_of(3 - side).unwrap_or(0));
+    println!("  the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points", x.dispute_period, x.t.late_daa, x.bond_bps);
+}
+
+fn watch(x: &Bilateral) {
+    crate::entrance::watch_told(x.bond_bps, x.t.g_bps, x.t.late_daa, x.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    if let Some(w) = crate::entrance::epoch_told(x.t.late_daa, x.dispute_period, None) {
+        println!("{w}");
+    }
+}
+
+/// An option whose day has come is worth its exercise and nothing more: its side is closed at the day note's price, by
+/// either side, and a buyer is not sold it as one that still runs.
+fn day_come(a: &Args, p: &OptionBilateral, node: &mut N) -> R<()> {
+    let Some(first) = p.legs.iter().filter(|l| l.is_option()).map(|l| l.day).min() else { return Ok(()) };
+    if !a.has("daa") && node.is_none() {
+        return Err("REFUSED: whether the option's day has come is read at the present: give --daa NOW, or --node URL. Nothing is signed".into());
+    }
+    let n = now(a, node)? as i64;
+    if n >= first {
+        if !a.has("force") {
+            return Err(format!("REFUSED: an option of it ended: its day, DAA {first}, has come (now {n}). It is worth its exercise at the day note's price, and either side closes it there (`position close --day-note`). --force if you mean it"));
+        }
+        println!("WARNING: an option of it ended at DAA {first} (now {n}): it is settled at the day note's price (--force)");
+    } else {
+        println!("  its first day is {} DAA from now (about {:.1} hours)", first - n, (first - n) as f64 / 36_000.0);
+    }
+    Ok(())
+}
+
+/// `offer place` of an option position: `None` for a token position's.
+pub(crate) fn option_offer_place_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, PLACE)?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    if p.behind() {
+        return Err(NOT_BEHIND.into());
+    }
+    day_come(a, &p, &mut node)?;
+    let OLoaded { f, lib, .. } = l;
+    place(a, net, &mut node, &f, &lib, p)
+}
+
+/// `offer place` of a token position.
+pub(crate) fn token_offer_place_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, PLACE)?;
+    let mut node = connect(a)?;
+    let (l, t) = token_position_at(a, &mut node, net)?;
+    if t.on_249() {
+        return Err("REFUSED: a side of a token position facing a reserve is not offered: no script of the library takes it (docs/GOAL-COVERAGE.md, H3); it is handed over by both keys (`position hand-over`)".into());
+    }
+    let TLoaded { f, lib, .. } = l;
+    place(a, net, &mut node, &f, &lib, t)
+}
+
+fn place<T: Sold>(a: &Args, net: Network, node: &mut N, f: &crate::files::ObjFile, lib: &[u8; 32], p: T) -> R<()> {
+    let x = p.bilateral();
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let held = |s: &i64| x.key_of(*s).is_some_and(|k| keys.has(&k));
+    let side = [SIDE_A, SIDE_B].into_iter().find(|s| x.key_of(*s) == Some(fk)).or_else(|| [SIDE_A, SIDE_B].into_iter().find(held)).ok_or("REFUSED: neither key of the position is given (--funder, or --key): a side is offered by its own key")?;
+    if x.t.late_daa < OFFER_MAX_DELAY_MIN && !a.has("force") {
+        return Err(format!("REFUSED: the position's max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}: `offer take` refuses it. --force places the note all the same", x.t.late_daa));
+    }
+    if !a.has("daa") && node.is_none() {
+        return Err("an offer's expiry and its side's time are checked against the present: give --daa NOW, or --node URL".into());
+    }
+    let n = now(a, node)? as i64;
+    let t = x.time_of(side).unwrap_or(0);
+    if n < t {
+        return Err(format!("REFUSED: side {} is taken no earlier than its time, DAA {t} ({} DAA from now): offer it from then", word(side), t - n));
+    }
+    let expiry = if a.has("expiry") { int_or(a, "expiry", 0)? } else { n + OFFER_EXPIRY_DEFAULT };
+    if expiry <= n {
+        return Err(format!("REFUSED: the expiry {expiry} is not after the present {n}"));
+    }
+    let to = if a.has("to") { crate::keys::party(a.need("to")?, net)? } else { [0; 32] };
+    if kpf_protocol::exit::is_exit_to(&to) {
+        return Err(crate::either_cmds::EXIT_TO_REFUSED.into());
+    }
+    let gift = if a.has("gift") { price(a, "gift")? } else { 0 };
+    let o = side::offered(&p, side, price(a, "price")?, gift, to, expiry).map_err(e)?;
+    let value = if a.has("offer-coins") { price(a, "offer-coins")? } else { TOOL_MIN.max(o.least()) };
+    if value < TOOL_MIN && !a.has("small") {
+        return Err("REFUSED: the tool writes no note holding less than 5 KAS (a small note is two fifths of a block's storage mass); --small writes it".into());
+    }
+    if value < o.least() {
+        return Err(format!("REFUSED: the note holds its gift and {} KAS at the least", fmt_kas(NOTE_MIN as i128)));
+    }
+    // (A note of this side that stands at another price would be taken instead of the new one.)
+    if let Some(dir) = a.get("dir") {
+        for (path, l) in bc::loaded_in(dir, node, net)? {
+            let BilateralObj::Offer(old) = &l.obj else { continue };
+            if l.f.covenant_id == f.covenant_id && l.lib == *lib && side::is_offer_of(&p, old) && crate::exit_cmds::note_of(old).is_none() && !a.has("force") {
+                return Err(format!("REFUSED: a note of this side stands already ({path}, for {} KAS), and a buyer takes the cheaper: end it first (`offer cancel --offer {path}`), or --force", fmt_kas(old.price as i128)));
+            }
+        }
+    } else {
+        println!("NOTE: no --dir: a note of this side placed before is not looked for; it stands until `offer cancel` or a refund ends it");
+    }
+    let anchor = bc::anchor_bilateral_of(a, lib, node, net)?;
+    if anchor.id != Some(f.covenant_id) {
+        return Err("REFUSED: the anchor is not of the position's registry: the note would stand under another id, and no taking reads it".into());
+    }
+    shown(&p, side, f.amount as i64);
+    println!("offered: side {} for {} KAS, to {}; the taker keeps {} KAS of the note's {} KAS", word(side), fmt_kas(o.price as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, fmt_kas(gift as i128), fmt_kas(value as i128));
+    println!("at the taking you are paid the price, the margin added to your side after this offer, and the note's coins less the gift: {} KAS now", fmt_kas((o.price as i128) + value as i128 - gift as i128));
+    println!("expiry: DAA {expiry} (soft): from then anyone refunds the note, and until somebody does it is taken. `offer cancel` ends it now. Additions leave it standing; your own statement ends it (your loop's too: the holder's line it writes, a surplus it withdraws), and so do a merge, a hand-over and a taking");
+    let script = script_in(a, lib, "KpfOfferPlaceOne", node, net)?;
+    let b = tb::bilateral_offer_place(lib, &anchor, &script, &o, value as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(&keys).map_err(e)?;
+    bc::sent(a, "offer place", &sg, net, node, lib, &[Made2::Obj(0, BilateralObj::Offer(o), None), Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)])
+}
+
+/// `offer take` of an option position's side.
+pub(crate) fn option_offer_take_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, TAKE)?;
+    let mut node = connect(a)?;
+    let (l, p) = position_at(a, &mut node, net)?;
+    if p.behind() {
+        return Err(NOT_BEHIND.into());
+    }
+    day_come(a, &p, &mut node)?;
+    let at = if a.has("price") || a.has("day-note") {
+        let t0 = judged_at(a, &mut node)?;
+        Some(Prices { legs: leg_prices(a, &p, t0, &mut node, net)?, token: 0, t0 })
+    } else {
+        None
+    };
+    let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p) };
+    take(a, net, &mut node, &l.lib, pos, at)
+}
+
+/// `offer take` of a token position's side: with a node, the vault is looked up and held to the tokens the leg says.
+pub(crate) fn token_offer_take_cmd(a: &Args) -> R<()> {
+    let net = crate::option_cmds::opts(a, TAKE)?;
+    let mut node = connect(a)?;
+    let (l, t) = token_position_at(a, &mut node, net)?;
+    if t.on_249() {
+        return Err("REFUSED: a side of a token position facing a reserve is not taken by a note: no script of the library does it (docs/GOAL-COVERAGE.md, H3)".into());
+    }
+    let at = if a.has("price") {
+        let t0 = judged_at(a, &mut node)?;
+        let token = if a.has("token-price") || a.has("token-feed") {
+            crate::token_cmds::token_price_of(a, &t, t0)?
+        } else {
+            println!("no --token-price or --token-feed: the token counts nothing in what is said of the side");
+            0
+        };
+        Some(Prices { legs: vec![price(a, "price")?; t.x.legs.len()], token, t0 })
+    } else {
+        None
+    };
+    if t.x.legs.iter().any(|g| g.market != t.x.legs[0].market) && at.is_some() && !a.has("force") {
+        return Err("REFUSED: the position's legs are of several markets, and one --price does not judge them: --force takes the side unjudged at your word".into());
+    }
+    vault_seen(&mut node, net, &l, &t)?;
+    let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
+    take(a, net, &mut node, &l.lib, pos, at)
+}
+
+/// The tokens of the position's vault at the node: whoever buys either side counts on them. The vault is recomputed from
+/// the leg; its tokens are found at the address its id owns, whatever a file says.
+pub(crate) fn vault_seen(node: &mut N, net: Network, l: &TLoaded, t: &TokenPosition) -> R<()> {
+    let Some(n) = node.as_mut() else {
+        println!("WARNING: no --node: the vault was not looked up, and the tokens are taken as the position says them");
+        return Ok(());
+    };
+    let owner = kaspa_consensus_core::Hash::from_bytes(t.tl.vault);
+    let holding = TokenState::covid(t.tl.amount, owner, kaspa_consensus_core::Hash::from_bytes([0; 32]));
+    let addr = kpf_protocol::network::p2sh_address(&holding.redeem(), net);
+    let found = n.utxos(&[addr])?.into_iter().find_map(|u| {
+        let id = u.covenant_id?;
+        (kpf_protocol::backed::TokenOf::reference(id.as_bytes(), [0; 32]).market() == t.tl.market).then_some((id, u.op))
+    });
+    let Some((id, op)) = found else {
+        return Err(format!("REFUSED: the vault {} does not hold {} units of the leg's token at the node (of KOB's reference program, with no extension): the side would be bought for tokens that are not there. Nothing is signed", owner, t.tl.amount));
+    };
+    let vault = VaultLive { rid: l.f.covenant_id.as_bytes(), token: kpf_protocol::backed::TokenOf::reference(id.as_bytes(), [0; 32]), amount: t.tl.amount };
+    let vaddr = kpf_protocol::network::p2sh_address(&kpf_protocol::thin_artifacts::kit().object(&l.lib, &vault.hash()), net);
+    if !n.utxos(&[vaddr])?.iter().any(|u| u.covenant_id == Some(owner)) {
+        return Err(format!("REFUSED: the vault {owner} is not at the node as the owner of the leg's tokens for this registry. Nothing is signed"));
+    }
+    println!("at the node: the vault holds the {} tokens ({}:{}), their id {id}", t.tl.amount, op.transaction_id, op.index);
+    Ok(())
+}
+
+/// The grid time a side is judged at: `--t0`, or the present's.
+fn judged_at(a: &Args, node: &mut N) -> R<i64> {
+    if a.has("t0") {
+        return int_or(a, "t0", 0);
+    }
+    if !a.has("daa") && node.is_none() {
+        return Err("give --daa NOW, or --node URL: the side is judged at the present".into());
+    }
+    Ok((now(a, node)? as i64).div_euclid(GRID) * GRID)
+}
+
+fn take<T: Sold>(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], pos: OLive<T>, at: Option<Prices>) -> R<()> {
+    let p = &pos.s;
+    let x = p.bilateral();
+    let ol = bc::load(a.need("offer")?, node, net)?;
+    let BilateralObj::Offer(o) = ol.obj else { return Err("--offer is not the file of the note of an offered side".into()) };
+    let o: BilateralOffer = o;
+    if ol.lib != *lib || Some(ol.f.covenant_id) != pos.id {
+        return Err("REFUSED: the note does not stand under the position's id in its library: no taking reads it".into());
+    }
+    if crate::exit_cmds::note_of(&o).is_some() {
+        return Err("REFUSED: the note is a ticket of `position exit`, not an offered side".into());
+    }
+    if !side::is_offer_of(p, &o) {
+        return Err("REFUSED: the note is not of this position as it stands: another option, other tokens, or a change since it was offered (a statement of the leaver's, a merge or a hand-over)".into());
+    }
+    partial::origin_checked(a, lib, ol.f.covenant_id)?;
+    if x.t.late_daa < OFFER_MAX_DELAY_MIN {
+        return Err(format!("REFUSED: the position's max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}: no statement lands in time. No such side is taken, and --force does not take it", x.t.late_daa));
+    }
+    let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
+    // (The committee's line, as of a futures side: of the legs' markets and committees.)
+    let as_futures = Bilateral { legs: p.xlegs(), fees: vec![], ..x.clone() };
+    let under = match a.get("dir") {
+        Some(d) => bc::positions_in(d, node, net)?,
+        None => vec![],
+    };
+    match bc::committee_line(a, &as_futures, &under, at.as_ref().map(|p| p.legs.as_slice()), delta, node, net)? {
+        Ok(said) => said.iter().for_each(|s| println!("{s}")),
+        Err(why) => return Err(format!("REFUSED: {why}. No offer under it is taken, and --force does not take it")),
+    }
+    shown(p, o.side, pos.value as i64);
+    let paid = kpf_protocol::bilateral::offer_paid_least(x, &o, ol.f.amount as i64).ok_or("REFUSED: the side's margin is below what the note read when it was placed")?;
+    let m = x.margin_of(o.side);
+    println!("THE PRICE ASKED: {} KAS, for a side whose margin is {} KAS. You pay {} KAS out of your coins{}: the price{}, less the note's gift of {} KAS to you", fmt_kas(o.price as i128), fmt_kas(m as i128), fmt_kas((paid - ol.f.amount as i64 + delta) as i128), if delta > 0 { format!(", {} KAS of it into the side's margin", fmt_kas(delta as i128)) } else { String::new() }, if m > o.base { format!(", {} KAS of margin added since the offer (it is yours)", fmt_kas((m - o.base) as i128)) } else { String::new() }, fmt_kas(o.gift as i128));
+    match &at {
+        None if !a.has("force") => return Err("REFUSED: how the side stands is judged at a price before it is bought: give --price KAS (the market's), a token's --token-price KAS or --token-feed FILE beside it; or --force".into()),
+        None => println!("WARNING: neither side was judged at any price (--force)"),
+        Some(at) => {
+            for s in [o.side, 3 - o.side] {
+                let d = if s == o.side { delta } else { 0 };
+                let (due, line) = p.stands(s, d, at)?;
+                let who = if s == o.side { "the side you buy" } else { "the side against you" };
+                println!("  at {} KAS (grid time {}): {who} stands at {} KAS, its line {} KAS{}", at.legs.iter().map(|v| fmt_kas(*v as i128)).collect::<Vec<_>>().join(", "), at.t0, fmt_kas(due as i128), fmt_kas(line as i128), if due < line { " (BELOW IT)" } else { "" });
+                if due < line {
+                    let why = if s == o.side { "the other side may liquidate it at a grid time up to a max delay before the taking: take it with more --delta" } else { "it may not pay all it owes you" };
+                    if !a.has("force") {
+                        return Err(format!("REFUSED: {who} stands below its line: {why}; or --force"));
+                    }
+                    println!("WARNING: {who} stands below its line: {why} (--force)");
+                }
+            }
+        }
+    }
+    println!("your watch starts before you sign: a false statement right after the taking takes your margin unless it is disputed within the dispute period ({} DAA)", x.dispute_period);
+    watch(x);
+    let script = script_in(a, lib, "KpfOfferTakeBilateral", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let note = bc::live(&ol, o);
+    let (b, next) = side::offer_take(lib, &pos, &note, &script, fk, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("taken: side {} is yours ({}), its margin {} KAS; its time DAA {}; the leaver is paid {} KAS", word(o.side), p2pk_address(&fk, net), fmt_kas(next.bilateral().margin_of(o.side) as i128), next.bilateral().time_of(o.side).unwrap_or(0), fmt_kas(paid as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    partial::sent(a, "offer take", &sg, net, node, lib, &[Made2::Script(1, "KpfOfferTakeBilateral")], &[(0, next.seen())])
+}
+
+/// The offered sides of the option positions of the folder `dir`: what `book --series` lists beside a series' orders.
+/// Each: the note's file and the note, the position's file and the position.
+pub(crate) fn offered_options(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, BilateralOffer, String, OptionBilateral)>> {
+    let mut opts: Vec<(String, OLoaded)> = vec![];
+    let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(".json")).collect();
+    files.sort();
+    for p in files {
+        if crate::files::read_json(&p).is_ok_and(|v| v.get("option").is_some()) {
+            if let Ok(l) = crate::option_cmds::oload(&p, node, net) {
+                opts.push((p, l));
+            }
+        }
+    }
+    let mut out = vec![];
+    for (path, l) in bc::loaded_in(dir, node, net)? {
+        let BilateralObj::Offer(o) = &l.obj else { continue };
+        if crate::exit_cmds::note_of(o).is_some() {
+            continue;
+        }
+        if let Some((pp, p)) = opts.iter().find_map(|(pp, ol)| match &ol.obj {
+            OptionObj::Position(p) if ol.f.covenant_id == l.f.covenant_id && ol.lib == l.lib && side::is_offer_of(p, o) => Some((pp.clone(), p.clone())),
+            _ => None,
+        }) {
+            out.push((path, *o, pp, p));
+        }
+    }
+    Ok(out)
+}
