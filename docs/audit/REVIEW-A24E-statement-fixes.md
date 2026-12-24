@@ -200,7 +200,7 @@ Tests in `auditA24E_loops_cli.rs`, on a node that replaces as rusty-kaspa does: 
 | E2 | bound to landed + `RIGHT_AGE`; an answer, a freeze and a price note that wait are raised, by a loop started again too | 372, 373 | `a24e_2_an_answer_wrong_is_priced_for_the_right_and_raised`, `a24e_2_a_price_note_that_waits_is_raised`, and the option and token one |
 | E3 | bound to landed + `freeze_age` while that is ahead, and raised against it | 374 | `a24e_3_a_second_dispute_is_priced_before_the_freeze` |
 | E4 | the reason kept, the next leg judged | 375 | `a24e_4_a_price_with_no_reading_hides_no_lie_at_a_later_leg` |
-| E5 | 30 KAS, a purse for the days, an alarm at a tenth left | 377 | `a24d_4_...` (the purses), `posts::purse_tests` |
+| E5 | 30 KAS, a purse for the days, an alarm at a tenth left | 377 | `a24e_5_the_members_purse_is_thirty_and_says_when_a_tenth_is_left`, `posts::purse_tests` |
 
 The commands by hand take the same bounds; they have no ladder (a hand sees the refusal, and `--fee-rate`).
 

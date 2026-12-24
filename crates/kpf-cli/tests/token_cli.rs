@@ -500,7 +500,7 @@ impl H {
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (The genesis, the registry and the seven copies `library create` writes after them: the exit's three, the three
         // applies of a mark and of the 183 form, the sort's out. None of the five of token collateral is copied.)
-        assert_eq!(txs.len(), 26, "the genesis, the registry and the twenty-four copies: {out}");
+        assert_eq!(txs.len(), 27, "the genesis, the registry and the twenty-five copies: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
     }
