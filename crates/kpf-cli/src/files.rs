@@ -185,6 +185,17 @@ impl ObjFile {
         p2sh_spk(&self.redeem)
     }
 
+    /// The file `v` of this object with what a node says of it: where it is, what it holds, its score and its id. All
+    /// else stays as it was written: the state of the live forms is not read from the script (docs/LIVE-61.md, the
+    /// statements of no price that `node status --update` left without their words).
+    pub fn updated(&self, mut v: Value) -> Value {
+        v["outpoint"] = outpoint_json(&self.op);
+        v["amount"] = json!(self.amount);
+        v["daa"] = json!(self.daa);
+        v["covenantId"] = json!(self.covenant_id.to_string());
+        v
+    }
+
     pub fn to_json(&self, net: Network) -> Value {
         let (kind, state) = match self.decoded() {
             Ok(Decoded::Pair(p)) => ("pair", p.to_json()),
@@ -388,6 +399,20 @@ mod tests {
         assert_eq!(back.op, o.op);
         assert_eq!(back.live_pair().unwrap().p, p);
         assert!(back.live_open().is_err());
+    }
+
+    /// A file of the live forms keeps its words when a node's facts are written into it.
+    #[test]
+    fn an_updated_file_keeps_its_words() {
+        let p = pair(pubkey(1), pubkey(2));
+        let o = ObjFile { op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([7; 32]), index: 2 }, amount: 500, daa: Some(55), covenant_id: Hash::from_bytes([9; 32]), redeem: p.redeem() };
+        let mut v = o.to_json(Network::Testnet10);
+        v["kind"] = json!("statement of no price");
+        v["bilateral"] = json!("00ff");
+        v["daa"] = Value::Null;
+        let mut want = v.clone();
+        want["daa"] = json!(55);
+        assert_eq!(o.updated(v), want);
     }
 
     #[test]

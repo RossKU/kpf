@@ -166,9 +166,14 @@ roll waited 762 DAA (finding 5); the members' loops then posted the day, and mem
     again on `032328d6` paid 116 sompi a gram, and a drop landed within a minute. Test:
     `an_unhurried_send_pays_a_busy_nodes_cheapest_bucket_within_half_a_minute`.
 
+11. **`node status --object FILE --update` took the words out of a file of the live forms** (the tool): it wrote the file
+    again as an object of a kind unknown, and `statement apply` then refused it. The chain held all; the two files were
+    built again by the same command offline and compared byte for byte in their scripts. Fixed: only what the node says
+    is written into the file. Test: `an_updated_file_keeps_its_words`.
+
 No script did what its design does not say. Nothing was changed in `contracts/`.
 
-## Standing: the silence
+## The silence
 
 On m3, whose prices no member signs, a side of each form stated "no price came since" (`position no-price --force`), the
 first of `docs/DESIGN-SILENCE.md` on a node:
@@ -178,14 +183,16 @@ first of `docs/DESIGN-SILENCE.md` on a node:
 | S1: both margins, A long 1, B short 1, 6 KAS each | B | 3,077; 6,277 | DAA 657,281,452 | **658,145,452** |
 | S3: A long 1 in the position (6 KAS), B behind its reserve `x-m-s3` (40 KAS) | A | 3,276; 6,576 | DAA 657,284,047 | **658,148,047** |
 
-Q is a day at the least and no script takes less, so the close falls about 24 hours after the statement, some hours after
-this page. **No process is needed**, and none must sign m3. To finish, from the main checkout after those scores (`. run/w3/s61/fn.sh`
-gives the names):
+Q is a day at the least and no script takes less. Both were applied on 25 December, a day later, with no price signed on m3
+in between:
 
-1. `x fb-S1 statement apply --statement $(ls $D/x-np-S1/*no-price.json) --funder $F`, and the same as `fb-S3` with `x-np-S3`;
-2. `x fb-S3n reserve apply-note --note $(n fb-S3 note.json) --reserve $(n m-s3 either-reserve.json) --funder $F`;
-3. to be seen: each side its margin as it stood (6 and 6 KAS; A's 6 of S3), B's bond of 1.2 KAS and A's back, the row out of the
-   reserve at its entry; then `reserve withdraw` of that reserve by B.
+| Transaction | Bytes, compute mass | What it paid |
+|---|---|---|
+| S1's apply | 1,772; 4,582 | 6 KAS to A, 6 KAS to B, B's bond of 1.2 KAS back |
+| S3's apply | 1,807; 4,627 | 6 KAS to A, A's bond of 0.47 KAS back, the note to B's reserve |
+| S3's note on the reserve | 4,301; 6,701 | nothing to A; the rows empty, the reserve at 41.8 KAS |
+
+Each side has its margin as it stood, as the design says. Finding 11 was met on the way.
 
 ## Not run
 

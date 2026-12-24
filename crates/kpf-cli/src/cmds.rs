@@ -1033,7 +1033,7 @@ pub fn status_cmd(a: &Args) -> R<()> {
             Ok(()) => {
                 println!("{f}: LIVE  {} KAS  DAA {}  covenant id {}", fmt_kas(o.amount as i128), daa_str(o.daa), short_hash(&o.covenant_id));
                 if a.has("update") {
-                    write_json(Path::new(f), &o.to_json(net))?;
+                    write_json(Path::new(f), &o.updated(read_json(f)?))?;
                     println!("  updated {f}");
                 }
             }
