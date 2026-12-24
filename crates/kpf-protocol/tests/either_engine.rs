@@ -1078,7 +1078,7 @@ fn the_library_of_the_live_forms() {
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
 const EITHER_MANIFEST: &str = "f91227eb5ffe82b85f321fe5580c557916f0cb09ea40d1dd42c0e4382c0b464e";
-const SPLIT_MANIFEST: &str = "32eaac4ac47ff377d296e397f7a7d6fc7a6610e8a12e5289ce9d785cb1965440";
+const SPLIT_MANIFEST: &str = "8a8f636cbafc8feb510bfe2b52f8715aad3fc411444110134a8e94e4831d7b5a";
 const LIB_ALL: &str = "d45007d32da48275d299930b1c81d5d46859a0f3d56ea7ac21d47fad42b9f3b5";
 const LIB_GENESIS: &str = "7a24c801af7848c68908ef5deb36a7dccd501e92a1dab029d0ef3a97e4843617";
 const LIB_GENESIS_SIZE: u64 = 12_794;

@@ -1,5 +1,8 @@
 # Review A24C: the reserves and the positions of 249 bytes (24 December 2026)
 
+**Fixed the same day**: "The fixes, as built", below, with those of review A24B. The sections before it are the review as
+it was written; its tests keep their attacks under the names the fixes' table gives.
+
 **Scope.** The library at `1566af1e`: `KpfRes*`, `KpfBackedDeposit`, `KpfBiPayVaultNote`, `KpfOrderMatchBehind*`,
 `KpfOrderEndBehind`, `KpfOrderEndHeldOption`, `KpfOfferTakeBehind` and the acts of a position with a side behind
 (deposit, the applies of a mark, close by both, hand over, merge, net, give back). The statements and their answers were
@@ -157,3 +160,161 @@ splits a short leg leaves the basis a sompi low until a piece leaves.
 - Holding fees at the engine over at most a few hundred days, not at the 1,000 days' end.
 - Masses and stacks were not measured again; the existing tests hold them.
 - The tool's own handling of each finding, and `KobBid` beside a vault note.
+
+## The fixes, as built (24 December 2026)
+
+| Finding | What closes it | Tests |
+|---|---|---|
+| A24C-4 | A24C-F1: the fee of a ticket of a side behind is the ticket's own coins; no reserve pays one, at a part, a leg out or a close | `a24c_4_a_tickets_fee_is_the_tickets_own_coins`, `a24c_4_a_tickets_close_brings_the_reserve_all_it_won`, `a24c_4_a_failed_execution_costs_a_ticket_its_fee_once`; the walk |
+| A24C-2 | A24C-F2: `open` compares the moving part whole with an empty reserve's | `a24c_2_a_reserve_is_opened_empty_byte_for_byte` (83 bytes, one by one) |
+| A24C-1, A24B-1 | A24C-F3: each output of tokens at its object's place, and the vault note paid beside nothing but a plain coin | `a24c_1_a_vault_note_is_paid_alone`, `a24b_1_two_vault_notes_paid_by_one_output_refused`, `a24b_1_a_vault_note_fills_no_bid_of_its_owner` |
+| A24C-3 | A24C-F4: `back` counts every claim whole after a part too | `a24c_3_a_solvent_reserve_pays_its_claims_whole_in_any_order`, `a24c_3_a_reserve_short_by_a_sompi_is_not_brought_back` |
+| A24B-3 | A24C-F5: every script that pays a key that does not sign, at an output counted from the last, stands alone | `a24b_3_a_close_and_a_bids_refund_share_no_output`, `a24b_3_every_payment_counted_from_the_last_stands_alone`; `refused_beside_a_stranger` in every engine test |
+| A24B-2 | A24C-F6: a ticket closes a token position of one futures leg alone | `a24b_2_a_ticket_closes_a_token_position_of_its_one_leg_alone` |
+
+### A24C-F1. A ticket's fee is its owner's own coins
+
+**The review saw half of it.** A *close* through a ticket of a side behind paid its fee out of the end's note: what the
+other side lost and the side's least, down to 0.2 KAS. So an owner whose reserve won on one leg took the winnings to a
+key of its own, while the reserve owed others. With both sides behind the note's ask fell by the fee too.
+
+**The rule.** The fee is paid out of the owner's own coins: its margin or its due where it is in the position, its
+ticket's coins where it is behind. The statement of a ticket of a side behind holds the fee beside the position's coins
+(`held` counts it), the ticket is written again that much less, and the end pays the stater out of it. The three applies
+and the two close answers lost their fee; the end is any close's.
+
+**A failed execution** (void, wrong, lapsed, given back) leaves the fee in the position, never the sender's. The next
+execution takes what a position holds beyond its margins and its leasts before it takes of the ticket. So failures cost
+a ticket one fee in all, and nobody drains a stop by failing it.
+
+**Not on the 183 form, nor for a side in the position on the 249 form.** There the fee leaves the side's own margin or due,
+which its own floor holds, and a failed execution moves nothing. To move it to the ticket would change three state
+sources and seven ends, and would give those sides the cost of a failure they do not have (review IR14-1).
+
+The tool's bound of 0.8 KAS on such a fee is gone; the bound of a late execution's cost stays.
+
+### A24C-F2. An empty reserve, byte for byte
+
+Its owner chooses its key, what it holds, its max delay and its bond rate. Every other byte of the 171 is compared. The
+script is 25 bytes shorter.
+
+### A24C-F3 and A24C-F5. One payment, one output
+
+**The rule.** An output answers two payments only where two scripts ask it. So a script that pays a key that does not sign
+takes no input it does not know: each is an object of its id, a copy of the library, a committee's note it holds to its
+script (three scripts), or a plain coin of a key, the coins last and four at the most. The script counts the inputs of
+the two ids and reads the length of the last ones' scripts (36 with its version: a key's; 37: a script's). This holds
+against any covenant, not KOB's alone, and against KPF's own objects of another registry. **73 to 77 bytes a script**, 94
+and 85 in the two that take a day note, 152 in `KpfStmtHold` (two entries). One script fewer: the vault note takes
+exactly five inputs, and is 9 bytes shorter, as its two places are no more said.
+
+**The cost.** Such an act shares its transaction with nothing else, and is funded by at most four coins of keys (the
+tool's most already).
+
+**The places** (all sources; "alone" is the rule above):
+
+| Pays | Where | Held by |
+|---|---|---|
+| the 24 answers, `KpfStmtApply`, `KpfStmtVoid`, `KpfStmtDisputePoint` (lapse, dismiss), `KpfStmtHold` (void, thaw), the three applies of a mark, `KpfBiGiveBackBehind` | from the last, 4 an object | alone |
+| `KpfBiNet`, `KpfBiNetHoldingFee`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind`, `KpfOfferTakeBilateral`, `KpfOfferTakeBehind` | the same | alone |
+| `KpfResApplyLeft*` (4), `KpfResCallPayBilateral` | the same | alone |
+| `KpfBiPayVaultNote` | the vault's place, then the note's | alone, five inputs |
+| `KpfFeePay` | from output 3 | its four inputs are fixed (as before) |
+| `KpfResWithdrawBilateral.withdraw` | from the last | the payee signs the whole transaction |
+| `KpfOrderCancel`, `KpfOrderEndBehind`, `KpfOrderEndHeldOption`, `KpfOfferPlaceBilateral` (cancel, refund), what an order used up gives back in the matches | its own input's index | the index is one input's; no script here or of KOB's asks coins at another input's index (read) |
+| `KpfBiDepositToken`, `KpfBiDepositTokenBehind` (`vo`, `co`, the sender's) | named by the sender | the vault's id is of that one output, and the tokens are that id's: no other script asks them |
+| the committee's burns | from the last, by its own index | the index is one input's |
+
+**KOB, by reading.** `KobAsk` pays its maker at its own index. `KobBid` delivers at its own index and refunds at
+`outputs - 1 - self`. The router's intents pay coins at their own index and tokens at it and the next. So the refund is
+the one that met a payment counted from the last, and the bid's delivery and the router's tokens the ones that could
+meet a vault note's.
+
+### A24C-F4. Every claim whole at once
+
+**The choice.** The review's fix counts one claim whole, in `pay`, where the reserve is solvent at that moment. While it
+stays solvent every claim is paid whole in any order. But a new note between two payments may end that, and then the
+claim paid first has all and the other the level's part of what is left: first come. `back` has no such order: it
+counts all claims of the call whole in one act.
+
+**The conservation argument.** Let H be what the reserve holds, F its floors, and O what its claims are still owed: what
+they ask, less what was paid and written off. `back` asks H - F >= O. Paying a claim p lowers H and O by p, so the test
+stays true whatever the order, and the last claim leaves H - O. F is not touched, so every open leg keeps its floor.
+After it the counts say so: 45 is O and what was paid, 37 is nothing, so the level of a later claim is over H - F - O,
+what is left beyond the claims. That is what `back` did already where no part was paid; a part paid changes H and O alike.
+
+**What it writes.** Where nothing was paid: not called, as before. Where a part was: still called, because a claim paid in
+part is read by `KpfResCallPayBilateral` alone; the last claim paid ends the call. It asks that some claim is not counted
+whole yet, so that nobody writes the same again. 43 bytes.
+
+### A24C-F6. A ticket of a token position
+
+`KpfBiStateToken` takes a ticket where the position has one futures leg and the token leg. 15 bytes.
+
+## The three searches
+
+**1. What a reserve pays without a market price or an open race.** Every script that writes a reserve or a note to it was
+read again.
+
+- *Fees*: the ticket's, at a part and at a close (closed, F1). A holding fee is the resting order's number, which stood a
+  minute in the clear, within 500 bp a day.
+- *Premiums*: a written option's comes in, out of the match; its order stood in the clear.
+- *Bonds*: the stater's coins, in and out of the statement; a reserve pays none.
+- *Marks, parts, steps*: the gain at the committee's price; the amount is the position's. A step's fee goes to the
+  reserve's owner's key, out of the other side's margin.
+- *Notes*: a close asks the gain at a disputable price; a net the difference of two entries; a close by both, a
+  hand-over and an offer taken ask nothing, the last two where the reserve keeps what a withdrawal keeps.
+- *A close of no price* asks the holding fees and an option's premium back, computed whole, and only stands where the
+  committee is silent.
+- *Claims and give-backs*: a claim is paid its part to its own key; a give-back writes the reserve as it was.
+- *Left as it is*: with a friend on the other side, a close by both may let a gain of the reserve go. No rule counts a
+  reserve's gain for anybody (`DESIGN-RESERVE-SOUND.md`, 4.3), so nobody is promised it (CS31).
+
+**2. What is born from numbers its maker shows.**
+
+| Object | Born by | What holds its fields |
+|---|---|---|
+| a reserve | `KpfResOpenBilateral` | byte for byte but four of its owner's (F2). Its ten terms are in its id, and a take holds them to the orders' |
+| an order | `KpfOrderPlace` | every number to a range, written again as numbers; the terms by their hash (whole where behind); the seed is free, and only names its birth |
+| what rests of an order | the matches | computed from the order |
+| a position | the four matches | the terms both orders' keys signed the hash of, ranges held again, all else computed. The terms' push bytes are as both signed them |
+| a ticket, an offer | `KpfOfferPlaceBilateral` | numbers to ranges; `h` and `to` are free and fit a position or nothing |
+| a statement | the state scripts | the position shown; `outs` rebuilt or answered; `said` held in length and push bytes, its rows answered |
+| a dispute, a hold | `KpfStmtDisputePoint`, `KpfStmtHold` | the statement's hash; the key and the point are free, and a point of no row is answered wrong |
+| a note, a claim | the applies, the nets, the payers | computed whole; a claim's root is told from a leg's chain by fifteen bytes of nothing |
+| a vault, a vault note | the deposits, the ends | the vault's id recomputed, the token's program held to its template; the note computed |
+| a price note | `KpfPriceWrite` | the attest beside it; the band may be written wider than the prices, which proves less both ways |
+| an epoch table, a day table, a day note | `roll`, `attest` | the committee's own state and pinned templates (these were read less closely) |
+| anything at all | a registry's or a library's genesis | **no script**: whoever makes a registry may write objects under it. The tool reads a registry from its genesis; a registry not checked is not to be faced |
+
+**3. One payment a note**: the table of A24C-F3 and F5.
+
+## Bytes
+
+The library's 132 scripts: 336,887 bytes before, **340,969** after (4,082 more, 1.2 %), still at 13 KAS a copy.
+
+| Script | Before | After |
+|---|---|---|
+| `KpfResOpenBilateral` | 592 | 567 |
+| `KpfBiPayVaultNote` | 819 | 810 |
+| `KpfResWithdrawUncall` | 471 | 514 |
+| `KpfBiStateToken` | 1,813 | 1,828 |
+| `KpfBiStateTicketMarkBehind`, `KpfBiStateTicketCloseBehind`, `KpfBiStateTicketLegsBehind` | 2,257; 1,950; 2,825 | 2,362; 2,061; 2,940 |
+| `KpfBiAnswerWithdrawBehind` | 2,582 | 2,702 |
+| `KpfBiAnswerCloseBehind`, `KpfBiAnswerCloseLegsBehind` | 2,270; 3,004 | 2,318; 3,052 |
+| `KpfBiApplyWithdrawBehind`, `...TwoLegsBehind`, `...MoreLegsBehind` | 3,322; 4,915; 7,573 | 3,361; 4,956; 7,614 |
+| `KpfResSettleBilateral` | 1,736 | 1,708 |
+| `KpfStmtHold` | 1,812 | 1,964 |
+| the other scripts that stand alone | | 73 to 77 more each, two of them 94 and 85 |
+
+An answer, an apply or a claim's payment is 76 bytes and 76 grams heavier, 0.000076 KAS at the relay floor
+(`docs/SIZE-V23.md`). A new library must be made: one written before keeps the holes.
+
+## The walk, again
+
+Parts and closes through a side's ticket by a stranger, with fees of 0.1 to 3.1 KAS, were added. What each execution takes of
+the ticket and what the statement holds are counted apart, and at each apply the reserve moves by the leg's gain alone.
+Eight seeds of 1,500 acts passed (184 s): 1,307 matches, 561 closes by one side and 158 by a ticket, 160 by both, 12
+liquidations, 110 marks, 94 parts and 72 by a ticket (30 more given back), 393 merges, 153 nets, 929 notes, 42 calls,
+160 shares, 24 reserves brought back. **No option leg and no token leg was added**: the options and the tokens of the 183
+form have the walks of review A24B, and those of the 249 form have none.
