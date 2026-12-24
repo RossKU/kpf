@@ -762,3 +762,7 @@ path = "tests/auditA24E_fixes.rs"
 [[test]]
 name = "auditA24E_options"
 path = "tests/auditA24E_options.rs"
+
+[[test]]
+name = "auditA24G_h3h4"
+path = "tests/auditA24G_h3h4.rs"
