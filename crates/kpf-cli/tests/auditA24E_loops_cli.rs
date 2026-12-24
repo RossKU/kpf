@@ -543,7 +543,10 @@ impl W {
         let feed = self.h.p("feed.log");
         std::fs::write(&feed, format!("{}\n", json!({"tick": self.t0, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
         let feed_arg = format!("{}={feed}", self.market);
-        let mut v = vec!["executor", "run", "--dir", folder, "--watch-for", who, "--bond-max", "100", "--scripts", &self.lib.dir, "--node", &self.url, "--rounds", "1", "--funder", &self.funder, "--funding", &self.coins, "--out-dir", folder, "--feed-log", &feed_arg, "--epoch-table", &self.table];
+        let mut v = vec!["executor", "run", "--dir", folder, "--watch-for", who, "--bond-max", "100", "--scripts", &self.lib.dir, "--node", &self.url, "--rounds", "1", "--funder", &self.funder, "--out-dir", folder, "--feed-log", &feed_arg, "--epoch-table", &self.table];
+        if !more.contains(&"--funding") {
+            v.extend(["--funding", &self.coins]);
+        }
         v.extend(more);
         self.h.ok(&v)
     }
@@ -754,6 +757,12 @@ impl W {
             let BilateralObj::Either(EitherObj::Pointed { on, q, said, note }) = o else { panic!("a point") };
             BilateralObj::Either(EitherObj::Statement { on, st: q.stood(), said, note })
         })
+    }
+    /// A funding file of one coin of `kas` KAS.
+    fn funds(&self, kas: u64) -> String {
+        let p = self.h.p(&format!("funds-{kas}.json"));
+        std::fs::write(&p, json!([{ "txid": format!("{:064x}", 0xf00d), "index": 0, "amount": kas * KAS, "daa": 30_000 }]).to_string()).unwrap();
+        p
     }
     fn est(&self, e: (f64, f64, f64, f64)) {
         self.node.lock().unwrap().est = Some(e);
@@ -1101,25 +1110,121 @@ fn a24e_1_and_2_on_the_option_and_token_loops() {
     }
 }
 
-/// What the ladder does not close (open, docs/audit/REVIEW-A24E-statement-fixes.md, "Fixed"): an answer that spends copies
-/// of two scripts, every copy of each held by a transaction of its own. A node replaces one waiting transaction at a
-/// time, so nothing is taken, and the loop says so each round. An option's end is so answered: beside its companion.
+/// Review A24E-1, its rest CLOSED (decision 378). An option's end is answered beside its companion, one copy of each in the
+/// library, each held by a transaction of its own; a node replaces one waiting transaction at a time. Before, nothing got
+/// in. Now one copy is taken from its holder and let go, and the answer replaces the other hold, in the same round; the
+/// one copy of `KpfLibCopy` held too, by a third, is let go first. Nothing of the loop's puts a copy more into the
+/// library, and what the letting go costs is said. The control: a funder that does not hold a copy's worth for a moment.
 #[test]
-fn a24e_1_open_two_scripts_held_by_two_transactions() {
-    let w = world("twoheld", "10", 33_500);
-    let q = option_shield(&w);
-    let dry = w.folder("a-dry", &q, 33_530);
-    w.round(&w.a, &dry, 33_540, &[]);
-    let scripts = answered_by(&w, &dry);
-    let holds = w.hold(&scripts.iter().map(String::as_str).collect::<Vec<_>>(), 100);
-    assert_eq!(holds.len(), 2);
+fn a24e_1_two_scripts_held_by_two_transactions_are_let_go() {
+    for (tag, copier) in [("two", false), ("three", true)] {
+        let w = world(&format!("{tag}held"), "10", 33_500);
+        let q = option_shield(&w);
+        let dry = w.folder("a-dry", &q, 33_530);
+        w.round(&w.a, &dry, 33_540, &[]);
+        let scripts = answered_by(&w, &dry);
+        let mut names: Vec<&str> = scripts.iter().map(String::as_str).collect();
+        if copier {
+            names.push("KpfLibCopy");
+        }
+        let holds = w.hold(&names, 100);
+        assert_eq!(holds.len(), names.len());
+        // The control.
+        let poor = w.funds(6);
+        let out = w.round(&w.a, &w.folder("a-poor", &q, 33_530), 33_540, &["--submit", "--funding", &poor]);
+        assert!(out.contains("is held by 2 transactions waiting at the node") && out.contains("give the funder more") && w.submitted().is_empty(), "{tag}: {out}");
+        let wa = w.folder("a-loop", &q, 33_530);
+        let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+        assert!(out.contains("the answer is sent as its replacement") && !out.contains("was not countered"), "{tag}: {out}");
+        let waiting = w.node.lock().unwrap().waiting.clone();
+        assert!(holds.iter().all(|h| waiting.iter().all(|t| t.id() != h.id())), "{tag}: every hold is out");
+        let answer = waiting.iter().find(|t| t.inputs.len() > 2).expect("the answer waits");
+        for h in &holds[..2] {
+            assert!(answer.inputs.iter().any(|i| i.previous_outpoint == h.inputs[0].previous_outpoint), "{tag}: the answer spends the copy that was held");
+        }
+        let let_go: Vec<&Transaction> = waiting.iter().filter(|t| t.id() != answer.id()).collect();
+        assert_eq!(let_go.len(), if copier { 2 } else { 1 }, "{tag}");
+        let node = w.node.lock().unwrap();
+        for t in &let_go {
+            assert!(t.outputs.len() == 1 && t.outputs[0].covenant.is_none(), "{tag}: a payment to the funder alone");
+        }
+        println!("{tag}: the letting go costs {} sompi, the answer {}", let_go.iter().map(|t| node.fee_of(t)).sum::<u64>(), node.fee_of(answer));
+    }
+}
+
+/// The same for a price's answer by a citation (its script and the two copies of `KpfPriceCite`, three holders) and for
+/// the price note (four copies of `KpfPriceWrite` and the four epoch tables, eight holders: one copy is let go, and one
+/// table's holder replaced, since one of each is all a note spends).
+#[test]
+fn a24e_1_a_citation_and_a_note_held_whole_get_in() {
+    let mut w = world("wholenote", "10", 33_500);
+    let stranger = w.stranger.clone();
+    let (_, pointed) = w.disputed(&stranger);
+    for m in &w.members {
+        w.sign(m, 33_520);
+        w.answer(m, 33_540, &[]);
+    }
+    w.mine(33_545);
+    let mut holds = w.hold(&["KpfPriceWrite"], 100);
+    let tables = std::path::Path::new(&w.table).parent().unwrap().display().to_string();
+    holds.extend(files(&tables, "-epoch-table.json").iter().map(|f| w.hold_file(f, 100)));
+    assert_eq!(holds.len(), 8);
+    let wb = w.folder("b-loop", &pointed, 33_530);
+    let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
+    assert!(out.contains("let go: the copy of KpfPriceWrite") && out.contains("the price write is sent as its replacement"), "{out}");
+    let left = holds.iter().filter(|h| w.node.lock().unwrap().waiting.iter().any(|t| t.id() == h.id())).count();
+    assert_eq!(left, 6, "one copy's holder and one table's are out");
+    w.node.lock().unwrap().waiting.retain(|t| holds.iter().all(|h| h.id() != t.id()));
+    w.mine(33_560);
+    let name = read(&wb_answer(&w, &wb))["name"].as_str().unwrap().to_string();
+    let holds = w.hold(&[&name, "KpfPriceCite"], 100);
+    assert_eq!(holds.len(), 3);
+    let before = w.submitted().len();
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
+    assert!(out.contains("RIGHT: the statement stands again") && out.contains("the answer is sent as its replacement"), "{out}");
+    let sent = w.submitted()[before..].to_vec();
+    let answer = last(&sent);
+    assert!(out.contains(&format!("let go: the copy of {name}")) && answer.inputs.iter().any(|i| i.previous_outpoint == holds[0].inputs[0].previous_outpoint), "{out}");
+    let waiting = w.node.lock().unwrap().waiting.clone();
+    assert_eq!(holds.iter().filter(|h| waiting.iter().any(|t| t.id() == h.id())).count(), 1, "the other citation's holder alone waits on");
+    assert!(waiting.iter().any(|t| t.id() == answer.id()), "the answer waits");
+}
+
+/// The script the loop answers the disputed price with, written to a file of the world by a dry round of a copy of `folder`.
+fn wb_answer(w: &W, folder: &str) -> String {
+    let dry = w.h.p("dry-answer");
+    std::fs::create_dir_all(&dry).unwrap();
+    for f in files(folder, ".json").iter().filter(|f| !f.ends_with("watch-state.json")) {
+        std::fs::copy(f, format!("{dry}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    w.round(&w.b, &dry, 34_730, &[]);
+    let name = answered_by(w, &dry).into_iter().find(|n| n != "KpfPriceCite").expect("the answer's script");
+    let p = w.h.p("answer-name.json");
+    std::fs::write(&p, json!({ "name": name }).to_string()).unwrap();
+    p
+}
+
+/// Decision 379: a holder that takes its place again, by a transaction that pays more than the answer, is outbid the next
+/// round at twice what the answer paid, and so on: what it asks of the holder doubles each round, `--fee-max` the most.
+#[test]
+fn a24e_1_a_holder_that_comes_back_is_outbid_at_twice_the_rate() {
+    let w = world("back", "10", 33_500);
+    let q = w.shielded(&w.false_end());
+    let name = "KpfBiAnswerCloseBehind";
     let wa = w.folder("a-loop", &q, 33_530);
-    let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
-    assert!(out.contains("is held by 2 transactions waiting at the node") && w.submitted().is_empty(), "{out}");
-    // (The node itself: a replacement of two is refused, as rusty-kaspa's `RbfPolicy::Mandatory` does.)
-    w.node.lock().unwrap().waiting.pop();
-    let out = w.round(&w.a, &wa, 33_560, &["--submit"]);
-    assert!(out.contains("the answer is sent as its replacement") && w.submitted().len() == 1, "with one of them gone: {out}");
+    let mut rates = vec![];
+    for (k, daa) in [33_540u64, 33_560, 33_580, 33_600].into_iter().enumerate() {
+        let out = w.round(&w.a, &wa, daa, &["--submit"]);
+        let sent = w.submitted();
+        assert_eq!(sent.len(), k + 1, "DAA {daa}: {out}");
+        rates.push(rate(&w, last(&sent)));
+        // (The holder's replacement: the answer out, the copy held again a tenth over it.)
+        let r = rates[k] + rates[k] / 10;
+        w.node.lock().unwrap().waiting.clear();
+        w.hold(&[name], r);
+    }
+    println!("the answer's rates, a holder coming back each round: {rates:?}");
+    assert!(rates.windows(2).all(|p| p[1] >= 2 * p[0]), "{rates:?}");
 }
 
 /// Review A24E-5 (decision 377): a member's posts pay at most 30 KAS a day a market unless said; a post that leaves a tenth
