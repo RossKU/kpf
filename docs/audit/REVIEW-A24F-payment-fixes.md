@@ -205,7 +205,13 @@ tokens as the margin of the side facing a reserve, closed or liquidated, every v
 rows, basis, floors, claims and coins are counted again from the legs; the payoffs, the coins of a token's side and every unit
 are counted apart from the model. At the end all is closed and each owner takes all.
 
-WALKRESULT
+Eight seeds of 1,500 acts passed (`A24F_ACTS=1500 A24F_SEEDS=8`, 5 minutes; 200 acts and 4 seeds by default, 12 s): 998 matches
+of futures, 148 options written behind a reserve and 251 held behind one, 103 marks of an option and 34 given back, 168
+withdrawals and 8 steps of a writer, 391 closes at the day and 8 by a stranger before it, 132 deposits of tokens, 129 closes and 3
+liquidations of token positions, 1,448 notes and 148 of options applied, 38 calls (7 by an option), 344 shares, 31 reserves
+brought back, 86 marks, 133 parts, 225 merges, 78 nets. Nothing disagreed and nothing stayed stuck. Two things came of it:
+A24F-9, and that the model of an option's close (`close_by`, `close`) builds a statement before its side's time, which the
+script refuses: the tool runs every transaction in the engine first, so nothing is sent.
 
 ## Not covered
 
