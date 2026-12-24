@@ -554,7 +554,7 @@ fn hold_world(tag: &str) -> Hold {
     let again = h.p("again-bilateral-statement.json");
     let mut va = v.clone();
     va["daa"] = json!(31_100);
-    write_obj(&va, &BilateralObj::Statement { on, st: st.again(), said }, &again);
+    write_obj(&va, &BilateralObj::Statement { on, st: st.marked(2), said }, &again);
     let cid: [u8; 32] = from_hex(read(&genesis)["committeeId"].as_str().unwrap()).unwrap().try_into().unwrap();
     let mid: [u8; 32] = from_hex(read(&market)["id"].as_str().unwrap()).unwrap().try_into().unwrap();
     let mut base = vec![(tx_at(&lib.genesis), 30_050), (tx_at(&lib.registry), 30_050)];

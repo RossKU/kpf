@@ -110,7 +110,7 @@ The book
                    time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
                    (void against its stater); refused before that time unless --force
   statement freeze --statement FILE [--back KEY|HEX|ADDR] [--f KAS]   anyone holds a statement that stands again
-                   (answered right, or a late dispute of it dismissed) until the committee's judge can speak, with F
+                   (a price of it answered right, or a late dispute of it dismissed), once, until the committee's judge can speak, with F
                    (its bond by default, at least that) back to --back (the funder) at a void: no apply until a record
                    of a refuted price voids it or thirty days pass (docs/DESIGN-STAKE-CAP.md 5.2); a statement on a
                    position of futures, of an option or of a token, either live form (decision 265)
@@ -118,8 +118,8 @@ The book
                    price of a leg's committee and market whose window holds its time (`charge settle` writes it): the
                    position back, the stater's bond to the stater, the bond the answer kept to the side the statement
                    was against, F back
-  statement thaw   --statement FILE   anyone, thirty days after the freeze: the statement stands again, F to its
-                   stater; applied a dispute period after, or frozen again
+  statement thaw   --statement FILE   anyone, thirty days after the freeze: the statement stands again, F
+                   burned; applied a dispute period after, and never frozen again
 
 Reserves (a reserve is one output that holds its owner's margin for each side it keeps behind it; the flags below,
 under \"A reserve on either side\")

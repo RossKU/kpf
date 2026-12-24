@@ -678,7 +678,7 @@ fn a_ticket_follows_its_leg_to_another_place() {
 #[test]
 fn sizes_and_stacks_l() {
     let size = |n: &str| kpf_protocol::split::most_len(n);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_202, 2_456, 1_654, 1_643], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [2_202, 2_446, 1_644, 1_633], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows");
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];
@@ -706,6 +706,6 @@ fn sizes_and_stacks_l() {
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
     // (Build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 131 to 138.)
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 55), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 42), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 54), ("KpfBiState", 40), ("KpfOfferPlaceBilateral", 20), ("KpfStmtAnswerRow", 41), ("KpfStmtDisputePoint", 22)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }

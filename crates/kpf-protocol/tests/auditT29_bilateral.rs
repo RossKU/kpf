@@ -523,7 +523,7 @@ fn t29_time_a_side() {
     let q = w.pointed(&s, 2, DISPUTED);
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
     ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfStmtDisputePoint"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 434))).expect("dismissed"), &w.keys);
-    let again = OLive { s: st.again(), value: s.value, id: s.id, op: op(435), daa: (st.last_dispute() + 1) as u64 };
+    let again = OLive { s: st.marked(2), value: s.value, id: s.id, op: op(435), daa: (st.last_dispute() + 1) as u64 };
     let sg = ok("applied at once", &tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 436))).expect("applied"), &w.keys);
     a_after(&sg, &after, "dismissed, then applied");
     // Answered right at its end, not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md), applied a dispute

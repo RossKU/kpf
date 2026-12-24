@@ -229,12 +229,26 @@ fn stated_and_disputed(w: &W, pos: &OLive<OptionBilateral>, st: &Statement, said
     nth(&sgd, 0, q, st.t0 as u64 + 20)
 }
 
+/// `b`, an answer RIGHT, told and spent a DAA below `RIGHT_AGE` (decision 352 of docs/DESIGN-STAKE-CAP.md).
+fn younger(b: &OBuilt) -> OBuilt {
+    let mut c = b.clone();
+    let age = kpf_protocol::thin::RIGHT_AGE - 1;
+    assert_eq!(c.tx.inputs[0].sequence, age as u64 + 1, "the builder sends the least age");
+    let kpf_protocol::oracle_build::OPlan::Contract { args, .. } = &mut c.plans[1] else { panic!("input 1 is a script") };
+    args[1] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Bytes(kpf_protocol::state::sm8(age).to_vec()));
+    c.tx.inputs[0].sequence = age as u64;
+    c
+}
+
 /// Point 0 answered with `right` by the end `name`, beside the companion: taken, and the other verdict refused.
 fn end_answered(w: &W, q: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, name: &str, right: bool, what: &str) {
     let f = w.coin(q.s.st.t0 as u64);
     let (b, v) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(name), &w.script("KpfBiRiskOption"), xk(&w.c), w.payer(&f), None, None).expect("the answer");
     assert_eq!(v, right, "{what}: the model's verdict");
     w.ok(&format!("{what}: point 0 {}", if right { "RIGHT" } else { "WRONG" }), &b);
+    if right {
+        w.refused(&format!("{what}: point 0 RIGHT before RIGHT_AGE"), &younger(&b));
+    }
     let f = w.coin(q.s.st.t0 as u64);
     let (b, _) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(name), &w.script("KpfBiRiskOption"), xk(&w.c), w.payer(&f), Some(!right), None).expect("the answer");
     w.refused(&format!("{what}: point 0 answered the other way"), &b);
@@ -398,6 +412,9 @@ fn behind_steps_and_the_whole() {
     let f = w.coin(T0 as u64);
     let b = ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOptionBehind"), &s.st, &s.tk.said(), w.payer(&f)).expect("the statement");
     let sg = w.ok("B's step at 11.1: stated", &b);
+    // (A member reads the statement's own transaction of this form too: decision 357.)
+    let shown = kpf_protocol::post::state_shown(&sg.tx).expect("the statement's own transaction is read");
+    assert!(shown.script == "KpfBiStateOptionBehind" && shown.holds(&kpf_protocol::post::legs_in(&sg.tx.payload).expect("its legs")));
     let obj = nth(&sg, 0, s.st, T0 as u64 + 10);
     let f = w.coin(T0 as u64 + 1_000);
     let b = tb::bilateral_apply(&w.lib, &obj, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply");

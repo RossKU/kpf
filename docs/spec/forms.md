@@ -1078,11 +1078,13 @@ it was) or `copy` (beside a second at the next index).
 Design: `docs/DESIGN-STAKE-CAP.md` (5 and "As built"). `KpfStmtHold`, the library's 91st script, pinned in
 `contracts/artifacts/hold/` beside the record's script.
 
-**A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries the mark (`LATE_AGAIN`
-and more): an answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
+**A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries marks of `LATE_AGAIN`
+(499,999,999,999) each: one where a point no price note answered was answered RIGHT, two more by a price note, two by a
+dismiss, four more by a thaw. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
 0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
 it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
-to its copy. `KpfStmtDisputePoint.dispute` refuses it.
+to its copy. `KpfStmtDisputePoint.dispute` takes one of one mark, at point 2 alone, and `KpfStmtHold.freeze` one of two
+or three (decisions 354 to 356).
 
 **A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change
 held and F more, F at least the statement's bond. Its `void` is shown the position as the change binds it (the push of

@@ -44,9 +44,9 @@ so no price is RIGHT by one and WRONG by another. The same in the four twins (`K
 **The argument `seed`** of `KpfStmtAnswerPrice` is dropped with the branch that read it (2.2: "drops the branches of
 kinds it does not take ... its reserve's seed"): 22 arguments where the paper's table said 23.
 
-**Ends** as `KpfStmtAnswerPrice`. A point nobody answers lapses (`KpfStmtDisputePoint.lapse`), a price point no sooner than
+**Ends** as `KpfStmtAnswerPrice`. A point nobody answers lapses (`KpfStmtDisputePoint.lapse`), no sooner than
 `P_PRICE` (1,800 DAA) after its dispute where that is longer than the period (`KpfStmtDisputePoint.md`, "The lapse of a
-price point"): both bonds back and the position as bound, its stater's side cooldown written (the committee's limit,
+point"): both bonds back and the position as bound, its stater's side cooldown written (the committee's limit,
 section 8 and review U2).
 
 **Sizes.** 1,764 bytes compiled with the band (1,703 before it; 1,686 before the exit's rebuild, 1,599 before E5);
