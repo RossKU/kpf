@@ -819,11 +819,11 @@ fn birth_sizes_and_stacks() {
         ("KpfOrderMatch", 3_029, 2_362),
         ("KpfOrderMatchBehind", 4_530, 2_830),
         ("KpfBiMerge", 2_445, 1_661),
-        ("KpfBiMergeBehind", 2_970, 2_712),
+        ("KpfBiMergeBehind", 2_970, 2_789),
         ("KpfBiMergeHoldingFee", 2_599, 1_710),
-        ("KpfBiMergeHoldingFeeBehind", 3_111, 2_834),
-        ("KpfBiNet", 3_843, 2_166),
-        ("KpfBiNetHoldingFee", 6_902, 3_718),
+        ("KpfBiMergeHoldingFeeBehind", 3_111, 2_911),
+        ("KpfBiNet", 3_843, 2_239),
+        ("KpfBiNetHoldingFee", 6_902, 3_791),
     ];
     for (name, was, now) in sizes {
         let len = kpf_protocol::split::most_len(name);

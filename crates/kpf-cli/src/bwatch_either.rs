@@ -128,9 +128,12 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let outs = Outs::read_249(&p[8])?;
     // (The stater the statement names: the side's own key, anyone's where that side is behind a called reserve, or any
     // key's through the side's exit note at the third place (docs/DESIGN-EXIT-ONE.md 2.3); a key that is not a side's
-    // writes no time, and an exit's statement holds the position's coins alone, the note written again: review IR14-1.)
+    // writes no time. The statement holds the position's coins and, through the ticket of a side behind, what the ticket
+    // brings of its fee: decision A24C-F1.)
     let stater_key = b32(&p[9])?;
     let noted = p[0].len() == 24 && p[0][16..24] != p[0][8..16];
+    let fee = p.get(15).filter(|xn| noted && xn.len() >= 64).map_or(0, |xn| kpf_protocol::state::int8(&xn[32..40]));
+    let held = if noted { held + x.ticket_brings(tk.side, fee, held) } else { held };
     let on = x.bound_stated(kind, tk.side, t0, &stater_key, noted);
     // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
     // than that reserve holds where the statement shows it, review IR4-5.)

@@ -817,7 +817,7 @@ fn an_exit_of_a_token_position() {
 #[test]
 fn sizes_and_masses() {
     let w = world();
-    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_813), ("KpfBiAnswerCloseToken", 2_418), ("KpfBiAnswerPriceToken", 1_484), ("KpfBiPayVaultNote", 819)];
+    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_828), ("KpfBiAnswerCloseToken", 2_494), ("KpfBiAnswerPriceToken", 1_560), ("KpfBiPayVaultNote", 810)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");

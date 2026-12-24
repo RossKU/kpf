@@ -461,11 +461,11 @@ fn a24b_2_a_ticket_closes_a_token_position_of_its_one_leg_alone() {
     assert!(why.contains("A24B-2"), "{why}");
     let on = pos.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.c));
     let (own, tk, _) = pos.s.close(SIDE_A, &[950_000_000, P10], CAP, T0, pos.value as i64).unwrap();
-    let mut list = own.outs.list().to_vec();
-    list[0].value -= fee;
-    list.push(Out { key: true, to: xk(&w.c), value: fee });
+    let mut list: Vec<(Out, bool)> = own.outs.list().iter().enumerate().map(|(i, o)| (*o, own.outs.is_note(i))).collect();
+    list[0].0.value -= fee;
+    list.push((Out { key: true, to: xk(&w.c), value: fee }, false));
     let u = 0;
-    let st = Statement { position: on.hash(), outs: Outs::of(&list).unwrap(), stater_key: xk(&w.c), ..own };
+    let st = Statement { position: on.hash(), outs: Outs::with_notes(&list).unwrap(), stater_key: xk(&w.c), ..own };
     let b = tkb::token_state_exit(&w.lib, &pos, &ticket, &w.script("KpfBiStateToken"), &st, &tk.said(), u, w.payer(&w.c, &fc)).expect("built");
     assert_eq!(refused(&w, &b), vec![1], "the script refuses it");
     // One futures leg: the ticket closes it, and its end is RIGHT.

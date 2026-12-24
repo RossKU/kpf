@@ -79,10 +79,10 @@ const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 // said and the cut held). With the corrections of review IR25 (docs/audit/REVIEW-IR25-scale-fixes.md):
 // KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).
 const STATE_LEN: usize = 2_202;
-const ANSWER_LEN: usize = 2_456;
-const STATE_LEGS_LEN: usize = 2_825;
-const ANSWER_B_LEN: usize = 2_582;
-const APPLY_LEGS_LEN: usize = 7_573;
+const ANSWER_LEN: usize = 2_532;
+const STATE_LEGS_LEN: usize = 2_940;
+const ANSWER_B_LEN: usize = 2_702;
+const APPLY_LEGS_LEN: usize = 7_614;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

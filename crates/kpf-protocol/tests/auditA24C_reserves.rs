@@ -804,7 +804,7 @@ fn a24c_4_a_tickets_close_brings_the_reserve_all_it_won() {
         assert!(!on.end_right(KIND_POSITION_CLOSE, &tk, &xk(&w.w), &lie, st.held));
         for (outs, want) in [(st.outs, true), (lie, false)] {
             let s2 = Statement { outs, ..st };
-            let mut b2 = with_arg(&b, 1, 9, Arg::V(silverscript_abi::ArtifactValue::Bytes(outs.bytes())));
+            let mut b2 = with_arg(&b, 1, 8, Arg::V(silverscript_abi::ArtifactValue::Bytes(outs.bytes())));
             b2.tx.outputs[0].script_public_key = hash_spk(&w.lib, &s2.hash());
             let sg = ok("stated", &b2, &w.keys);
             let live = nth(&sg, 0, s2, LANDED);
@@ -829,20 +829,20 @@ fn a24c_4_a_tickets_close_brings_the_reserve_all_it_won() {
 }
 
 /// A24C-F1, a failed execution: its fee stays in the position, never the sender's, and the ticket's next execution takes
-/// it there and nothing more of the ticket. Given back by the apply (a reserve that would not pay) and answered WRONG.
+/// it there and nothing more of the ticket. Given back here by the apply, of a reserve that would not pay.
 #[test]
 fn a24c_4_a_failed_execution_costs_a_ticket_its_fee_once() {
     let w = world();
     let n = 10 * SC;
     let fee = 20_000_000;
-    // (R holds what keeps its floors at 10 and no more than a KAS beyond: at 20 the leg's floor is beyond it.)
-    let rb = open(&w, &w.b, 8 * KAS, 100);
+    // (R holds what the take asks and less than A would gain at 13.)
+    let rb = open(&w, &w.b, 20 * KAS, 100);
     let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 30 * KAS, true), 101);
     let short = place(&w, &order(&w, &w.b, Some(&rb), 2, n, P10, 0, true), 102);
     let e = enter(&w, &long, &short, None, Some(&rb), n, P10);
     let r = e.rb.clone().unwrap();
     let nt = ticket(&w, &e.pos, SIDE_B, 100 * P10, 5 * SC, fee, KAS, 103);
-    let p14 = P10 * 14 / 10;
+    let p13 = P10 * 13 / 10;
     let part = |pos: &OLive<Either>, nt: &OLive<kpf_protocol::exit::ExitNote>, x: i64, t0: i64, k: u32| {
         let f = coin(&w.w, k);
         let (b, st, tk, _) = eb::ticket_part_behind(&w.lib, pos, nt, &w.script("KpfBiStateBehind"), SIDE_B, x, t0, xk(&w.w), None, w.payer(&w.w, &f)).expect("a ticket's part");
@@ -851,8 +851,8 @@ fn a24c_4_a_failed_execution_costs_a_ticket_its_fee_once() {
         let nt2 = find(&w, &sg, &nt.s.hash(), nt.s, t0 as u64 + 10);
         (nth(&sg, 0, st, t0 as u64 + 10), on, tk, nt2)
     };
-    // The first takes the fee of the ticket, and is given back: R would not hold its floors after A's gain of 40.
-    let (live, on, tk, nt2) = part(&e.pos, &nt, p14, T0, 104);
+    // The first takes the fee of the ticket, and is given back: R would not hold its floors after A's gain of 30.
+    let (live, on, tk, nt2) = part(&e.pos, &nt, p13, T0, 104);
     assert_eq!(nt2.value as i64, nt.value as i64 - fee);
     let f = coin(&w.f, 105);
     let (b, ma) = eb::apply_mark_behind(&w.lib, &live, &on, &tk, &r, &w.script("KpfBiApplyWithdrawBehind"), w.payer(&w.f, &f)).expect("an apply");
@@ -1575,8 +1575,8 @@ fn walks(of: &[u64], fee: bool) {
 }
 
 /// Matches in every cell and two markets, marks, parts, merges, nets, hand-overs, closes by one side and by both,
-/// liquidations, parts and closes through a side's ticket by a stranger, notes applied in any order, calls, shares, claims ended, calls ended and brought back, additions and
-/// withdrawals of the most, at the engine; after each act every reserve's rows, entries, basis, floors, claims and
+/// liquidations, parts and closes through a side's ticket by a stranger, notes applied in any order, calls, shares,
+/// claims ended, calls ended and brought back, additions and withdrawals of the most, at the engine; after each act every reserve's rows, entries, basis, floors, claims and
 /// counts are what the positions, notes and claims behind it say, and its output is what it holds. Then all is closed
 /// and paid, and each owner takes all its reserve holds.
 #[test]

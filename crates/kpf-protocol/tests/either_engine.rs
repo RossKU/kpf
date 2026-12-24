@@ -990,7 +990,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 592), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_845), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_257), ("KpfBiStateTicketCloseBehind", 1_950), ("KpfBiAnswerCloseBehind", 2_270), ("KpfBiAnswerPriceBehind", 1_312), ("KpfResApplyLeftOneLeg", 2_386), ("KpfResApplyLeftNoLeg", 1_169), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 471), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_969), ("KpfBiStateCloseLegsBehind", 1_521), ("KpfBiStateTicketLegsBehind", 2_825), ("KpfBiAnswerCloseLegsBehind", 3_004), ("KpfBiAnswerPriceLegsBehind", 1_320), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_775), ("KpfResApplyLeftMoreLegs", 4_227), ("KpfBiMergeBehind", 2_712), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_338), ("KpfResApplyLeftFeeOneLeg", 2_526), ("KpfResApplyLeftFeeLegs", 4_904), ("KpfBiMergeHoldingFeeBehind", 2_834), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_900), ("KpfResCallPayBilateral", 1_840), ("KpfBiAnswerWithdrawBehind", 2_582), ("KpfResSettleBilateral", 1_736), ("KpfBiApplyWithdrawBehind", 3_322), ("KpfBiApplyWithdrawTwoLegsBehind", 4_915), ("KpfBiApplyWithdrawMoreLegsBehind", 7_573)];
+    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_517), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_061), ("KpfBiAnswerCloseBehind", 2_318), ("KpfBiAnswerPriceBehind", 1_388), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_521), ("KpfBiStateTicketLegsBehind", 2_940), ("KpfBiAnswerCloseLegsBehind", 3_052), ("KpfBiAnswerPriceLegsBehind", 1_396), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_414), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_702), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
     assert!(kpf_protocol::either_artifacts::EITHER.iter().all(|n| sizes.iter().any(|(m, _)| m == n)), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
@@ -1098,7 +1098,7 @@ const REGISTRY_GENESIS: &str = "3b1098dd2e52de70e039778892e31edf66f5c4ca46dbfee7
 // KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
 // digests: it was f1a155c3. With the committee's silence (docs/DESIGN-SILENCE.md, decision 156), KpfStmtVoid taking
 // kind 6 as kinds 2 to 4: it was 06bd5cdd.)
-const DEFAULT_MANIFEST: &str = "048f5552a5ed5bd193393735af049ac544a521a9440865cee3e776cf35a202a5";
+const DEFAULT_MANIFEST: &str = "528ac371f052a94f07bc3aa089cbad233e02db964546d10f83e7ea52cc145e4b";
 const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866d5e15d32f0ad9ae";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
@@ -1124,7 +1124,7 @@ const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866
 // a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
 // it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
-const BILATERAL_MANIFEST: &str = "e5c067c75de7e327fc182d79617d61232c1b88011dc1bfd45c4a1db4fa01ad0b";
+const BILATERAL_MANIFEST: &str = "764889a9150f2dc8340a89ffceec65739dc58ba1075fecdefe137543192436fc";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

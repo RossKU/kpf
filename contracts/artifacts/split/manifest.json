@@ -130,7 +130,7 @@
       "case": 2,
       "script_len": 1517,
       "source": "contracts/KpfBiStateBehind.sil",
-      "source_sha256": "f19827d670b4cd9d48ad5464982906b70a0110d91469078da4392fcb58e034e0"
+      "source_sha256": "7e30ab379aa6a12e78938c86c45c5eada2a74df72e08acc7c924398e735ca6fd"
     },
     "KpfBiStateCloseHeldOption": {
       "artifact": "KpfBiStateCloseHeldOption.json",
@@ -174,11 +174,11 @@
     },
     "KpfBiStateMarkBehind": {
       "artifact": "KpfBiStateMarkBehind.json",
-      "artifact_sha256": "b4abf55251ddf57a133d22166b28139d954813e71da401ed57111ae19b1719c6",
+      "artifact_sha256": "2587d70c8979f1cdcf100b5a551564777613b196df75fc8d8fdc233ff3b79b7c",
       "case": 1,
-      "script_len": 1839,
+      "script_len": 1838,
       "source": "contracts/KpfBiStateBehind.sil",
-      "source_sha256": "f19827d670b4cd9d48ad5464982906b70a0110d91469078da4392fcb58e034e0"
+      "source_sha256": "7e30ab379aa6a12e78938c86c45c5eada2a74df72e08acc7c924398e735ca6fd"
     },
     "KpfBiStateMarkLegsBehind": {
       "artifact": "KpfBiStateMarkLegsBehind.json",
@@ -242,7 +242,7 @@
       "case": 4,
       "script_len": 2061,
       "source": "contracts/KpfBiStateBehind.sil",
-      "source_sha256": "f19827d670b4cd9d48ad5464982906b70a0110d91469078da4392fcb58e034e0"
+      "source_sha256": "7e30ab379aa6a12e78938c86c45c5eada2a74df72e08acc7c924398e735ca6fd"
     },
     "KpfBiStateTicketCut": {
       "artifact": "KpfBiStateTicketCut.json",
@@ -262,11 +262,11 @@
     },
     "KpfBiStateTicketMarkBehind": {
       "artifact": "KpfBiStateTicketMarkBehind.json",
-      "artifact_sha256": "b07701e549beab964a16e931d92a149eb68cb3f7d00a4d58b86ef7198c3869cc",
+      "artifact_sha256": "f99153e580a33273facdae1729db37d808dc1e4dc17d02ebdb77c58b1618c5a3",
       "case": 3,
-      "script_len": 2363,
+      "script_len": 2362,
       "source": "contracts/KpfBiStateBehind.sil",
-      "source_sha256": "f19827d670b4cd9d48ad5464982906b70a0110d91469078da4392fcb58e034e0"
+      "source_sha256": "7e30ab379aa6a12e78938c86c45c5eada2a74df72e08acc7c924398e735ca6fd"
     },
     "KpfBiStateTicketOption": {
       "artifact": "KpfBiStateTicketOption.json",

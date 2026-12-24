@@ -1229,7 +1229,9 @@ fn floors_random_books() {
             if b.r.called != 0 {
                 calls_seen += 1;
                 if let Ok(next) = brought_back(&b.r) {
-                    assert!(next.held >= next.owed + next.floors(), "back counts the floors");
+                    // (Still called where a share was paid: it holds what its claims are still owed, decision A24C-F4.)
+                    assert!(next.held >= next.owed - next.claims.paid1 - next.claims.paid2 + next.floors(), "back counts the floors");
+                    assert_eq!(next.called != 0, next.claims.paid1 + next.claims.paid2 != 0);
                     b.r = next;
                     b.holds();
                 }

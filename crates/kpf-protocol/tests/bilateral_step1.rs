@@ -1539,7 +1539,7 @@ fn bilateral_library() {
     // docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": each side's birth of its order's seed and landing in place of the
     // prices promised, the seed the order's twelfth number: `KpfOrderPlace` 1,018, `KpfOrderMatch` 3,022,
     // `KpfOrderCancel` 1,647.)
-    assert_eq!(sizes, [626, 2_362, 390, 285, 2_456], "the compiled sizes");
+    assert_eq!(sizes, [626, 2_362, 390, 285, 2_532], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, kpf_protocol::split::most_len(n));
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");

@@ -2199,7 +2199,7 @@ impl Either {
         let mut mp = self.margin_of(p).checked_add(moved)?;
         // (The side said pays its amount out of its margin where it is in the position; a side behind's amount is its
         // ticket's fee, which the statement holds beside the margins and the leasts: decision A24C-F1.)
-        if side == p {
+        if !self.behind(side) {
             mp = mp.checked_sub(amount)?;
         }
         if mp < 0 {

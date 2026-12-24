@@ -387,7 +387,6 @@ contract KpfBiStateBehind(int CASE, int init_version) {
             int amount = iAt(said, 8);
             require(amount == 0 || amount >= PAY_MIN || step == 1);
             if (ex == 1) { require(amount == fee); }
-            if (mv.slice(151 + 33 * side, 183 + 33 * side) != z32) { require(amount == 0 || ex == 1); }
             int gain = iAt(said, 124);
             if (o == 2) { gain = 0 - gain; }
             int moved = gain;
@@ -396,7 +395,11 @@ contract KpfBiStateBehind(int CASE, int init_version) {
                 moved = 0;
             }
             int mo = iAt(mv, 58 + 9 * o) + moved;
-            if (side == o) { mo = mo - amount; }
+            if (mv.slice(151 + 33 * side, 183 + 33 * side) != z32) {
+                require(amount == 0 || ex == 1);
+            } else {
+                mo = mo - amount;
+            }
             require(mo >= 0);
             if (gain > 0) {
                 require(asked == gain);
