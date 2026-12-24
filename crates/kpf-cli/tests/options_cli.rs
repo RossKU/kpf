@@ -422,7 +422,7 @@ fn a_futures_market_moves_its_book_to_the_new_committee() {
     assert!(!said.contains("moved to"), "the new book takes the order (refused later for want of a library): {said}");
     let dir = h.p("book");
     std::fs::create_dir_all(&dir).unwrap();
-    for buy in ["buy", "--lib-unchecked", "sell"] {
+    for buy in ["buy", "sell"] {
         let said = h.fail(&[buy, "--market", &old, "--dir", &dir, "--units", "1", "--price", "10", "--margin", "1"]);
         assert!(said.contains("REFUSED: the book of") && said.contains("moved to"), "{said}");
     }

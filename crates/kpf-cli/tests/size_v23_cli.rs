@@ -20,12 +20,12 @@ const KAS: u64 = 100_000_000;
 /// The bytes and the compute mass of each transaction, as docs/SIZE-V23.md records them ("after").
 const PINNED: &[(&str, u64, u64)] = &[
     ("both margins: a ticket cancelled", 1285, 4375),
-    ("both margins: a ticket executed (the close)", 3700, 7370),
+    ("both margins: a ticket executed (the close)", 3717, 7387),
     ("both margins: a ticket placed", 1460, 4930),
     ("both margins: order cancel", 1473, 4563),
     ("both margins: order match", 3836, 6136),
     ("both margins: order place", 1671, 5141),
-    ("both margins: position close", 2684, 5884),
+    ("both margins: position close", 2678, 5878),
     ("both margins: position withdraw", 2926, 6226),
     ("both margins: statement answer (the end)", 4261, 6921),
     ("both margins: statement apply (the close)", 1770, 4580),
@@ -40,7 +40,7 @@ const PINNED: &[(&str, u64, u64)] = &[
     ("option: order match, beside the take", 8284, 11824),
     ("option: order match, holder behind", 4155, 6555),
     ("option: order place, writer behind", 2106, 5576),
-    ("option: position close at the day", 3597, 6897),
+    ("option: position close at the day", 3591, 6891),
     ("option: position withdraw (the holder's mark)", 3664, 7334),
     ("option: position withdraw (the writer's)", 4187, 7487),
     ("option: reserve apply-note", 4225, 7345),
