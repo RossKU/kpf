@@ -630,7 +630,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let lib = match &reserve {
         // (The reserve's file names its library, and is whoever wrote it's word as the anchor's is.)
         Some((g, _, _)) if a.has("lib") || !a.has("lib-unchecked") => {
-            let lib = bc::lib_for_money(a)?;
+            let lib = crate::partial::lib_or_anchors(a)?;
             if lib != g.lib {
                 return Err("REFUSED: --reserve is of another library than --lib names. Nothing is sent".into());
             }
@@ -640,7 +640,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
             println!("WARNING: the library {} is the one the reserve's file names, and its genesis was NOT checked (--lib-unchecked)", &to_hex(&g.lib)[..16]);
             g.lib
         }
-        None => bc::lib_for_money(a)?,
+        None => crate::partial::lib_or_anchors(a)?,
     };
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
     let s = bc::script_in(a, &lib, "KpfOrderPlace", &mut node, net)?;

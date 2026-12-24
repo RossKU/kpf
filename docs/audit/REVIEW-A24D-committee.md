@@ -100,6 +100,9 @@ member's `price post` by hand answers it.
 
 Tests, as found: `a24d_3_a_dispute_beside_another_asks_no_member` (engine), `a24d_3_a_dispute_behind_another_is_posted_for_by_nobody`.
 
+**Since decision 357** (`docs/DESIGN-STAKE-CAP.md`) a dispute of any point is posted for, so the decoy was too, at its own
+legs and time; the dispute behind it was still not read.
+
 **Done** (decision 446): `post::disputes_in` and `states_shown` give every one; the walk back from a disputed statement
 goes from the output that wrote it to the input that output's binding names (`state_written`, `object_before`), so what is
 stated beside an answer or a close on the way is not read in its place. Tests:
@@ -199,7 +202,7 @@ committee's stake is not checked.
 Test, as found: `a24d_6_an_order_goes_into_a_false_library_and_a_market_of_an_unproved_committee`.
 
 **Done** (decision 445): `order place`, `buy`, `sell` and `reserve open`, of every kind, read the three births or refuse.
-The library is read by the function the takes of a side use (`lib_of`, as `partial::origin_checked`). Test:
+The library is read by `partial::lib_or_anchors`, the function that branch has, word for word. Test:
 `a24d_6_no_order_goes_into_a_false_library_or_a_market_of_an_unproved_committee`. The takes, the hand-overs, the match, the
 close by both, the merge and the deposits are another branch's (`worktree-agent-aa97bee2f3e6d2199`). Not changed: a note
 or a ticket offered on a position one holds already (its margin stands in that library), and the loop's takes, whose

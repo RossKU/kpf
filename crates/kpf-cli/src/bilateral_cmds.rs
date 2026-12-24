@@ -656,21 +656,6 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     Ok(id)
 }
 
-/// The library an order's or a reserve's coins go into (review A24D-6, decision 445): `--lib`, its genesis read
-/// (`lib_of`). The library of `--anchor`'s file alone is the word of whoever wrote that file, and a false library's owner
-/// takes every object of it: refused, or taken unchecked with `--lib-unchecked`.
-pub(crate) fn lib_for_money(a: &Args) -> R<[u8; 32]> {
-    if a.has("lib") {
-        return lib_of(a);
-    }
-    let Some(path) = a.get("anchor").filter(|_| a.has("lib-unchecked")) else {
-        return Err("REFUSED: your coins would go into a library whose genesis was not read: whoever made a false one can take every object of it. Give --lib GENESIS-tx.json, the genesis of the library you trust (an anchor of --registry is then found at the node), or --lib-unchecked with --anchor FILE if you checked that file's library yourself. Nothing is sent".into());
-    };
-    let lib = hex32(read_json(path)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`: not an anchor's file"))?).map_err(e)?;
-    println!("WARNING: the library {} is the one the anchor's file names, and its genesis was NOT checked (--lib-unchecked)", &to_hex(&lib)[..16]);
-    Ok(lib)
-}
-
 /// The market an order's or a reserve's coins are put under (review A24D-6, decision 445): its file must show how its
 /// committee began (`ccmds::checked_market`: a committee that did not begin empty can hold forged epoch tables, and
 /// whoever forged them makes its prices); taken without with `--market-unchecked`.
@@ -1434,7 +1419,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         0
     };
     // The library: the genesis --lib names, or the one of the anchor's file.
-    let lib = lib_for_money(a)?;
+    let lib = crate::partial::lib_or_anchors(a)?;
     let anchor = anchor_bilateral_of(a, &lib, &mut node, net)?;
     let s = script_in(a, &lib, "KpfOrderPlace", &mut node, net)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
@@ -1743,7 +1728,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     let now = now(a, &mut node)? as i64;
     let f = crate::cmds::funder_and_keys(a, true)?.expect("a funder");
     let fk = f.key;
-    let lib = lib_for_money(a)?;
+    let lib = crate::partial::lib_or_anchors(a)?;
     let registry = anchor_bilateral_of(a, &lib, &mut node, net)?.id;
     let marked = !a.has("market-only");
     let (way, other) = if buy { (LONG, SHORT) } else { (SHORT, LONG) };

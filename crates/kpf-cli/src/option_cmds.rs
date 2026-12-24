@@ -33,7 +33,7 @@ use kpf_protocol::thin_build::Payer;
 use serde_json::Value;
 
 use crate::args::{fmt_kas, parse_amount, Args};
-use crate::bilateral_cmds::{anchor_bilateral_of, copies_spent, fresh_seed, lib_for_money, load, live, market_for_money, script_in};
+use crate::bilateral_cmds::{anchor_bilateral_of, copies_spent, fresh_seed, load, live, market_for_money, script_in};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::fees::{sign_bound, Bound};
 use crate::files::{read_json, ObjFile};
@@ -561,7 +561,7 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
     // (direction 21, 31 marked), as a futures order may; else a writer in the position alone.)
     let way = BilateralOrder::way_facing(side_way, marked, a.has("takes-behind") && side_way == LONG);
     let least = if a.has("min-fill") { parse_amount(a.need("min-fill")?, scale)? } else { 1 };
-    let lib = lib_for_money(a)?;
+    let lib = crate::partial::lib_or_anchors(a)?;
     let anchor = anchor_bilateral_of(a, &lib, &mut node, net)?;
     let script = script_in(a, &lib, "KpfOrderPlace", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
