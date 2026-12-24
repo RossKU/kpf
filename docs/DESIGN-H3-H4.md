@@ -633,11 +633,11 @@ Every script of sections 2 and 3, their builders, the commands, the loop and the
 
 | Script | Before | Paper **(e)** | Built **(m)** | Deepest stack of 244 |
 |---|---|---|---|---|
-| `KpfBiHandOver` | 489 | 560 | 580 | @HO |
-| `KpfOfferTakeBilateral` | 906 | 970 | 1,002 | @OT |
-| `KpfBiCloseBothBehind` | 542 and 550 | 620 | 576 | @CB |
-| `KpfBiHandOverBehind` | 1,648 | 1,550 | 1,545 | @HB |
-| `KpfOfferTakeBehind` | 1,973 | 1,780 | 1,779 | @OB |
+| `KpfBiHandOver` | 489 | 560 | 580 | 20 |
+| `KpfOfferTakeBilateral` | 906 | 970 | 1,004 | 29 |
+| `KpfBiCloseBothBehind` | 542 and 550 | 620 | 576 | 15 |
+| `KpfBiHandOverBehind` | 1,648 | 1,550 | 1,545 | 34 |
+| `KpfOfferTakeBehind` | 1,973 | 1,780 | 1,779 | 38 |
 | `KpfBiStateTokenTake` | 1,638 | 1,330 | 1,379 | 41 |
 | `KpfBiStateTokenCut` | | 1,950 | 1,793 | 41 |
 | `KpfBiAnswerWithdrawToken` | 1,853 | 2,490 | 2,997 | 46 |
@@ -653,5 +653,12 @@ Every script of sections 2 and 3, their builders, the commands, the loop and the
 | applied, with a part note | 2,300 | 5,590 | 208,302 |
 | a part paid, 1 KAS under its tokens | 5,568 | 9,408 | 122,294 (the paper: 85,000) |
 | the same, 0.2 KAS | 5,568 | 9,408 | 282,294 (the paper: 244,000) |
+
+**The rule held to a second model.** The reviewer's adversarial draw (a side a sompi or two under its line, a liquidation rate a
+point about the maintenance and the tolerance, legs of 2 units, tokens of 1 to 5, coins a sompi short), 50,000 positions
+below their line (`auditH4_step::h4_no_gap`, `H4_CASES=2500 H4_DUMP=FILE`): the builders' model and the Python model of
+section 3.5 agree on every refusal and every number of every step: 5,325 wholes refused, each with a step; 9,270 steps, 1,361 of
+them paid in tokens. 2,500 of the positions at the engine: 2,326 wholes and their steps each answered as the model says
+and by no other verdict, and 3,341 steps beside a right one (a unit of the cut or of the token more or less) WRONG.
 
 Not shown: anything on testnet-10, and a second reading of the scripts by anyone but their writer.

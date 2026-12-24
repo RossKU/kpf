@@ -94,10 +94,10 @@
     },
     "KpfOfferTakeBilateral": {
       "artifact": "KpfOfferTakeBilateral.json",
-      "artifact_sha256": "c6c42ad664f40e7966c4f9b8aa9eb48ad4ccf01cce9301a0c4a9ca67b9d6f95e",
-      "script_len": 1002,
+      "artifact_sha256": "da32fdea9b61c17117f0394932bc0bb41738f739cc4a4aae0a5755349d0f0c91",
+      "script_len": 1004,
       "source": "contracts/KpfOfferTakeBilateral.sil",
-      "source_sha256": "97ebf7e00c3bbb29f21287d3b92015d336b7d0667bb60ba35693db0d4d6f49e8"
+      "source_sha256": "e46acec8ba9ce6e312ac2e79e888a3381efa1d4de1fad63fd810ed1cb334bb64"
     },
     "KpfOrderMatch": {
       "artifact": "KpfOrderMatch.json",

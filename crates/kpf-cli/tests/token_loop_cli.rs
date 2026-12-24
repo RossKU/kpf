@@ -106,8 +106,13 @@ fn world(tag: &str) -> World {
 /// A's 100 tokens in A's margin, cap 0.5, haircut 30 %: the token position's file, the vault's, the vault's tokens', and
 /// the token's market (its name, as the deposit says it).
 fn deposited(w: &mut World) -> (String, String, String, String) {
+    deposited_of(w, "100", "0.5")
+}
+
+/// The same of `amount` tokens at the cap `cap`.
+fn deposited_of(w: &mut World, amount: &str, cap: &str) -> (String, String, String, String) {
     let s = w.h.obj(&w.lib.dir, "script-KpfBiDepositToken", 30_050);
-    let (d, out) = w.h.build(&w.funder, &["position", "deposit-token", "--position", &w.pos, "--tokens", &w.tokens, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &w.a, "--key", &w.b, "--script", &s]);
+    let (d, out) = w.h.build(&w.funder, &["position", "deposit-token", "--position", &w.pos, "--tokens", &w.tokens, "--amount", amount, "--cap", cap, "--haircut", "3000", "--depth", "1000", "--key", &w.a, "--key", &w.b, "--script", &s]);
     let tp = w.h.obj(&d, "token-position", 30_700);
     let vault = w.h.obj(&d, "vault", 30_700);
     let toks = w.h.objs(&d, "tokens", 30_700);
@@ -473,16 +478,20 @@ fn the_loop_liquidates_a_token_position() {
 #[test]
 fn the_loop_steps_a_token_position() {
     let mut w = world("h4-loop-step");
-    let (tp, vault, custody, tm) = deposited(&mut w);
+    // 1,000 tokens that count 0.035 KAS each: at 100 of 0.35 a unit is more than the tolerance of the notional, and the whole
+    // is right.
+    w.tokens = tokens_file(&mut w.h, &w.a, 1_500);
+    let (tp, vault, custody, tm) = deposited_of(&mut w, "1000", "0.05");
     let (a, b, funder) = (w.a.clone(), w.b.clone(), w.funder.clone());
     let mlog = log(&w.h, "market.jsonl", &[(31_000, "5")]);
-    let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.455")]);
+    let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.0455")]);
     let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
     let d = folder(&w.h, "wb", &[&tp]);
     let (ok, out, err) = looped_as(&mut w, &b, &d, "31030", &["--jobs", "liquidate", "--key", &b, "--bond-max", "100", "--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
     let stmt = written(&d, "token-statement");
     assert_eq!(stmt.len(), 1, "{out}");
+    let stmt = [w.h.obj(&format!("{d}/dry-run"), "token-statement", 31_010)];
     let TokenObj::Statement { on, st: s, said, .. } = token_of(&stmt[0]) else { panic!("a statement") };
     let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
     assert!(s.kind == 3 && tk.cut() > 0 && tk.cut_k() == 1 && s.stater_key == public(&b), "a step: {out}");
@@ -502,7 +511,10 @@ fn the_loop_steps_a_token_position() {
     let on3 = t.bound_by(3, 1, 31_000, &kb);
     let rows = t.trace_cut_at(&prices[..1], prices[1], 31_000, 0, 0);
     let whole = kpf_protocol::thin::PosWithdraw::of_cut(1, 0, rows, 0, 0, 0);
-    if let Some((e, outs)) = on3.core(3, 1, 0, &whole.rows, &kb) {
+    {
+        let (e, right) = on3.core(3, 1, 0, &whole.rows, &kb).expect("counted");
+        assert!(!right, "the whole is wrong at its own prices");
+        let outs = on3.end_outs(&e, &kb).expect("its outputs");
         let whole = kpf_protocol::thin::PosWithdraw { amount: e.fee, ..whole };
         let st = kpf_protocol::thin::Statement { position: on3.hash(), arg: whole.arg(), outs, bond: s.bond, held, ..s };
         let path = w.h.p("whole.json");
@@ -518,12 +530,12 @@ fn the_loop_steps_a_token_position() {
     let next = w.h.obj(&format!("{da}/dry-run"), "token-position", 31_720);
     let TokenObj::Position(n) = token_of(&next) else { panic!("a token position") };
     assert_eq!(n, after);
-    assert_eq!(n.tl.amount, 100 - note.v);
+    assert_eq!(n.tl.amount, 1_000 - note.v);
     let part = w.h.obj(&format!("{da}/dry-run"), "vault-part-note", 31_720);
     assert_eq!(token_of(&part), TokenObj::Part(note));
     // A closes what goes on: its end's note waits for the part's, whose vault holds more tokens than it says.
     let st = w.h.obj(&w.lib.dir, "script-KpfBiStateToken", 30_050);
-    let (d, _) = w.h.build(&funder, &["position", "close", "--position", &next, "--side", "a", "--price", "5", "--token-price", "0.455", "--t0", "32000", "--key", &a, "--script", &st]);
+    let (d, _) = w.h.build(&funder, &["position", "close", "--position", &next, "--side", "a", "--price", "5", "--token-price", "0.05", "--t0", "32000", "--key", &a, "--script", &st]);
     let stmt = w.h.obj(&d, "token-statement", 32_050);
     let dk = folder(&w.h, "wk", &[&stmt]);
     let (ok, out, err) = looped(&mut w, &dk, "32700", &["--jobs", "keep"]);
@@ -541,10 +553,10 @@ fn the_loop_steps_a_token_position() {
     let err = w.h.refused(&funder, &["vault", "pay", "--vault", &vault, "--note", &end, "--tokens", &custody, "--script", &sw]);
     assert!(!err.is_empty());
     let (d, out) = w.h.build(&funder, &["vault", "pay", "--vault", &vault, "--note", &part, "--tokens", &custody, "--script", &sp]);
-    assert!(out.contains("the vault pays the note of a part") && out.contains(&format!("goes on with {}", 100 - note.v)), "{out}");
+    assert!(out.contains("the vault pays the note of a part") && out.contains(&format!("goes on with {}", 1_000 - note.v)), "{out}");
     let next_vault = w.h.obj(&d, "vault", 32_900);
     let left: Vec<String> = w.h.objs(&d, "tokens", 32_900);
-    let theirs = left.iter().find(|f| TokenState::decode_redeem(&from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap().amount == 100 - note.v).expect("the vault's").clone();
+    let theirs = left.iter().find(|f| TokenState::decode_redeem(&from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap().amount == 1_000 - note.v).expect("the vault's").clone();
     w.h.build(&funder, &["vault", "pay", "--vault", &next_vault, "--note", &end, "--tokens", &theirs, "--script", &sw]);
 }
 

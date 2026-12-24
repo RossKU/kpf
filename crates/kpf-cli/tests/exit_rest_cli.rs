@@ -460,7 +460,7 @@ fn library_create_runs_the_three_copies_unless_told_not_to() {
     }
     assert!(out.contains("THE EXIT'S COPIES: three more of each") && !out.contains("kpf library copy --lib GENESIS-tx.json --copy"), "{out}");
     let txs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).collect();
-    assert_eq!(txs.len(), 23, "the genesis, the registry and the twenty-one copies: {txs:?}");
+    assert_eq!(txs.len(), 26, "the genesis, the registry and the twenty-four copies: {txs:?}");
     let checked = h.ok(&["library", "check", "--lib", txs[0], "--registry", txs[1]]);
     assert!(checked.contains("its genesis writes bilateral anchors of this library"), "the registry is still the second: {checked}");
     let w = h.p("loop");

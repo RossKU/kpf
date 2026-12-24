@@ -150,7 +150,11 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let mut h = H::new("o3b");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let genesis = h.p("committee.json");
-    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let (cd, _) = h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let empty = h.obj(&cd, "committee", 30_000);
+    let m = h.key("member0");
+    let (cd, _) = h.build(&funder, &["member", "join", "--committee", &empty, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &m]);
+    let committee = h.obj(&cd, "committee", 30_010);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
@@ -197,7 +201,7 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let offer = h.obj(&d, "offered side", 30_900);
     let genesis_tx = lib_tx.clone();
     let take = s(&h, "KpfOfferTakeBilateral");
-    let base = ["offer", "take", "--offer", &offer, "--position", &pos, "--script", &take, "--daa", "31000", "--committee", &genesis, "--lib", &genesis_tx, "--registry", &registry, "--price", "11", "--force"];
+    let base = ["offer", "take", "--offer", &offer, "--position", &pos, "--script", &take, "--daa", "31000", "--committee", &committee, "--lib", &genesis_tx, "--registry", &registry, "--price", "11", "--force"];
     let (d, said) = h.build(&c, &[&base[..], &["--reserve", &rb]].concat());
     assert!(said.contains("you HOLD 10 units of a call") && said.contains("THE PRICE ASKED: 4 KAS"), "{said}");
     assert_eq!(read(&h.obj(&d, "option position", 31_100))["amount"].as_u64(), Some(12 * KAS / 10));

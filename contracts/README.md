@@ -182,7 +182,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMerge.sil` | 1,661 | KpfBiMerge makes one bilateral position of two bilateral positions of the same two keys and the same terms. |
 | `KpfBiNet.sil` | 2,239 | KpfBiNet nets two legs of one market in a bilateral position. |
 | `KpfOfferPlaceBilateral.sil` | 438, 2,453, 1,450, 385, 423 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
-| `KpfOfferTakeBilateral.sil` | 1,002 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
+| `KpfOfferTakeBilateral.sil` | 1,004 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
 | `KpfBiAnswerRowHoldingFee.sil` | 1,697 | KpfBiAnswerRowHoldingFee answers a point 2i - 1 of a statement on a bilateral position: row i of the trace follows from row i - 1 and a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiAnswerPriceHoldingFee.sil` | 1,358 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiMergeHoldingFee.sil` | 1,710 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |

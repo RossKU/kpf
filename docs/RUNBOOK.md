@@ -187,8 +187,8 @@ unverified).
 **Setting up.**
 1. A library and a bilateral registry, once: `kpf library create --form bilateral [--anchors N] [--carrier KAS]
    [--no-copies]` (the genesis is near a block's limit, 13 KAS a copy at the least, 1,872 KAS in all:
-   `DESIGN-SPLIT.md`, 3). It then writes three more copies each of twenty-one scripts (what a ticket and a statement behind
-   a reserve run, a side's own withdrawal, `KpfBiOut`), so that four of each stand at once; `--no-copies` leaves them to
+   `DESIGN-SPLIT.md`, 3). It then writes three more copies each of twenty-four scripts (what a ticket and a statement behind
+   a reserve run, a side's own withdrawal, a token position's step, a side's sale, `KpfBiOut`), so that four of each stand at once; `--no-copies` leaves them to
    `library copy --lib GENESIS-tx.json --copy NAME --count 3` and prints them. The loop's job `exits` alarms while fewer
    than four copies stand (`library status`). `library create --form bilateral --lib GENESIS-tx.json` writes a registry
    of an existing library.

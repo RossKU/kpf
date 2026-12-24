@@ -575,7 +575,8 @@ fn hand_fails(w: &W, name: &str, entry: &str, vals: Vec<ArtifactValue>, k: usize
 // (The price answer of a token position takes a moving part of 183 or 249 bytes: docs/DESIGN-TOKEN-LIVE.md, "As built,
 // T1", 7; so do the row, price and companion scripts of options since O3a, docs/DESIGN-OPTIONS.md, decision 84. Of
 // the four forms here, 183.)
-const LISTED: [(&str, &[usize]); 8] = [("KpfStmtState", &[138, 171]), ("KpfStmtAnswerPrice", &[138, 171, 180]), ("KpfStmtAnswerWithdraw", &[138]), ("KpfStmtAnswerClose", &[138]), ("KpfBiAnswerPriceToken", &[183]), ("KpfBiAnswerRowOption", &[183]), ("KpfBiAnswerPriceOption", &[183]), ("KpfBiRiskOption", &[183])];
+// (The hand-over and the taking of an offer take both forms too, 183 and 249: docs/DESIGN-H3-H4.md, 2.)
+const LISTED: [(&str, &[usize]); 10] = [("KpfBiHandOver", &[183]), ("KpfOfferTakeBilateral", &[183]), ("KpfStmtState", &[138, 171]), ("KpfStmtAnswerPrice", &[138, 171, 180]), ("KpfStmtAnswerWithdraw", &[138]), ("KpfStmtAnswerClose", &[138]), ("KpfBiAnswerPriceToken", &[183]), ("KpfBiAnswerRowOption", &[183]), ("KpfBiAnswerPriceOption", &[183]), ("KpfBiRiskOption", &[183])];
 
 /// Every script of the library and the five (S6; review T28-1), and of a library written before 8 December 2026: no parameter of any entry is of 183 bytes but the
 /// five's moving parts. Every parameter that holds a moving part (of 138, 171, 180 or 183 bytes by its type, or
@@ -656,11 +657,11 @@ fn two_forms_apart() {
     }
     // (Step 2's five take a bilateral position by type as well: docs/DESIGN-BILATERAL-STEP2.md 2.2 and 3.)
     // (Several legs' two as well: docs/DESIGN-STEP2-LEGS.md 3.2 and 3.3; and the offered side's taking:
-    // docs/DESIGN-STEP3-OFFERED.md 2.3; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9; and three of
+    // docs/DESIGN-STEP3-OFFERED.md 2.3, which `LISTED` has since it takes both forms, as the hand-over; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9; and three of
     // token collateral: docs/DESIGN-TOKEN-LIVE.md, "As built, T1"; and the two of a withdrawal of one, "As built, T3"; and
     // six of options: docs/DESIGN-OPTIONS.md, "As built, O1"; and four of O2 with the drop, "As built, O2"; and the
     // statement of no price: docs/DESIGN-SILENCE.md, "As built".)
-    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net", "KpfBiOut.out", "KpfBiDepositToken.deposit", "KpfBiStateToken.state", "KpfBiAnswerCloseToken.answer", "KpfBiStateTokenWithdraw.state", "KpfBiAnswerWithdrawToken.answer", "KpfBiStateOption.state", "KpfBiAnswerCloseOption.answer", "KpfBiAnswerWithdrawOption.answer", "KpfBiMergeOption.merge", "KpfBiMergeOption.drop", "KpfBiRiskOptionLegs.risk", "KpfBiAnswerCloseOptionLegs.answer", "KpfBiAnswerWithdrawOptionLegs.answer", "KpfBiStateNoPrice.state"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiMerge.merge", "KpfBiNet.net", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net", "KpfBiOut.out", "KpfBiDepositToken.deposit", "KpfBiStateToken.state", "KpfBiAnswerCloseToken.answer", "KpfBiStateTokenWithdraw.state", "KpfBiAnswerWithdrawToken.answer", "KpfBiStateOption.state", "KpfBiAnswerCloseOption.answer", "KpfBiAnswerWithdrawOption.answer", "KpfBiMergeOption.merge", "KpfBiMergeOption.drop", "KpfBiRiskOptionLegs.risk", "KpfBiAnswerCloseOptionLegs.answer", "KpfBiAnswerWithdrawOptionLegs.answer", "KpfBiStateNoPrice.state"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
     assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
     println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");

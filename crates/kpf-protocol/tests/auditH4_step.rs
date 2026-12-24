@@ -452,6 +452,11 @@ fn h4_a_step_in_coins() {
     let (st, tk) = d.pos.s.step(SIDE_A, 1, &[fx], p, T0, d.pos.value as i64).expect("a step");
     let sg = w.ok("a step in coins", &take_state(&w, &d.pos, &st, &tk));
     assert_eq!(st.outs.list().len(), 2, "the position and the stater's payment");
+    // A member reads whose prices it asks from the statement's own transaction, as of a withdrawal.
+    let shown = kpf_protocol::post::states_shown(&sg.tx).pop().expect("the step's own transaction is read");
+    assert_eq!((shown.script, shown.fixed, shown.root), ("KpfBiStateTokenWithdraw", d.pos.s.fixed_hash(), d.pos.s.legs_root()));
+    let legs = kpf_protocol::post::legs_in(&sg.tx.payload).expect("the step carries the legs");
+    assert!(shown.holds(&legs) && legs.market_of(1).map(|m| m.1) == Some(d.pos.s.tl.market));
     all_right(&w, &d.pos, &sg, &st, &tk);
     let (after, note, st, tk, _, sa) = stepped(&w, &d.pos, SIDE_A, fx, p, T0);
     assert!(note.is_none() && after.s.tl == d.pos.s.tl, "no token moves");

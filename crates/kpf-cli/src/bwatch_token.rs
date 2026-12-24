@@ -1734,6 +1734,7 @@ mod tests {
             let en = entry(&sl, &lib, stated);
             let made = made_of(&sp.tx, &en).expect("the apply read");
             match on.take_after(&tk, 6_500).expect("after") {
+                kpf_protocol::token::TakeAfter::Stepped(..) => panic!("a withdrawal is no step"),
                 kpf_protocol::token::TakeAfter::Token(t) => {
                     assert!(!out);
                     assert_eq!(made, vec![(0, TokenObj::Position(t))]);
@@ -1825,6 +1826,67 @@ mod tests {
         let sv = bv.sign(&keys).expect("signed");
         assert_eq!(made_of(&sv.tx, &entry(&note, &lib, TokenObj::Note(on.vault_note(e.u)))), Ok(vec![]));
         assert_eq!(made_of(&sv.tx, &entry(&vault, &lib, TokenObj::Vault(d.vault))), Ok(vec![]));
+    }
+
+    /// H4 (docs/DESIGN-H3-H4.md, 3): a step that pays tokens read back from its statement and its apply, the position as it goes
+    /// on and the note of a part; the note paid, the vault goes on with the rest, and its tokens (`kept_tokens`); and a
+    /// position's sale by an offer.
+    #[test]
+    fn a_step_and_its_part_note_are_read() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let long = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: 1, left: 10 * 100_000_000, price: 10 * KAS, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = BilateralOrder { owner: xk(&b), direction: 2, ..long };
+        let m = bilateral_match(&tpl, &long, long.value(), &short, short.value(), 10 * 100_000_000, 10 * KAS).expect("a match");
+        let x = m.position.stamped(match_stamp(6_000, 6_000));
+        let oid = kaspa_consensus_core::Hash::from_bytes([0x5e; 32]);
+        let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(oid), op: coin(xk(&f), 20).outpoint, daa: 6_000 };
+        let tokens = OLive { s: TokenState::p2pk(15_000, xk(&a), kaspa_consensus_core::Hash::from_bytes([0; 32])), value: KAS as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x7c; 32])), op: coin(xk(&a), 21).outpoint, daa: 6_000 };
+        let (bd, d) = tkb::token_deposit(&lib, &pos, &script("KpfBiDepositToken"), &tokens, SIDE_A, 10_000, 1, 500_000, 3_000, None, pay(2)).expect("a deposit");
+        let sd = bd.sign(&keys).expect("signed");
+        let tp = nth(&sd, 0, d.position.clone(), 6_100);
+        let pe = entry(&tp, &lib, TokenObj::Position(d.position.clone()));
+        // At 9 A's 10 KAS are gone and its tokens count 3.5 KAS, below its line of 4.05.
+        let (st, tk) = d.position.step(SIDE_A, 1, &[900_000_000], 50_000, 6_500, tp.value as i64).expect("a step");
+        let ss = tkb::token_take_state(&lib, &tp, &script("KpfBiStateTokenWithdraw"), &st, &tk.said(), pay(3)).expect("stated").sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "the step runs");
+        let on = d.position.bound_by(st.kind, SIDE_A, 6_500, &st.stater_key);
+        let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: 0 };
+        assert_eq!(made_of(&ss.tx, &pe), Ok(vec![(0, stated.clone())]));
+        let sl = nth(&ss, 0, st, 6_510);
+        let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(4)).expect("an apply").sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sp.tx, &sp.entries).is_ok(), "the apply runs");
+        let (after, note) = on.step_after(&tk, 6_500).expect("after");
+        let note = note.expect("units go");
+        let made = made_of(&sp.tx, &entry(&sl, &lib, stated)).expect("the apply read");
+        assert_eq!(made.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(), vec![TokenObj::Position(after.clone()), TokenObj::Part(note)]);
+        let nl = nth(&sp, made[1].0, note, 7_200);
+        let (vault, custody) = (nth(&sd, 2, d.vault, 6_100), nth(&sd, 3, d.custody.clone(), 6_100));
+        let (bv, paid) = tkb::token_pay_part(&lib, &vault, &nl, &custody, &script("KpfBiPayVaultNote"), tkb::part_coins(&note, &xk(&f)), pay(5)).expect("a payment");
+        let sv = bv.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sv.tx, &sv.entries).is_ok(), "the payment runs");
+        assert_eq!(made_of(&sv.tx, &entry(&nl, &lib, TokenObj::Part(note))), Ok(vec![]));
+        let ve = entry(&vault, &lib, TokenObj::Vault(d.vault));
+        assert_eq!(made_of(&sv.tx, &ve), Ok(vec![(3, TokenObj::Vault(paid.vault))]));
+        assert_eq!(kept_tokens(&sv.tx, &ve.l), vec![(2, paid.custody)]);
+        // A's side offered and taken by C.
+        let o = kpf_protocol::side::offered(&d.position, SIDE_A, KAS, 0, [0; 32], 9_000).expect("offered");
+        let ol = OLive { s: o, value: KAS as u64, id: tp.id, op: coin(xk(&f), 22).outpoint, daa: 6_100 };
+        let (bt, next) = kpf_protocol::side::offer_take(&lib, &tp, &ol, &script("KpfOfferTakeBilateral"), xk(&c), 0, pay(6)).expect("a taking");
+        let so = bt.sign(&keys).expect("signed");
+        assert_eq!(made_of(&so.tx, &pe), Ok(vec![(0, TokenObj::Position(next))]));
     }
 
     /// The same of the 249 form (T2): a deposit on a position of B behind its reserve makes the token position; A's close
