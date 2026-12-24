@@ -75,7 +75,7 @@ by the price, never by the rounding alone, but where a deep cut halves the notio
 - **Path:** the refusal asks only that `o`'s coins hold 0.2 KAS. `o` may not state the whole, steps, and pays the part note's 0.2
   KAS out of its margin. On a notional of some 40 KAS or less that is 0.5 % of it or more. Loss of `s` paid in tokens goes to `o`'s
   key and not to its margin, so a run of steps thins `o` by 0.2 KAS each time while the notional falls.
-- **Model:** starting at 6 %, `o` fell below 4.5 % by its own step on the 2nd step at 10 KAS, the 3rd at 20, the 5th at 40, the 8th at
+- **Model** (the leg 0.3 % and the token 1.5 % against `s` each turn): starting at 6 %, `o` fell below 4.5 % by its own step on the 2nd step at 10 KAS, the 3rd at 20, the 5th at 40, the 8th at
   100 and the 12th at 400 KAS (its notional by then some tens of KAS). In 300,000 random draws, 150 refused wholes left only such a
   step.
 - **Loss:** `s`, or whoever holds its key, may then liquidate `o`: a liquidation fee on a small notional. The loop can add coins
@@ -180,8 +180,9 @@ not required.
 
 - **The part note.** A note of tag 40 is of the leg with its amount and the vault's id. Amounts only fall, and a vault's id is born
   once: no two notes are of one leg, and a note is claimed once. Another vault's id or amount fails the leg's hash. The vault's
-  payment and the end's are told apart by the tag and by the owner's push. No script writes a state a user chooses under the
-  registry's id, and no other tag after 12 is 40. The payee is a key of the position when stated, so a later sale moves nothing.
+  payment and the end's are told apart by the tag and by the owner's push. No other tag
+  of the scripts is 40. That no script writes a state a user chooses under the registry's id is what the built vault note stands
+  on already; it was not searched again here. The payee is a key of the position when stated, so a later sale moves nothing.
 - **One output for two debts.** Five named inputs, the vault, the note, the tokens, the copy and a coin of a key: no second script asks
   an output. The tokens out, `v` and the rest, sum to the vault's.
 - **Nothing is stranded in the position.** What it holds falls by what the margins fall by, and the end's vault note keeps its 1 KAS.
