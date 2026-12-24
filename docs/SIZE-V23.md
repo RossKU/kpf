@@ -334,6 +334,21 @@ a thaw 2,929 and 5,499.
 | `KpfStmtDisputeOpen` | 478 | 477 | -1 |
 | `KpfStmtHold` | 1,812 | 1,925 | +113 |
 
+**After A24A-3** (the same day; decisions 360 to 363 there): 336,826 bytes, 64 more. The close with no cut is asked in the
+ticket's closes too, which asked nothing; the plain closes lose the test of the kind.
+
+| Script | Before | After | |
+|---|---|---|---|
+| `KpfBiStateTokenWithdraw` | 1,623 | 1,638 | +15 |
+| `KpfStmtAnswerRow` | 1,644 | 1,646 | +2 |
+| `KpfBiAnswerRowHoldingFee` | 1,633 | 1,642 | +9 |
+| `KpfBiAnswerRowOption` | 1,874 | 1,876 | +2 |
+| `KpfBiStateClose`, `...CloseBehind`, `...CloseLegsBehind`, `...CloseOption`, `...CloseHeldOption`, `...CloseWrittenOption` | 1,012; 1,517; 1,521; 1,030; 1,500; 1,514 | 1,006; 1,511; 1,515; 1,024; 1,494; 1,508 | -6 each |
+| `KpfBiStateTicketClose` | 1,474 | 1,491 | +17 |
+| `KpfBiStateTicketCloseBehind` | 1,950 | 1,969 | +19 |
+| `KpfBiStateTicketLegsBehind` | 2,825 | 2,848 | +23 |
+| `KpfBiStateTicketOption` | 2,434 | 2,447 | +13 |
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

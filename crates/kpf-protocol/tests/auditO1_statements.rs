@@ -455,7 +455,6 @@ fn sizes_and_the_library() {
     let _ = w;
 }
 
-<<<<<<< HEAD
 /// Review A24A-3 on an option (decision 423): a close that names no leg and says a cut of it is not stated; and the row of
 /// one, had it been stated, is answered WRONG whatever the cut. `size - u` of -(2^63 - 1) passes 64 bits: as
 /// `KpfBiAnswerRowOption` was, neither verdict was taken at the day.
@@ -492,7 +491,7 @@ fn a24a_3_a_close_says_no_cut_of_an_option() {
         }
     }
 }
-=======
+
 /// H1: either side of the option position handed to C by `KpfBiHandOver`, the legs, the base and the margins as they were;
 /// the writer's side in C's hands withdraws by C's key; the leaver's own signature missing, or the holder's line changed
 /// on the way, refused.
@@ -609,4 +608,3 @@ fn h1_an_option_position_closed_by_both() {
         w.refused("both signatures one key's", &b);
     }
 }
->>>>>>> main

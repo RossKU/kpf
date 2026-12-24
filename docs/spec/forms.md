@@ -820,7 +820,8 @@ Design: `docs/DESIGN-TOKEN-LIVE.md` ("T3 design", T3.1, and "As built, T3"); the
 
 **What it says** is a withdrawal's `said` (116 bytes, a row a leg, the token row last), shown with the `form` of 266
 bytes. The leg left out (16..24) is nothing, or the token row's place n: the token leg leaves, stated by the token
-side's key, cutting nothing. A part's leg k (100..108) is below n.
+side's key, cutting nothing. A part's leg k (100..108) is below n. Its scale is 1 to `SCALE_MAX` and its cut above nothing
+(review A24A-3).
 
 **`outs`**, held exactly by the statement: the position as it goes on (flag 0), then the amount to the stater where it
 is something, then `f` to the other side's key where a part pays it, then, where the token leg leaves, the vault note

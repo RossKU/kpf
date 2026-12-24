@@ -1750,4 +1750,4 @@ By reading, but for the dismiss, the lapse and the freeze, which the tests above
 - The three shared answers no live library holds (`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) and
   `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
 
-Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887.
+Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826.
