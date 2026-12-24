@@ -661,4 +661,6 @@ section 3.5 agree on every refusal and every number of every step: 5,325 wholes 
 them paid in tokens. 2,500 of the positions at the engine: 2,326 wholes and their steps each answered as the model says
 and by no other verdict, and 3,341 steps beside a right one (a unit of the cut or of the token more or less) WRONG.
 
-Not shown: anything on testnet-10, and a second reading of the scripts by anyone but their writer.
+**The genesis**: 132 names, 145 outputs, 12,794 bytes, 443,017 grams at 13 KAS a copy **(m)**, as before.
+
+Not shown: the look at the node for a vault with part notes unpaid (`side_cmds::vault_seen`; no test has a node), anything on testnet-10, and a second reading of the scripts by anyone but their writer.
