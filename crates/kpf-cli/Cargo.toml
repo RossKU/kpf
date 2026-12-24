@@ -426,3 +426,7 @@ path = "tests/origin_cli.rs"
 [[test]]
 name = "auditA24D_loops_cli"
 path = "tests/auditA24D_loops_cli.rs"
+
+[[test]]
+name = "auditA24E_loops_cli"
+path = "tests/auditA24E_loops_cli.rs"
