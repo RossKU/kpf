@@ -58,9 +58,11 @@ note a leg left reaches the reserve by the payer alone: its floor at once, its r
 note shown here was paid as a claim counted whole (its bytes 8..16 read as the mark): its whole ask at once, ahead of
 every claim, its legs never leaving the rows; and an end note of the payee passed as its claim to the reserve.
 
-**Brought back** (`KpfResWithdrawBilateral.back`). Anyone, signing nothing: a called reserve of which no share was paid
-and nothing written off, holding at least what its claims ask and its floors, is not called again; its claims then
-count whole (45..53 what it owes, 37..45 nothing, the call count at 61..69 one more) and are paid whole by the payer.
+**Brought back** (`KpfResWithdrawBilateral.back`). Anyone, signing nothing: a called reserve holding its floors and at
+least what its claims are still owed has every claim count whole (45..53 what they ask less what they wrote off, 37..45
+nothing, the call count at 61..69 one more). Where nothing of the call was paid or written off it is not called again,
+and the payer pays them. Where something was, it stays called, this script pays each whole, in any order, and the last
+ends the call (review A24C-3, decision A24C-F4).
 
 **Unsafe, said.** A note of several legs is paid first come until one finds the reserve short. A disputed price of an end lapses unless its stater answers it with the committee's note (the loop answers
 rows, not prices), so a side that disputes every close of a called reserve's position by its price keeps its rows from

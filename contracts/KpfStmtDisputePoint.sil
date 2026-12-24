@@ -58,6 +58,18 @@ contract KpfStmtDisputePoint(int init_version) {
     // or an end, which anyone answers from the statement alone.
     int constant P_PRICE = 1800;
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -194,6 +206,7 @@ contract KpfStmtDisputePoint(int init_version) {
         require(v >= bond + bond);
         becomes(j, rs, slotLen, position, v - bond - bond);
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
 
         // Whose bond. Of a kind 5 and up other than 10 the prices are the
         // stater's to show, so an unanswered point costs the stater. The
@@ -277,6 +290,7 @@ contract KpfStmtDisputePoint(int init_version) {
         int part = bond / 2;
         int burned = bond - part;
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
         require(m - 1 >= tx.inputs.length);
         if (bond / 4 >= 10000000) {
             require(m - 2 >= tx.inputs.length);

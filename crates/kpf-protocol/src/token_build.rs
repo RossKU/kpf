@@ -644,17 +644,13 @@ pub fn token_pay_vault(lib: &[u8; 32], vault: &OLive<VaultLive>, note: &OLive<Va
     let to = (n.u > 0).then(|| TokenState::p2pk(n.u, n.to, tokens.s.ext));
     let rest = (n.u < v.amount).then(|| TokenState::p2pk(v.amount - n.u, n.owner, tokens.s.ext));
     let states: Vec<TokenState> = to.iter().chain(rest.iter()).cloned().collect();
-    let (po, qo) = match (&to, &rest) {
-        (Some(_), Some(_)) => (0, 2),
-        _ => (0, 0),
-    };
     let coin = p.funds.iter().max_by_key(|u| u.amount).ok_or_else(|| Error::Invalid("a vault note is paid with one coin of the payer's".into()))?.clone();
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let k = &v.token;
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(v.rid.to_vec()), bv(k.id.to_vec()), bv(k.tpl.to_vec()), iv(k.pre), iv(k.suf), bv(k.ext.to_vec()),
-        bv(n.leg.bytes()), bv(n.to.to_vec()), iv(n.u), bv(n.owner.to_vec()), iv(3), iv(po), iv(qo), bv(coin.key.to_vec()),
+        bv(n.leg.bytes()), bv(n.to.to_vec()), iv(n.u), bv(n.owner.to_vec()), iv(3),
     ];
     slot_in(&mut d, lib, vault, &v.hash(), 1, 0, "vault", 0)?;
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiPayVaultNote", "pay", args)?;

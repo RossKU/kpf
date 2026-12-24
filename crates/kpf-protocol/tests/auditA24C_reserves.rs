@@ -999,6 +999,11 @@ impl Walk {
 
     /// A close, or a liquidation, stated and applied; its note waits.
     fn end(&mut self, i: usize, kind: i64) {
+        self.end_by(i, kind, false)
+    }
+
+    /// `end`, of one leg by a stranger through the side's ticket where `ticket`.
+    fn end_by(&mut self, i: usize, kind: i64, ticket_by: bool) {
         let p = self.pos[i].clone();
         let side = 1 + self.rnd(2);
         if kind == KIND_POSITION_LIQUIDATE && p.s.behind(side) {
@@ -1010,10 +1015,21 @@ impl Walk {
         let f = self.coin(&who);
         let script = self.w.script(p.s.named("KpfBiStateBehind"));
         let shown = p.s.end_shows(kind, side, &a, t0, held).and_then(|ns| self.ri(&p.s.sid_of(ns)));
-        let r = match shown {
+        let ticket_by = ticket_by && kind == KIND_POSITION_CLOSE && p.s.x.legs.len() == 1;
+        let (tf, who) = if ticket_by { (10_000_000 + self.rnd(3 * KAS), self.w.w) } else { (0, who) };
+        let f = if ticket_by { self.coin(&who) } else { f };
+        let r = if ticket_by {
+            self.k += 1;
+            let nt = ticket(&self.w, &p, side, 2 * a[0], 0, tf, tf + KAS, self.k);
+            let r = eb::exit_behind(&self.w.lib, &p, &nt, &script, side, &a, t0, xk(&who), shown.map(|ri| &self.rs[ri].r), self.w.payer(&who, &f));
+            if let Ok((b, st, _, _)) = &r {
+                self.ticket_kept(b, &p, st, &nt, side, tf);
+            }
+            r
+        } else { match shown {
             Some(ri) => eb::end_behind_shown(&self.w.lib, &p, &self.rs[ri].r, &script, kind, side, &a, t0, self.w.payer(&who, &f)),
             None => eb::end_behind_at(&self.w.lib, &p, &script, kind, side, &a, t0, self.w.payer(&who, &f)),
-        };
+        } };
         let Ok((b, st, _, e)) = r else {
             self.did(if kind == KIND_POSITION_CLOSE { "a close not stated" } else { "a liquidation not due" });
             return;
@@ -1037,7 +1053,8 @@ impl Walk {
                 let was = p.s.x.margin_of(q);
                 assert_eq!(asked, g.max(0), "one behind: its reserve is asked the gain of the side in the position");
                 let own = (was + g.min(0)).max(0);
-                let rest = (own - e.fee).max(0);
+                // (A ticket's fee is out of the side's due where it is in the position, and of no one else's.)
+                let rest = (own - e.fee).max(0) - if side == q { tf } else { 0 };
                 assert_eq!(due, if rest < 10_000_000 { 0 } else { rest }, "the side in the position is due {own} less the fee of a side below its line, {}", e.fee);
             }
         }
@@ -1048,10 +1065,26 @@ impl Walk {
         assert_eq!(n.value, e.note_value as u64);
         self.notes.push(ANote { n, legs: p.s.x.legs.clone(), fees: p.s.x.fees.clone() });
         self.pos.swap_remove(i);
-        self.did(if kind == KIND_POSITION_CLOSE { "a close" } else { "a liquidation" });
+        self.did(if ticket_by { "a close by a ticket" } else if kind == KIND_POSITION_CLOSE { "a close" } else { "a liquidation" });
+    }
+
+    /// What an execution moves of the ticket `nt`: nothing for a side in the position; for a side behind its fee, less
+    /// what the position held beyond its margins and leasts. The statement holds the position's coins, that and its bond.
+    fn ticket_kept(&self, b: &OBuilt, p: &OLive<Either>, st: &Statement, nt: &OLive<kpf_protocol::exit::ExitNote>, side: i64, fee: i64) {
+        let spk = hash_spk(&self.w.lib, &nt.s.hash());
+        let left = b.tx.outputs.iter().find(|o| o.script_public_key == spk).expect("the ticket again").value as i64;
+        let over = p.value as i64 - p.s.pot();
+        let took = if p.s.behind(side) { (fee - over).max(0) } else { 0 };
+        assert_eq!(nt.value as i64 - left, took, "what the ticket gives");
+        assert_eq!((st.held, b.tx.outputs[0].value as i64), (p.value as i64 + took, p.value as i64 + took + st.bond));
     }
 
     fn mark(&mut self, i: usize, part: bool) {
+        self.mark_by(i, part, false)
+    }
+
+    /// `mark`; a part by a stranger through the side's ticket where `ticket`.
+    fn mark_by(&mut self, i: usize, part: bool, ticket_by: bool) {
         let p = self.pos[i].clone();
         if !p.s.markable() {
             return;
@@ -1064,7 +1097,22 @@ impl Walk {
         let who = *self.w.who_of(&p.s.x.key_of(side).unwrap());
         let f = self.coin(&who);
         let shown = p.s.mark_shows(side, a, t0, held).and_then(|s| self.ri(&p.s.sid_of(s)));
-        let Ok((b, st, tk, _)) = eb::part_behind(&self.w.lib, &p, &self.w.script("KpfBiStateBehind"), side, 0, u, a, t0, shown.map(|r| &self.rs[r].r), self.w.payer(&who, &f)) else {
+        let ticket_by = ticket_by && part;
+        let (who, f) = if ticket_by { (self.w.w, self.coin(&self.w.w.clone())) } else { (who, f) };
+        let s = self.w.script("KpfBiStateBehind");
+        let stated = if ticket_by {
+            self.k += 1;
+            let tf = 10_000_000 + self.rnd(3 * KAS);
+            let nt = ticket(&self.w, &p, side, 2 * a, l.size - u, tf, tf + KAS, self.k);
+            let r = eb::ticket_part_behind(&self.w.lib, &p, &nt, &s, side, a, t0, xk(&who), shown.map(|r| &self.rs[r].r), self.w.payer(&who, &f));
+            if let Ok((b, st, _, _)) = &r {
+                self.ticket_kept(b, &p, st, &nt, side, tf);
+            }
+            r
+        } else {
+            eb::part_behind(&self.w.lib, &p, &s, side, 0, u, a, t0, shown.map(|r| &self.rs[r].r), self.w.payer(&who, &f))
+        };
+        let Ok((b, st, tk, m)) = stated else {
             self.did(if part { "a part not stated" } else { "a mark not stated" });
             return;
         };
@@ -1075,7 +1123,7 @@ impl Walk {
         }
         let live = nth(&sg, 0, st, self.now);
         self.now += 1_000;
-        let on = p.s.bound(KIND_POSITION_WITHDRAW, side, t0);
+        let on = p.s.bound_by(KIND_POSITION_WITHDRAW, side, t0, &xk(&who));
         let f = self.coin(&who);
         let s = self.w.script("KpfBiApplyWithdrawBehind");
         let (sg, ma) = if on.mark_both() {
@@ -1103,9 +1151,14 @@ impl Walk {
             let (b, ma) = eb::apply_mark_behind(&self.w.lib, &live, &on, &tk, &self.rs[r].r, &s, self.w.payer(&who, &f)).expect("a mark applied");
             (self.took("a mark applied", &b), ma)
         };
+        // (The reserve moves by the gain of the leg at the price and by nothing else: no fee of a ticket among it.)
+        let was = self.rs[self.ri(&ma.reserve.sid).unwrap()].r.s;
+        assert_eq!((ma.reserve.held - was.held).abs(), if ma.whole { m.gain.abs() } else { 0 });
         self.set_r(&sg, ma.reserve);
         self.pos[i] = find(&self.w, &sg, &ma.position.hash(), ma.position.clone(), self.now);
         self.did(match (part, ma.whole) {
+            (true, true) if ticket_by => "a part by a ticket",
+            (_, false) if ticket_by => "a part by a ticket given back",
             (true, true) => "a part",
             (false, true) => "a mark",
             _ => "a mark given back at its apply",
@@ -1437,10 +1490,10 @@ impl Walk {
         let what = match self.rnd(100) {
             _ if np == 0 => { self.enter(); "enter" }
             0..=30 if np < 12 => { self.enter(); "enter" }
-            0..=38 => { self.end(i, KIND_POSITION_CLOSE); "close" }
+            0..=38 => { let t = self.rnd(3) == 0; self.end_by(i, KIND_POSITION_CLOSE, t); "close" }
             39..=41 => { self.end(i, KIND_POSITION_LIQUIDATE); "liquidate" }
             42..=48 => { self.mark(i, false); "mark" }
-            49..=53 => { self.mark(i, true); "part" }
+            49..=53 => { let t = self.rnd(2) == 0; self.mark_by(i, true, t); "part" }
             54..=62 => { self.merge(); "merge" }
             63..=71 => { self.net(); "net" }
             72..=74 => { self.hand(i); "hand over" }
@@ -1522,7 +1575,7 @@ fn walks(of: &[u64], fee: bool) {
 }
 
 /// Matches in every cell and two markets, marks, parts, merges, nets, hand-overs, closes by one side and by both,
-/// liquidations, notes applied in any order, calls, shares, claims ended, calls ended and brought back, additions and
+/// liquidations, parts and closes through a side's ticket by a stranger, notes applied in any order, calls, shares, claims ended, calls ended and brought back, additions and
 /// withdrawals of the most, at the engine; after each act every reserve's rows, entries, basis, floors, claims and
 /// counts are what the positions, notes and claims behind it say, and its output is what it holds. Then all is closed
 /// and paid, and each owner takes all its reserve holds.

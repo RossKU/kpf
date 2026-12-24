@@ -1175,3 +1175,11 @@ Tests: `crates/kpf-cli/tests/auditIR22_cli.rs` (`ir22_3_the_loop_executes_its_ow
 `ir22_7_an_unproven_execution_of_ones_own_ticket_is_not_disputed`); `exit_rest_cli`'s
 `library_create_runs_the_three_copies_unless_told_not_to` (nine transactions, seven scripts copied). Run as
 `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli`.
+
+## Since reviews A24B and A24C (24 December 2026)
+
+Two sentences of the sections above are no more so. A ticket's fee is paid out of its owner's own coins: its margin or
+its due where it is in the position, the ticket's coins where it is behind a reserve, and never a reserve's; so an
+execution writes the ticket of a side behind again less its fee, and a failed one leaves that fee in the position for the
+next. And a ticket closes a token position only where that has one futures leg. Decisions A24C-F1 and A24C-F6 of
+`docs/audit/REVIEW-A24C-reserves.md`, "The fixes, as built".

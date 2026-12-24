@@ -21,4 +21,8 @@ claim, no ask counted whole, no call brought back; before it, the root of option
 terms, the max delay, a dispute period of nothing and the bond rate), holding what it holds and 1 KAS. Two reserves
 face each other only where they share a committee, terms and periods (the id holds them; a take rebuilds it).
 
+**Held byte for byte.** The moving part is compared whole with an empty reserve's: its owner chooses its key, what it
+holds, its max delay and its bond rate, and nothing else. Before review A24C-2 what the reserve is owed (85..93) and five
+push bytes were what the owner showed: a count below nothing wrote its claims off while it was still owed.
+
 **Sizes and stack.** 771 bytes (802 before rebuild D); the most stack a run asked: 45 of 244.

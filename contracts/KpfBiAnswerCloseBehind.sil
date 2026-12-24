@@ -73,6 +73,18 @@ contract KpfBiAnswerCloseBehind(int init_version) {
     // above the mark.
     int constant LATE_AGAIN = 499999999999;
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -114,6 +126,7 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
         if (verdict == 1) {
             // Right. The statement stands again as c0, holding the stater's
             // bond and the disputer's less ANSWER_PAY, which goes to whoever
@@ -365,7 +378,7 @@ contract KpfBiAnswerCloseBehind(int init_version) {
                     asked = 0 - g;
                 }
                 if (kind == 4 && ob.length == 82) { x = int(byte[8](ob.slice(74, 82))); }
-                due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + mv.slice(249 - 33 * q, 282 - 33 * q) + mv.slice(66 - 33 * q, 99 - 33 * q) + i9(asked))) + byte[](2 * BEHIND_LEAST as byte[8]);
+                due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + mv.slice(249 - 33 * q, 282 - 33 * q) + mv.slice(66 - 33 * q, 99 - 33 * q) + i9(asked))) + byte[]((2 * BEHIND_LEAST) as byte[8]);
             } else {
                 int p = 1;
                 if (ba == 1) { p = 2; }

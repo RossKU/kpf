@@ -613,6 +613,7 @@ impl OBuilt {
     /// a copy of the other part, all signed anew, the script run. The number of calls refused; an error names the first
     /// part that takes another's. (The engine tests'.)
     pub fn refused_by_other_parts(&self, keys: &KeySet) -> Result<usize> {
+        self.refused_beside_a_stranger(keys)?;
         let mut n = 0;
         for (i, p) in self.plans.iter().enumerate() {
             let OPlan::Contract { redeem, entry, .. } = p else { continue };
@@ -642,6 +643,39 @@ impl OBuilt {
             }
         }
         Ok(n)
+    }
+
+    /// Whether every script that pays by an output counted from the last (`split::ALONE`) refuses this transaction
+    /// where one input is of a script it does not know (review A24B-3, decision A24C-F5): the last coin made an output of
+    /// another script, which any input satisfies, under another covenant's id, all signed anew. Nothing else is changed,
+    /// so a script that takes the transaction as it is refuses this one by that rule. The number of scripts that refuse;
+    /// an error names the first that does not. (The engine tests'.)
+    pub fn refused_beside_a_stranger(&self, keys: &KeySet) -> Result<usize> {
+        let counted: Vec<usize> = (0..self.plans.len())
+            .filter(|i| matches!(&self.plans[*i], OPlan::Contract { which: OWhich::T(n), entry, .. } if crate::split::alone(n, entry)))
+            .collect();
+        let Some(last) = self.plans.len().checked_sub(1).filter(|i| !counted.is_empty() && matches!(self.plans[*i], OPlan::Key { .. })) else { return Ok(0) };
+        let mut b = self.clone();
+        let run = |b: &OBuilt| -> Result<Vec<bool>> {
+            let mut tx = b.tx.clone();
+            b.fill(&mut tx, keys)?;
+            Ok(crate::verify::run_inputs(&tx, &b.entries, crate::verify::Meter::Unlimited).iter().map(|r| r.is_ok()).collect())
+        };
+        let as_is = run(&b)?;
+        let any = [0x51u8];
+        b.entries[last].script_public_key = pay_to_script_hash_script(&any);
+        b.entries[last].covenant_id = Some(Hash::from_bytes([0xee; 32]));
+        b.plans[last] = OPlan::Raw { sig: push_data(&any) };
+        let beside = run(&b)?;
+        if !beside[last] {
+            return invalid("the stranger's script is not taken");
+        }
+        for i in &counted {
+            if as_is[*i] && beside[*i] {
+                return Err(Error::Invalid(format!("{} pays beside a script it does not know", self.input_labels[*i])));
+            }
+        }
+        Ok(counted.len())
     }
 
     /// Signs (SIGHASH_ALL), meters every input, commits the smallest covering budgets, sets the fee from the mass and

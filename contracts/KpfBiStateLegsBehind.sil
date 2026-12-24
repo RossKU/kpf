@@ -358,13 +358,15 @@ contract KpfBiStateLegsBehind(int CASE, int init_version) {
         // ticket's next execution. The fee of a side in the position is its
         // margin's.
         int own = 0;
-        if (ex == 1 && mv.slice(151 + 33 * side, 183 + 33 * side) != z32) {
-            own = held - iAt(mv, AMARGIN_AT) - iAt(mv, BMARGIN_AT) - BEHIND_LEAST;
-            if (mv.slice(151 + 33 * (3 - side), 183 + 33 * (3 - side)) != z32) { own = own - BEHIND_LEAST; }
-            if (own < 0) { own = 0; }
-            own = fee - own;
-            if (own < 0) { own = 0; }
-            held = held + own;
+        if (CASE == TICKET) {
+            if (mv.slice(151 + 33 * side, 183 + 33 * side) != z32) {
+                own = held - iAt(mv, AMARGIN_AT) - iAt(mv, BMARGIN_AT) - BEHIND_LEAST;
+                if (mv.slice(151 + 33 * (3 - side), 183 + 33 * (3 - side)) != z32) { own = own - BEHIND_LEAST; }
+                if (own < 0) { own = 0; }
+                own = fee - own;
+                if (own < 0) { own = 0; }
+                held = held + own;
+            }
         }
         int step = 0;
         if (CASE == MARK) {
@@ -556,7 +558,7 @@ contract KpfBiStateLegsBehind(int CASE, int init_version) {
         // The exit note again, after the reserve shown, holding no less than
         // it held but for `own`, the fee of a side behind
         // (docs/DESIGN-EXIT-ONE.md, 2.3 and its "As built" sections).
-        if (ex == 1) {
+        if (CASE == TICKET) {
             int cn = OpCovOutputIdx(id, 1 + nr);
             require(tx.outputs[cn].scriptPubKey == tx.inputs[jn].scriptPubKey);
             require(tx.outputs[cn].value >= tx.inputs[jn].value - own);

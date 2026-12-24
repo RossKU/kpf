@@ -33,6 +33,62 @@ const fn case(name: &'static str, source: &'static str, case: i64) -> Part {
     Part { name, source, entries: &[], case: Some(case) }
 }
 
+/// The sources that pay a key which does not sign, at an output counted from the last (or, `KpfBiPayVaultNote`, tokens at
+/// an object's place): each asks that every input is an object of its own id, a copy of the library or a plain coin
+/// (review A24B-3, decision A24C-F5), so that no other script of the transaction asks the same output.
+/// `KpfStmtDisputePoint.dispute` and `KpfStmtHold.freeze` pay nobody and do not ask it.
+pub const ALONE: [&str; 44] = [
+    "KpfBiAnswerClose",
+    "KpfBiAnswerCloseBehind",
+    "KpfBiAnswerCloseLegsBehind",
+    "KpfBiAnswerCloseOption",
+    "KpfBiAnswerCloseOptionBehind",
+    "KpfBiAnswerCloseOptionLegs",
+    "KpfBiAnswerCloseToken",
+    "KpfBiAnswerCloseTokenBehind",
+    "KpfBiAnswerNoPrice",
+    "KpfBiAnswerPrice",
+    "KpfBiAnswerPriceBehind",
+    "KpfBiAnswerPriceHoldingFee",
+    "KpfBiAnswerPriceHoldingFeeBehind",
+    "KpfBiAnswerPriceLegsBehind",
+    "KpfBiAnswerPriceOption",
+    "KpfBiAnswerPriceToken",
+    "KpfBiAnswerRowHoldingFee",
+    "KpfBiAnswerRowOption",
+    "KpfBiAnswerWithdraw",
+    "KpfBiAnswerWithdrawBehind",
+    "KpfBiAnswerWithdrawOption",
+    "KpfBiAnswerWithdrawOptionBehind",
+    "KpfBiAnswerWithdrawToken",
+    "KpfBiApplyWithdrawBehind",
+    "KpfBiApplyWithdrawLegsBehind",
+    "KpfBiApplyWithdrawOptionBehind",
+    "KpfBiGiveBackBehind",
+    "KpfBiMergeBehind",
+    "KpfBiMergeHoldingFeeBehind",
+    "KpfBiNet",
+    "KpfBiNetHoldingFee",
+    "KpfOfferTakeBehind",
+    "KpfOfferTakeBilateral",
+    "KpfResApplyLeftBilateral",
+    "KpfResApplyLeftFeeBilateral",
+    "KpfResApplyLeftManyBilateral",
+    "KpfResApplyLeftOptionBilateral",
+    "KpfResCallPayBilateral",
+    "KpfStmtAnswerRow",
+    "KpfStmtApply",
+    "KpfStmtDisputePoint",
+    "KpfStmtHold",
+    "KpfStmtVoid",
+    "KpfBiPayVaultNote",
+];
+
+/// Whether the entry `entry` of the script `name` (a part or a whole) is of `ALONE`.
+pub fn alone(name: &'static str, entry: &str) -> bool {
+    !matches!(entry, "release" | "dispute" | "freeze") && ALONE.contains(&whole_of(name))
+}
+
 /// The parts, in the order a library's genesis writes them. The parts of one source stand together, its cases from 1.
 pub const PARTS: [Part; 59] = [
     entry("KpfOfferPlaceOne", "KpfOfferPlaceBilateral", &["place"]),

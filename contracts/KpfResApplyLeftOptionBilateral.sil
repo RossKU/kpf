@@ -37,6 +37,18 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
     int constant NOTE_MIN = 20000000;
     int constant BPS = 10000;
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -308,6 +320,7 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
         }
 
         // The copy. It goes on with the fee.
+        alone(id);
         goesOn();
     }
 

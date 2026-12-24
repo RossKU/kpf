@@ -14,9 +14,8 @@ its row's entries by the leg's, and its floors go to the leg's new entry. It is 
 nothing, and it holds what it owes and its floors after it. Otherwise the position was given back, and the reserve is
 written again as it was. Where the reserve is called or would not hold its floors, the apply is refused, and the mark
 is given back by anyone one grid step after it could first be applied (`KpfBiGiveBackBehind`). Of a part (a
-mark that cuts the leg by u units), the piece leaves this reserve as it leaves the paying one. Of a part through a
-ticket of the side this reserve backs, the ticket's fee, the statement's amount, leaves it too: the apply pays it to
-the stater.
+mark that cuts the leg by u units), the piece leaves this reserve as it leaves the paying one. A ticket's fee
+never leaves it (review A24C-4, decision A24C-F1).
 
 **The entry `settle(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond, stater, maxDelay, held, j, rterms,
 rows, gbook, rmoving, r)`.** Anyone, and nobody signs. `who` names the receiving reserve at its three places. `j` is the

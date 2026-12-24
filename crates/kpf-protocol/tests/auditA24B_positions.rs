@@ -318,11 +318,18 @@ fn units_to(sg: &OSigned, key: [u8; 32]) -> i64 {
     (1..=300).map(|n| n * sg.tx.outputs.iter().filter(|o| o.script_public_key == TokenState::p2pk(n, key, ext()).spk()).count() as i64).sum()
 }
 
-/// **A24B-1.** A's 100 tokens are owed back to it by two vault notes, one a registry. C, with no key of either position,
-/// pays both notes in one transaction, two copies of `KpfBiPayVaultNote` beside each other, and both name the same
-/// output. A is paid 100 of its 200 tokens, C the other 100.
+/// The inputs of `b` the engine refuses.
+fn refused(w: &W, b: &OBuilt) -> Vec<usize> {
+    let sg = b.sign(&w.keys).expect("signed");
+    let r = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+    (0..sg.tx.inputs.len()).filter(|i| !r.input_ok(*i)).collect()
+}
+
+/// **A24B-1, closed (decision A24C-F3).** A's 100 tokens are owed back to it by two vault notes, one a registry. C pays
+/// both in one transaction, two copies of `KpfBiPayVaultNote` beside each other, by one output. Each copy pays at its own
+/// vault's place and stands alone with a coin: both refuse.
 #[test]
-fn a24b_1_two_vault_notes_paid_by_one_output() {
+fn a24b_1_two_vault_notes_paid_by_one_output_refused() {
     let w = world();
     let (d1, n1) = closed_with_note(&w, w.oid);
     let (d2, n2) = closed_with_note(&w, Hash::from_bytes(OID2));
@@ -354,8 +361,7 @@ fn a24b_1_two_vault_notes_paid_by_one_output() {
     b.output_labels = ["A's tokens", "copy", "C's tokens", "C", "C", "change", "copy"].iter().map(|s| s.to_string()).collect();
     b.change = Some(5);
     b.created.clear();
-    // The second set's places: its objects name the copy at 6, and the copy its vault at 5, note at 7, tokens at 8. Its
-    // output of the rest stays 0, the first's.
+    // The second set's places: its objects name the copy at 6, and the copy its vault at 5, note at 7, tokens at 8.
     args_of(&mut b, 5)[0] = iv(6);
     args_of(&mut b, 7)[0] = iv(6);
     let a = args_of(&mut b, 6);
@@ -367,9 +373,7 @@ fn a24b_1_two_vault_notes_paid_by_one_output() {
         *entry = "transfer_delegator";
         *args = vec![bv(&[])];
     }
-    let sg = w.ok("two vault notes, one output", &b);
-    assert_eq!((units_to(&sg, xk(&w.a)), units_to(&sg, c)), (100, 100), "A gets 100 of its 200 tokens, C the rest");
-    println!("two notes paid as one: {} bytes, C's fee {} sompi", sg.mass.size, sg.fee);
+    assert_eq!(refused(&w, &b), vec![1, 6], "both copies refuse it, and nothing else does");
 }
 
 /// A resting KOB bid of `maker` for the token: `n` units at `price` a unit, the least fill `min`, the escrow `value`.
@@ -386,11 +390,11 @@ fn bid_fill(s: &kpf_protocol::kob::BidState, n: i64, tpl_in: i64) -> OPlan {
     OPlan::Raw { sig }
 }
 
-/// **A24B-1, one note.** The other payment is another protocol's: A has a KOB bid resting for the same token. C pays A's
-/// vault note and fills A's bid in one transaction, and the 100 tokens A was owed are the 100 it buys: both scripts name
-/// the output at the bid's index. A pays C 40 KAS for its own tokens.
+/// **A24B-1, one note, closed (decision A24C-F3).** The other payment is another protocol's: A has a KOB bid resting for
+/// the same token. C pays A's vault note and fills A's bid in one transaction with the 100 tokens A was owed. The bid
+/// takes it; the vault note's script does not, wherever the tokens go: the bid is no plain coin.
 #[test]
-fn a24b_1_a_vault_note_fills_its_owners_bid() {
+fn a24b_1_a_vault_note_fills_no_bid_of_its_owner() {
     let w = world();
     let (d, note) = closed_with_note(&w, w.oid);
     let c = xk(&w.c);
@@ -408,23 +412,22 @@ fn a24b_1_a_vault_note_fills_its_owners_bid() {
     b.output_labels = ["change", "copy", "C", "C", "A's tokens"].iter().map(|s| s.to_string()).collect();
     b.change = Some(0);
     b.created.clear();
-    args_of(&mut b, 1)[15] = iv(4);
-    let sg = w.ok("A's vault note paid into A's bid", &b);
-    assert_eq!(units_to(&sg, xk(&w.a)), 100, "A has its own 100 tokens back");
-    assert_eq!(paid_to(&sg, &xk(&w.a)), 0, "and nothing of its bid's 40 KAS");
-    let own = f[0].amount as i64;
-    let gain = paid_to(&sg, &c) - own;
-    println!("C is {} KAS richer (the bid's 40, and what the vault, its note and its tokens held)", gain as f64 / 1e8);
-    assert!(gain > 40 * KAS);
+    assert_eq!(refused(&w, &b), vec![1], "the vault note's copy refuses it, and the bid takes it");
+    // The payment at the vault's place refuses it too, without the rule of the inputs: with the tokens there, the bid's
+    // place has none and the bid refuses.
+    b.tx.outputs.swap(0, 4);
+    b.change = Some(4);
+    assert_eq!(refused(&w, &b), vec![1, 4]);
 }
 
 // ============================================================================ A24B-2: a ticket and a token position
 
 /// **A24B-2.** A has two legs against B and a ticket on the first (a stop at 9.6, nothing kept). On futures the ticket
 /// takes that leg out and no other. A and B then add A's tokens: the side's time and birth do not move, so the ticket
-/// lives, and `KpfBiStateToken` never asks how many legs there are. C fires it at 9.5 and closes both legs.
+/// lives. `KpfBiStateToken` takes a ticket on a position of one futures leg and the token leg alone (decision
+/// A24C-F6), so C, firing it at 9.5, closes nothing; on a position of one futures leg the same ticket closes it.
 #[test]
-fn a24b_2_a_ticket_closes_every_leg_of_a_token_position() {
+fn a24b_2_a_ticket_closes_a_token_position_of_its_one_leg_alone() {
     use kpf_protocol::exit::{self, ExitNote};
     let w = world();
     // Two legs, as a merge writes them: 10 long at 10 and 5 long at 10 in another market.
@@ -451,23 +454,45 @@ fn a24b_2_a_ticket_closes_every_leg_of_a_token_position() {
     let fw = w.coin(&w.f);
     let (b, d) = tkb::token_deposit(&w.lib, &p, &w.script("KpfBiDepositToken"), &mine, SIDE_A, 100, TSC, CAP, H, None, w.payer(&w.f, &fw)).expect("a deposit");
     let pos = nth(&w.ok("the tokens enter", &b), 0, d.position, 6_100);
-    // The same ticket: C closes both legs.
+    // The same ticket: the model refuses C's close of both legs, and so does the script. The side's own close of the
+    // same position, shown to be C's through the ticket, is what the script was given before.
     let fc = w.coin(&w.c);
-    let (b, st, tk, e) = tkb::token_exit(&w.lib, &pos, &ticket, &w.script("KpfBiStateToken"), SIDE_A, &[950_000_000, P10], CAP, T0, xk(&w.c), w.payer(&w.c, &fc)).expect("an exit");
-    let sg = w.ok("C closes the whole position through a ticket of one leg", &b);
-    assert_eq!(tk.rows.len(), 3, "two futures legs and the tokens end");
-    assert!(end_answered(&w, &pos, &sg, &st, &tk), "and its end is RIGHT: no dispute stops it");
+    let why = tkb::token_exit(&w.lib, &pos, &ticket, &w.script("KpfBiStateToken"), SIDE_A, &[950_000_000, P10], CAP, T0, xk(&w.c), w.payer(&w.c, &fc)).expect_err("no exit").to_string();
+    assert!(why.contains("A24B-2"), "{why}");
+    let on = pos.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.c));
+    let (own, tk, _) = pos.s.close(SIDE_A, &[950_000_000, P10], CAP, T0, pos.value as i64).unwrap();
+    let mut list = own.outs.list().to_vec();
+    list[0].value -= fee;
+    list.push(Out { key: true, to: xk(&w.c), value: fee });
+    let u = 0;
+    let st = Statement { position: on.hash(), outs: Outs::of(&list).unwrap(), stater_key: xk(&w.c), ..own };
+    let b = tkb::token_state_exit(&w.lib, &pos, &ticket, &w.script("KpfBiStateToken"), &st, &tk.said(), u, w.payer(&w.c, &fc)).expect("built");
+    assert_eq!(refused(&w, &b), vec![1], "the script refuses it");
+    // One futures leg: the ticket closes it, and its end is RIGHT.
+    let p = pos183(&w, 20 * KAS, 20 * KAS);
+    let note = ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), ..note };
+    let fa = w.coin(&w.a);
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &note.offer(), exit::TICKET_VALUE_DEFAULT as u64, w.payer(&w.a, &fa)).expect("a placement");
+    let ticket = find(&w, &w.ok("A's ticket", &b), &note.hash(), note, 6_050);
+    let mine = tokens_of(xk(&w.a), 150, w.k());
+    let fw = w.coin(&w.f);
+    let (b, d) = tkb::token_deposit(&w.lib, &p, &w.script("KpfBiDepositToken"), &mine, SIDE_A, 100, TSC, CAP, H, None, w.payer(&w.f, &fw)).expect("a deposit");
+    let pos = nth(&w.ok("the tokens enter", &b), 0, d.position, 6_100);
+    let fc = w.coin(&w.c);
+    let (b, st, tk, _) = tkb::token_exit(&w.lib, &pos, &ticket, &w.script("KpfBiStateToken"), SIDE_A, &[950_000_000], CAP, T0, xk(&w.c), w.payer(&w.c, &fc)).expect("an exit");
+    let sg = w.ok("the ticket closes its one leg and the tokens", &b);
+    assert!(end_answered(&w, &pos, &sg, &st, &tk));
     applied(&w, &sg, &st);
-    println!("A had 15 units long, its ticket named 10; it is paid {} and has no leg", e.pay_a as f64 / 1e8);
 }
 
 // ============================================================================ A24B-3: a KOB bid's refund and a payment
 
 /// **A24B-3.** KPF pays from the end of the outputs, at `outputs - 1 - 4j - i` for the object at input j; KOB's bid pays
 /// its refund there too, at `outputs - 1 - self`. B is owed 10 KAS by A's close, and its KOB bid ends with a refund of
-/// more. C applies the close (its object at input 1) and fills the bid (at input 4): one output of B's answers both.
+/// more. C applies the close (its object at input 1) and fills the bid (at input 4): one output of B's would answer both.
+/// The apply takes no input but objects of its id, copies of the library and plain coins (decision A24C-F5): it refuses.
 #[test]
-fn a24b_3_a_close_and_a_bids_refund_share_an_output() {
+fn a24b_3_a_close_and_a_bids_refund_share_no_output() {
     let w = world();
     let pos = pos183(&w, 10 * KAS, 10 * KAS);
     let fa = w.coin(&w.a);
@@ -506,9 +531,55 @@ fn a24b_3_a_close_and_a_bids_refund_share_an_output() {
     b.tx.outputs = outs;
     b.change = Some(0);
     b.created.clear();
-    let sg = w.ok("B's due and its bid's refund in one output", &b);
-    assert_eq!(paid_to(&sg, &xk(&w.b)), 16 * KAS, "B was owed 10 by the close and 16 by its bid");
-    println!("C keeps the 10 KAS B was due");
+    assert_eq!(refused(&w, &b), vec![2], "the apply's copy refuses it; the bid and the tokens take it");
+    // The apply alone, with one to four coins of C last; not with five, nor with a script it does not know among them.
+    w.ok("the apply alone", &ba);
+    let with = |n: usize| {
+        let mut b = ba.clone();
+        for _ in 1..n {
+            let u = w.coin(&w.c)[0].clone();
+            b.tx.inputs.push(TransactionInput::new_with_compute_budget(u.outpoint, vec![], 0, 0));
+            b.entries.push(u.entry());
+            b.plans.push(OPlan::Key { key: u.key });
+            b.input_labels.push("a coin".into());
+            // (The payments are counted from the last output and past the inputs' places: an output more before them.)
+            b.tx.outputs.insert(2, plain(KAS, &c));
+            b.output_labels.insert(2, "C".into());
+            b.change = b.change.map(|x| if x >= 2 { x + 1 } else { x });
+        }
+        b
+    };
+    for n in 1..=4 {
+        assert_eq!(refused(&w, &with(n)), Vec::<usize>::new(), "{n} coins");
+        assert_eq!(with(n).refused_beside_a_stranger(&w.keys).unwrap(), 1);
+    }
+    assert_eq!(refused(&w, &with(5)), vec![1], "five coins");
+}
+
+/// Every source of the library that pays at an output counted from the last is of `split::ALONE`, but the one whose
+/// payee signs the whole transaction and those only the frozen families' objects reach; and each of them asks it.
+#[test]
+fn a24b_3_every_payment_counted_from_the_last_stands_alone() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts");
+    let mut asked = vec![];
+    for f in std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "sil")) {
+        let name = f.file_stem().unwrap().to_str().unwrap().to_string();
+        let s = std::fs::read_to_string(&f).unwrap();
+        let counted = s.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains("tx.outputs.length - 1 - 4 * j")).count();
+        let alone = s.lines().filter(|l| l.trim_start().starts_with("alone(")).count();
+        if ["KpfResWithdrawBilateral", "KpfStmtAnswerClose", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtDispute", "KpfStmtVoidWrongKind"].contains(&&name[..]) {
+            continue;
+        }
+        assert_eq!(counted, alone, "{name}: {counted} counted places, {alone} asks to stand alone");
+        if counted > 0 {
+            asked.push(name);
+        }
+    }
+    asked.push("KpfBiPayVaultNote".into());
+    asked.sort();
+    let mut want: Vec<String> = kpf_protocol::split::ALONE.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    assert_eq!(asked, want);
 }
 
 // ============================================================================ the walk
