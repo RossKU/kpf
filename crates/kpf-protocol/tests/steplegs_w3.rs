@@ -1213,4 +1213,4 @@ fn sizes_stacks_and_masses() {
 /// The deepest stack each script asked over `sizes_stacks_and_masses`'s paths (build STEP-LEGS; build OUT, docs/DESIGN-LEG-OUT.md:
 /// the statement 126 to 129, the end 120 to 121, the apply 193 to 195; the library compiled for size, docs/SIZE-V23.md:
 /// 129, 121, 195, 121, 122, 192 and 202 to these).
-const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 50), ("KpfBiAnswerWithdrawBehind", 56), ("KpfBiApplyWithdrawLegsBehind", 65), ("KpfBiAnswerCloseLegsBehind", 50), ("KpfBiAnswerClose", 46), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];
+const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 49), ("KpfBiAnswerWithdrawBehind", 56), ("KpfBiApplyWithdrawLegsBehind", 64), ("KpfBiAnswerCloseLegsBehind", 50), ("KpfBiAnswerClose", 46), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];

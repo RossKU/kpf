@@ -63,7 +63,7 @@ const BUDGET: usize = 230;
 const STATE_LEN: usize = 2_940;
 const APPLY_LEN: usize = 7_614;
 const STATE_STACK: usize = 49;
-const APPLY_STACK: usize = 65;
+const APPLY_STACK: usize = 64;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
 

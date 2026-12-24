@@ -472,7 +472,7 @@ fn a_ticket_keeps_units_and_its_part_is_executed() {
     let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &p1, "--price", "9.5", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
     assert!(out.contains("an exit of side A at 9.5 KAS (leg 1) through its ticket"), "{out}");
     // 249: A in the position, B behind its reserve R. A's ticket keeps 5 at 10.5, B's (short: its take the low level)
-    // keeps 5 at 9.5; C executes each in part, the fee the amount, out of B's reserve at the apply where B is behind.
+    // keeps 5 at 9.5; C executes each in part, the fee the amount, out of the ticket's own coins where B is behind (review A24C-4).
     let (pos, r) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
     let BilateralObj::Either(kpf_protocol::either::EitherObj::Position(e)) = obj_of(&pos) else { panic!() };
     let half = e.x.legs[0].size / 2;
@@ -483,11 +483,14 @@ fn a_ticket_keeps_units_and_its_part_is_executed() {
         let tt = h.obj(&d, "offered-side", 31_010);
         assert_eq!(ticket_of(&tt).keep_lo + ticket_of(&tt).keep_hi, half, "{side}: 5 units kept");
         let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &tt, "--position", &pos, "--price", at, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateBehind")]);
-        assert!(out.contains(&format!("a part of side {} through its ticket", side.to_uppercase())) && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains(if side == "b" { "out of side B's reserve" } else { "out of side A's margin" }), "{out}");
+        assert!(out.contains(&format!("a part of side {} through its ticket", side.to_uppercase())) && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains(if side == "b" { "out of side B's ticket's own coins" } else { "out of side A's margin" }), "{out}");
         let BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { said, .. }) = obj_of(&h.obj(&d, "either-statement", 31_110)) else { panic!() };
         let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
         assert_eq!((tk.amount, tk.cut()), (20_000_000, half), "{side}: the fee the amount, the leg cut to the keep");
-        assert_eq!(ticket_of(&h.obj(&d, "offered-side", 31_110)), ticket_of(&tt), "{side}: the ticket written again");
+        let again = h.obj(&d, "offered-side", 31_110);
+        assert_eq!(ticket_of(&again), ticket_of(&tt), "{side}: the ticket written again");
+        let coins = |f: &str| read(f)["amount"].as_u64().unwrap();
+        assert_eq!(coins(&tt) - coins(&again), if side == "b" { 20_000_000 } else { 0 }, "{side}: what the ticket's coins paid");
     }
 }
 

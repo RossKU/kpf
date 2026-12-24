@@ -484,7 +484,7 @@ fn an_addition_to_a_called_reserve() {
     let rc = h.obj(&d, "either-reserve", 31_200);
     let back = s(&h, "KpfResWithdrawBilateral");
     let err = h.refused(&c, &["reserve", "back", "--reserve", &rc, "--script", &back]);
-    assert!(err.contains("holds less than its claims ask"), "{err}");
+    assert!(err.contains("holds less than its claims are still owed"), "{err}");
     let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &rc, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
     assert!(out.contains("the owner adds 30 KAS"), "{out}");
     let rc2 = h.obj(&d, "either-reserve", 31_300);

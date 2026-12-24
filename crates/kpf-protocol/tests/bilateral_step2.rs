@@ -1240,7 +1240,7 @@ fn two2_void_the_other_side() {
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi less.)
-    const B_ENDS: i64 = 9_276_500;
+    const B_ENDS: i64 = 9_268_900;
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
