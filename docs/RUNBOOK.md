@@ -360,7 +360,8 @@ folder as you keep a key. Every send of a round is funded from one coin of your 
 before and recorded with the round's own sends, so that no two sends of the loop collide (review IR22-2): `--coins N` keeps
 N coins of a bond and fees, so that N disputes of a round each have their own, and the loop alarms where the funder
 holds fewer. A statement, a dispute and an answer pay the node's fee estimate for the time they have (`--fee-rate N`
-instead; `--fee-max KAS`, 1 KAS unless said).
+instead; `--fee-max KAS`, 1 KAS unless said). What is bound to no time (an apply, a charge, a verdict) pays the relay floor,
+or where the node is busy its estimate for landing within half a minute (docs/LIVE-61.md, finding 10).
 
 With `--listen` (in place of `--loop`) the loop keeps one connection and asks the node nothing between rounds: a round
 comes where an output it watches changes (your positions, your funder's coins), where the DAA score reaches a time your
