@@ -160,6 +160,8 @@ fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
     }
 }
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    // (A script that pays at an output counted from the last refuses it beside a script it does not know: A24C-F5.)
+    b.refused_beside_a_stranger(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
 }
 fn accepted(b: &OBuilt, keys: &KeySet) -> bool {

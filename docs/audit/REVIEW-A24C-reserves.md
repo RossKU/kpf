@@ -169,7 +169,7 @@ splits a short leg leaves the basis a sompi low until a piece leaves.
 | A24C-2 | A24C-F2: `open` compares the moving part whole with an empty reserve's | `a24c_2_a_reserve_is_opened_empty_byte_for_byte` (83 bytes, one by one) |
 | A24C-1, A24B-1 | A24C-F3: each output of tokens at its object's place, and the vault note paid beside nothing but a plain coin | `a24c_1_a_vault_note_is_paid_alone`, `a24b_1_two_vault_notes_paid_by_one_output_refused`, `a24b_1_a_vault_note_fills_no_bid_of_its_owner` |
 | A24C-3 | A24C-F4: `back` counts every claim whole after a part too | `a24c_3_a_solvent_reserve_pays_its_claims_whole_in_any_order`, `a24c_3_a_reserve_short_by_a_sompi_is_not_brought_back` |
-| A24B-3 | A24C-F5: every script that pays a key that does not sign, at an output counted from the last, stands alone | `a24b_3_a_close_and_a_bids_refund_share_no_output`, `a24b_3_every_payment_counted_from_the_last_stands_alone`; `refused_beside_a_stranger` in every engine test |
+| A24B-3 | A24C-F5: every script that pays a key that does not sign, at an output counted from the last, stands alone | `a24b_3_a_close_and_a_bids_refund_share_no_output`, `a24b_3_every_payment_counted_from_the_last_stands_alone`; `refused_beside_a_stranger`, below |
 | A24B-2 | A24C-F6: a ticket closes a token position of one futures leg alone | `a24b_2_a_ticket_closes_a_token_position_of_its_one_leg_alone` |
 
 ### A24C-F1. A ticket's fee is its owner's own coins
@@ -207,6 +207,11 @@ the two ids and reads the length of the last ones' scripts (36 with its version:
 against any covenant, not KOB's alone, and against KPF's own objects of another registry. **73 to 77 bytes a script**, 94
 and 85 in the two that take a day note, 152 in `KpfStmtHold` (two entries). One script fewer: the vault note takes
 exactly five inputs, and is 9 bytes shorter, as its two places are no more said.
+
+**At the engine.** `OBuilt::refused_beside_a_stranger` makes the last coin of a transaction an output of a script that
+anybody satisfies, under another covenant's id, changes nothing else, and asks that each of the 44 sources in it refuses.
+Thirty test files run it on every transaction they take. Among them each of the 44 was refused so at least once, the
+void's three payments and the thaw's one of `KpfStmtHold` too (asked again by review A24D).
 
 **The cost.** Such an act shares its transaction with nothing else, and is funded by at most four coins of keys (the
 tool's most already).
