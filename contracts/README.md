@@ -255,7 +255,7 @@ answer and `KpfStmtApply` serve it. Pinned beside the eight.
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfBiStateTokenWithdraw.sil` | 1,379, 1,793 | KpfBiStateTokenWithdraw states a step (`docs/DESIGN-H3-H4.md`, 3) or a withdrawal of a position of both margins with a token leg, by the side's own key: every leg entered again at its row's price, the gain moved to A's margin, the amount out; or a part of a futures leg; or the token leg leaving (the token side's, its tokens paid back by a vault note, the plain position after). Its outputs are held to what the end computes; its bond counts a fifth of what the token counts at its cap. |
+| `KpfBiStateTokenWithdraw.sil` | 1,434, 1,864 | KpfBiStateTokenWithdraw states a step (`docs/DESIGN-H3-H4.md`, 3) or a withdrawal of a position of both margins with a token leg, by the side's own key: every leg entered again at its row's price, the gain moved to A's margin, the amount out; or a part of a futures leg; or the token leg leaving (the token side's, its tokens paid back by a vault note, the plain position after). Its outputs are held to what the end computes; its bond counts a fifth of what the token counts at its cap. |
 | `KpfBiAnswerWithdrawToken.sil` | 2,997 | KpfBiAnswerWithdrawToken answers the point 0 of such a statement. A step: the cut the least that leaves the side at its floor, the units the least that pay what its coins do not. A withdrawal: the side keeps its floor in coins, no token counted (whole where the token leaves), and neither side is left below its line, a token side's tokens counted in its standing where they stay. |
 
 ### Options on the form of both margins (7)
