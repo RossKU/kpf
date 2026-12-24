@@ -1339,7 +1339,7 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
     }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
-        None => b.sign(&w.keys).map_err(e)?,
+        None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
     };
     took(w);
     // (Decision 120: the folder's files of it in its record, written before it is sent.)
