@@ -583,7 +583,7 @@ fn off_replaced(mut b: OBuilt, id: &str, coins: &[KeyUtxo]) -> R<OBuilt> {
 /// `--fee-max`, on the funder's coins that one spent where it went on that one's change (decision 238).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sent_c(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64, retry: &mut Vec<u64>, again: bool) -> R<OSigned> {
-    let sg = b.sign(&w.keys).map_err(e)?;
+    let sg = crate::fees::sign_due(&send_args(w), node, b, &w.keys)?;
     // (Decision 257: a send of the committee family whose lock is not passed at the round's present is not sent, said,
     // and sent in the round at that score.)
     if let Some((from, why)) = crate::ocmds::usable_from(&sg.tx, &sg.entries).filter(|(from, _)| node.is_some() && now < *from as i64) {

@@ -724,6 +724,10 @@ name = "auditA24A_statements"
 path = "tests/auditA24A_statements.rs"
 
 [[test]]
+name = "auditA24B_positions"
+path = "tests/auditA24B_positions.rs"
+
+[[test]]
 name = "auditSC_struck"
 path = "tests/auditSC_struck.rs"
 
@@ -738,3 +742,7 @@ path = "tests/split_engine.rs"
 [[test]]
 name = "auditSP_split"
 path = "tests/auditSP_split.rs"
+
+[[test]]
+name = "auditA24C_reserves"
+path = "tests/auditA24C_reserves.rs"
