@@ -853,7 +853,7 @@ fn ir1311_11_sizes_and_stacks() {
     let w = world();
     let code = |n: &str| kpf_protocol::split::most_len(n);
     // (The library compiled for size, docs/SIZE-V23.md: 1,402, 3,422, 1,764, 1,765, 1,764, 1,801 and 1,777 before.)
-    let sizes = [("KpfPriceWrite", 930), ("KpfPriceCite", 2_074), ("KpfBiAnswerPrice", 1_309), ("KpfBiAnswerPriceHoldingFee", 1_310), ("KpfBiAnswerPriceBehind", 1_309), ("KpfBiAnswerPriceHoldingFeeBehind", 1_335), ("KpfBiAnswerPriceLegsBehind", 1_317)];
+    let sizes = [("KpfPriceWrite", 930), ("KpfPriceCite", 2_074), ("KpfBiAnswerPrice", 1_281), ("KpfBiAnswerPriceHoldingFee", 1_282), ("KpfBiAnswerPriceBehind", 1_281), ("KpfBiAnswerPriceHoldingFeeBehind", 1_307), ("KpfBiAnswerPriceLegsBehind", 1_289)];
     for (n, want) in sizes {
         assert_eq!(code(n), want, "{n}: its size");
     }

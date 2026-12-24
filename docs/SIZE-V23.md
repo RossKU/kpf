@@ -350,6 +350,19 @@ and 7,370.
 | `KpfBiStateTicketLegsBehind` | 2,825 | 2,848 | +23 |
 | `KpfBiStateTicketOption` | 2,434 | 2,447 | +13 |
 
+**After decisions 364 to 366** (the same day): 336,480 bytes, 346 fewer. The dispute writes the mark, so no answer builds a
+second hash of its statement.
+
+| Script | Change |
+|---|---|
+| the other 13 answers of an end | -22 each; `KpfBiAnswerWithdrawToken` -27 |
+| `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`, `KpfBiAnswerRowOption` | -23, -21, -22 |
+| the 5 price answers of futures; of an option; of a token position | -28 each; -29; -38 |
+| `KpfStmtDisputeOpen` | 477 to 617 |
+| `KpfStmtDisputeLapse` | 663 to 715 |
+| `KpfStmtDisputeDismiss` | 697 to 746 |
+| `KpfStmtHold` | 1,925 to 1,924 |
+
 ## What is next, by size
 
 - Arguments another input of the same transaction already shows: the take of a match reads the terms and an order's

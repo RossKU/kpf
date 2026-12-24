@@ -1747,7 +1747,8 @@ By reading, but for the dismiss, the lapse and the freeze, which the tests above
 - The three shared answers no live library holds (`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) and
   `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
 
-Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826.
+Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826; with
+each price disputed once 336,480.
 
 ## One price spoken of, one silent: each price disputed once (24 December 2026)
 
@@ -1766,7 +1767,7 @@ lapse, whatever was disputed before**. The ways differ in where that is kept.
 | A | each answer by a price note writes the mark of its price | about 20 more in each of 7 price answers, 25 in the dispute, by estimate; and a point beyond the trace, answered by the row's answer, must write none, or it carries into a price's mark | as D | as D |
 | B | once a price is disputed the statement falls at the lapse unless every price was shown | an entry more in each price answer that writes a dispute again, 60 to 90 each by estimate | every price's note and an answer each, in one transaction after another, inside one lapse of 1,800 DAA, of which 1,200 are the wait: with six legs it does not fit | **one bond undoes a true statement whenever one source is silent, and forces n notes always** |
 | C | the prices disputed in order: after the k-th, the next | about 60, by estimate | as D | as D; but whoever disputes a silent third price first loses a bond on each right one before it, to the liar's profit |
-| **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **@@BYTES@@** | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
+| **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **346 fewer** (28 scripts: 24 answers -21 to -38 each, the dispute +140, the lapse +52, the dismiss +49, the hold -1; measured) | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
 
 D is taken. No transaction is added and none is longer.
 
@@ -1805,4 +1806,4 @@ D is taken. No transaction is added and none is longer.
 
 Each states the lie, spends every right price, is refused a second dispute of any, a row, the end and a freeze a DAA early,
 and has the silent price disputed and lapsed: the position holding what it held, both bonds back. On the library before,
-@@BEFORE@@. `a24a_1_each_price_is_disputed_once` runs a griefer to its end: seven disputes, then the apply.
+the last step is refused by the script on each of them, and the lie stands with one right answer. `a24a_1_each_price_is_disputed_once` runs a griefer to its end: seven disputes, then the apply.
