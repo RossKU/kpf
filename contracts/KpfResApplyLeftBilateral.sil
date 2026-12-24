@@ -189,6 +189,7 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
         int fb = iAt(tb, 10);
         if (fb < 500) { fb = 500; }
         int el = 0;
+        int ask = asked;
         int fl = iAt(gb, 19);
         if (CASE == LEG) {
             int sc = iAt(lg, 67);
@@ -216,6 +217,14 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
             int ent = iAt(row, 97) - we;
             if (ent < 0 || rg == 0) { ent = 0; }
             nn = we + 1;
+
+            // What the note asks is counted no higher than the leg is worth at
+            // its market's limit. No true end asks more, and the reserve's
+            // takes hold the sum of it (KpfResTakeLeg), so no ask puts a number
+            // of another's note past 64 bits.
+            int lim = iAt(lg, 76);
+            int most = (size / sc) * lim + (size % sc) * (lim / sc) + ((size % sc) * (lim % sc)) / sc;
+            if (ask > most) { ask = most; }
             el = (we / BPS) * fb + ((we % BPS) * fb) / BPS;
             if (u > 0) {
                 basis = basis - we;
@@ -273,26 +282,26 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
         int eu = iAt(gb, 37);
         int cr = iAt(gb, 45);
         byte[] croot = root;
-        int pay = asked;
+        int pay = ask;
         int rest = 0;
         if (byte[](key) == z32) {
             require(pr == 0);
             pay = 0;
             if (CASE == NONE) {
-                owedTo = owedTo - asked;
+                owedTo = owedTo - ask;
             } else {
-                owedTo = owedTo + asked;
+                owedTo = owedTo + ask;
             }
         } else {
             if (CASE == NONE) {
                 require(called == 0);
-                if (asked > owed) {
+                if (ask > owed) {
                     pay = 0;
                     pr = 0;
                 } else {
                     if (pay > held - fl) { pay = held - fl; }
                     require(pay > 0);
-                    rest = asked - pay;
+                    rest = ask - pay;
                     owed = owed - pay;
                     basis = basis - pay;
                     cr = cr - pay;
@@ -309,7 +318,7 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
                 // rate rounded down. Where what the reserve holds free after
                 // this note is below that, the note is paid its floor and the
                 // reserve is called, so that every claim takes its part.
-                int fr = held - owed - asked - fl;
+                int fr = held - owed - ask - fl;
                 int whole = 1;
                 if (called != 0 || fr < 0) { whole = 0; }
                 if (whole == 1) {
@@ -333,17 +342,17 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
                     int a3 = x / m;
                     int s3 = (nn - 1) / m + 1;
                     if (a3 > 0) {
-                        if (asked / s3 > fr / a3) {
+                        if (ask / s3 > fr / a3) {
                             whole = 0;
                         } else {
-                            if ((asked / s3) * a3 + ((asked % s3) * a3) / s3 > fr) { whole = 0; }
+                            if ((ask / s3) * a3 + ((ask % s3) * a3) / s3 > fr) { whole = 0; }
                         }
                     }
                 }
                 if (whole == 0) {
                     if (pay > el) { pay = el; }
                 }
-                rest = asked - pay;
+                rest = ask - pay;
                 owed = owed + rest;
                 basis = basis + rest;
 

@@ -1042,9 +1042,6 @@ impl Walk {
 
     fn enter(&mut self) {
         let m = self.rnd(2) as usize;
-        let t = tpl_m(&self.w, m);
-        let tpl = known(t.bytes());
-        let owners = [self.w.a, self.w.b, self.w.c];
         let i = self.rnd(3) as usize;
         let j = (i + 1 + self.rnd(2) as usize) % 3;
         let (ba, bb) = [(true, false), (false, true), (true, true)][self.rnd(3) as usize];
@@ -1052,6 +1049,15 @@ impl Walk {
         let x = self.px[m] * (97 + self.rnd(7)) / 100;
         let fee = if self.fee && self.rnd(2) == 0 { (1 + self.rnd(300)) * (1 - 2 * self.rnd(2)) * 10 } else { 0 };
         let mg = worth(n, x) * (8 + self.rnd(30)) / 100;
+        self.enter_as([i, j], [ba, bb], m, n, x, fee, mg);
+    }
+
+    /// The match of the owner `i`, long, and `j`, behind their reserves where `ba` and `bb` say, in the market `m`.
+    #[allow(clippy::too_many_arguments)]
+    fn enter_as(&mut self, [i, j]: [usize; 2], [ba, bb]: [bool; 2], m: usize, n: i64, x: i64, fee: i64, mg: i64) {
+        let t = tpl_m(&self.w, m);
+        let tpl = known(t.bytes());
+        let owners = [self.w.a, self.w.b, self.w.c];
         self.now += 2_000;
         let mk = |s: &mut Walk, who: &Keypair, r: Option<usize>, way: i64, f: i64| {
             let sid = r.map(|r| s.rs[r].r.s.sid).unwrap_or(NONE);
@@ -1375,6 +1381,13 @@ impl Walk {
         let n = self.notes.swap_remove(i);
         self.set_r(&sg, a.reserve);
         assert!(a.paid <= n.n.s.asked, "no more than it asks");
+        // (Review A24H-1: what no liar asked is counted whole, paid or a claim.)
+        if !n.legs.is_empty() && n.n.s.key != NONE && !a24h::is_lie(&n.n.s) {
+            assert_eq!(a.paid + a.claim.as_ref().map(|c| c.0.asked).unwrap_or(0), n.n.s.asked, "an honest ask is never cut");
+            if was.called != 0 {
+                self.did("an honest ask of a called reserve");
+            }
+        }
         if a.reserve.called != 0 && was.called == 0 {
             self.did("a reserve called");
         }
@@ -2096,3 +2109,5 @@ fn a24c_1_a_vault_note_is_paid_alone() {
 
 /// Review A24F, on this file's world and walk.
 mod a24f;
+#[path = "a24h/liars.rs"]
+mod a24h;

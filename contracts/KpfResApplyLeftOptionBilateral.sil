@@ -234,9 +234,15 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
         int called = iAt(mv, 130);
         int eu = iAt(gb, 37);
         int cr = iAt(gb, 45);
-        int pay = asked;
+
+        // What the note asks is counted no higher than the option's units are
+        // worth at the market's limit, as KpfResApplyLeftBilateral counts it.
+        int lim = iAt(lg, 76);
+        int ask = (size / sc) * lim + (size % sc) * (lim / sc) + ((size % sc) * (lim % sc)) / sc;
+        if (ask > asked) { ask = asked; }
+        int pay = ask;
         if (pay > el) { pay = el; }
-        int free = held - owed - asked - fl;
+        int free = held - owed - ask - fl;
         if (called == 0 && free >= 0) {
             int x = 0;
             for (q, 0, 4, 4) {
@@ -258,14 +264,14 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
             int a3 = x / m;
             int s3 = (nn - 1) / m + 1;
             if (a3 > 0) {
-                if (asked / s3 <= free / a3) {
-                    if ((asked / s3) * a3 + ((asked % s3) * a3) / s3 <= free) { pay = asked; }
+                if (ask / s3 <= free / a3) {
+                    if ((ask / s3) * a3 + ((ask % s3) * a3) / s3 <= free) { pay = ask; }
                 }
             } else {
-                pay = asked;
+                pay = ask;
             }
         }
-        int rest = asked - pay;
+        int rest = ask - pay;
         owed = owed + rest;
         basis = basis + rest;
 

@@ -370,12 +370,32 @@ pub struct Tok {
 /// positions.
 #[derive(Default)]
 pub struct Extra {
-    opts: Vec<OLive<OptionBilateral>>,
+    pub opts: Vec<OLive<OptionBilateral>>,
     onotes: Vec<(OLive<EitherNote>, Leg)>,
     pub toks: Vec<Tok>,
 }
 
 impl Extra {
+    // (Read by review A24H's liars, `a24h/liars.rs`.)
+    pub fn count(&self) -> usize {
+        self.opts.len()
+    }
+    pub fn notes(&self) -> usize {
+        self.onotes.len()
+    }
+    pub fn sid_b(&self, i: usize) -> [u8; 32] {
+        self.opts[i].s.sid_b
+    }
+    pub fn last_day(&self) -> i64 {
+        self.opts.iter().map(|p| p.s.legs[0].day).max().unwrap_or(0)
+    }
+    pub fn push_note(&mut self, n: OLive<EitherNote>, l: Leg) {
+        self.onotes.push((n, l));
+    }
+    pub fn drop_opt(&mut self, i: usize) {
+        self.opts.swap_remove(i);
+    }
+
     /// The written options the reserve `sid` answers for: in positions, and in notes not yet applied.
     fn written(&self, sid: &[u8; 32]) -> Vec<Leg> {
         self.opts.iter().filter(|p| p.s.sid_b == *sid).map(|p| p.s.legs[0]).chain(self.onotes.iter().filter(|(n, _)| n.s.sid == *sid).map(|(_, l)| *l)).collect()
@@ -434,7 +454,7 @@ impl Walk {
     }
 
     /// An option entered, its writer behind (`written`) or its holder.
-    fn opt_enter(&mut self, written: bool) {
+    pub(super) fn opt_enter(&mut self, written: bool) {
         self.now += 2_000;
         let (s, m) = self.series();
         let owners = [self.w.a, self.w.b, self.w.c];
@@ -481,7 +501,7 @@ impl Walk {
 
     /// An option position closed: at its day by either side, or before it by a stranger where the writer's reserve is
     /// called. The payoff is counted apart.
-    fn opt_close(&mut self, i: usize) {
+    pub(super) fn opt_close(&mut self, i: usize) {
         let p = self.ex.opts[i].clone();
         let l = p.s.legs[0];
         let x = self.opt_px(&l);
@@ -601,7 +621,7 @@ impl Walk {
         }
     }
 
-    fn opt_note(&mut self, i: usize) {
+    pub(super) fn opt_note(&mut self, i: usize) {
         let (n, l) = self.ex.onotes[i].clone();
         let ri = self.ri(&n.s.sid).unwrap();
         let f = self.coin(&self.w.f.clone());
@@ -683,7 +703,7 @@ impl Walk {
         self.did(if kind == KIND_POSITION_CLOSE { "a token position closed" } else { "a token side liquidated" });
     }
 
-    fn step2(&mut self) {
+    pub(super) fn step2(&mut self) {
         let (no, nt) = (self.ex.opts.len() as i64, self.ex.toks.len() as i64);
         // (An option whose day has come is closed soon.)
         if let Some(i) = self.ex.opts.iter().position(|p| p.s.legs[0].day <= self.now as i64 - 200) {

@@ -548,6 +548,9 @@ pub fn take_written(rs: &Reserve, l: &Leg, r: usize, added: i64) -> Result<Reser
     if held - rs.owed < all {
         return no("the gate over every row: what the reserve holds, the premium among it, less what it owes, is below the requirement of the option's row at K and the premium (a put's at K) and every other row at what its legs were entered at");
     }
+    if crate::either::asks_past(rs, r, &head, gross) {
+        return no(crate::either::ASKS_REFUSAL);
+    }
     let Some(floors) = written_floor_in(&rs.t, l, l.strike()).and_then(|e| rs.floors().checked_add(e)) else { return no("its books are beyond what is counted") };
     if held - rs.owed < floors {
         return no("the floors: what the reserve holds, less what it owes, is below the floors of its legs with this option's (5 % of K and the premium of a call, of K of a put, or the maintenance where higher)");
@@ -1003,6 +1006,8 @@ pub fn apply_written(rs: &Reserve, n: &EitherNote, l: &Leg, value: i64) -> Resul
     if n.root != blake2b(&[&[0u8; 32][..], &l.bytes()].concat()) || !l.is_option() || l.holder() != SIDE_A || l.size <= 0 || l.scale <= 0 || l.entry <= 0 {
         return no("its leg is the root's, an option the holder, side A, held");
     }
+    // (Review A24H-1, decision 431, as `either::ask_most`.)
+    let ask = n.asked.min(crate::bilateral::worth_checked(l.size, l.price_max, l.scale).unwrap_or(i64::MAX));
     let head = written_head(l);
     let Some(r) = (0..RESERVE_ROWS).find(|r| rs.rows[*r].head() == head) else { return no("its option is in no row of the reserve") };
     let mut s = *rs;
@@ -1031,19 +1036,19 @@ pub fn apply_written(rs: &Reserve, n: &EitherNote, l: &Leg, value: i64) -> Resul
     }
     s.held += came;
     let fb = crate::either::floor_bps(&rs.t);
-    let mut free = s.held - s.owed - n.asked - fl;
+    let mut free = s.held - s.owed - ask - fl;
     let mut whole = rs.called == 0 && free >= 0;
     if whole {
         let x = rows_on_sides(&s, !l.is_call(), l.is_call()).unwrap_or(i64::MAX);
         free = free.saturating_add((x / BPS) * fb + ((x % BPS) * fb) / BPS);
         let m = nn.max(x) / 3_000_000_000 + 1;
         let (a3, s3) = (x / m, (nn - 1) / m + 1);
-        if a3 > 0 && (n.asked / s3 > free / a3 || (n.asked / s3) * a3 + ((n.asked % s3) * a3) / s3 > free) {
+        if a3 > 0 && (ask / s3 > free / a3 || (ask / s3) * a3 + ((ask % s3) * a3) / s3 > free) {
             whole = false;
         }
     }
-    let pay = if whole { n.asked } else { n.asked.min(el) };
-    let rest = n.asked - pay;
+    let pay = if whole { ask } else { ask.min(el) };
+    let rest = ask - pay;
     s.owed += rest;
     s.basis += rest;
     let mut claim = None;

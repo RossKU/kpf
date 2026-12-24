@@ -463,6 +463,8 @@ contract KpfBiState(int CASE, int init_version) {
                 int x = iAt(said, 4 + 112 * kc);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(row, 16);
+                require(n > 0);
+                require(w <= n);
                 require(w * BPS >= n * iAt(form, G_AT) || step + lo > 0);
                 require(w >= SETTLE_LEAST || step + lo > 0);
                 // Above 2^31 sompi, N and N - w are first divided by k, N

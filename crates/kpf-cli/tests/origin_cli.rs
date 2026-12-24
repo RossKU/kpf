@@ -259,8 +259,19 @@ fn a_position_of_a_forged_registry_sold() {
     v.extend(["--partial", &p, "--key", &c, "--lib", &genesis, "--registry", &reg]);
     let err = w.h.refused(&c, &v);
     assert!(err.contains("not of the registry --registry begins") && !std::path::Path::new(&p).exists(), "{err}");
+    // (Decision 434: the committee and the market's price are asked of the newcomer, --price being the leaver's pay.)
     let mut v = hand.to_vec();
-    v.extend(["--lib-unchecked", "--registry-unchecked"]);
+    v.extend(["--lib-unchecked", "--registry-unchecked", "--partial", &p, "--key", &c]);
+    let err = w.h.refused(&c, &v);
+    assert!(err.contains("committee") && !std::path::Path::new(&p).exists(), "{err}");
+    v.extend(["--committee", &staked]);
+    let err = w.h.refused(&c, &v);
+    assert!(err.contains("give --mark KAS"), "{err}");
+    v.extend(["--mark", "4"]);
+    let err = w.h.refused(&c, &v);
+    assert!(err.contains("the side stands below its maintenance"), "{err}");
+    let mut v = hand.to_vec();
+    v.extend(["--lib-unchecked", "--registry-unchecked", "--committee", &staked, "--mark", "10"]);
     let (file, _) = w.partial(&c, "hand.json", &v);
     let od = w.h.p("hand-out");
     let (ok, _, err) = w.sign(&file, &a, &od, &["--price", "3"]);

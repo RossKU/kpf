@@ -200,3 +200,83 @@ The loops and commands were read, not run, and nothing was seen on a node. A24H-
 and the case with both sides behind were read. The option forms were read and not attacked at the engine. No walk was
 written: the enumeration is by reading, and rests on the scripts' texts, not on their compiled bytes. The fixes were not compiled. The
 work in progress on A24E, A24F and A24G-1 was not seen; a fix of A24G-1 that also writes the 0.1 KAS rule of A24G-2 changes nothing here.
+
+## Fixed (25 December 2026)
+
+Decisions 430 to 434 of `docs/DESIGN-RESERVE-SOUND.md`. The sections above are the review as it was written; its tests keep
+their attacks and show them refused. Run on the scripts as they were, all six of `auditA24H_colluding.rs` fail, each at its
+hole.
+
+| # | What holds it now | Differs from the review's proposal |
+|---|---|---|
+| A24H-2 | `KpfBiOut`: the push bytes at 84, 93 and 102 of P's leg; X's ask and Y's piece nothing or more | Y's ask too: where Q is the liar's, X is the stranger |
+| A24H-1 | the five payers cut an ask to what the legs can come to; the two takes bound the sum | cut, not refused: a refused note would leave its leg in the reserve for good |
+| A24H-3 | `n > 0` and `w <= n` in `KpfBiState`, `...Behind`, `...LegsBehind`, `...TokenWithdraw`, and in the two of options | the options' two too |
+| A24H-4 | `KpfBiStateBehind`: a form of 122 bytes | |
+
+**Every byte that enters R, the stranger's position.** X's and Y's are the two sides; either of P and Q may be a liar's.
+
+| Bytes of R | From | Checked, or harmless to the stranger |
+|---|---|---|
+| the terms (90) | P's, shown once | hashed into both states: Q's too, which the stranger guards |
+| the leg 0..84: market, committee, scale, limit, their pushes | P's | equal to Q's |
+| the leg's pushes at 84, 93, 102 | P's | `0x08` (new) |
+| the size, direction, entry | P's | above nothing and at most Q's units, within the leg's bound; 1 or 2 and opposite; above nothing and at most the limit, the change of entry paid in margin (`diff`) |
+| the keys and their pushes | X's of P, Y's of Q | copied by every statement; no script writes a moving part without the pushes |
+| both margins, the position cooldown, the count | written | held to R's coins and to the pot rule; the later of both, which K's own signature waited for; 1 or 1,001 |
+| 93..120: max delay, dispute period, bond rate | P's | equal to Q's |
+| X's ask of the other side (9) | P's | nothing or more (new), at most the ceiling at Y's own entry |
+| Y's ask | the piece of Q's, written | the same (new) |
+| both births (18) | P's and Q's | any 8 bytes are a birth: they choose which ticket fits, and a ticket holds its own side's key |
+| both side times (18) | P's and Q's | each binds its own side alone; a statement writes at most its own time and a fixed wait more |
+
+**What is left of Q** (Q'): the same two keys as Q, so nothing of P enters it but the size `u`, held above. Its margins and asks are
+Q's less the pieces, its births, times and count Q's.
+
+**Every other place where a key that did not sign enters or stays.** A side enters a position in a match (its owner signed the
+order), a hand-over or a taking (it signs), and `KpfBiOut`. It stays, unasked: in the merges, the nets and `KpfBiMergeOption`'s
+drop (positions of the same two keys, each guarded by it); in an addition and a deposit of coins (margin and the position
+cooldown); in a hand-over and a taking of the other side (the other key, margin and time alone change, and no reserve does without
+its signature); in every end of a statement (the state its statement bound); and in a reserve, whose rows hold what the takes
+put there. Only the out sets a key beside a state it had no part in.
+
+**Sums past 64 bits, searched again** in the payers, the takes, the nets, `KpfResCallPayBilateral`, `back`, the withdrawal, the
+settle and the applies of a mark (r). An owner's or a stranger's word reaches them as an ask (closed), a size, an entry or a fee
+(the match's bounds), or coins (as many as there are). `owed`, what is owed to a reserve (85), the asks counted whole (45) and the
+basis are sums of asks and entries: the takes' bound holds them. A price stated in a mark is held to no limit: past 64 bits its
+apply fails, and `KpfBiGiveBackBehind`, which computes nothing, gives the position back. A colluding pair can move the entries of a row far
+past the limit by true coins that go round; to bring another's note near 64 bits its reserve would have to hold floors of
+some 2.5 billion KAS. Not closed.
+
+**Tests.** `auditA24H_colluding.rs`: the six, each with a control that is taken. The ask below nothing runs from the lie to the out:
+on the old scripts both steps are taken. `a24h/liars.rs` (in `auditA24C_reserves.rs`): two lies of 2^63 - 1, 2^62 and a million KAS
+on one reserve, then an honest close, by every payer: one leg either way, two, three, one with a fee, several with a fee, both
+sides behind, options. The floors are paid at once and all the rest is a claim. The takes' bound is exact at the engine.
+`ask_most` against 400,000 closes and nets at the extremes, counted in 128 bits: the most asked is the bound itself, never more.
+The walk of the 249 form with liars who own both sides: ten walks of 120
+acts with options and tokens, 101 lies on futures and 4 on written options, 35 reserves called by a futures note, 54 honest asks
+of a called reserve, none cut; every position and every note ended.
+
+**The second wall.** Where the loop reads a transaction that spent a position, a statement or a note of its own key and cannot
+rebuild what it made, the alarm begins "UNWATCHED, ACT NOW" and says what to do. No test runs it.
+
+**Bytes.** Before the fixes (with those of A24F) and after; `KpfBiStateTokenWithdraw` with those of A24G too.
+
+| Script | Before | After |
+|---|---|---|
+| `KpfBiOut` | 2,171 | 2,227 |
+| `KpfResTakeLeg`, `KpfResTakeOption` | 2,408, 2,165 | 2,562, 2,317 |
+| `KpfResApplyLeftOneLeg`, `...NoLeg`, `...TwoLegs`, `...MoreLegs` | 2,465, 1,248, 2,854, 4,306 | 2,517, 1,252, 2,941, 4,573 |
+| `KpfResApplyLeftFeeOneLeg`, `...FeeLegs`, `...OptionBilateral` | 2,604, 4,982, 2,279 | 2,649, 5,297, 2,324 |
+| `KpfBiStateBehind`: mark, close, ticket's mark, ticket's close | 1,838, 1,511, 2,364, 2,080 | 1,849, 1,515, 2,375, 2,084 |
+| `KpfBiStateCut`, `...TicketCut`, `...MarkLegsBehind`, `...TicketLegsBehind`, `...ChangeHeldOption` | 1,751, 2,202, 1,963, 2,972, 2,105 | 7 more each |
+| `KpfBiStateWithdrawOption`, `...TicketOption` | 1,753, 2,447 | 4 more each |
+| `KpfBiStateTokenTake`, `...TokenCut` | 1,379, 1,793 | 1,434, 1,871 |
+
+A match beside a take is 154 bytes and 154 grams more (8,755 bytes, 12,555 of compute mass). The deepest stack the tests asked, of
+244, is as it was for the payers (44, 47, 46), `KpfResTakeLeg` (38) and the state scripts (53 at the most); `KpfResTakeOption` 35 to 36,
+the options' payer 44 to 42. `KpfBiOut` asks 49 now; it was not measured before. The library stays at 132 names.
+
+**Run.** All of `kpf-protocol`: 1,190 tests, all pass, the tests of A24G among them. All of `kpf-cli`: 552 pass and one failed, the
+recorded sizes of `size_v23_cli`; five sizes were raised by what the scripts grew, and it passes. `kpf-artifacts -- check`: the
+pinned artifacts match a fresh compile.

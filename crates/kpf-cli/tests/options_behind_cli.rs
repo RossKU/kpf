@@ -358,11 +358,11 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     assert!(said.contains("the reserve does not take the option"), "{said}");
     // B adds 49 KAS with its order resting on the reserve; A's key adds nothing to B's reserve.
     let add = s(&h, "KpfBackedDeposit");
-    let said = h.refused(&a, &["reserve", "deposit", "--reserve", &rb, "--amount", "49", "--script", &add]);
+    let said = h.refused(&a, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &rb, "--amount", "49", "--script", &add]);
     assert!(said.contains("by its owner alone"), "{said}");
-    let said = h.refused(&b, &["reserve", "deposit", "--reserve", &rb, "--amount", "0.1", "--script", &add]);
+    let said = h.refused(&b, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &rb, "--amount", "0.1", "--script", &add]);
     assert!(said.contains("0.2 KAS at the least"), "{said}");
-    let (d, said) = h.build(&b, &["reserve", "deposit", "--reserve", &rb, "--amount", "49", "--script", &add]);
+    let (d, said) = h.build(&b, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &rb, "--amount", "49", "--script", &add]);
     assert!(said.contains("the owner adds 49 KAS; the reserve holds 50 KAS") && said.contains("KpfBackedDeposit"), "{said}");
     let rb2 = h.obj(&d, "either-reserve", 30_150);
     assert_eq!((read(&rb2)["sid"].clone(), read(&rb2)["held"].as_u64()), (read(&rb)["sid"].clone(), Some(50 * KAS)), "the same reserve, 49 KAS more");
@@ -376,7 +376,7 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let (mscript, take) = (h.obj(&d, "script-KpfOrderMatchBehindOption", 30_800), h.obj(&d, "script-KpfResTakeOption", 30_800));
     let before = h.ok(&["show", "--object", &rb3]);
     // A second addition: the call's row and the floors as they were; the rest's firm end from the new landing.
-    let (d, said) = h.build(&b, &["reserve", "deposit", "--reserve", &rb3, "--amount", "10", "--script", &add]);
+    let (d, said) = h.build(&b, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &rb3, "--amount", "10", "--script", &add]);
     assert!(said.contains("the reserve holds 65 KAS"), "{said}");
     let rb4 = h.obj(&d, "either-reserve", 32_100);
     let after = h.ok(&["show", "--object", &rb4]);

@@ -40,6 +40,9 @@ contract KpfResTakeOption(int init_version) {
     int constant OPTION_TAG = 38;
     int constant BPS = 10000;
     int constant MARGIN_MAX = 1152921504606846975;
+    // The most a reserve's claims may come to: forty billion KAS, above every
+    // coin there will be.
+    int constant ASKS_MAX = 4000000000000000000;
     // The exposure rule, as KpfResTakeLeg holds it.
     int constant REST = 600;
     int constant OPEN = 600;
@@ -242,11 +245,13 @@ contract KpfResTakeOption(int init_version) {
             int an = rn;
             if (an < 0) { an = 0 - an; }
             int gneed = up(wof(an, xg, sc), gn) + up(wof(rg, xg, sc), gg);
+            int most = (rg / sc + 1) * iAt(lg, 76);
             int wsum = 0;
             int esum = 0;
             for (q, 0, 4, 4) {
                 int g2 = iAt(rw, 105 * q + 88);
                 if (q != r && g2 > 0) {
+                    most = most + (g2 / iAt(rw, 105 * q + 61) + 1) * iAt(rw, 105 * q + 70);
                     int a2 = iAt(rw, 105 * q + 79);
                     if (a2 < 0) { a2 = 0 - a2; }
                     int e2 = iAt(rw, 105 * q + 97);
@@ -257,6 +262,16 @@ contract KpfResTakeOption(int init_version) {
                     esum = esum + e2;
                 }
             }
+
+            // What its notes can ask. A payer counts an ask no higher than
+            // eight times what the legs are worth at their markets' limits. So
+            // that, of every row and rounded up to a whole unit, beside what
+            // the reserve owes or is owed already, stays within ASKS_MAX, and
+            // no payer's sum passes 64 bits, whatever an end nobody disputes
+            // asks.
+            int o = iAt(sm, 76);
+            if (iAt(sm, 85) > o) { o = iAt(sm, 85); }
+            require(o + 8 * most <= ASKS_MAX);
             require(held - iAt(sm, 76) >= gneed + up(wsum, gn) + up(esum, gg));
         }
 

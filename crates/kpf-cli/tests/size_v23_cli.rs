@@ -31,19 +31,19 @@ const PINNED: &[(&str, u64, u64)] = &[
     ("both margins: statement apply (the close)", 1846, 4656),
     ("both margins: statement apply (the withdrawal)", 1881, 4701),
     ("both margins: statement dispute", 1598, 3698),
-    ("futures: order match, beside the take", 8601, 12401),
+    ("futures: order match, beside the take", 8755, 12555),
     ("futures: order place, behind", 1837, 5307),
     ("futures: order place, in the position", 1667, 5137),
-    ("futures: position withdraw (a mark)", 3746, 7046),
+    ("futures: position withdraw (a mark)", 3757, 7057),
     ("futures: reserve deposit", 1493, 4593),
     ("futures: statement apply, with the reserve", 6012, 9242),
-    ("option: order match, beside the take", 8284, 11824),
+    ("option: order match, beside the take", 8436, 11976),
     ("option: order match, holder behind", 4155, 6555),
     ("option: order place, writer behind", 2106, 5576),
     ("option: position close at the day", 3591, 6891),
     ("option: position withdraw (the holder's mark)", 3664, 7334),
-    ("option: position withdraw (the writer's)", 4187, 7487),
-    ("option: reserve apply-note", 4300, 7420),
+    ("option: position withdraw (the writer's)", 4194, 7494),
+    ("option: reserve apply-note", 4340, 7460),
     ("option: statement answer, beside the companion", 7648, 10878),
     ("option: statement apply (the close)", 1881, 4701),
     ("option: statement apply, with the reserve", 5147, 8377),
@@ -121,7 +121,7 @@ fn futures_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &ra, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
+    let (d, out) = h.build(&a, &["reserve", "deposit", "--lib-unchecked", "--registry-unchecked", "--reserve", &ra, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
     sizes.insert("futures: reserve deposit".into(), h.measured(&out));
     let ra = h.obj(&d, "either-reserve", 30_150);
     let (d, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);

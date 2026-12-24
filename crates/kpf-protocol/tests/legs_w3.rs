@@ -60,7 +60,7 @@ const BUDGET: usize = 230;
 /// bytes and 126 deep since build STEP-LEGS, the step of several legs; build OUT, docs/DESIGN-LEG-OUT.md, a leg out: the
 /// statement 4,767 bytes and 129 deep, the apply 14,048 and 195; the corrections of review IR23: the statement 4,773, the
 /// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
-const STATE_LEN: usize = 2_972;
+const STATE_LEN: usize = 2_979;
 const APPLY_LEN: usize = 7_614;
 const STATE_STACK: usize = 49;
 const APPLY_STACK: usize = 64;

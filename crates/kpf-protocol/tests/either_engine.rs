@@ -990,7 +990,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_364), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_465), ("KpfResApplyLeftNoLeg", 1_248), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 564), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 576), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_972), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfResApplyLeftTwoLegs", 2_854), ("KpfResApplyLeftMoreLegs", 4_306), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_604), ("KpfResApplyLeftFeeLegs", 4_982), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_545), ("KpfOfferTakeBehind", 1_779), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
+    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_562), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_849), ("KpfBiStateCloseBehind", 1_515), ("KpfBiStateTicketMarkBehind", 2_375), ("KpfBiStateTicketCloseBehind", 2_084), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_517), ("KpfResApplyLeftNoLeg", 1_252), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 564), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 576), ("KpfBiStateMarkLegsBehind", 1_970), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_979), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfResApplyLeftTwoLegs", 2_941), ("KpfResApplyLeftMoreLegs", 4_573), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_649), ("KpfResApplyLeftFeeLegs", 5_297), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_545), ("KpfOfferTakeBehind", 1_779), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
     assert!(kpf_protocol::either_artifacts::EITHER.iter().all(|n| sizes.iter().any(|(m, _)| m == n)), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
@@ -1077,13 +1077,13 @@ fn the_library_of_the_live_forms() {
 
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
-const EITHER_MANIFEST: &str = "961aab77c2db4f9e1e16fff6ab6e2e751d24a9e0c1be9b8ee52cfc1b46143ba6";
-const SPLIT_MANIFEST: &str = "cbff9083c5c1115e0db17d310efaa57e175c782ca74dd78419982fc77c4f265c";
-const LIB_ALL: &str = "5cc442eef63ceb98081041d4ee296581cff80113ae356b298c6ab40d353aac05";
-const LIB_GENESIS: &str = "d2c9e0f9fe44970b0335b1e8fdc11eb15aacd12870731780e05b50e6e6f1969c";
+const EITHER_MANIFEST: &str = "3be553554941d365c83db96c06ba4eaf9d866d8e38ade4d893134edbce7c7c24";
+const SPLIT_MANIFEST: &str = "c4918474847c0c430d5ccdd7fb415da1b0542c53930fdc56c1e370ea9414dcb5";
+const LIB_ALL: &str = "30291ee9952fc89a887eb06d824c22dbfa2e3951996dd9a4224615f17e435993";
+const LIB_GENESIS: &str = "5a77c0a2feef7a144f10e4e4f6080e9fe14b82752e66d725f57307163b54ce59";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "aefbcc691d0ae46de68b53997e58afc625585c32d0e2203b16d08923e47341a7";
+const REGISTRY_GENESIS: &str = "082eda4168cbbcf4dde46f5ee63fc1560cd8d9017a1d6e6fbf5e536ec807c1f4";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -1125,7 +1125,7 @@ const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
 // it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623. H3
 // (docs/DESIGN-H3-H4.md, 2: KpfBiHandOver and KpfOfferTakeBilateral take both forms): it was 9188198b.)
-const BILATERAL_MANIFEST: &str = "0eb1da6a1ecb43fe6f02d1cfbbc01a507fe79c8131b81c2a5e0a4974d9a8e96e";
+const BILATERAL_MANIFEST: &str = "1859a938c3ec5c030be20f23aac69a9a534d99fd9cc834eace74e79c1e820011";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

@@ -1219,7 +1219,7 @@ fn out_sizes_stacks_and_genesis() {
 }
 
 /// `KpfBiOut`'s compiled bytes and its deepest stack over `out_sizes_stacks_and_genesis`'s paths, as measured.
-const OUT_BYTES: usize = 2_171;
+const OUT_BYTES: usize = 2_227;
 const OUT_STACK: usize = 49;
 /// The outputs a genesis of the live library writes under its id with one copy of each script: the 132, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of each of `FOUR_COPIES`.

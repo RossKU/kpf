@@ -119,9 +119,15 @@ fn the_story_of_two_bilateral_positions() {
     // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.
     let pass = script(&h, "KpfBiHandOver");
     let partial = h.p("pass.json");
+    // (Decision 434: N, who has not the leaver's key, reads the committee and says the market's price.)
+    let made = std::fs::read_dir(&h.dir).unwrap().flatten().filter_map(|d| std::fs::read_dir(d.path().join("dry-run")).ok()).flat_map(|r| r.flatten()).map(|f| f.path()).find(|p| p.display().to_string().ends_with("-committee.json")).expect("the committee's object");
+    let made = h.obj(&made.parent().unwrap().display().to_string(), "committee", 30_000);
+    let member = h.key("member0");
+    let (dm, _) = h.build(&funder, &["member", "join", "--committee", &made, "--genesis", &h.p("committee.json"), "--member", "0", "--amount", "5000", "--owner", &member]);
+    let staked = h.obj(&dm, "committee", 30_010);
     let fund = h.funding_at(1_000, 31_200);
     let out_dir = h.p("pass-out");
-    let out = h.ok(&["position", "hand-over", "--lib", &lib.genesis, "--registry", &lib.registry, "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
+    let out = h.ok(&["position", "hand-over", "--lib", &lib.genesis, "--registry", &lib.registry, "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir, "--committee", &staked, "--mark", "11"]);
     assert!(out.contains("waits for the signature of") && out.contains("key sign"), "{out}");
     let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");
