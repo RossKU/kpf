@@ -488,15 +488,15 @@ fn n8b_a_hand_over_paid_beside_the_transaction_refused() {
     let rn = open(&w, &w.n, 300 * KAS, 509);
     let f = late_coin(&w.n, 510);
     // The model refuses it, and a newcomer behind its own reserve whatever RL holds (rebuild D).
-    let err = eb::hand_over_behind(&w.lib, &p1, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.n), Some(&rl.r), 60 * KAS, 0, 0, w.payer(&w.n, &f)).expect_err("refused");
+    let err = eb::hand_over_behind(&w.lib, &p1, &w.script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.n), Some(&rl.r), 60 * KAS, 0, 0, w.payer(&w.n, &f)).expect_err("refused");
     assert!(err.to_string().contains("what its owner's withdrawal keeps"), "{err}");
-    assert!(eb::hand_over_behind(&w.lib, &p1, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.n), None, 60 * KAS, 0, 0, w.payer(&w.n, &f)).is_err(), "nor without RL shown");
+    assert!(eb::hand_over_behind(&w.lib, &p1, &w.script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.n), None, 60 * KAS, 0, 0, w.payer(&w.n, &f)).is_err(), "nor without RL shown");
     assert!(p1.s.handed(SIDE_A, xk(&w.n), rn.r.s.sid, 0, 0, p1.daa as i64, 6_200, p1.value as i64).is_err(), "nor to N behind its reserve");
     // The engine refuses it: the transaction as the model would write it, RL shown, and without RL.
     let h = p1.s.handed(SIDE_A, xk(&w.n), NONE, 60 * KAS, 0, p1.daa as i64, 6_200, p1.value as i64).expect("the model's hand-over, unchecked");
-    let b = eb::hand_over_behind_as(&w.lib, &p1, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.n), Some(&rl.r), 60 * KAS, 0, 0, &h, 3, w.payer(&w.n, &f)).expect("built");
+    let b = eb::hand_over_behind_as(&w.lib, &p1, &w.script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.n), Some(&rl.r), 60 * KAS, 0, 0, &h, 3, w.payer(&w.n, &f)).expect("built");
     refused("the hand-over of L's winning side, RL shown and short of its keep", &b, &w.keys, 1);
-    let b = eb::hand_over_behind_as(&w.lib, &p1, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.n), None, 60 * KAS, 0, 0, &h, 2, w.payer(&w.n, &f)).expect("built");
+    let b = eb::hand_over_behind_as(&w.lib, &p1, &w.script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.n), None, 60 * KAS, 0, 0, &h, 2, w.payer(&w.n, &f)).expect("built");
     refused("the hand-over of L's winning side, RL not shown", &b, &w.keys, 1);
     // The offered side, taken by N in the position.
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(511), daa: 6_000 };
@@ -505,7 +505,7 @@ fn n8b_a_hand_over_paid_beside_the_transaction_refused() {
     let so = ok("L's side offered", &tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, o.least() as u64, w.payer(&w.c, &fo)).expect("placed"), &w.keys);
     let note = find(&w, &so, &o.hash(), o, 6_000);
     let ft = late_coin(&w.n, 513);
-    assert!(eb::offer_take_behind(&w.lib, &p1, &note, &w.script("KpfOfferTakeBehind"), xk(&w.n), Some(&rl.r), 60 * KAS, w.payer(&w.n, &ft)).is_err(), "the offered side is not taken");
+    assert!(eb::offer_take_behind(&w.lib, &p1, &note, &w.script(p1.s.offer_take_by(note.s.side)), xk(&w.n), Some(&rl.r), 60 * KAS, w.payer(&w.n, &ft)).is_err(), "the offered side is not taken");
 
     // As built, what S2 would have had: RL's 10 KAS and S2's note's 0.8 against its 30 KAS, a claim and a call.
     let (_, live2, e2) = stated(&w, &p2, KIND_POSITION_CLOSE, SIDE_A, P13, 520);
@@ -556,13 +556,13 @@ fn n8b_a_reserve_that_keeps_what_a_withdrawal_keeps_hands_over() {
             let so = ok("L's side offered", &tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, o.least() as u64, w.payer(&w.c, &fo)).expect("placed"), &w.keys);
             let note = find(&w, &so, &o.hash(), o, 6_000);
             let f = late_coin(&w.n, k + 7);
-            let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.n), Some(&r), 60 * KAS, w.payer(&w.n, &f)).expect("a taking");
+            let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script(e.pos.s.offer_take_by(note.s.side)), xk(&w.n), Some(&r), 60 * KAS, w.payer(&w.n, &f)).expect("a taking");
             let sg = ok("L's side taken by N in the position, RL shown", &b, &w.keys);
             stack::deepest("KpfOfferTakeBehind (a leaver behind, its reserve shown; a newcomer in the position)", &sg);
             (sg, h)
         } else {
             let f = late_coin(&w.n, k + 7);
-            let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.n), Some(&r), 60 * KAS, 2 * KAS, 0, w.payer(&w.n, &f)).expect("a hand-over");
+            let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.n), Some(&r), 60 * KAS, 2 * KAS, 0, w.payer(&w.n, &f)).expect("a hand-over");
             let sg = ok("L's side handed to N in the position, RL shown", &b, &w.keys);
             stack::deepest("KpfBiHandOverBehind (a leaver behind, its reserve shown; a newcomer in the position)", &sg);
             (sg, h)

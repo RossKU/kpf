@@ -415,10 +415,20 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
                 println!("YOU AGREE TO END THE POSITION at input {i} (it holds {} KAS). Your side {} had:", fmt_kas(r.part.entries[*i].amount as i128), say(s));
                 x.legs(s, true).iter().for_each(|l| println!("  {l}"));
                 if x.option.is_some() {
-                    signs_inside(&["KpfBiCloseBoth"])?;
+                    signs_inside(&["KpfBiCloseBoth", "KpfBiCloseBothBehind"])?;
                 }
                 if x.option.is_some() || a.has("price") {
-                    paid_held(a, r.paid(&k), &k, net, "end your side here")?;
+                    // (A side behind a reserve is paid into it, by the note the close writes.)
+                    let mut got = r.paid(&k);
+                    for (j, o) in &r.written {
+                        if let Seen::Bil(BilateralObj::Either(EitherObj::Note { n, .. })) = o {
+                            if x.behind(s) && n.sid == x.sids[(s - 1) as usize] {
+                                println!("your reserve is brought {} KAS by the note at output {j}, less 0.2 KAS for whoever applies it; it is asked nothing", fmt_kas(r.part.tx.outputs[*j].value as i128));
+                                got += r.part.tx.outputs[*j].value as i128;
+                            }
+                        }
+                    }
+                    paid_held(a, got, &k, net, "end your side here")?;
                 }
                 if x.tl.is_some() {
                     return Err(format!("REFUSED: a close by both of a token position leaves its tokens with the vault for good. {NOTHING}"));
@@ -460,7 +470,7 @@ fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &F
     x.legs(s, false).iter().for_each(|l| println!("  {l}"));
     println!("  before {}, after {}; the side that stays {}", x.backed(s), y.backed(s), x.backed(3 - s));
     if !(x.futures_183 && y.futures_183) {
-        signs_inside(&["KpfBiHandOver", "KpfBiHandOverBehind", "KpfBiHandOverTokenBehind", "KpfOfferTakeBilateral", "KpfOfferTakeBehind"])?;
+        signs_inside(&["KpfBiHandOver", "KpfBiHandOverBehind", "KpfOfferTakeBilateral", "KpfOfferTakeBehind"])?;
     }
     if keys.has(&leaver) {
         let mut got = r.paid(&leaver);

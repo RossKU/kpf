@@ -1,14 +1,15 @@
-//! A side of an option position or of a token position, both margins in the position (the 183 form), sold through the
-//! scripts that take the fixed part by its hash and open no leg (docs/GOAL-COVERAGE.md, H1): handed over
+//! A side of an option position or of a token position, either side of one of both margins in it (the 183 form) or the
+//! side in the position of one whose other side is behind its reserve (the 249 form), sold through the scripts that take
+//! the fixed part by its hash and open no leg (docs/GOAL-COVERAGE.md, H1; docs/DESIGN-H3-H4.md, 2): handed over
 //! (`KpfBiHandOver`), offered (`KpfOfferPlaceBilateral`) and taken (`KpfOfferTakeBilateral`), and, of an option position,
-//! closed by both (`KpfBiCloseBoth`).
+//! closed by both (`KpfBiCloseBoth`, or `KpfBiCloseBothBehind` on the 249 form).
 //!
 //! The rules are the futures position's own (`Bilateral::passed`, `taken`): the key, the side's margin and the side's
 //! time alone change; the marked fixed part (an option's legs, the bond's base; the token leg and its vault) stays. What
 //! differs is the hash an offer's note is of, which reads the marked fixed part (`offer_hash`).
 //!
 //! A close by both of a token position is not here: `KpfBiCloseBoth` writes no vault note, and the tokens would stay with
-//! the vault for good.
+//! the vault for good; `KpfBiCloseBothBehind` refuses one.
 
 use crate::bilateral::{Bilateral, BilateralOffer};
 use crate::bilateral_build::{copy_in, head, keep_out, landed_at_or_after, slot_in};
@@ -37,8 +38,10 @@ pub trait Sided: Clone {
     fn moving_part(&self) -> Vec<u8>;
     /// The hash its script carries.
     fn state_hash(&self) -> [u8; 32];
-    /// Whether a side is behind its reserve: the scripts here read 183 bytes and refuse such a position.
-    fn a_side_behind(&self) -> bool;
+    /// Whether `side` is behind its reserve: no script here sells it.
+    fn side_behind(&self, side: i64) -> bool;
+    /// What the position holds at the least beside its margins: a least for a side behind.
+    fn least(&self) -> i64;
 }
 
 impl Sided for OptionBilateral {
@@ -58,8 +61,11 @@ impl Sided for OptionBilateral {
     fn state_hash(&self) -> [u8; 32] {
         self.hash()
     }
-    fn a_side_behind(&self) -> bool {
-        self.behind()
+    fn side_behind(&self, side: i64) -> bool {
+        if side == SIDE_A { self.holder_behind() } else { self.writer_behind() }
+    }
+    fn least(&self) -> i64 {
+        self.holds() - self.x.pot()
     }
 }
 
@@ -80,8 +86,11 @@ impl Sided for TokenPosition {
     fn state_hash(&self) -> [u8; 32] {
         self.hash()
     }
-    fn a_side_behind(&self) -> bool {
-        self.on_249()
+    fn side_behind(&self, side: i64) -> bool {
+        self.behind(side)
+    }
+    fn least(&self) -> i64 {
+        self.pot() - self.x.pot() + crate::token::VAULT_VALUE
     }
 }
 
@@ -93,17 +102,22 @@ const AT_WILL: usize = 85;
 const A_TIME: usize = 166;
 const B_TIME: usize = 175;
 
-fn on_183<T: Sided>(p: &T) -> Result<()> {
-    if p.a_side_behind() {
-        return invalid(format!("the {} has a side behind its reserve: its side is not sold by the scripts of both margins in the position (docs/GOAL-COVERAGE.md, H3)", T::LABEL));
+/// Refuses `side` where it is behind its reserve, and a position that holds less than its margins and its leasts.
+fn in_position<T: Sided>(p: &T, side: i64) -> Result<()> {
+    if p.side_behind(side) {
+        return invalid(format!("side {} of the {} is behind its reserve: that side is not sold. It leaves by a close by both, or at the end (docs/DESIGN-H3-H4.md, 2)", if side == SIDE_A { "a" } else { "b" }, T::LABEL));
     }
     Ok(())
+}
+
+fn coins_of<T: Sided>(p: &T, held: i64) -> Result<i64> {
+    held.checked_sub(p.least()).ok_or_else(|| Error::Invalid(format!("the {} holds less than it must", T::LABEL)))
 }
 
 /// The hash a note of `side` of the position is of: its own with both margins, the position cooldown and the other side's
 /// time written as zeros, as `KpfOfferTakeBilateral` computes it over the fixed part it is shown.
 pub fn offer_hash<T: Sided>(p: &T, side: i64) -> Result<[u8; 32]> {
-    on_183(p)?;
+    in_position(p, side)?;
     let other = match side {
         SIDE_A => B_TIME,
         SIDE_B => A_TIME,
@@ -140,7 +154,7 @@ pub fn taken<T: Sided>(p: &T, o: &BilateralOffer, n: [u8; 32], delta: i64, lande
         return invalid("the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's cooldown, and nothing else");
     }
     let x = p.bilateral();
-    let (y, paid) = x.taken(&BilateralOffer { h: x.offer_hash(o.side)?, ..*o }, n, delta, landed, f_landed, held, note_held)?;
+    let (y, paid) = x.taken(&BilateralOffer { h: x.offer_hash(o.side)?, ..*o }, n, delta, landed, f_landed, coins_of(p, held)?, note_held)?;
     Ok((p.with(y), paid))
 }
 
@@ -148,7 +162,7 @@ pub fn taken<T: Sided>(p: &T, o: &BilateralOffer, n: [u8; 32], delta: i64, lande
 /// and the newcomer sign. Output 0 the position, 1 the copy, then the leaver's payment and the change.
 #[allow(clippy::too_many_arguments)]
 pub fn hand_over<T: Sided>(lib: &[u8; 32], position: &OLive<T>, script: &LibScript, side: i64, to: [u8; 32], price: i64, p: Payer) -> Result<(OBuilt, T)> {
-    on_183(&position.s)?;
+    in_position(&position.s, side)?;
     let x = position.s.bilateral();
     let leaver = x.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
     if price < 0 {
@@ -156,7 +170,7 @@ pub fn hand_over<T: Sided>(lib: &[u8; 32], position: &OLive<T>, script: &LibScri
     }
     let f = landed_at_or_after(x.time_of(side).unwrap_or(0), position.daa, p.funds, 2)?;
     let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
-    let next = position.s.with(x.passed(side, to, position.daa as i64, f_landed as i64, position.value as i64)?);
+    let next = position.s.with(x.passed(side, to, position.daa as i64, f_landed as i64, coins_of(&position.s, position.value as i64)?)?);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &position.s.state_hash(), 1, 0, T::LABEL, 0)?;
     let mut args = head(0);
@@ -203,7 +217,9 @@ pub fn offer_take_as<T: Sided>(lib: &[u8; 32], position: &OLive<T>, note: &OLive
 
 /// `KpfBiCloseBoth.close` of an option position: both keys sign, and the two parts are all it holds.
 pub fn close_both(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
-    on_183(&position.s)?;
+    if position.s.behind() {
+        return invalid("a position of an option with a side behind its reserve is closed by both beside the note its reserve is written (`close_both_behind`)");
+    }
     crate::bilateral::both_paid(position.value as i64, to_a, to_b)?;
     let (a, x) = (&position.s, &position.s.x);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -221,6 +237,52 @@ pub fn close_both(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &Li
     }
     if to_b > 0 {
         d.payout(to_b, &x.b_key, "side b");
+    }
+    d.finish()
+}
+
+/// The note a close by both writes to the reserve behind a side of an option position (`KpfBiCloseBothBehind`,
+/// docs/DESIGN-H3-H4.md, 2.3): to the holder's reserve the note of no legs, as an end writes it; to the writer's its
+/// option's, asking nothing.
+pub fn both_note(a: &OptionBilateral) -> Result<crate::either::EitherNote> {
+    if a.holder_behind() {
+        Ok(crate::option_build::holder_note_of(a))
+    } else if a.writer_behind() {
+        Ok(crate::option_build::written_note_of(a, 0))
+    } else {
+        invalid("neither side is behind a reserve: no note is written")
+    }
+}
+
+/// `KpfBiCloseBothBehind.close` of an option position with a side behind: both keys sign; output 0 the note to that side's
+/// reserve holding `note_value`, 1 the copy, then `to_a` to A and `to_b` to B, all the position holds.
+#[allow(clippy::too_many_arguments)]
+pub fn close_both_behind(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, note_value: i64, to_a: i64, to_b: i64, p: Payer) -> Result<(OBuilt, crate::either::EitherNote)> {
+    let note = both_note(&position.s)?;
+    let parts = [note_value, to_a, to_b];
+    if note_value < crate::reserve::NOTE_MIN || parts.iter().any(|v| *v < 0) || parts.iter().sum::<i64>() != position.value as i64 {
+        return invalid("the note, a note's least or more, and the two parts are all the position holds, none below nothing");
+    }
+    let ns = if position.s.holder_behind() { SIDE_A } else { SIDE_B };
+    Ok((close_both_behind_as(lib, position, script, ns, note.hash(), note_value, to_a, to_b, p)?, note))
+}
+
+/// The same with the side and the note given (a test's forgeries): the script judges them.
+#[allow(clippy::too_many_arguments)]
+pub fn close_both_behind_as(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, ns: i64, note: [u8; 32], note_value: i64, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
+    let (a, x) = (&position.s, &position.s.x);
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "option position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.fixed_shown()), bv(a.moving()), iv(ns), Arg::Sig(x.a_key), Arg::Sig(x.b_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiCloseBothBehind", "close", args)?;
+    d.out(note_value as u64, hash_spk(lib, &note), Some((0, id)), "note", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    for (v, k, l) in [(to_a, &x.a_key, "side a"), (to_b, &x.b_key, "side b")] {
+        if v > 0 {
+            d.payout(v, k, l);
+        }
     }
     d.finish()
 }

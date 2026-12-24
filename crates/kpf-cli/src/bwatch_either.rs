@@ -206,12 +206,15 @@ fn applied(p: &[Vec<u8>], l: &Loaded, items: &[&Loaded]) -> Vec<BilateralObj> {
     v
 }
 
-/// What `KpfBiHandOverBehind` (its arguments `p`) made of the position `x` that held `held` and landed at `landed`: the
+/// What `KpfBiHandOverBehind`, or `KpfBiHandOver` of a leaver in the position (`name`, its arguments `p`), made of the position `x` that held `held` and landed at `landed`: the
 /// position after, and the leaver behind's note with the position's legs.
-fn handed_of(x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<BilateralObj> {
+fn handed_of(name: &str, x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<BilateralObj> {
     let mut v = vec![];
     // (A newcomer is in the position: rebuild D refuses one behind a reserve, so the arguments name no reserve of it.)
-    let (Some(side), Some(to), Some(margin), Some(paid)) = (p.get(5).and_then(|b| num(b)), p.get(6).and_then(|b| b32(b)), p.get(7).and_then(|b| num(b)), p.get(8).and_then(|b| num(b))) else { return v };
+    // (The hand-over of both forms says neither a margin nor what is paid: the side keeps its own.)
+    let own = name == "KpfBiHandOver";
+    let at = |i: usize| if own { Some(0) } else { p.get(i).and_then(|b| num(b)) };
+    let (Some(side), Some(to), Some(margin), Some(paid)) = (p.get(5).and_then(|b| num(b)), p.get(6).and_then(|b| b32(b)), at(7), at(8)) else { return v };
     if let Ok(h) = x.handed(side, to, ei::NONE, margin, paid, landed, i64::MAX, held) {
         v.push(either(EitherObj::Position(h.position)));
         if let Some((n, _)) = h.note {
@@ -221,7 +224,7 @@ fn handed_of(x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<Bilateral
     v
 }
 
-/// What `KpfOfferTakeBehind` (its arguments `p`: the note's fields and the newcomer, in the position) made of the position
+/// What `KpfOfferTakeBehind`, or `KpfOfferTakeBilateral` of a leaver in the position (its arguments `p`: the note's fields and the newcomer, in the position) made of the position
 /// `x`: the position after, and the leaver behind's note. The note's coins decide only what the leaver's note holds.
 fn taken_of(x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<BilateralObj> {
     let mut v = vec![];
@@ -340,14 +343,15 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
     // (A hand-over or a taking of an offered side: the position after and the leaver behind's note, from the copy that
     // spends the position (the folder's position, by its outpoint). Each object it spends has every one of them as a
     // candidate.)
-    if ["KpfBiHandOverBehind", "KpfOfferTakeBehind"].contains(&name) {
+    const SOLD: [&str; 4] = ["KpfBiHandOverBehind", "KpfBiHandOver", "KpfOfferTakeBehind", "KpfOfferTakeBilateral"];
+    if SOLD.contains(&name) {
         let mut items = vec![l];
         items.extend(others.iter().copied());
         // (A leaver's reserve the hand-over or the taking shows is written again as it was: a reserve of the folder.)
         v.extend(items.iter().filter(|it| matches!(&it.obj, BilateralObj::Either(EitherObj::Reserve { .. }))).map(|it| it.obj.clone()));
         for i in &tx.inputs {
             let Some((n, p)) = spender_of(tx, &i.previous_outpoint) else { continue };
-            if n != "KpfBiHandOverBehind" && n != "KpfOfferTakeBehind" {
+            if !SOLD.contains(&n) {
                 continue;
             }
             let Some((x, f)) = items.iter().find_map(|it| match &it.obj {
@@ -355,7 +359,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                 _ => None,
             }) else { continue };
             let (held, landed) = (f.amount as i64, f.daa.unwrap_or(0) as i64);
-            v.extend(if n == "KpfBiHandOverBehind" { handed_of(x, &p, held, landed) } else { taken_of(x, &p, held, landed) });
+            v.extend(if n.starts_with("KpfBiHandOver") { handed_of(n, x, &p, held, landed) } else { taken_of(x, &p, held, landed) });
         }
         return v;
     }
@@ -370,7 +374,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some((side, delta)) = args_of("KpfBiDepositBehind").and_then(|p| Some((num(p.get(5)?)?, num(p.get(6)?)?))) {
                 v.extend(x.deposited(side, delta, l.f.daa.unwrap_or(0) as i64, i64::MAX).ok().map(|y| either(EitherObj::Position(y))));
             }
-            if let Some((ns, asked)) = args_of("KpfBiCloseBothBehind").and_then(|p| Some((num(p.get(6)?)?, num(p.get(7)?)?))) {
+            if let Some((ns, asked)) = args_of("KpfBiCloseBothBehind").and_then(|p| Some((num(p.get(5)?)?, 0))) {
                 v.extend(x.closed_both(ns, asked).ok().map(|n| either(EitherObj::Note { n, legs: x.x.legs.clone(), fees: x.x.fees.clone() })));
             }
             // (Two legs set off: the position after, and the note of the two pieces.)
@@ -3352,7 +3356,7 @@ mod tests {
         // A's side, behind, to C in the position, who brings 30 KAS; A paid 2 KAS into its reserve, which is shown and
         // holds what its owner's withdrawal keeps. B, behind, signs.
         let r_on = OLive { value: (r.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: r, id: Some(id), op: op(605), daa: 6_000 };
-        let (bh, h) = eb::hand_over_behind(&lib, &p1, &script("KpfBiHandOverBehind"), SIDE_A, xk(&c), Some(&r_on), 30 * KAS, 2 * KAS, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
+        let (bh, h) = eb::hand_over_behind(&lib, &p1, &script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&c), Some(&r_on), 30 * KAS, 2 * KAS, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
         let lra = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
@@ -3362,7 +3366,7 @@ mod tests {
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n: m, legs, .. }) if *m == n && *legs == x.x.legs)), "A's note with the leg: {made:?}");
         // Side A, C's in the position, to A in the position: no backing changes.
         let p2 = on(&h.position, 602, h.value as u64);
-        let (bh, h2) = eb::hand_over_behind(&lib, &p2, &script("KpfBiHandOverBehind"), SIDE_A, xk(&a), None, 0, 0, 0, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 3) }])).expect("a hand-over");
+        let (bh, h2) = eb::hand_over_behind(&lib, &p2, &script(p2.s.hand_over_by(SIDE_A)), SIDE_A, xk(&a), None, 0, 0, 0, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 3) }])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
         let made = made_of(&sg.tx, &loaded(&p2), &[], &[]).expect("its spender is read");
@@ -3371,7 +3375,7 @@ mod tests {
         let p3 = on(&h2.position, 603, h2.value as u64);
         let o = p3.s.offered(SIDE_A, KAS, 0, ei::NONE, 0).expect("an offer");
         let note = OLive { value: o.least() as u64, s: o, id: Some(id), op: op(604), daa: 6_000 };
-        let (bt, t) = eb::offer_take_behind(&lib, &p3, &note, &script("KpfOfferTakeBehind"), xk(&c), None, KAS, payer(xk(&c), &[KeyUtxo { daa: 6_400, ..coin(xk(&c), 4) }])).expect("a taking");
+        let (bt, t) = eb::offer_take_behind(&lib, &p3, &note, &script(p3.s.offer_take_by(note.s.side)), xk(&c), None, KAS, payer(xk(&c), &[KeyUtxo { daa: 6_400, ..coin(xk(&c), 4) }])).expect("a taking");
         let st = bt.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&st.tx, &st.entries).is_ok(), "the taking is taken");
         let made = made_of(&st.tx, &loaded(&p3), &[], &[]).expect("its spender is read");

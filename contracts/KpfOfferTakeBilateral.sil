@@ -1,11 +1,12 @@
 pragma silverscript ^0.1.0;
 
-// KpfOfferTakeBilateral takes a side of a bilateral position that stands
-// offered. The newcomer signs alone. Its key stands at the side's place, the
-// side's margin is raised by what it adds, the side's time is written again,
-// and nothing else of the position changes. The leaver is paid the price, the
-// margin added since the offer and the note's coins less the gift. No price is
-// read, and the side that stays is not asked.
+// KpfOfferTakeBilateral takes a side of a position that stands offered: either
+// side of a position of both margins, or the side in the position of one whose
+// other side is behind its reserve. The newcomer signs alone. Its key stands at
+// the side's place, the side's margin is raised by what it adds, the side's
+// time is written again, and nothing else of the position changes. The leaver
+// is paid the price, the margin added since the offer and the note's coins less
+// the gift. No price is read, and the side that stays is not asked.
 //
 // Entries:
 //   take(who, ageb, slotLen, fixed, moving, side, base, price, gift, to,
@@ -23,9 +24,10 @@ pragma silverscript ^0.1.0;
 // leaver coin for coin. The legs are not read. A position under a statement
 // is another object, and a position that holds less than its pot is taken by
 // nobody.
-// Reads: a bilateral position, its moving part of 183 bytes, and its note.
+// Reads: a position, its moving part of 183 or 249 bytes, and its note.
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-STEP3-OFFERED.md, 2.1 and 2.3.
+// Design: docs/DESIGN-STEP3-OFFERED.md, 2.1 and 2.3, and docs/DESIGN-H3-H4.md,
+// 2.2.
 contract KpfOfferTakeBilateral(int init_version) {
     int version = init_version;
 
@@ -45,6 +47,8 @@ contract KpfOfferTakeBilateral(int init_version) {
     int constant LATE_AT = 94;
     int constant ATIME_AT = 166;
     int constant BTIME_AT = 175;
+    // What the position holds for a side behind its reserve.
+    int constant BEHIND_LEAST = 100000000;
 
     // Alone. Every input is an object of `id`, a copy of the library or
     // a plain coin of a key, the coins last and four at the most. So no other
@@ -99,9 +103,13 @@ contract KpfOfferTakeBilateral(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[183] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, int f, sig t) {
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, int f, sig t) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // The form. The moving part is of 183 bytes, both margins in the
+        // position, or of 249, a side behind a reserve.
+        require(moving.length == 183 || moving.length == 249);
 
         // Two objects. The first place names the position and the second the
         // note. The third repeats the second.
@@ -113,7 +121,7 @@ contract KpfOfferTakeBilateral(int init_version) {
         byte[] ns = slotOf(k, slotLen);
 
         // The position. Its state is the one the object carries.
-        byte[] mv = byte[](moving);
+        byte[] mv = moving;
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // The side. Side 1 is A's key, margin and time, and side 2 is B's. The
@@ -136,7 +144,7 @@ contract KpfOfferTakeBilateral(int init_version) {
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(k) == id);
         byte[] z8 = byte[](0 as byte[8]);
-        byte[32] h = blake2b(p33(fixed) + mv.slice(0, AMARGIN_AT) + z8 + mv.slice(75, BMARGIN_AT) + z8 + mv.slice(84, WILL_AT) + z8 + mv.slice(93, oAt) + z8 + mv.slice(oAt + 8, 183));
+        byte[32] h = blake2b(p33(fixed) + mv.slice(0, AMARGIN_AT) + z8 + mv.slice(75, BMARGIN_AT) + z8 + mv.slice(84, WILL_AT) + z8 + mv.slice(93, oAt) + z8 + mv.slice(oAt + 8, mv.length));
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(OFFER_TAG) + p33(h) + mv.slice(at - 1, at + 32) + i9(side) + i9(base) + i9(price) + i9(gift) + p33(to) + i9(expiry)));
 
         // The newcomer. The note names it, or 32 zero bytes for anyone. It is
@@ -157,8 +165,20 @@ contract KpfOfferTakeBilateral(int init_version) {
         require(delta <= MARGIN_MAX);
         require(m + delta <= MARGIN_MAX);
 
-        // What it holds. The position holds at least its two margins.
-        require(tx.inputs[j].value >= int(byte[8](mv.slice(AMARGIN_AT, AMARGIN_AT + 8))) + int(byte[8](mv.slice(BMARGIN_AT, BMARGIN_AT + 8))));
+        // The backing. Of 249 bytes, the side is in the position, its reserve
+        // nothing, and the other side is behind one, for which the position
+        // holds a least. What backs the leg does not change.
+        int least = 0;
+        if (mv.length == 249) {
+            byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+            require(mv.slice(151 + 33 * side, 183 + 33 * side) == z32);
+            require(mv.slice(250 - 33 * side, 282 - 33 * side) != z32);
+            least = BEHIND_LEAST;
+        }
+
+        // What it holds. The position holds at least its two margins, and the
+        // least of a side behind.
+        require(tx.inputs[j].value >= int(byte[8](mv.slice(AMARGIN_AT, AMARGIN_AT + 8))) + int(byte[8](mv.slice(BMARGIN_AT, BMARGIN_AT + 8))) + least);
 
         // The time. It is the side's own, as a hand-over waits for it. Input f
         // landed at or after it. The time written there is the later of it and
@@ -183,7 +203,7 @@ contract KpfOfferTakeBilateral(int init_version) {
         require(OpCovInputCount(id) == 2);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + mv.slice(0, at) + byte[](n) + mv.slice(at + 32, mAt) + byte[]((m + delta) as byte[8]) + mv.slice(mAt + 8, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + mv.slice(0, at) + byte[](n) + mv.slice(at + 32, mAt) + byte[]((m + delta) as byte[8]) + mv.slice(mAt + 8, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, mv.length))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value + delta);
 
         // The payment. The side's key is paid the price, the margin above the

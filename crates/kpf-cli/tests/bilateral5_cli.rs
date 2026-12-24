@@ -199,6 +199,8 @@ fn part_b_at_the_command_line() {
 
     // (i) Two statements of one process (`shell`), each of its own grid time (review T33's Q2).
     let (l1, l2) = (h.p("q2-1.log"), h.p("q2-2.log"));
+    // (Read now: a reading older than eight seconds states nothing, and what stands above took longer than that.)
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     std::fs::write(&l1, format!("{}\n", json!({"tick": 31000, "t": now_ms, "p": 10}))).unwrap();
     std::fs::write(&l2, format!("{}\n", json!({"tick": 31300, "t": now_ms, "p": 10}))).unwrap();
     let fund = h.funding_at(1_000, 31_000);

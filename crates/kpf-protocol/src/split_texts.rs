@@ -1,5 +1,5 @@
 /// (name, its pinned artifact) of the folder `contracts/artifacts/split/`, in the order of `names`.
-const TEXTS: [(&str, &str); 61] = [
+const TEXTS: [(&str, &str); 65] = [
     ("KpfOfferPlaceOne", include_str!("../../../contracts/artifacts/split/KpfOfferPlaceOne.json")),
     ("KpfOfferPlaceMany", include_str!("../../../contracts/artifacts/split/KpfOfferPlaceMany.json")),
     ("KpfOfferReplaceNotes", include_str!("../../../contracts/artifacts/split/KpfOfferReplaceNotes.json")),
@@ -57,6 +57,10 @@ const TEXTS: [(&str, &str); 61] = [
     ("KpfBiStateNoPriceLegs", include_str!("../../../contracts/artifacts/split/KpfBiStateNoPriceLegs.json")),
     ("KpfBiStateNoPriceOneBehind", include_str!("../../../contracts/artifacts/split/KpfBiStateNoPriceOneBehind.json")),
     ("KpfBiStateNoPriceLegsBehind", include_str!("../../../contracts/artifacts/split/KpfBiStateNoPriceLegsBehind.json")),
+    ("KpfBiStateTokenTake", include_str!("../../../contracts/artifacts/split/KpfBiStateTokenTake.json")),
+    ("KpfBiStateTokenCut", include_str!("../../../contracts/artifacts/split/KpfBiStateTokenCut.json")),
+    ("KpfBiPayVaultWhole", include_str!("../../../contracts/artifacts/split/KpfBiPayVaultWhole.json")),
+    ("KpfBiPayVaultPart", include_str!("../../../contracts/artifacts/split/KpfBiPayVaultPart.json")),
     ("KpfOrderEndFirmBehind", include_str!("../../../contracts/artifacts/split/KpfOrderEndFirmBehind.json")),
     ("KpfOrderEndFirmOption", include_str!("../../../contracts/artifacts/split/KpfOrderEndFirmOption.json")),
     ("KpfOrderEndHeldOption", include_str!("../../../contracts/artifacts/split/KpfOrderEndHeldOption.json")),

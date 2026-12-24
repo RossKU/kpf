@@ -1083,7 +1083,7 @@ fn d_old_claim_counts_whole_under_a_new_call() {
     assert_eq!((a2_part, a3_all - 5 * KAS), (1_620_000_000, 1_620_000_000), "A2 and A3 share what is left by floor: 16.2 each");
 }
 
-// ---------------------------------------------------------------- 9. KpfBiCloseBothBehind, KpfBiCloseBothLegsBehind
+// ---------------------------------------------------------------- 9. KpfBiCloseBothBehind
 
 /// A close by both asks a reserve nothing (rebuild D as amended by docs/RESEARCH-RESERVE-EXPOSURE.md, F1; IR6-2): in
 /// `ir2_3`'s book C enters at the market against R (R long 20 at 10, C's floor 10). B and C sign a close asking 10,000
@@ -1121,7 +1121,7 @@ fn d_close_by_both_asks_no_reserve() {
 /// made one position as a merge by both wrote it before build STEP-LEGS (`Either::merged_any`: `KpfBiMergeBehind` now
 /// refuses two legs of one market and one direction behind a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4, but
 /// testnet may hold such a position, and its close by both is what this test holds); A and B sign a close asking a sompi
-/// of A's reserve: refused at `KpfBiCloseBothLegsBehind`; asking nothing: taken, and each reserve lets its legs and their
+/// of A's reserve: refused at `KpfBiCloseBothBehind`; asking nothing: taken, and each reserve lets its legs and their
 /// floors go.
 #[test]
 fn d_close_by_both_of_six_legs_asks_no_reserve() {
@@ -1150,11 +1150,11 @@ fn d_close_by_both_of_six_legs_asks_no_reserve() {
     let value = m.value as i64;
     let least = m.s.both_least(SIDE_A);
     let f = coin(&w.f, 4_360);
-    let b = eb::close_both_behind_as(&w.lib, &m, &w.script("KpfBiCloseBothLegsBehind"), SIDE_A, 1, least, value - least, 0, w.payer(&w.f, &f)).expect("built");
+    let b = eb::close_both_behind_as(&w.lib, &m, &w.script("KpfBiCloseBothBehind"), SIDE_A, 1, least, value - least, 0, w.payer(&w.f, &f)).expect("built");
     refused("six legs closed by both asking a sompi of a reserve", &b, &w.keys, 1);
-    let (b, note) = eb::close_both_behind(&w.lib, &m, &w.script("KpfBiCloseBothLegsBehind"), SIDE_A, 0, least, value - least, 0, w.payer(&w.f, &f)).expect("asking nothing");
+    let (b, note) = eb::close_both_behind(&w.lib, &m, &w.script("KpfBiCloseBothBehind"), SIDE_A, 0, least, value - least, 0, w.payer(&w.f, &f)).expect("asking nothing");
     let sg = ok("six legs closed by both asking nothing", &b, &w.keys);
-    println!("six legs closed by both: KpfBiCloseBothLegsBehind {} bytes, stack {}, {} bytes", eb_len("KpfBiCloseBothLegsBehind"), w.stack_of("KpfBiCloseBothLegsBehind", &sg), sg.mass.size);
+    println!("six legs closed by both: KpfBiCloseBothBehind {} bytes, stack {}, {} bytes", eb_len("KpfBiCloseBothBehind"), w.stack_of("KpfBiCloseBothBehind", &sg), sg.mass.size);
     let nl = find(&w, &sg, &note.hash(), note, 7_000);
     let (sa, aa, _) = apply_e(&w, &ra.r, &nl, &m.s.x.legs, &[], 4_362);
     assert_eq!((aa.paid, aa.reserve.floors(), aa.reserve.gross_sum()), (0, 0, 0), "A's reserve pays nothing and lets its legs go");
@@ -1189,10 +1189,10 @@ fn d_ir6_3_newcomer_behind_refused() {
     assert!(p.s.offer_taken(&note.s, xk(&w.c), rc.r.s.sid, 0, 6_000, 6_200, p.value as i64, note.value as i64).is_err(), "the model refuses the taking");
     // At the scripts: each run for C in the position, its output written with C's reserve at B's side.
     let f = late_coin(&w.c, 4_406);
-    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
+    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script(p.s.hand_over_by(SIDE_B)), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused("a hand-over that writes the newcomer's reserve", &rewritten(&w, &b, &h.position.hash(), &behind.hash()), &w.keys, 1);
-    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
+    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script(p.s.offer_take_by(note.s.side)), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..t.position.x.clone() }, ..t.position.clone() };
     refused("a taking that writes the newcomer's reserve", &rewritten(&w, &b, &t.position.hash(), &behind.hash()), &w.keys, 1);
     // The plain form: B closes at 10, its note applied; C enters by a match behind its reserve against A's new order.
@@ -1259,7 +1259,7 @@ fn d_sizes_and_stacks() {
     run.pay_all();
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
-    for name in ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResCallPayBilateral", "KpfResWithdrawBilateral", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfOrderMatchBehind"] {
+    for name in ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResCallPayBilateral", "KpfResWithdrawBilateral", "KpfBiCloseBothBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
     for (name, d) in w.most.borrow().iter() {

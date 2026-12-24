@@ -60,7 +60,7 @@ pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfS
 /// and of the hold; then the parts of the sources compiled into several scripts and the two the split made
 /// (`split::names`, docs/DESIGN-SPLIT.md): 132 names.
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).chain(crate::silence_artifacts::SILENCE.iter()).chain(crate::hold_artifacts::HOLD.iter()).copied().chain(crate::split::names()).collect()
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::option_artifacts::OPTION.iter()).chain(crate::option_artifacts::OPTION_LEGS.iter()).chain(crate::option_artifacts::OPTION_BEHIND.iter()).chain(crate::option_artifacts::OPTION_WRITER.iter()).chain(crate::silence_artifacts::SILENCE.iter()).chain(crate::hold_artifacts::HOLD.iter()).copied().chain(crate::split::names()).collect()
 }
 
 /// The scripts of which a library's genesis of one copy each writes four (review IR3-4): the dispute, which every
@@ -76,11 +76,13 @@ pub const FOUR_COPIES: [&str; 3] = ["KpfStmtDisputeOpen", "KpfBiStateClose", "Kp
 /// part of a script of which four copies stood before the split (docs/DESIGN-SPLIT.md). The genesis holds one copy of
 /// each (its storage mass takes no more): `library create` writes three more of each after it (`bilateral_lib_copy`,
 /// k = 3), one transaction a script.
-pub const EXIT_COPIES: [&str; 20] = [
+pub const EXIT_COPIES: [&str; 23] = [
     "KpfBiStateWithdraw", "KpfBiStateTicketClose", "KpfBiStateTicketCut", "KpfBiStateMarkBehind", "KpfBiStateCloseBehind", "KpfBiStateTicketMarkBehind", "KpfBiStateTicketCloseBehind", "KpfBiStateMarkLegsBehind", "KpfBiStateCloseLegsBehind", "KpfBiStateTicketLegsBehind",
     "KpfOfferPlaceOne", "KpfOfferReplaceNotes", "KpfOfferCancelNote",
     "KpfStmtApplyPaid", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawTwoLegsBehind", "KpfBiApplyWithdrawMoreLegsBehind", "KpfBiGiveBackBehind",
     "KpfStmtDisputeLapse", "KpfStmtDisputeDismiss",
+    // (A step of a token position, and a side sold on either form: docs/DESIGN-H3-H4.md, 5.)
+    "KpfBiStateTokenCut", "KpfBiHandOver", "KpfOfferTakeBilateral",
 ];
 
 /// The sort's out, of which `library create` writes three more copies after the genesis as it writes those of

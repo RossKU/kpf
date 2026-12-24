@@ -52,17 +52,10 @@
     },
     "KpfBiCloseBothBehind": {
       "artifact": "KpfBiCloseBothBehind.json",
-      "artifact_sha256": "1cd1f7885b6cdf3a97faf86795797f1bd6c99b296504a8a34ebeca753b36e976",
-      "script_len": 542,
+      "artifact_sha256": "0cb0dbfc282b954408af9f0d39e0f0d2d00324a97bc84e41584601f8b8bf5ae2",
+      "script_len": 576,
       "source": "contracts/KpfBiCloseBothBehind.sil",
-      "source_sha256": "545458ad59a450e80f06563497ae8e5d5d297f5c25e2e5adf70b26cf995e8c23"
-    },
-    "KpfBiCloseBothLegsBehind": {
-      "artifact": "KpfBiCloseBothLegsBehind.json",
-      "artifact_sha256": "9aa42cd69701ef4d9c19949b24fb8b2cb30dd97aac9b9373ca289d22f73f3354",
-      "script_len": 550,
-      "source": "contracts/KpfBiCloseBothLegsBehind.sil",
-      "source_sha256": "bfc4fd515a1492b6fe2b1159e13cb699d1afd11f2eb353db565bc77052b0eec0"
+      "source_sha256": "41c75ad03168e63f41c50067db56b6ed8b4f5b8f66c10d19dcb7a17abf0d1a32"
     },
     "KpfBiDepositBehind": {
       "artifact": "KpfBiDepositBehind.json",
@@ -73,10 +66,10 @@
     },
     "KpfBiHandOverBehind": {
       "artifact": "KpfBiHandOverBehind.json",
-      "artifact_sha256": "8c9ccf200a2e17e374af5536d7de5ba5bfd2832546c15682074504777c2d5c86",
-      "script_len": 1648,
+      "artifact_sha256": "b193b51fc19148e4baf0c81c85a55375e68235e2daebc188e9e259e7df2b3ede",
+      "script_len": 1545,
       "source": "contracts/KpfBiHandOverBehind.sil",
-      "source_sha256": "dbfa9fd763e7c365da8b91302bee9dd02cf5c30e5f3d9ed5037a08ebf3c3a25a"
+      "source_sha256": "7f768d5e91528993030c0065dd7bc046615e2ffecef8b92764b421676773b3cb"
     },
     "KpfBiMergeBehind": {
       "artifact": "KpfBiMergeBehind.json",
@@ -108,10 +101,10 @@
     },
     "KpfOfferTakeBehind": {
       "artifact": "KpfOfferTakeBehind.json",
-      "artifact_sha256": "0bb8ebce7eb1de2094985da378afa8eaf9e578eeb39c1ec3d3eb9b818d702c37",
-      "script_len": 1973,
+      "artifact_sha256": "da5eccbeebaeb4e1a806014c63443b9e1915a687717f6e469f363f8304e4002e",
+      "script_len": 1779,
       "source": "contracts/KpfOfferTakeBehind.sil",
-      "source_sha256": "c5f623cea78429b044fe6160b359cce3fa12fce43404c83daf516b167db7583f"
+      "source_sha256": "890dfe6b6b015479931e3b29effe22597f29341cda9e0f795fffe746ad6d22df"
     },
     "KpfOrderMatchBehind": {
       "artifact": "KpfOrderMatchBehind.json",

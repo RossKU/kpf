@@ -84,6 +84,19 @@ pub(super) fn folder_at(dir: &std::path::Path, net: Network) -> (Vec<TEntry>, Ve
     (out, unread)
 }
 
+/// The notes of parts of the vault `vault` in the folder `dir`.
+pub(crate) fn parts_of(dir: &std::path::Path, vault: &[u8; 32]) -> Vec<kpf_protocol::token::PartNoteLive> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten()
+        .filter_map(|f| read_json(&f.path().display().to_string()).ok())
+        .filter_map(|v| v.get("token").and_then(Value::as_str).and_then(|t| kpf_protocol::error::from_hex(t).ok()))
+        .filter_map(|b| match TokenObj::decode(&b) {
+            Ok(TokenObj::Part(n)) if n.leg.vault == *vault => Some(n),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The token holdings of the folder (a token output's file of KOB's reference program), each with its file.
 fn holdings(w: &Watch) -> Vec<(String, OLive<TokenState>)> {
     let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
@@ -119,6 +132,7 @@ pub(super) fn position_of(o: &TokenObj) -> Option<&TokenPosition> {
 pub(super) fn watched(w: &Watch, o: &TokenObj) -> bool {
     match o {
         TokenObj::Note(n) => w.me.contains(&n.to) || w.me.contains(&n.owner),
+        TokenObj::Part(n) => w.me.contains(&n.to),
         o => position_of(o).is_some_and(|t| ours(w, &t.x)),
     }
 }
@@ -313,7 +327,7 @@ fn exact(on: &TokenPosition, st: &Statement, tk: &PosWithdraw, at: i64) -> Optio
     }
     let i = ((at + 1) / 2) as usize;
     if at % 2 == 1 {
-        return on.row_by_chain(tk, i);
+        return on.row_by_chain(st.kind, tk, i);
     }
     let row = *tk.rows.get(i.checked_sub(1)?)?;
     (i == on.x.legs.len() + 1 && on.zero_free(st.kind, row.a, &st.stater_key)).then_some(true)
@@ -349,7 +363,7 @@ fn judged_at(w: &Watch, on: &TokenPosition, st: &Statement, tk: &PosWithdraw) ->
         Some(true) => {}
         Some(false) => return Ok(Some((0, "its end is not the rule's at its own prices (the token counted, its units)".into()))),
         None => {
-            let pt = on.wrong_row(tk).unwrap_or(0);
+            let pt = on.wrong_row(st.kind, tk).unwrap_or(0);
             return Ok(Some((pt, super::wrong_said(pt, true, " (the token counted, its units)"))));
         }
     }
@@ -538,8 +552,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
 /// chain of the position opens it.
 #[allow(clippy::too_many_arguments)]
 fn answer_built_at(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, at: i64, coin: &KeyUtxo) -> R<(OBuilt, bool, &'static str)> {
-    if at == 0 && obj.s.st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
-        // (A withdrawal's end, step T3.1: `KpfBiAnswerWithdrawToken`.)
+    if at == 0 && tkb::end_answer_of(on, obj.s.st.kind, tk) == "KpfBiAnswerWithdrawToken" {
+        // (A withdrawal's end, step T3.1, and a step's: `KpfBiAnswerWithdrawToken`.)
         let s = script(w, lib, "KpfBiAnswerWithdrawToken", node)?;
         let (b, r) = tkb::token_answer_take(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
         return Ok((b, r, "KpfBiAnswerWithdrawToken"));
@@ -629,7 +643,7 @@ fn answer_first(w: &Watch, node: &mut N, en: &TEntry, on: &TokenPosition, st: &S
         Ok((b, false, _)) => match heavy(&b) {
             None => return Ok(pt),
             Some(x) if pt == 0 => {
-                if let Some(r) = on.wrong_row(tk) {
+                if let Some(r) = on.wrong_row(st.kind, tk) {
                     if matches!(answer_built_at(w, node, &lib, &asked(r)?, on, tk, r, coin), Ok((b, false, _)) if heavy(&b).is_none()) {
                         println!("its end's answer {x}: its row {} is disputed instead, answered WRONG within them", (r + 1) / 2);
                         return Ok(r);
@@ -706,9 +720,9 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &Tok
     let lib = en.l.lib;
     let s = script(w, &lib, kpf_protocol::split::apply_part(&st.outs.bytes()), node)?;
     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..tlive(en, *st) }, &s, payer(w, &coin)).map_err(e)?;
-    if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
-        // (A withdrawal, step T3.1: the token position as it goes on, or the plain one and the vault note where the token
-        // leg left.)
+    if on.goes_on(st.kind, said) {
+        // (A withdrawal, step T3.1, or a step: the token position as it goes on, or the plain one and the vault note where
+        // the token leg left; of a step the note of a part of the vault where units went.)
         println!("apply: {} stood its dispute period ({})", en.path, if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" });
         let made = crate::token_cmds::take_made(on, st, said, &b.tx, &lib, w.net)?;
         return send(w, node, "statement apply", b, None, &lib, &made).map(|_| ());
@@ -754,26 +768,56 @@ fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
     send(w, node, "statement void", b, bound, &lib, &[TMade::Obj(0, TokenObj::Position(after)), TMade::Script(1, "KpfStmtVoid")]).map(|_| ())
 }
 
-/// Duty 4: the vault note of `en` paid, its vault and the vault's tokens found in the folder. `Ok(false)`: one of them
-/// is not there (said).
+/// The leg a note of a vault is of: a vault note's, or the note of a part's.
+fn noted(o: &TokenObj) -> Option<&kpf_protocol::token::TokenLeg> {
+    match o {
+        TokenObj::Note(n) => Some(&n.leg),
+        TokenObj::Part(n) => Some(&n.leg),
+        _ => None,
+    }
+}
+
+/// Of the folder's notes of the vault that `en` is a note of, the one the vault pays next: the one of its own amount
+/// (docs/DESIGN-H3-H4.md, 3.4: a vault pays its notes in the order they were written, whoever they pay). `en` itself where
+/// the vault is not in the folder. `None`: the vault stands at another amount and the note of it is not in the folder.
+fn next_of<'a>(all: &'a [TEntry], en: &'a TEntry) -> Option<&'a TEntry> {
+    let leg = noted(&en.l.obj)?;
+    let at: Vec<i64> = all.iter().filter(|v| v.l.f.covenant_id.as_bytes() == leg.vault).filter_map(|v| if let TokenObj::Vault(x) = &v.l.obj { Some(x.amount) } else { None }).collect();
+    if at.is_empty() || at.contains(&leg.amount) {
+        return Some(en);
+    }
+    all.iter().find(|o| noted(&o.l.obj).is_some_and(|l| l.vault == leg.vault && at.contains(&l.amount)))
+}
+
+/// Duty 4: the note `en` of a vault paid (its end's, or a part's of a step), the vault and the vault's tokens found in the
+/// folder. `Ok(false)`: one of them is not there (said).
 fn pay(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry], en: &TEntry, alarms: &mut Vec<String>) -> R<bool> {
-    let TokenObj::Note(n) = &en.l.obj else { return Ok(false) };
-    let vault = all.iter().find(|v| matches!(&v.l.obj, TokenObj::Vault(x) if x.amount == n.leg.amount) && v.l.f.covenant_id.as_bytes() == n.leg.vault);
+    let Some(leg) = noted(&en.l.obj) else { return Ok(false) };
+    let vault = all.iter().find(|v| matches!(&v.l.obj, TokenObj::Vault(x) if x.amount == leg.amount) && v.l.f.covenant_id.as_bytes() == leg.vault);
     let Some(vault) = vault else {
-        alarms.push(format!("the vault note {} is not paid: its vault (the id {}...) is not in the folder (the file `position deposit-token` wrote, `-out2-vault.json`)", en.path, &to_hex(&n.leg.vault)[..16]));
+        alarms.push(format!("the vault note {} is not paid: its vault (the id {}...) is not in the folder (the file `position deposit-token` wrote, `-out2-vault.json`)", en.path, &to_hex(&leg.vault)[..16]));
         return Ok(false);
     };
     let TokenObj::Vault(v) = &vault.l.obj else { return Ok(false) };
     // (The vault's tokens: the holding owned by its id, of its token and amount; never the token side's change, which a
     // deposit writes beside it: docs/LIVE-39.md, its third note.)
-    let held = holdings(w).into_iter().find(|(_, t)| t.s.scheme == kpf_protocol::kob::SCHEME_COVID && t.s.owner == n.leg.vault && t.s.amount == v.amount && t.id.map(|h| h.as_bytes()) == Some(v.token.id));
+    let held = holdings(w).into_iter().find(|(_, t)| t.s.scheme == kpf_protocol::kob::SCHEME_COVID && t.s.owner == leg.vault && t.s.amount == v.amount && t.id.map(|h| h.as_bytes()) == Some(v.token.id));
     let Some((tpath, tokens)) = held else {
-        alarms.push(format!("the vault note {} is not paid: the vault's tokens (a holding owned by the vault's id {}..., {} units) are not in the folder (the file `position deposit-token` wrote, `-out3-tokens.json`)", en.path, &to_hex(&n.leg.vault)[..16], v.amount));
+        alarms.push(format!("the vault note {} is not paid: the vault's tokens (a holding owned by the vault's id {}..., {} units) are not in the folder (the file `position deposit-token` wrote, `-out3-tokens.json`)", en.path, &to_hex(&leg.vault)[..16], v.amount));
         return Ok(false);
     };
     let lib = en.l.lib;
     let coin = coin_of(w, pool)?;
-    let s = script(w, &lib, "KpfBiPayVaultNote", node)?;
+    if let TokenObj::Part(n) = &en.l.obj {
+        let s = script(w, &lib, "KpfBiPayVaultPart", node)?;
+        let (b, p) = tkb::token_pay_part(&lib, &tlive(vault, *v), &tlive(en, *n), &tokens, &s, tkb::part_coins(n, &w.funder), payer(w, &coin)).map_err(e)?;
+        println!("vault pay: {} ({} of {tpath}): {} units to {} for a step; the vault goes on with {}", en.path, vault.path, n.v, p2pk_address(&n.to, w.net), p.vault.amount);
+        let made = vec![TMade::Tokens(0, p.paid), TMade::Script(1, "KpfBiPayVaultNote"), TMade::Tokens(2, p.custody), TMade::Obj(3, TokenObj::Vault(p.vault))];
+        send(w, node, "vault pay", b, None, &lib, &made)?;
+        return Ok(true);
+    }
+    let TokenObj::Note(n) = &en.l.obj else { return Ok(false) };
+    let s = script(w, &lib, "KpfBiPayVaultWhole", node)?;
     let (b, states) = tkb::token_pay_vault(&lib, &tlive(vault, *v), &tlive(en, *n), &tokens, &s, payer(w, &coin)).map_err(e)?;
     println!("vault pay: {} ({} of {tpath}): {} units to {}, {} back to {}; the vault ends", en.path, vault.path, n.u, p2pk_address(&n.to, w.net), n.leg.amount - n.u, p2pk_address(&n.owner, w.net));
     let made: Vec<TMade> = states.into_iter().enumerate().map(|(k, s)| TMade::Tokens(if k == 0 { 0 } else { 2 }, s)).chain(std::iter::once(TMade::Script(1, "KpfBiPayVaultNote"))).collect();
@@ -1055,9 +1099,16 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             unfinished.push(format!("the application of {}", en.path));
         }
     }
-    // ---- 4: the vault notes of the watched keys paid.
-    for en in &watched_all {
-        if !matches!(en.l.obj, TokenObj::Note(_)) {
+    // ---- 4: the vault notes of the watched keys paid, and first each note of a part that stands before one of them in
+    // its vault, whoever it pays (docs/DESIGN-H3-H4.md, decision 421); one note a vault a round.
+    let mut paid: HashSet<[u8; 32]> = HashSet::new();
+    for own in &watched_all {
+        let Some(leg) = noted(&own.l.obj) else { continue };
+        let Some(en) = next_of(&all, own) else {
+            alarms.push(format!("the vault note {} waits: its vault stands at another amount, and the note of a part that amount is of is not in the folder (`registry sync`, or the other side's file)", own.path));
+            continue;
+        };
+        if !paid.insert(leg.vault) {
             continue;
         }
         if let Err(x) = pay(w, node, pool, &all, en, alarms) {
@@ -1078,7 +1129,7 @@ struct Due {
 }
 
 /// Duty 6's test on a token position (as `bwatch::liquidation_due`): where the participant's own loop liquidates the
-/// other side of `t` (holding `held`), whole (no step of a token position: T1, decision 2), at the newest grid reading
+/// other side of `t` (holding `held`), a step of it or the whole (`TokenPosition::liq_or_step`), at the newest grid reading
 /// of its one market moved against the liquidator (E5), the token counted at its log's reading of the same grid time
 /// held to the cap and moved against the liquidator likewise, its own time come. `Ok(None)`: not due, or not this
 /// loop's. `Err((why, at))`: the token's price is not read, said; `at`, when it is looked at again.
@@ -1097,8 +1148,12 @@ fn liquidation_due(w: &Watch, t: &TokenPosition, held: i64, now: i64) -> Result<
     let key = x.key_of(mine).expect("a side");
     let p = shade(p, KIND_POSITION_LIQUIDATE, other, &x.legs[0], x.t.g_bps);
     let prices = vec![p; x.legs.len()];
-    let b = t.bound_by(KIND_POSITION_LIQUIDATE, other, t0, &key);
-    let due_at = |pt: i64| b.ended(KIND_POSITION_LIQUIDATE, other, 0, &t.trace_at(&prices, pt, t0), &key).is_some();
+    let due_at = |pt: i64| {
+        if t.on_249() {
+            return t.bound_by(KIND_POSITION_LIQUIDATE, other, t0, &key).ended(KIND_POSITION_LIQUIDATE, other, 0, &t.trace_at(&prices, pt, t0), &key).is_some();
+        }
+        !t.on_its_line(other, &prices, pt, t0)
+    };
     // (At a token price of 0 the token counts nothing: a side that stands so stands at any price of it, and no log of the
     // token is asked.)
     if held < t.pot() + kpf_protocol::token::VAULT_VALUE || !due_at(0) {
@@ -1120,7 +1175,7 @@ fn liquidation_due(w: &Watch, t: &TokenPosition, held: i64, now: i64) -> Result<
     Ok(due_at(pt).then_some(Due { other, t0, p, pt, log }))
 }
 
-/// Duty 6 on the watched token positions (job liquidate): the other side liquidated, whole, where `liquidation_due`
+/// Duty 6 on the watched token positions (job liquidate): the other side stepped or liquidated where `liquidation_due`
 /// finds it below its maintenance less the tolerance, its token counted (`position liquidate` of the token position, the
 /// side's key, `--token-price` the token's reading). Not waited for: the next round looks at it (review T36-3).
 pub(super) fn liquidations(w: &Watch, now: i64, alarms: &mut Vec<String>, retry: &mut Vec<u64>) {
@@ -1318,7 +1373,7 @@ fn liquidate(w: &Watch, en: &TEntry, t: &TokenPosition, d: &Due, now: i64) -> R<
     if t.bond_of(mine) > w.bond_max.get() {
         return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(t.bond_of(mine) as i128)));
     }
-    println!("liquidate: side {} of the token position {} stands below its maintenance less the tolerance at {} KAS, its token counted at {} KAS (grid time {}; now {now}): the whole (no step of a token position)", side_word(d.other), en.path, fmt_kas(d.p as i128), fmt_kas(d.pt as i128), d.t0);
+    println!("liquidate: side {} of the token position {} stands below its maintenance less the tolerance at {} KAS, its token counted at {} KAS (grid time {}; now {now})", side_word(d.other), en.path, fmt_kas(d.p as i128), fmt_kas(d.pt as i128), d.t0);
     let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
     b.command = "position liquidate".into();
     b.set("position", &en.path);
@@ -1330,9 +1385,14 @@ fn liquidate(w: &Watch, en: &TEntry, t: &TokenPosition, d: &Due, now: i64) -> R<
     // (Not waited for: the round goes on, and the next looks at it. Review T36-3.)
     b.set("no-wait", "");
     if let Some(dir) = w.a.get("scripts") {
-        let want = format!("script-{}.json", tkb::state_of(t));
-        if let Ok(Some(p)) = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&want)).max()) {
-            b.set("script", &p);
+        // (A copy of the end's script and one of the cut's: the command takes the one its statement runs.)
+        let of = |name: &str| -> Option<String> {
+            let want = format!("script-{name}.json");
+            std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&want)).max()
+        };
+        let both: Vec<String> = [of(tkb::state_of(t)), of("KpfBiStateTokenCut").filter(|_| !t.on_249())].into_iter().flatten().collect();
+        if !both.is_empty() {
+            b.set("script", &both.join(","));
         }
     }
     crate::reserve_cmds::picks_anew();
@@ -1379,6 +1439,20 @@ pub(crate) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, Token
 /// it made something not rebuilt.
 pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, TokenObj)>, String> {
     made_by(tx, &en.l)
+}
+
+/// The tokens a vault that paid the note of a part keeps, at the output `tx` wrote them (none of any other spend): the
+/// holding the vault's next payment spends.
+pub(crate) fn kept_tokens(tx: &Transaction, l: &TLoaded) -> Vec<(usize, TokenState)> {
+    let TokenObj::Vault(v) = &l.obj else { return vec![] };
+    let Ok(made) = made_by(tx, l) else { return vec![] };
+    made.iter()
+        .filter_map(|(_, o)| if let TokenObj::Vault(n) = o { Some(n.amount) } else { None })
+        .filter_map(|amount| {
+            let s = TokenState::covid(amount, l.f.covenant_id, kaspa_consensus_core::Hash::from_bytes(v.token.ext));
+            tx.outputs.iter().position(|o| o.script_public_key == s.spk()).map(|i| (i, s))
+        })
+        .collect()
 }
 
 /// `made_of` of a token object read from any folder (the Indexer's: `bsync`).
@@ -1428,7 +1502,8 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
                     }
                 }
             }
-            // (A withdrawal, step T3.1: `KpfBiStateTokenWithdraw` is shown no `u`, and its bond is the token statement's.)
+            // (A withdrawal, step T3.1, a part or a step: `KpfBiStateTokenWithdraw` is shown no `u`, and its bond is the
+            // token statement's.)
             "KpfBiStateTokenWithdraw" => {
                 let p = args_of("KpfBiStateTokenWithdraw").ok_or("its arguments are not read")?;
                 if p.len() == 12 {
@@ -1436,7 +1511,7 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
                     let said = p[7].clone();
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
                         let on = t.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(tk.side), stater_key, held: l.f.amount as i64 };
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 };
                         cands.push(TokenObj::Statement { on, st, said, u: 0 });
                     }
                 }
@@ -1454,7 +1529,7 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
                 }
             }
             // (A hand-over, step T3.3: the side and the newcomer the copy was shown.)
-            "KpfBiHandOver" | "KpfBiHandOverTokenBehind" => {
+            "KpfBiHandOver" => {
                 let p = args_of(name).ok_or("its arguments are not read")?;
                 if p.len() == 10 {
                     if let (Some(side), Ok(to)) = (num(&p[5]), <[u8; 32]>::try_from(&p[6][..])) {
@@ -1490,10 +1565,14 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
             cands.push(TokenObj::Note(on.vault_note(*u)));
             // (A withdrawal applied, step T3.1: the token position as it goes on; where the token leg left, the plain
             // position beside (`made_beside`) and the vault note of no unit, among the candidates above.)
-            if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
-                if let Some(kpf_protocol::token::TakeAfter::Token(a)) = PosWithdraw::read(said).and_then(|tk| on.take_after(&tk, st.t0)) {
+            // (Of a step the position with a leg cut, and the note of a part of the vault where units went.)
+            match PosWithdraw::read(said).and_then(|tk| on.change_after(st.kind, &tk, st.t0)) {
+                Some(kpf_protocol::token::TakeAfter::Token(a)) => cands.push(TokenObj::Position(a)),
+                Some(kpf_protocol::token::TakeAfter::Stepped(a, n)) => {
                     cands.push(TokenObj::Position(a));
+                    cands.extend(n.map(TokenObj::Part));
                 }
+                _ => {}
             }
             if let Some(p) = args_of("KpfStmtDisputePoint") {
                 if p.len() >= 2 {
@@ -1507,7 +1586,15 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
             cands.push(TokenObj::Position(on.clone()));
             cands.extend([q.stood(), q.dismissed()].map(|st| TokenObj::Statement { on: on.clone(), st, said: said.clone(), u: *u }));
         }
-        TokenObj::Vault(_) | TokenObj::Note(_) => {}
+        // (A vault that paid the note of a part goes on with the rest: its leg and the units its copy was shown.)
+        TokenObj::Vault(v) => {
+            if let Some(u) = args_of("KpfBiPayVaultNote").filter(|p| p.len() == 14).and_then(|p| num(&p[11])) {
+                if (1..v.amount).contains(&u) {
+                    cands.push(TokenObj::Vault(kpf_protocol::token::VaultLive { amount: v.amount - u, ..*v }));
+                }
+            }
+        }
+        TokenObj::Note(_) | TokenObj::Part(_) => {}
     }
     let fits = |i: usize, o: &TokenObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
     let mut out = vec![];
@@ -1551,8 +1638,8 @@ pub(crate) fn beside_by(tx: &Transaction, l: &TLoaded) -> Vec<(usize, BilateralO
         return vec![];
     }
     // (A withdrawal applied where the token leg left, step T3.1: the plain position at the statement's place.)
-    if st.kind == kpf_protocol::thin::KIND_POSITION_WITHDRAW {
-        let Some(kpf_protocol::token::TakeAfter::Plain(x, _)) = PosWithdraw::read(said).and_then(|tk| on.take_after(&tk, st.t0)) else { return vec![] };
+    if on.goes_on(st.kind, said) {
+        let Some(kpf_protocol::token::TakeAfter::Plain(x, _)) = PosWithdraw::read(said).and_then(|tk| on.change_after(st.kind, &tk, st.t0)) else { return vec![] };
         let o = BilateralObj::Position(x);
         return under_id(tx, &l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&l.lib, &o.hash())).map(|i| (i, o.clone())).collect();
     }
@@ -1638,6 +1725,7 @@ mod tests {
             let en = entry(&sl, &lib, stated);
             let made = made_of(&sp.tx, &en).expect("the apply read");
             match on.take_after(&tk, 6_500).expect("after") {
+                kpf_protocol::token::TakeAfter::Stepped(..) => panic!("a withdrawal is no step"),
                 kpf_protocol::token::TakeAfter::Token(t) => {
                     assert!(!out);
                     assert_eq!(made, vec![(0, TokenObj::Position(t))]);
@@ -1729,6 +1817,67 @@ mod tests {
         let sv = bv.sign(&keys).expect("signed");
         assert_eq!(made_of(&sv.tx, &entry(&note, &lib, TokenObj::Note(on.vault_note(e.u)))), Ok(vec![]));
         assert_eq!(made_of(&sv.tx, &entry(&vault, &lib, TokenObj::Vault(d.vault))), Ok(vec![]));
+    }
+
+    /// H4 (docs/DESIGN-H3-H4.md, 3): a step that pays tokens read back from its statement and its apply, the position as it goes
+    /// on and the note of a part; the note paid, the vault goes on with the rest, and its tokens (`kept_tokens`); and a
+    /// position's sale by an offer.
+    #[test]
+    fn a_step_and_its_part_note_are_read() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(1)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).expect("a script of the library");
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let long = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: 1, left: 10 * 100_000_000, price: 10 * KAS, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = BilateralOrder { owner: xk(&b), direction: 2, ..long };
+        let m = bilateral_match(&tpl, &long, long.value(), &short, short.value(), 10 * 100_000_000, 10 * KAS).expect("a match");
+        let x = m.position.stamped(match_stamp(6_000, 6_000));
+        let oid = kaspa_consensus_core::Hash::from_bytes([0x5e; 32]);
+        let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(oid), op: coin(xk(&f), 20).outpoint, daa: 6_000 };
+        let tokens = OLive { s: TokenState::p2pk(15_000, xk(&a), kaspa_consensus_core::Hash::from_bytes([0; 32])), value: KAS as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x7c; 32])), op: coin(xk(&a), 21).outpoint, daa: 6_000 };
+        let (bd, d) = tkb::token_deposit(&lib, &pos, &script("KpfBiDepositToken"), &tokens, SIDE_A, 10_000, 1, 500_000, 3_000, None, pay(2)).expect("a deposit");
+        let sd = bd.sign(&keys).expect("signed");
+        let tp = nth(&sd, 0, d.position.clone(), 6_100);
+        let pe = entry(&tp, &lib, TokenObj::Position(d.position.clone()));
+        // At 9 A's 10 KAS are gone and its tokens count 3.5 KAS, below its line of 4.05.
+        let (st, tk) = d.position.step(SIDE_A, 1, &[900_000_000], 50_000, 6_500, tp.value as i64).expect("a step");
+        let ss = tkb::token_take_state(&lib, &tp, &script("KpfBiStateTokenWithdraw"), &st, &tk.said(), pay(3)).expect("stated").sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "the step runs");
+        let on = d.position.bound_by(st.kind, SIDE_A, 6_500, &st.stater_key);
+        let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: 0 };
+        assert_eq!(made_of(&ss.tx, &pe), Ok(vec![(0, stated.clone())]));
+        let sl = nth(&ss, 0, st, 6_510);
+        let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(4)).expect("an apply").sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sp.tx, &sp.entries).is_ok(), "the apply runs");
+        let (after, note) = on.step_after(&tk, 6_500).expect("after");
+        let note = note.expect("units go");
+        let made = made_of(&sp.tx, &entry(&sl, &lib, stated)).expect("the apply read");
+        assert_eq!(made.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(), vec![TokenObj::Position(after.clone()), TokenObj::Part(note)]);
+        let nl = nth(&sp, made[1].0, note, 7_200);
+        let (vault, custody) = (nth(&sd, 2, d.vault, 6_100), nth(&sd, 3, d.custody.clone(), 6_100));
+        let (bv, paid) = tkb::token_pay_part(&lib, &vault, &nl, &custody, &script("KpfBiPayVaultNote"), tkb::part_coins(&note, &xk(&f)), pay(5)).expect("a payment");
+        let sv = bv.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sv.tx, &sv.entries).is_ok(), "the payment runs");
+        assert_eq!(made_of(&sv.tx, &entry(&nl, &lib, TokenObj::Part(note))), Ok(vec![]));
+        let ve = entry(&vault, &lib, TokenObj::Vault(d.vault));
+        assert_eq!(made_of(&sv.tx, &ve), Ok(vec![(3, TokenObj::Vault(paid.vault))]));
+        assert_eq!(kept_tokens(&sv.tx, &ve.l), vec![(2, paid.custody)]);
+        // A's side offered and taken by C.
+        let o = kpf_protocol::side::offered(&d.position, SIDE_A, KAS, 0, [0; 32], 9_000).expect("offered");
+        let ol = OLive { s: o, value: KAS as u64, id: tp.id, op: coin(xk(&f), 22).outpoint, daa: 6_100 };
+        let (bt, next) = kpf_protocol::side::offer_take(&lib, &tp, &ol, &script("KpfOfferTakeBilateral"), xk(&c), 0, pay(6)).expect("a taking");
+        let so = bt.sign(&keys).expect("signed");
+        assert_eq!(made_of(&so.tx, &pe), Ok(vec![(0, TokenObj::Position(next))]));
     }
 
     /// The same of the 249 form (T2): a deposit on a position of B behind its reserve makes the token position; A's close

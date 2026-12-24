@@ -486,7 +486,7 @@ const TABLE: [(i64, i64, i64, f64, f64, f64, i64, i64); 5] = [
     (850_000_000, 50_000_000, KIND_POSITION_CLOSE, 35.0, 0.0, 5.0, 15, 85),
     (600_000_000, 50_000_000, KIND_POSITION_CLOSE, 35.0, 0.0, 30.0, 86, 14),
     (570_000_000, 50_000_000, KIND_POSITION_LIQUIDATE, 35.0, 0.285, 33.285, 96, 4),
-    (710_000_000, 30_000_000, KIND_POSITION_LIQUIDATE, 21.0, 0.355, 19.355, 93, 7),
+    (565_000_000, 50_000_000, KIND_POSITION_LIQUIDATE, 35.0, 0.2825, 33.7825, 97, 3),
     (500_000_000, 50_000_000, KIND_POSITION_LIQUIDATE, 35.0, 0.25, 40.25, 100, 0),
 ];
 
@@ -495,6 +495,9 @@ const TABLE: [(i64, i64, i64, f64, f64, f64, i64, i64); 5] = [
 #[test]
 fn the_ends_of_3_2() {
     let w = world();
+    // (The paper's row at 7.1 with the token at 0.3 is a step since docs/DESIGN-H3-H4.md, 3.3: the whole is refused there.)
+    let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+    assert!(d.pos.s.whole_refused(SIDE_A, &d.pos.s.trace_at(&[710_000_000], 30_000_000, T0)) == Some(true) && d.pos.s.step(SIDE_A, 1, &[710_000_000], 30_000_000, T0, d.pos.value as i64).is_ok());
     for (fx, p, kind, tk_kas, fee, r, u, back) in TABLE {
         let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
         let pos = &d.pos;
@@ -519,7 +522,8 @@ fn the_ends_of_3_2() {
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let held = d.pos.value as i64;
     for (fx, p, liq) in [(576_000_000, CAP, false), (575_000_000, CAP, true), (723_000_000, 30_000_000, false), (722_000_000, 30_000_000, true)] {
-        assert_eq!(d.pos.s.liq(SIDE_A, &[fx], p, T0, held).is_ok(), liq, "a liquidation at {fx}, token {p}");
+        // (By a step or whole: docs/DESIGN-H3-H4.md, 3.)
+        assert_eq!(d.pos.s.liq_or_step(SIDE_A, &[fx], p, T0, held).is_ok_and(|x| x.is_some()), liq, "a liquidation at {fx}, token {p}");
     }
     let plain = pos183(&w, 10 * KAS, 10 * KAS);
     assert!(plain.s.liq(SIDE_A, &[942_000_000], T0, plain.value as i64).is_err() && plain.s.below_line(SIDE_A, plain.s.trace_at(&[942_000_000], T0).last().unwrap()), "without tokens A is below its line at 9.42 (a step, not built on a token position)");
@@ -830,8 +834,8 @@ fn an_exit_of_a_token_position() {
 #[test]
 fn sizes_and_masses() {
     let w = world();
-    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_828), ("KpfBiAnswerCloseToken", 2_462), ("KpfBiAnswerPriceToken", 1_530), ("KpfBiPayVaultNote", 810)];
-    assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN.len());
+    let sizes = [("KpfBiDepositToken", 1_160), ("KpfBiStateToken", 1_828), ("KpfBiAnswerCloseToken", 3_329), ("KpfBiAnswerPriceToken", 1_610), ("KpfBiPayVaultWhole", 810)];
+    assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN.len() + 1);
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");
         *len

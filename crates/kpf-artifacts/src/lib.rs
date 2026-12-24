@@ -345,16 +345,15 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The eleven scripts of token collateral: the five of the form of both margins in the position, step T1
-/// (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1": the deposit, the end's statement and its two answers, and the
-/// vault note's payment), then the three of the 249 form, step T2 (4 and "As built, T2": its deposit, its end's
-/// statement and the end's answer; T1's price answer and payment serve both forms), then the two of a withdrawal of a
-/// token position of both margins, step T3.1 ("T3 design": its statement and its end's answer), and the hand-over of a
-/// token position of the 249 form, step T3.3, pinned under
+/// The eight scripts of token collateral of one case: the four of the form of both margins in the position, step T1
+/// (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1": the deposit, the end's statement and its two answers), then the
+/// three of the 249 form, step T2 (4 and "As built, T2": its deposit, its end's statement and the end's answer; T1's
+/// price answer serves both forms), then the end's answer of a withdrawal and of a step of a token position of both
+/// margins (the statements of these and the vault's two payments are parts: `generate_split`), pinned under
 /// `contracts/artifacts/token/` with a manifest and `SHA256SUMS` of their own, so that no built script's pinned bytes
 /// move. Each is compiled as a library holds it (version 1); `KpfBiAnswerPriceToken` with the address of the default
 /// library's `KpfPriceCite`, as `KpfBiAnswerPrice` is.
-pub const TOKEN: [&str; 11] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositTokenBehind", "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiAnswerWithdrawToken", "KpfBiHandOverTokenBehind"];
+pub const TOKEN: [&str; 8] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiDepositTokenBehind", "KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiAnswerWithdrawToken"];
 
 fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = TOKEN.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
@@ -886,7 +885,7 @@ fn generate_backed(r: &Path, cite: &[u8], pool: &[u8]) -> Vec<(String, String)> 
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`, `KpfBiApplyWithdrawBehind`
 /// with that of `KpfResSettleBilateral` before it.
-pub const EITHER: [&str; 21] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
+pub const EITHER: [&str; 20] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
 
 fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();

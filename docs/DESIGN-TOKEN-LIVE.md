@@ -456,7 +456,7 @@ node was used): the run section 9 orders after T1 is the next step.
    position paying coins alone, no vault note, the vault unpaid for good. With the prefix, byte 90 of the preimage is the
    terms' last push (`0x08`), never `0x20`: no form opens it (2.5's rule, "every built script that opens a position
    refuses it", kept). The same mark serves the 249 form.
-2. **No step of a token position.** T1 takes kinds 3 and 4 alone (2.1, 3.1), and a step is a liquidation that goes on
+2. **No step of a token position** (since built on 183: docs/DESIGN-H3-H4.md, 3, with the whole's refusal). T1 takes kinds 3 and 4 alone (2.1, 3.1), and a step is a liquidation that goes on
    (kind 3 with a cut), which needs the token leg kept in a position after: kind 2's territory, T3. So a token position
    is liquidated whole, and build STEP's whole's refusal does not hold in `KpfBiAnswerCloseToken` (where no step exists,
    a refusal would leave a side below its line unliquidated). `KpfBiStateToken` refuses an end that cuts.
@@ -796,7 +796,7 @@ The three duties "As built, the loop's token duties" left out, built as the loop
   void --statement FILE` does it at the command line. What the chain shows of a void is rebuilt (`made_of`). A statement
   standing again after an answer is not voided (as on the 183 form).
 - **The loop's liquidation** (job liquidate, `bwatch_token::liquidations`). The participant's own loop liquidates the
-  other side of a watched token position of one market, whole (T1's decision 2: no step of a token position), at the
+  other side of a watched token position of one market, on 183 by a step where one can be stated (docs/DESIGN-H3-H4.md), at the
   newest grid reading of the market's log, the token counted at its log's reading (`--feed-log TOKEN-MARKET=FILE`) of
   that same grid time, held to the cap: worth x (1 - h) in the side's standing. It is sent through `position liquidate`
   (`--price` and `--token-price` of those readings, `--t0` their time), not waited for, as the bilateral loop sends its
@@ -1021,7 +1021,7 @@ again at its row's price, the gain moved to A's margin, the side's amount out. O
    take its gain out (without TK it could neither withdraw nor liquidate), and a token side standing only on its tokens
    can cut a leg with nothing out, never take a coin.
 4. **A part** cuts a futures leg alone (`k` below the token row), as `KpfBiState` cuts one (P1). No step (kind 3 with a
-   cut): a token position is liquidated whole (T1's decision 2 stands).
+   cut) as T3 was designed; since built: docs/DESIGN-H3-H4.md, 3.
 5. **The token leg leaving.** `said`'s leg left out (16..24), nothing in every built withdrawal, is the token row's place
    n: the token leg leaves. Only the token side's own key states it, and it cuts nothing. Its floor is held whole in
    coins, **not capped at its due**: the side stands without its tokens by a withdrawal's test (the 171 family's kind
@@ -1073,6 +1073,8 @@ position keeping its floor in coins after its loss (`m_p + min(g_p, 0) - amount`
    this step (the T3.1 twins take one).
 
 ### T3.3 A hand-over on the 249 form
+
+*(Replaced: `KpfBiHandOver` serves both forms, docs/DESIGN-H3-H4.md, 2.1.)*
 
 On 183 `KpfBiHandOver` takes a token position unchanged (2.5: the side goes with its tokens). On 249
 `KpfBiHandOverBehind` opens the fixed part and refuses it. Its twin `KpfBiHandOverTokenBehind` opens the marked part
@@ -1148,6 +1150,8 @@ form, then T3.3 (T3.2 is larger than one build: below). Run on testnet-10 since 
   so it is answered from their posts.
 
 ### What was built: T3.3, a hand-over of a token position
+
+*(Replaced: `KpfBiHandOver` serves both forms, docs/DESIGN-H3-H4.md, 2.1; the script named here is gone.)*
 
 - **One script**, `KpfBiHandOverTokenBehind`, pinned beside the ten (`token_artifacts::TOKEN_HAND`): the side in the
   position of a token position of 249 bytes (the token's side) handed to a newcomer in the position, the leaver's key and
@@ -1244,7 +1248,7 @@ token leaves: the vault note's output among it).
 - **T3.1 on the 249 form**: its mark of a token position (a twin of `KpfBiApplyWithdrawLegsBehind`, 13,694 bytes, that
   passes the token leg through) and its token leg leaving (`KpfBiStateTokenOutBehind` and its answer). `position
   withdraw` of such a token position is refused, said.
-- **A step of a token position** (kind 3 with a cut): a token position is liquidated whole, as T1 built it.
+- **A step of a token position** (kind 3 with a cut): since built on 183 (docs/DESIGN-H3-H4.md, 3).
 - **T3.2, two token legs**: designed in "T3 design", not built. Larger than one build: `TokenPosition` holds one token
   leg, and its files, the statements' words, the end's units, the vault note and every reader of them (the tool, the
   loop, the members' reading of a disputed token price) would carry a second; beside its four scripts. The tool refuses a

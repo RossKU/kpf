@@ -990,7 +990,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_963), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
+    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 576), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_963), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_545), ("KpfOfferTakeBehind", 1_779), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
     assert!(kpf_protocol::either_artifacts::EITHER.iter().all(|n| sizes.iter().any(|(m, _)| m == n)), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
@@ -1051,7 +1051,7 @@ fn the_library_of_the_live_forms() {
     let names = tb::bilateral_lib_names();
     assert_eq!(names.len(), 132);
     assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), 132, "each once");
-    assert_eq!(&names[names.len() - 61..], &kpf_protocol::split::names().collect::<Vec<_>>()[..], "the parts last");
+    assert_eq!(&names[names.len() - 65..], &kpf_protocol::split::names().collect::<Vec<_>>()[..], "the parts last");
     assert!(names.iter().all(|n| !kpf_protocol::split::is_source(n)), "a source of several scripts is none itself");
     let left = kpf_protocol::fixtures::left_names();
     assert_eq!(left.len(), 65);
@@ -1077,13 +1077,13 @@ fn the_library_of_the_live_forms() {
 
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
-const EITHER_MANIFEST: &str = "c8bf3882939938544e002f393732c9d9012779c1d7ee258cb3c883ad38d99c6e";
-const SPLIT_MANIFEST: &str = "8adc8ba0eeff41be084b5f111814ae8b1d39b0f0fd2b4523853dc47ebe77eaf9";
-const LIB_ALL: &str = "1c5b1592765743b0e0686717f309770178530f2b833d50876a60c5ddf97c446d";
-const LIB_GENESIS: &str = "08a8efb2c978b1cfdd099032bc5d9762f58dc69a446cea58263629c58a2316bb";
+const EITHER_MANIFEST: &str = "961aab77c2db4f9e1e16fff6ab6e2e751d24a9e0c1be9b8ee52cfc1b46143ba6";
+const SPLIT_MANIFEST: &str = "b776ce9da9f96e0de33fe13cd2f65396ef324470c5a481730b67a4bf80dd57e8";
+const LIB_ALL: &str = "862bbe9be8b8baf98f0d16c5f0b092d2d6da7474d3facee34f6be3b6ed9c730a";
+const LIB_GENESIS: &str = "bcfb8979068584ed10c4ad7d37082d5d274de2ca71d3cae78f8507f81d0a25a1";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "3f829fcc53fd6888940ff9f453803d251d28e6db6385448b0741bd0cd99a4911";
+const REGISTRY_GENESIS: &str = "94e7452b86a7b24b460a82b8c3660a3eaa66ad9e736501c22e594ea7e3c1f9af";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -1123,8 +1123,9 @@ const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866
 // KpfBiAnswerWithdraw): it was ad1ef3af. The corrections of review IR23 (KpfBiState, KpfBiAnswerWithdraw): it was
 // a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
-// it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
-const BILATERAL_MANIFEST: &str = "9188198bc697988d7f03db08b79877e43a303beb7baccc2e0e2a5c29d177a597";
+// it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623. H3
+// (docs/DESIGN-H3-H4.md, 2: KpfBiHandOver and KpfOfferTakeBilateral take both forms): it was 9188198b.)
+const BILATERAL_MANIFEST: &str = "0eb1da6a1ecb43fe6f02d1cfbbc01a507fe79c8131b81c2a5e0a4974d9a8e96e";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1384,16 +1385,16 @@ fn several_legs_merged_netted_and_ended() {
     let end10 = pn.s.both_at(p10, 0, pn.value as i64).unwrap();
     assert_eq!(end10.note.asked, 5 * KAS);
     let lb = |e: &EitherEnd| pn.value as i64 - e.note_value;
-    assert!(eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).is_err(), "the model refuses it at 10");
-    let forged = eb::close_both_behind_as(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).unwrap();
+    assert!(eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).is_err(), "the model refuses it at 10");
+    let forged = eb::close_both_behind_as(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).unwrap();
     refused_at("a close by both of several legs asking A's reserve 5 KAS", &forged, &w.keys, 1);
     let end2 = pn.s.both_at(p11, 0, pn.value as i64).unwrap();
     assert_eq!((end2.note.asked, end2.note_value), (0, BEHIND_LEAST + 2 * KAS), "B's loss of 2 KAS into the note");
     let to_b = pn.value as i64 - end2.note_value;
-    let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
+    let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
     let sc = ok("a close by both of several legs", &b, &w.keys);
-    w.note_stack("KpfBiCloseBothLegsBehind", &sc, 1);
-    for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
+    w.note_stack("KpfBiCloseBothBehind", &sc, 1);
+    for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", kpf_protocol::split::most_len(name), w.most.borrow().get(name));
     }
 }
@@ -1699,9 +1700,9 @@ fn late_coin(who: &Keypair, n: u32) -> Vec<KeyUtxo> {
 #[allow(clippy::too_many_arguments)]
 fn hand(w: &W, pos: &OLive<Either>, side: i64, to: &Keypair, leaver: Option<&OLive<Reserve>>, margin: i64, paid: i64, n: u32) -> (OSigned, Handed) {
     let f = late_coin(to, n);
-    let (b, h) = eb::hand_over_behind(&w.lib, pos, &w.script("KpfBiHandOverBehind"), side, xk(to), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
+    let (b, h) = eb::hand_over_behind(&w.lib, pos, &w.script(pos.s.hand_over_by(side)), side, xk(to), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
     let sg = ok("a hand-over", &b, &w.keys);
-    w.note_stack("KpfBiHandOverBehind", &sg, 1);
+    w.note_stack(pos.s.hand_over_by(side), &sg, 1);
     (sg, h)
 }
 
@@ -1718,9 +1719,9 @@ fn offer(w: &W, o: &BilateralOffer, n: u32) -> OLive<BilateralOffer> {
 /// The side `note` offers taken by `to`, a newcomer in the position adding `delta`. Run, its stacks noted.
 fn taken(w: &W, pos: &OLive<Either>, note: &OLive<BilateralOffer>, to: &Keypair, leaver: Option<&OLive<Reserve>>, delta: i64, n: u32) -> (OSigned, Handed) {
     let f = late_coin(to, n);
-    let (b, h) = eb::offer_take_behind(&w.lib, pos, note, &w.script("KpfOfferTakeBehind"), xk(to), leaver, delta, w.payer(to, &f)).expect("a taking");
+    let (b, h) = eb::offer_take_behind(&w.lib, pos, note, &w.script(pos.s.offer_take_by(note.s.side)), xk(to), leaver, delta, w.payer(to, &f)).expect("a taking");
     let sg = ok("an offered side taken", &b, &w.keys);
-    w.note_stack("KpfOfferTakeBehind", &sg, 1);
+    w.note_stack(pos.s.offer_take_by(note.s.side), &sg, 1);
     (sg, h)
 }
 
@@ -1755,14 +1756,14 @@ fn hand_overs_to_a_newcomer_in_the_position_and_one_behind_refused() {
     // A newcomer behind a reserve: refused by the model, and at the script, which writes nothing at the side's reserve.
     assert!(e.pos.s.handed(SIDE_A, xk(&w.c), oc.r.s.sid, 0, 0, 6_000, 6_200, e.pos.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
     let f = late_coin(&w.c, 4_421);
-    let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), Some(&ra), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect("built");
+    let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.c), Some(&ra), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect("built");
     let behind = Either { sid_a: oc.r.s.sid, x: kpf_protocol::bilateral::Bilateral { a_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused_at("a hand-over that writes the newcomer's reserve at the side", &rewritten(&w, &b, &h.position, &behind), &w.keys, 1);
 
     // A leaver behind whose reserve does not hold what its owner's withdrawal keeps: B's short side, worth at the
     // market's limit, is not handed over (the plain form serves: B closes, the newcomer enters).
     let f = late_coin(&w.c, 4_405);
-    let err = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&rb), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect_err("refused by the model");
+    let err = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_B)), SIDE_B, xk(&w.c), Some(&rb), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect_err("refused by the model");
     assert!(err.to_string().contains("what its owner's withdrawal keeps"), "{err}");
 
     // Behind to in the position: A's side to W, who brings 50 KAS; A paid 2 KAS into its reserve, which is shown (it
@@ -1813,14 +1814,14 @@ fn offered_sides_taken_in_the_position_and_behind_refused() {
     let note = offer(&w, &e.pos.s.offered(SIDE_A, 4 * KAS, 0, NONE, 0).expect("an offer"), 4_508);
     assert!(e.pos.s.offer_taken(&note.s, xk(&w.c), oc.r.s.sid, 0, 6_000, 6_200, e.pos.value as i64, note.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
     let f = late_coin(&w.c, 4_505);
-    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&ra), 50 * KAS, w.payer(&w.c, &f)).expect("built");
+    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script(e.pos.s.offer_take_by(note.s.side)), xk(&w.c), Some(&ra), 50 * KAS, w.payer(&w.c, &f)).expect("built");
     let behind = Either { sid_a: oc.r.s.sid, x: kpf_protocol::bilateral::Bilateral { a_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused_at("a taking that writes the newcomer's reserve at the side", &rewritten(&w, &b, &h.position, &behind), &w.keys, 1);
 
     // B's short side, behind a reserve that does not hold what its owner's withdrawal keeps, is not taken.
     let bnote = offer(&w, &e.pos.s.offered(SIDE_B, KAS, 0, NONE, 0).expect("an offer"), 4_520);
     let f = late_coin(&w.c, 4_521);
-    assert!(eb::offer_take_behind(&w.lib, &e.pos, &bnote, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&rb), 50 * KAS, w.payer(&w.c, &f)).is_err(), "B's side is not taken");
+    assert!(eb::offer_take_behind(&w.lib, &e.pos, &bnote, &w.script(e.pos.s.offer_take_by(bnote.s.side)), xk(&w.c), Some(&rb), 50 * KAS, w.payer(&w.c, &f)).is_err(), "B's side is not taken");
 
     // Behind, taken by a newcomer in the position: A's side to W, who adds 50 KAS; A paid into its reserve.
     let (sg, h2) = taken(&w, &e.pos, &note, &w.w, Some(&ra), 50 * KAS, 4_509);

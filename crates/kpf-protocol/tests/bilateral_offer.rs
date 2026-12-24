@@ -1045,8 +1045,8 @@ fn offer_forms_apart() {
     for (name, entry) in [("KpfOfferTakeBilateral", "take")] {
         let c = kpf_protocol::split::base_of(name, entry).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
-        let typed: Vec<&str> = c.entries[entry].params.iter().filter(|p| matches!(p.ty, silverscript_abi::TypeArtifact::FixedBytes { len: 183 })).map(|p| p.name.as_str()).collect();
-        assert_eq!(typed, vec!["moving"], "{name}: its moving part typed 183");
+        let typed: Vec<&str> = c.entries[entry].params.iter().filter(|p| matches!(p.ty, silverscript_abi::TypeArtifact::Bytes) && p.name == "moving").map(|p| p.name.as_str()).collect();
+        assert_eq!(typed, vec!["moving"], "{name}: its moving part of any length by its type, held to 183 or 249 bytes by its body (docs/DESIGN-H3-H4.md, 2.2)");
     }
 }
 
@@ -1076,7 +1076,7 @@ fn offer_library() {
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }
     let sizes: Vec<usize> = ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"].iter().map(|n| kpf_protocol::split::most_len(n)).collect();
-    assert_eq!(sizes, [2_453, 906], "the compiled sizes, the longest part of the first (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
+    assert_eq!(sizes, [2_453, 1_004], "the compiled sizes, the longest part of the first (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
     let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferPlaceBilateral", "replace", 7), ("KpfOfferPlaceBilateral", "placeMany", 6), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
     for (n, entry, count) in args {
         let c = kpf_protocol::split::base_of(n, entry).expect("pinned");

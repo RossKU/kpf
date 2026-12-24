@@ -446,7 +446,7 @@ fn the_indexer_tells_tickets_live_and_dead_beside_offered_sides() {
     assert!(std::fs::read_dir(&d2).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(&btx.id().to_string()[..8])), "its file written by the Indexer");
 }
 
-/// `library create` runs the `library copy` transactions after the registry (twenty-two:
+/// `library create` runs the `library copy` transactions after the registry (twenty-five:
 /// `EXIT_COPIES`, the sort's out and the price note's writer): five files of each of those scripts (the genesis' copy, the same written again beside the three, and the three), the registry still the second
 /// transaction written; the loop has no alarm of copies. `--no-copies` prints the commands and writes none.
 #[test]
@@ -460,7 +460,7 @@ fn library_create_runs_the_three_copies_unless_told_not_to() {
     }
     assert!(out.contains("THE EXIT'S COPIES: three more of each") && !out.contains("kpf library copy --lib GENESIS-tx.json --copy"), "{out}");
     let txs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).collect();
-    assert_eq!(txs.len(), 24, "the genesis, the registry and the twenty-two copies: {txs:?}");
+    assert_eq!(txs.len(), 27, "the genesis, the registry and the twenty-five copies: {txs:?}");
     let checked = h.ok(&["library", "check", "--lib", txs[0], "--registry", txs[1]]);
     assert!(checked.contains("its genesis writes bilateral anchors of this library"), "the registry is still the second: {checked}");
     let w = h.p("loop");

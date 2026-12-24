@@ -12,17 +12,18 @@ pragma silverscript ^0.1.0;
 // docs/RESEARCH-RESERVE-EXPOSURE.md, 4).
 //
 // Entries:
-//   close(who, ageb, slotLen, fixed, moving, form, ns, asked, sa, sb)
+//   close(who, ageb, slotLen, pre, moving, ns, sa, sb)
 //       A signs (sa) and B signs (sb), each the whole transaction. The note is
-//       of the side `ns`, which is behind, asking `asked`, which is nothing.
-//       Its reserve, root, payee and key are the position's, as an end's are.
+//       of the side `ns`, which is behind, asking nothing. Its reserve, root,
+//       payee and key are the position's, as an end's are. `pre` is what the
+//       fixed part is the hash of: of futures of one leg or more, or an option.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: a position of 249 bytes. `form` is its terms and the root of its
-// legs, 122 bytes.
+// A position with a token leg is refused: no note would pay its vault's tokens.
+// Reads: a position of 249 bytes.
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9, and docs/DESIGN-H3-H4.md, 2.3.
 // Rationale: docs/spec/scripts/KpfBiCloseBothBehind.md.
 contract KpfBiCloseBothBehind(int init_version) {
     int version = init_version;
@@ -81,7 +82,7 @@ contract KpfBiCloseBothBehind(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, byte[] form, int ns, int asked, sig sa, sig sb) {
+    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[] pre, byte[249] moving, int ns, sig sa, sig sb) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -90,15 +91,18 @@ contract KpfBiCloseBothBehind(int init_version) {
         int j = int(byte[8](wh));
         require(byte[](who) == wh + wh + wh);
 
-        // The position. Its state is the one the object carries.
+        // The position. Its state is the one the object carries. `pre` is what
+        // its fixed part is the hash of, whole. Its length tells the family:
+        // 141 bytes are an option's, its mark and base first, and else the
+        // terms are, with the root at 91. A token leg's mark puts the last
+        // push of the terms, of 8 bytes, where the root's of 32 is read here,
+        // so no position of a token is closed by it.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
-        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-
-        // The form. The position is shown by its terms and the root of its
-        // legs, which close its fixed part.
-        require(form.length == 122);
-        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
+        int at = 91;
+        if (pre.length == 141) { at = 109; }
+        require(pre.slice(at - 1, at) == byte[](0x20));
+        require(blake2b(p33(blake2b(pre)) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // Who signs. A's key and B's key each sign the whole transaction.
         signedBy(sa, mv.slice(1, 33));
@@ -107,14 +111,17 @@ contract KpfBiCloseBothBehind(int init_version) {
         // The note. It is of the side `ns`, which is behind. Its reserve, its
         // root, its side, its payee and its key are the position's: the other
         // side's reserve, nothing where it is in the position, and the other
-        // side's key. It asks the reserve nothing.
+        // side's key. It asks the reserve nothing. The holder of an option,
+        // side A, behind a reserve has no row of it there, so its note is of
+        // no leg, no side and no key, as an end writes it.
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         require(ns == 1 || ns == 2);
         require(mv.slice(151 + 33 * ns, 183 + 33 * ns) != z32);
-        require(asked == 0);
         int o = 3 - ns;
-        byte[32] note = blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + p33(byte[32](form.slice(90, 122))) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked));
+        byte[] tail = byte[](0x20) + pre.slice(at, at + 32) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o);
+        if (pre.length == 141 && ns == 1) { tail = byte[](0x20) + z32 + i9(0) + byte[](0x20) + z32 + byte[](0x20) + z32; }
+        byte[32] note = blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + tail + i9(0));
 
         // The end. The position is the one object of its id here, and the note
         // is the one written under it. It holds a note's least, and a side's

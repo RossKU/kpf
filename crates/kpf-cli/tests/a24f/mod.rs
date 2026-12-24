@@ -192,7 +192,7 @@ fn a24f_8_a_side_facing_a_reserve_bought_unjudged() {
     let s = w.s("KpfOfferTakeBilateral");
     let err = w.h.refused(&c, &["offer", "take", "--offer", &n183, "--position", &pos, "--daa", "31500", "--script", &s, "--lib", &g, "--registry", &r]);
     println!("183: {err}");
-    let s = w.s("KpfOfferTakeBehind");
+    let s = w.s("KpfOfferTakeBilateral");
     let (_, out) = w.h.build(&c, &["offer", "take", "--offer", &n249, "--position", &epos, "--daa", "31500", "--script", &s, "--lib", &g, "--registry", &r]);
     println!("249:\n{out}");
     assert!(out.contains("taken: side B is yours") && !out.contains("--committee"));
