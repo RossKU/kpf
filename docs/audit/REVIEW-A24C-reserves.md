@@ -205,7 +205,7 @@ takes no input it does not know: each is an object of its id, a copy of the libr
 script (three scripts), or a plain coin of a key, the coins last and four at the most. The script counts the inputs of
 the two ids and reads the length of the last ones' scripts (36 with its version: a key's; 37: a script's). This holds
 against any covenant, not KOB's alone, and against KPF's own objects of another registry. **73 to 77 bytes a script**, 94
-and 85 in the two that take a day note, 152 in `KpfStmtHold` (two entries). One script fewer: the vault note takes
+and 85 in the two that take a day note, 153 in `KpfStmtHold` (two entries). One script fewer: the vault note takes
 exactly five inputs, and is 9 bytes shorter, as its two places are no more said.
 
 **At the engine.** `OBuilt::refused_beside_a_stranger` makes the last coin of a transaction an output of a script that
@@ -247,6 +247,17 @@ they ask, less what was paid and written off. `back` asks H - F >= O. Paying a c
 stays true whatever the order, and the last claim leaves H - O. F is not touched, so every open leg keeps its floor.
 After it the counts say so: 45 is O and what was paid, 37 is nothing, so the level of a later claim is over H - F - O,
 what is left beyond the claims. That is what `back` did already where no part was paid; a part paid changes H and O alike.
+
+**What it does not promise.** `back` counts the floors of the open legs and no gain of theirs, before these fixes as after.
+So a leg that closes after it has its floor whole, and beyond that what the claims before it leave. A dispute can hold a
+close back meanwhile: an answer RIGHT waits 1,200 DAA and a lapse 1,800 (decisions 352 and 353), at the cost of a bond
+where the close is right. In `a24c_3_what_a_later_close_is_left_by_back` R holds 900 KAS and owes gains of 120 and 1,000:
+the first has all of its 120 where it is counted whole before the other's note lands, and some 20 where it is not; the
+other has its floor of 220 at once either way. Until now one could keep a claim from being counted whole by paying it a part
+first, which is the lock of A24C-3 seen from the other side; it held only while nobody brought the reserve back sooner,
+which the claimant could do in the block of its own note. To count open legs at more than their floors needs their price,
+and no script says one for a whole reserve. Nothing here has an age: no wait of a statement closes `back`, and what a
+note that lands later adds to the debt is counted with it.
 
 **What it writes.** Where nothing was paid: not called, as before. Where a part was: still called, because a claim paid in
 part is read by `KpfResCallPayBilateral` alone; the last claim paid ends the call. It asks that some claim is not counted
@@ -296,7 +307,8 @@ read again.
 
 ## Bytes
 
-The library's 132 scripts: 336,887 bytes before, **340,969** after (4,082 more, 1.2 %), still at 13 KAS a copy.
+The library's 132 scripts: 336,826 bytes with the fixes of audit A24A, **340,910** with these (4,084 more, 1.2 %), still at 13
+KAS a copy.
 
 | Script | Before | After |
 |---|---|---|
@@ -304,12 +316,12 @@ The library's 132 scripts: 336,887 bytes before, **340,969** after (4,082 more, 
 | `KpfBiPayVaultNote` | 819 | 810 |
 | `KpfResWithdrawUncall` | 471 | 514 |
 | `KpfBiStateToken` | 1,813 | 1,828 |
-| `KpfBiStateTicketMarkBehind`, `KpfBiStateTicketCloseBehind`, `KpfBiStateTicketLegsBehind` | 2,257; 1,950; 2,825 | 2,362; 2,061; 2,940 |
-| `KpfBiAnswerWithdrawBehind` | 2,582 | 2,702 |
-| `KpfBiAnswerCloseBehind`, `KpfBiAnswerCloseLegsBehind` | 2,270; 3,004 | 2,318; 3,052 |
+| `KpfBiStateTicketMarkBehind`, `KpfBiStateTicketCloseBehind`, `KpfBiStateTicketLegsBehind` | 2,257; 1,969; 2,848 | 2,362; 2,080; 2,963 |
+| `KpfBiAnswerWithdrawBehind` | 2,572 | 2,692 |
+| `KpfBiAnswerCloseBehind`, `KpfBiAnswerCloseLegsBehind` | 2,260; 2,994 | 2,309; 3,043 |
 | `KpfBiApplyWithdrawBehind`, `...TwoLegsBehind`, `...MoreLegsBehind` | 3,322; 4,915; 7,573 | 3,361; 4,956; 7,614 |
 | `KpfResSettleBilateral` | 1,736 | 1,708 |
-| `KpfStmtHold` | 1,812 | 1,964 |
+| `KpfStmtHold` | 1,925 | 2,078 |
 | the other scripts that stand alone | | 73 to 77 more each, two of them 94 and 85 |
 
 An answer, an apply or a claim's payment is 76 bytes and 76 grams heavier, 0.000076 KAS at the relay floor

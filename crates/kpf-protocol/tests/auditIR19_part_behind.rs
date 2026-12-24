@@ -62,9 +62,9 @@ const STATE_LEN: usize = 2_362;
 const ANSWER_LEN: usize = 2_692;
 const APPLY_LEN: usize = 3_361;
 const SETTLE_LEN: usize = 1_708;
-const STATE_STACK: usize = 48;
+const STATE_STACK: usize = 47;
 const ANSWER_STACK: usize = 53;
-const APPLY_STACK: usize = 60;
+const APPLY_STACK: usize = 59;
 const SETTLE_STACK: usize = 34;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).
 const RW_STACK: usize = 19;

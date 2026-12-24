@@ -352,10 +352,10 @@ and 7,370.
 
 **After the fixes of audits A24B and A24C** (24 December 2026; `docs/audit/REVIEW-A24C-reserves.md`, "Bytes"): a script
 that pays at an output counted from the last asks what its transaction's other inputs are, 73 to 77 bytes in each. The
-library's 132 scripts are 340,969 bytes, from 336,887. Bytes and compute mass: the answer of an end 4,346 and 7,006; an
+library's 132 scripts are 340,910 bytes, from 336,826. Bytes and compute mass: the answer of an end 4,337 and 6,997; an
 apply of a close of futures 1,846 and 4,656, of a withdrawal and of an option's close 1,881 and 4,701; an apply with the
 reserve 6,012 and 9,242, an option's 5,147 and 8,377; an option's note applied 4,300 and 7,420; an option's answer beside
-the companion 7,675 and 10,905. A trade of one futures leg, entry to exit, is 8,119 bytes.
+the companion 7,666 and 10,896. A trade of one futures leg, entry to exit, is 8,119 bytes.
 
 ## What is next, by size
 

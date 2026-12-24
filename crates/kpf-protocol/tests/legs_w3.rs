@@ -62,8 +62,8 @@ const BUDGET: usize = 230;
 /// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
 const STATE_LEN: usize = 2_963;
 const APPLY_LEN: usize = 7_614;
-const STATE_STACK: usize = 50;
-const APPLY_STACK: usize = 65;
+const STATE_STACK: usize = 49;
+const APPLY_STACK: usize = 64;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
 
