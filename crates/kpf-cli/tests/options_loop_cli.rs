@@ -230,7 +230,7 @@ fn the_loop_answers_and_applies_a_withdrawal() {
     let q = w.h.obj(&d, "disputed option statement", 31_020);
     let dir = folder(&w.h, "wb", &[&q]);
     let b = w.b.clone();
-    let (ok, out, err) = looped(&mut w, &b, &dir, 31_060, &["--feed-log", &fm]);
+    let (ok, out, err) = looped(&mut w, &b, &dir, 31_020 + 1_200, &["--feed-log", &fm]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("answer: the point 0 of the option statement is RIGHT") && out.contains("== statement answer"), "{out}");
     assert!(made(&dir, "option statement").is_some(), "the statement stands again");

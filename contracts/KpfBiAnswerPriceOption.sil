@@ -146,8 +146,7 @@ contract KpfBiAnswerPriceOption(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] N
         // The change. c0 is the change as it stands, and c1 as it stands again.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
-        // Two marks. The price of a statement that stands again after one of its
-        // points was answered right by a price note is not disputed once more.
+        // Two marks. A price note answered, so no price is disputed once more.
         int again = maxDelay + LATE_AGAIN + LATE_AGAIN;
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
 

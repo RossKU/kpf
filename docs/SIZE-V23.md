@@ -299,7 +299,9 @@ position's withdrawal with both margins in it 2,926 and 6,226; its apply, and an
 
 **After review A24A** (24 December 2026; `docs/DESIGN-STAKE-CAP.md`, "As built, after review A24A"): the library's 132
 scripts are 336,762 bytes, from 336,887. An answer's age is one product in place of a test, and its mark a sum in place of
-a branch.
+a branch. The transactions that moved, bytes and compute mass: an answer of the end with both margins 4,261 and 6,921, of an
+option's beside the companion 7,590 and 10,820, a dispute 1,420 and 3,520 (an option's 1,419 and 3,519), a price 6,302 bytes from 6,305;
+a thaw 2,929 and 5,499.
 
 | Script | Before | After | |
 |---|---|---|---|

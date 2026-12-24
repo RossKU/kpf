@@ -315,16 +315,16 @@ fn the_loop_answers_and_lapses_disputes_of_a_token_statement() {
     let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
     // Its end disputed by B: answered RIGHT.
     let dir = folder(&w.h, "wa", &[&q0]);
-    let (ok, out, err) = looped(&mut w, &dir, "31150", &["--feed-log", &fm, "--feed-log", &ft]);
+    let (ok, out, err) = looped(&mut w, &dir, "32300", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("answer: the point 0 of the token statement is RIGHT") && out.contains("== statement answer"), "{out}");
     // Its token price disputed by B: answered by a committee's citation the loop does not hold: said.
     let dir4 = folder(&w.h, "wa4", &[&q4]);
     let (ok, out, _) = looped(&mut w, &dir4, "31150", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok && out.contains("the token's price of") && out.contains("(point 4) is disputed and not answered") && !out.contains("== statement answer"), "{out}");
-    // Past its period and a period more, nobody answered: lapsed.
+    // Past P_PRICE, nobody answered: lapsed.
     let dir2 = folder(&w.h, "wl", &[&q0]);
-    let (ok, out, err) = looped(&mut w, &dir2, "32400", &["--jobs", "keep"]);
+    let (ok, out, err) = looped(&mut w, &dir2, "32900", &["--jobs", "keep"]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("lapse: nobody answered the point 0 of the token statement") && out.contains("== statement lapse"), "{out}");
 }

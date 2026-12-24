@@ -607,7 +607,7 @@ fn option_hold(w: &mut Opt, again: &str, tag: &str) -> String {
     assert!(out.contains("thaw: ") && out.contains("== statement thaw"), "THE CORRECTION: thawed by the loop: {out}");
     size_of(&format!("the thaw of an option ({tag})"), &out, "statement thaw");
     let OptionObj::Statement { st: back, .. } = option_of(&made(&dir, "option statement").expect("the statement again")) else { panic!("a statement") };
-    assert_eq!(back, st);
+    assert_eq!(back, st.thawed(), "frozen no more (decision 356)");
     frozen
 }
 

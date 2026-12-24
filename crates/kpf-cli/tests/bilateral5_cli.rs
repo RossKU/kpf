@@ -309,7 +309,7 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     let err = h.try_build_at(&c, 31_200, &["statement", "thaw", "--statement", &frozen, "--daa", "31200", "--script", &hold]).unwrap_err();
     assert!(err.contains("thaws from DAA 25951130"), "{err}");
     let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951130", "--script", &hold]);
-    assert!(out.contains("thawed: the statement stands again as it stood") && out.contains("== statement thaw"), "{out}");
+    assert!(out.contains("thawed: the statement stands again, F 4 KAS burned") && out.contains("== statement thaw"), "{out}");
     // A record of an emptied member under the committee's id, of the market and a window holding DAA 31,000: the
     // void; one of another market refused.
     let cid: [u8; 32] = from_hex(read(&genesis)["committeeId"].as_str().unwrap()).unwrap().try_into().unwrap();

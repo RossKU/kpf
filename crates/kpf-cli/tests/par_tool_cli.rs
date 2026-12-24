@@ -353,7 +353,7 @@ fn item9_the_other_sides_own_dispute_of_its_right_close_is_answered_right() {
     let w = k.folder("a-loop");
     std::fs::copy(&d1, format!("{w}/held-end.json")).unwrap();
     let coins = k.h.funding_at(1_000, 30_000);
-    let out = k.round(&w, &k.a, "33530", &coins, &[]);
+    let out = k.round(&w, &k.a, "34720", &coins, &[]);
     assert!(out.contains("a right end of the other side's is disputed by its own key, which holds the position off") && out.contains("answer: the point 0 is RIGHT: the statement stands again"), "{out}");
     let again = files(&format!("{w}/dry-run"), "-bilateral-statement.json");
     assert_eq!(again.iter().filter(|f| !f.contains("-disputed-")).count(), 1, "the statement stands again: {out}");
@@ -366,7 +366,7 @@ fn item9_the_other_sides_own_dispute_of_its_right_close_is_answered_right() {
     // B's own loop does not answer its own key's dispute.
     let w3 = k.folder("b-loop");
     std::fs::copy(&d1, format!("{w3}/held-end.json")).unwrap();
-    let out = k.round(&w3, &k.b, "33530", &coins, &[]);
+    let out = k.round(&w3, &k.b, "34720", &coins, &[]);
     assert!(!out.contains("answer: the point 0"), "its own key's dispute is not its loop's to answer: {out}");
 }
 
@@ -396,7 +396,7 @@ fn item9_on_the_249_form() {
     let w = k.folder("a-loop");
     std::fs::copy(&pointed, format!("{w}/held-end.json")).unwrap();
     let coins = k.h.funding_at(1_000, 30_000);
-    let out = k.round(&w, &k.a, "33530", &coins, &[]);
+    let out = k.round(&w, &k.a, "34720", &coins, &[]);
     assert!(out.contains("a right end of the other side's is disputed by its own key, which holds the position off") && out.contains("the end of a statement on a position with a side behind is RIGHT: the statement stands again"), "{out}");
     assert_eq!(files(&format!("{w}/dry-run"), "-either-statement.json").len(), 1, "the statement stands again: {out}");
 }
@@ -410,7 +410,7 @@ fn item17_the_limits_are_told_before_signing_and_in_the_help() {
     let place = k.script("KpfOrderPlace");
     let a = k.a.clone();
     let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &place]);
-    for said in ["prices are checked only where the committee signs", "the other side may state again 2601 DAA after its time", "the bond rate is 1000 basis points", "1/(1 + 2r) of the time: 0.833 at this rate", "disputes a price in the stater's favour only beyond 28 basis points", "against the stater only beyond 66", "lapses it in the round it may lapse (its period, 600 DAA", "the funder holds all their bonds at once"] {
+    for said in ["prices are checked only where the committee signs", "the other side may state again 2601 DAA after its time", "the bond rate is 1000 basis points", "1/(1 + 2r) of the time: 0.833 at this rate", "disputes a price in the stater's favour only beyond 28 basis points", "against the stater only beyond 66", "lapses it in the round it may lapse (1800 DAA after its dispute: P_PRICE, or the period, 600 DAA, where that is longer)", "An answer RIGHT may land no sooner than 1200 DAA after the dispute", "the funder holds all their bonds at once"] {
         assert!(out.contains(said), "`{said}` told before signing: {out}");
     }
     let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--bond-bps", "100", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &place]);
@@ -420,11 +420,31 @@ fn item17_the_limits_are_told_before_signing_and_in_the_help() {
     assert!(help.contains("lapsed in the round it may be") && help.contains("answered on both forms with the committee's price note"), "the loop's help: {help}");
 }
 
-/// P_PRICE at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.8, the tool's part): `statement lapse` of a price
-/// point is refused before `max(period, P_PRICE)` after its dispute landed and built from it; a row point lapses at the
-/// period.
+/// Review A24A-1 on the form of both margins (decision 357 of docs/DESIGN-STAKE-CAP.md): B closes at 20 where the market
+/// is at 10 and disputes its own row, then its own end, each right at its own price. A's loop writes the committee's note
+/// that proves the price WRONG, to answer it within B's own dispute, and answers neither point RIGHT.
 #[test]
-fn p_price_the_lapse_of_a_price_point_waits_and_a_row_does_not() {
+fn a_shield_on_the_form_of_both_margins_has_its_wrong_price_noted() {
+    let mut k = cm("shield183", 2);
+    let pos = k.position(0);
+    let lie = k.close_by_b(&pos, "20");
+    k.sign();
+    let b = k.b.clone();
+    let coins = k.h.funding_at(1_000, 30_000);
+    for point in ["1", "0"] {
+        let q = k.dispute(&b, &lie, point, 33_520);
+        let w = k.folder(&format!("shield{point}"));
+        std::fs::copy(&q, format!("{w}/shield.json")).unwrap();
+        let out = k.round(&w, &k.a, "33530", &coins, &["--signed-prices", &k.signed, "--epoch-table", &k.epoch_table]);
+        assert!(out.contains(&format!("a SHIELD: the point {point} of a wrong statement is disputed (by its own stater)")) && out.contains("price write: the committee's price of the market") && out.contains("answered WRONG by it"), "{out}");
+        assert!(!out.contains("== statement answer") && !out.contains("RIGHT: the statement stands again"), "{out}");
+    }
+}
+
+/// P_PRICE at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.8, the tool's part): `statement lapse` of a price
+/// point is refused before `max(period, P_PRICE)` after its dispute landed and built from it; a row point waits the same.
+#[test]
+fn p_price_the_lapse_of_every_point_waits() {
     let mut k = cm("pprice", 2);
     let pos = k.position(0);
     let lie = k.close_by_b(&pos, "20");
@@ -434,14 +454,16 @@ fn p_price_the_lapse_of_a_price_point_waits_and_a_row_does_not() {
     let fund = k.h.funding_at(1_000, 30_000);
     let lapse = |k: &Cm, f: &str, daa: &str| k.h.run(&["statement", "lapse", "--statement", f, "--script", &copy, "--daa", daa, "--funder", &k.c, "--funding", &fund, "--out-dir", &k.h.p("lapses")]);
     let (ok, out, err) = lapse(&k, &price, "34130");
-    assert!(!ok && err.contains("REFUSED: the point 2 may lapse from DAA 35330 (1800 DAA after its dispute landed: a price point waits P_PRICE"), "at the period, refused: {err}\n{out}");
+    assert!(!ok && err.contains("REFUSED: the point 2 may lapse from DAA 35330 (1800 DAA after its dispute landed: P_PRICE, whatever the point"), "at the period, refused: {err}\n{out}");
     let (ok, out, err) = lapse(&k, &price, "35329");
     assert!(!ok && err.contains("may lapse from DAA 35330"), "a DAA before, refused: {err}\n{out}");
     let (ok, out, err) = lapse(&k, &price, "35330");
     assert!(ok && out.contains("lapsed: nobody answered"), "at P_PRICE, built: {err}\n{out}");
     let row = k.dispute(&c, &lie, "1", 33_530);
-    let (ok, out, err) = lapse(&k, &row, "34130");
-    assert!(ok && out.contains("lapsed: nobody answered"), "a row point at the period: {err}\n{out}");
+    let (ok, out, err) = lapse(&k, &row, "35329");
+    assert!(!ok && err.contains("may lapse from DAA 35330"), "a row point waits the same (decision 353): {err}\n{out}");
+    let (ok, out, err) = lapse(&k, &row, "35330");
+    assert!(ok && out.contains("lapsed: nobody answered"), "a row point at P_PRICE: {err}\n{out}");
 }
 
 /// The founder's bound on the epoch (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5): `committee create` refuses an epoch below
