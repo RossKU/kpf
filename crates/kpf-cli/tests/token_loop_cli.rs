@@ -56,10 +56,10 @@ const TOKEN_ID: [u8; 32] = [0x7c; 32];
 
 fn one_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, k: usize) -> String {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "bilateral-order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d, _) = h.build(funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "30500"]);

@@ -182,7 +182,7 @@ fn a_committee_that_writes_day_tables() {
     // A series' order with no expiry: refused (docs/DESIGN-OPTIONS.md 2.2).
     let sf = h.p("series.json");
     h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--day", &ds, "--out", &sf]);
-    assert!(h.fail(&["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "1", "--price", "0.5", "--margin", "1"]).contains("expires before its day less a statement's life"));
+    assert!(h.fail(&["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "1", "--price", "0.5", "--margin", "1"]).contains("expires before its day less a statement's life"));
     // A market of a committee that writes no day tables.
     let og = h.p("old-committee.json");
     built(&["committee", "create", "--daa", "30000", "--out", &og]);
@@ -265,14 +265,14 @@ fn an_option_from_its_order_to_its_day() {
     let place = script("KpfOrderPlace");
     let late = (day - 2_400).to_string();
     for (exp, why) in [(None, "expires before its day less a statement's life"), (Some(late.as_str()), "expires before its day less a statement's life")] {
-        let mut v = vec!["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--anchor", &anchors[0], "--registry", &registry, "--script", &place, "--funder", &a, "--funding", &fund];
+        let mut v = vec!["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--anchor", &anchors[0], "--registry", &registry, "--script", &place, "--funder", &a, "--funding", &fund];
         if let Some(x) = exp {
             v.extend(["--expiry", x]);
         }
         assert!(h.fail(&v).contains(why));
     }
     // The holder's order and the writer's.
-    let (d, said) = built(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    let (d, said) = built(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
     assert!(said.contains("its premium, 5 KAS") && said.contains("1500 bp of N_s"), "{said}");
     let long = obj(&d, "series order", 30_100);
     let place = obj(&d, "script-KpfOrderPlace", 30_100);
@@ -283,7 +283,7 @@ fn an_option_from_its_order_to_its_day() {
     let pf = h.p("price.txt");
     std::fs::write(&pf, "11.1\n").unwrap();
     let writer = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
@@ -300,7 +300,7 @@ fn an_option_from_its_order_to_its_day() {
     let v = writer(&["--feed-log", &log]);
     let (_, said) = built(&b, &v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(said.contains("the writer is held to R: at 11 KAS (the feed's newest reading, of DAA 31000) the writer's due is 5 KAS"), "{said}");
-    let (d, said) = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, said) = built(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("WARNING: the writer's margin is not held to R"), "{said}");
     let short = obj(&d, "series order", 30_200);
     // (Its eighth finding: an order of a series taken back by its owner's key; refunded by anyone from its expiry; of a
@@ -366,7 +366,7 @@ fn an_option_from_its_order_to_its_day() {
     h.ok(&["series", "create", "--market", &old, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &os]);
     let f = h.p("fund-z.json");
     std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x9f_0003u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
-    assert!(h.fail(&["order", "place", "--series", &os, "--market", &old, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &script("KpfOrderPlace"), "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
+    assert!(h.fail(&["order", "place", "--lib-unchecked", "--series", &os, "--market", &old, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &script("KpfOrderPlace"), "--funder", &funder, "--funding", &f]).contains("writes no day tables"));
 }
 
 /// Before O2, the migration (docs/DESIGN-OPTIONS.md 10; review R2, N4; decision 56): a futures market of a committee
@@ -413,7 +413,7 @@ fn a_futures_market_moves_its_book_to_the_new_committee() {
     // The old book takes no new order; the new one does.
     let key = h.p("a.key.json");
     h.ok(&["key", "create", "--out", &key]);
-    let order = |m: &str| -> Vec<String> { ["order", "place", "--market", m, "--direction", "long", "--units", "1", "--price", "10", "--margin", "1", "--expiry", "99000", "--funder", &key, "--funding", &fund].iter().map(|s| s.to_string()).collect() };
+    let order = |m: &str| -> Vec<String> { ["order", "place", "--lib-unchecked", "--market", m, "--direction", "long", "--units", "1", "--price", "10", "--margin", "1", "--expiry", "99000", "--funder", &key, "--funding", &fund].iter().map(|s| s.to_string()).collect() };
     let v = order(&old);
     let said = h.fail(&v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(said.contains("REFUSED: the book of") && said.contains("moved to") && said.contains("Its positions are not moved"), "{said}");

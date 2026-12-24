@@ -33,7 +33,7 @@ fn the_story_of_two_bilateral_positions() {
     let mut place = script(&h, "KpfOrderPlace");
     let mut orders = vec![];
     for (i, (who, way)) in [(&a, "long"), (&b, "short"), (&a, "long"), (&b, "short")].into_iter().enumerate() {
-        let args = ["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
+        let args = ["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
         let (d, _) = h.build(who, &args);
         orders.push(h.obj(&d, "bilateral-order", 30_100 + 100 * i as u64));
         place = h.obj(&d, "script-KpfOrderPlace", 30_100 + 100 * i as u64);

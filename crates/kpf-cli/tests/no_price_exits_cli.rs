@@ -60,7 +60,7 @@ fn world(tag: &str) -> W {
     let mut place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mut orders = vec![];
     for (i, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
-        let (d, out) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
+        let (d, out) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
         if i == 0 {
             // (Decision 185: an order offline reads no chain, and says so.)
             assert!(out.contains("has not yet answered one on chain as far as this tool reads (it read no chain here"), "{out}");

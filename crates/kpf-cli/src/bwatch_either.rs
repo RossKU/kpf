@@ -44,7 +44,7 @@ fn seed_of(sid: &[u8; 32], items: &[&Loaded]) -> [u8; 32] {
 }
 
 /// What `KpfOrderMatchBehind` made, from its arguments (the terms' 201 bytes, each order's key, reserve and twelve
-/// numbers, the units, the price), the fee and clock its takes show (`fee_clock`; none where no take is read) and the
+/// numbers, the units, the price), the fee and clock its takes show (`fee_clocks`; none where no take is read) and the
 /// landings of the two orders' outputs where they are known (`bwatch::order_landings`): the position and what rests of
 /// each order. The resting order is the one whose first landing is the earlier, where both landings are known
 /// (docs/DESIGN-ONE-BOOK.md, 3, and the corrections of review IR20); else the one whose limit the price is, and where
@@ -95,10 +95,32 @@ pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>, known: [Optio
     Some((crate::bilateral_cmds::Book::of(tpl), v))
 }
 
-/// The fee a unit a day and its clock a match's takes show (`KpfResTakeLeg`'s last two arguments; nothing and nothing of
-/// a leg of no fee), any take of `tx`.
-pub(crate) fn fee_clock(tx: &Transaction) -> Option<(i64, i64)> {
-    tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLeg").and_then(|(_, p)| Some((num(p.get(15)?)?, num(p.get(16)?)?))))
+/// The fee a unit a day and its clock each take of `tx` shows (`KpfResTakeLeg`'s last two arguments; nothing and nothing
+/// of a leg of no fee), each once. A transaction may hold several matches, each with takes of its own (review A24D-2's
+/// pattern: read by the first take, a match behind another's was rebuilt at the other's fee, which fits no output).
+fn fee_clocks(tx: &Transaction) -> Vec<(i64, i64)> {
+    let mut v = vec![];
+    for i in &tx.inputs {
+        let shown = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLeg").and_then(|(_, p)| Some((num(p.get(15)?)?, num(p.get(16)?)?)));
+        v.extend(shown.filter(|x| !v.contains(x)));
+    }
+    v
+}
+
+/// `match_made` of the match of the arguments `p` in `tx`, at the fee and clock of the take whose match it is: the one
+/// at which the position fits an output of `tx` under the library `lib`; where none fits, as the first take says.
+pub(crate) fn match_in(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+    let fits = |v: &[BilateralObj]| v.first().is_some_and(|o| tx.outputs.iter().any(|x| x.script_public_key == hash_spk(lib, &o.hash())));
+    let clocks = fee_clocks(tx);
+    let mut first = None;
+    for shown in clocks.iter().copied().map(Some).chain(clocks.is_empty().then_some(None)) {
+        let Some(m) = match_made(p, shown, known) else { continue };
+        if fits(&m.1) {
+            return Some(m);
+        }
+        first = first.or(Some(m));
+    }
+    first
 }
 
 /// Who signed a merge or a net of this form: each of its last two arguments a signature of the whole (its last byte 1)
@@ -303,10 +325,9 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
     if ["KpfOrderMatchBehind", "KpfResTakeLeg"].contains(&name) {
         let mut items = vec![l];
         items.extend(others.iter().copied());
-        let shown = fee_clock(tx);
         for i in &tx.inputs {
             match spender_of(tx, &i.previous_outpoint) {
-                Some((n, p)) if n == "KpfOrderMatchBehind" => v.extend(match_made(&p, shown, crate::bwatch::order_landings(tx, &p, &items, &[])).map(|(_, x)| x).unwrap_or_default()),
+                Some((n, p)) if n == "KpfOrderMatchBehind" => v.extend(match_in(tx, &p, &l.lib, crate::bwatch::order_landings(tx, &p, &items, &[])).map(|(_, x)| x).unwrap_or_default()),
                 Some((n, p)) if n == "KpfResTakeLeg" => v.extend(from_args(n, &p, &i.previous_outpoint, &items)),
                 _ => {}
             }
@@ -495,7 +516,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfOrderMatchBehind") {
                 let mut items = vec![l];
                 items.extend(others.iter().copied());
-                v.extend(match_made(p, fee_clock(tx), crate::bwatch::order_landings(tx, p, &items, &[])).map(|(_, x)| x).unwrap_or_default());
+                v.extend(match_in(tx, p, &l.lib, crate::bwatch::order_landings(tx, p, &items, &[])).map(|(_, x)| x).unwrap_or_default());
             }
             // (The position as the match wrote it, stamped: the takes beside it show its moving part whole.)
             if name == "KpfOrderMatchBehind" {
@@ -604,17 +625,17 @@ fn mark_legs_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     v
 }
 
-/// The arguments the copy of the script `want` among the inputs of `tx` showed (its entry's, without the entry's tag
-/// and its redeem script).
-fn args_of_script(tx: &Transaction, want: &str) -> Option<Vec<Vec<u8>>> {
-    tx.inputs.iter().find_map(|i| {
+/// The arguments each copy of the script `want` among the inputs of `tx` showed (its entry's, without the entry's tag
+/// and its redeem script): of every one, since a transaction may hold several.
+fn args_of_script(tx: &Transaction, want: &str) -> Vec<Vec<Vec<u8>>> {
+    tx.inputs.iter().filter_map(|i| {
         let mut p = kpf_protocol::thin_read::pushes(&i.signature_script)?;
         if tb::code_of(want).ok()? != p.last()?.as_slice() {
             return None;
         }
         p.truncate(p.len().saturating_sub(2));
         Some(p)
-    })
+    }).collect()
 }
 
 /// What the apply of a mark may have written under its id, from every copy of it the transaction spent: the apply's
@@ -623,10 +644,10 @@ fn args_of_script(tx: &Transaction, want: &str) -> Option<Vec<Vec<u8>>> {
 /// rebuilds every object it wrote.
 fn mark_both_of(tx: &Transaction, items: &[&Loaded]) -> Vec<BilateralObj> {
     let mut v = vec![];
-    if let Some(p) = args_of_script(tx, "KpfBiApplyWithdrawBehind") {
+    for p in args_of_script(tx, "KpfBiApplyWithdrawBehind") {
         v.extend(mark_applied_of(&p, items));
     }
-    if let Some(p) = args_of_script(tx, "KpfResSettleBilateral") {
+    for p in args_of_script(tx, "KpfResSettleBilateral") {
         v.extend(mark_settled_of(&p, items));
     }
     v

@@ -593,7 +593,7 @@ fn price_points() {
 
 /// What a member reads of a disputed token price (form P, docs/RESEARCH-COMMITTEE-ONCHAIN.md 9; docs/DESIGN-TOKEN-LIVE.md,
 /// "As built, the loop's token duties"): the statement's own `KpfBiStateToken` transaction shows the position it spent
-/// (`post::state_shown`), the legs its payload carries are that position's (`Shown::holds`, the token's mark), and the
+/// (`post::states_shown`), the legs its payload carries are that position's (`Shown::holds`, the token's mark), and the
 /// token row's price (point 2n + 2) is of the token's own market and the position's committee; the dispute's hint and
 /// legs name the same; legs forged (another token market) are not held.
 #[test]
@@ -604,7 +604,7 @@ fn a_member_reads_a_disputed_token_price() {
     let pos = &d.pos;
     let (st, tk, e) = pos.s.close(SIDE_A, &[850_000_000], 40_000_000, T0, pos.value as i64).unwrap();
     let sg = w.ok("a close", &state(&w, pos, &st, &tk, e.u));
-    let shown = post::state_shown(&sg.tx).expect("the statement's own transaction is read");
+    let shown = post::states_shown(&sg.tx).pop().expect("the statement's own transaction is read");
     assert_eq!((shown.script, shown.fixed, shown.root), ("KpfBiStateToken", pos.s.fixed_hash(), pos.s.legs_root()));
     let legs = post::legs_in(&sg.tx.payload).expect("the statement carries the legs");
     assert!(shown.holds(&legs), "the legs are the position's, the token leg last");
@@ -619,7 +619,7 @@ fn a_member_reads_a_disputed_token_price() {
     let fd = w.coin(&w.c);
     let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &[], &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
     let ds = w.ok("the token's price disputed", &bp);
-    let dd = post::dispute_of(&ds.tx).expect("a dispute is read");
+    let dd = post::disputes_in(&ds.tx).pop().expect("a dispute is read");
     assert!(dd.asks_price() && dd.point == Some(point) && dd.t0 == T0, "{dd:?}");
     assert_eq!(post::ask_of(&ds.tx), Some(ask));
     let dl = post::legs_in(&ds.tx.payload).expect("the legs after the hint");

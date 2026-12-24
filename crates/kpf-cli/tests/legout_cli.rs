@@ -149,7 +149,7 @@ impl Story {
     fn position_in(&mut self, market: &str, long: &str, short: &str, units: &str, margin: &str) -> String {
         let (place, mat) = (self.script("KpfOrderPlace"), self.script("KpfOrderMatch"));
         let order = |s: &mut Story, who: &str, way: &str| -> String {
-            let (d, _) = s.h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+            let (d, _) = s.h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
             s.anchor += 1;
             s.h.obj(&d, "bilateral-order", 30_100 + s.anchor as u64)
         };
@@ -418,7 +418,7 @@ fn two_legs(h: &mut H, lib: &Lib, m1: &str, m2: &str, a: &str, b: &str, funder: 
     let mut pos = vec![];
     for (k, (market, way_a, units, price)) in [(m1, "long", "10", "10"), (m2, "short", "5", "20")].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
-        let (d, _) = h.build(a, &["order", "place", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+        let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
         txs.push(tx_in(&d));
         let oa = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(b, &["order", "place", "--takes-behind", "--margin", margin, "--direction", way_b, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
@@ -532,11 +532,11 @@ fn two_legs_of_one_market_behind_a_reserve_take_no_leg_out() {
 fn one_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, units: &str, k: usize) -> (String, Vec<Transaction>) {
     let mut txs = vec![];
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
     txs.push(tx_in(&d));
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
     txs.push(tx_in(&d));
     let short = h.obj(&d, "bilateral-order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);

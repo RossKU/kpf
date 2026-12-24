@@ -23,7 +23,7 @@ fn facing(h: &mut H, lib: &Lib, market: &str, b: &str, a: &str, funder: &str) ->
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
@@ -88,7 +88,7 @@ fn ir20_2_the_take_job_judges_a_reserves_order_by_its_price_and_its_fee() {
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
     // (At the market's price, paying 500 bp a day: taken, its position held a day.)
-    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "500", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "500", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("500.00 bp a day"), "{out}");
     let gift = h.obj(&d, "either-order", 31_000);
     let w1 = folder(&h, "w1", &pos, &r2, &[&gift]);
@@ -104,7 +104,7 @@ fn ir20_2_the_take_job_judges_a_reserves_order_by_its_price_and_its_fee() {
     assert!(out.contains("took: the reserve ") && out.contains("your side short 10 at 10 KAS against it") && out.contains("held 1 day(s) for the fee the reserve pays you (5 KAS a day"), "{out}");
     assert_eq!(h.objs_if(&format!("{w1}/dry-run"), "either-position").len(), 1, "the position of the take: {out}");
     // (3 % off the market, charging its taker 500 bp a day: not worth it.)
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10.3", "--fee-bps", "-500", "--positions", "2", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10.3", "--fee-bps", "-500", "--positions", "2", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let dear = h.obj(&d, "either-order", 31_000);
     let w2 = folder(&h, "w2", &pos, &r2, &[&dear]);
     std::fs::write(&feed, feed_line(31_500, 10)).unwrap();
@@ -112,7 +112,7 @@ fn ir20_2_the_take_job_judges_a_reserves_order_by_its_price_and_its_fee() {
     assert!(out.contains("take: passed over: the reserve ") && out.contains("order long 10 at 10.3 KAS") && out.contains("its taker pays its side 5.15 % a day: worth -2.15 % a unit over 1 day(s), within the band"), "{out}");
     assert!(h.objs_if(&format!("{w2}/dry-run"), "either-order").is_empty(), "no crossing order: {out}");
     // (At the market's price, no fee: within the band, said.)
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--positions", "2", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--positions", "2", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let plain = h.obj(&d, "either-order", 31_000);
     let w3 = folder(&h, "w3", &pos, &r2, &[&plain]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w3, "31500");
@@ -132,25 +132,25 @@ fn ir20_4_a_default_buy_takes_no_line_that_pays_it() {
     let market = h.market("market.json", "feed.txt", FEED);
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
-    let (d, _) = h.build(&c, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
+    let (d, _) = h.build(&c, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
     let pays = h.obj(&d, "bilateral-order", 30_150);
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     into(&book, &pays, 30_150);
     let out = h.ok(&["book", "--dir", &book, "--market", &market]);
     assert!(out.contains("NOT TAKEN by `buy` or `sell` with no --fee-bps: it pays you 0.01 bp a day, which makes your position a fee position"), "{out}");
-    let out = h.said_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    let out = h.said_at(&me, 30_400, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
     assert!(out.contains("passed over: a resting short order at 10 KAS for 4 unit(s): it pays you 0.01 bp a day, which makes your position a fee position") && out.contains("`--fee-bps 0.01` takes it"), "{out}");
     assert!(!out.contains("bought"), "{out}");
-    let (_, out) = h.build_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    let (_, out) = h.build_at(&me, 30_400, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit"), "{out}");
     // (A line that asks 0.02 bp: beyond --fee-bps 0.01 either way.)
-    let (d, _) = h.build(&d2, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "-0.02", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
+    let (d, _) = h.build(&d2, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "-0.02", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
     let asks = h.obj(&d, "bilateral-order", 30_150);
     let book2 = h.p("book2");
     std::fs::create_dir_all(&book2).unwrap();
     into(&book2, &asks, 30_150);
-    let out = h.said_at(&me, 30_400, &["buy", "--dir", &book2, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    let out = h.said_at(&me, 30_400, &["buy", "--lib-unchecked", "--dir", &book2, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
     assert!(out.contains("its fee, you pay 0.02 bp a day, is beyond your --fee-bps 0.01 either way: `--fee-bps 0.02` takes it") && !out.contains("bought"), "{out}");
     println!("IR20-4: a default buy passes over a line that pays it 0.01 bp, said, and book marks it; --fee-bps 0.01 takes it");
 }
@@ -170,9 +170,9 @@ fn ir20_6_buy_takes_a_reserves_order_from_its_rests_end() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", &market, "--units", "4", "--price", "9.25", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", &market, "--units", "4", "--price", "9.25", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let ro = h.obj(&d, "either-order", 30_200);
-    let (d, _) = h.build(&c, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
+    let (d, _) = h.build(&c, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
     let co = h.obj(&d, "bilateral-order", 30_150);
     s(&h, "KpfOrderMatchBehind");
     h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
@@ -185,10 +185,10 @@ fn ir20_6_buy_takes_a_reserves_order_from_its_rests_end() {
     let asks: Vec<&str> = out.lines().skip_while(|l| !l.starts_with("ASKS")).skip(1).take_while(|l| !l.starts_with("BIDS")).collect();
     assert!(asks[0].contains("9.25") && asks[0].contains("behind"), "the reserve's order the best ask: {out}");
     assert!(asks[1].contains("NOT TAKEN by `buy` or `sell` with no --fee-bps: an order behind a reserve, taken from DAA 30800"), "book marks it: {out}");
-    let (_, out) = h.build_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    let (_, out) = h.build_at(&me, 30_400, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
     assert!(out.contains("passed over: the order behind the reserve") && out.contains("at 9.25 KAS (4 unit(s) left): taken from DAA 30800 (the exposure rule"), "said: {out}");
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit"), "{out}");
-    let (dd, out) = h.build_at(&me, 30_800, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30900"]);
+    let (dd, out) = h.build_at(&me, 30_800, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30900"]);
     assert!(out.contains("bought 4 unit(s) at 9.25 KAS a unit: a position with a side behind the reserve"), "{out}");
     assert_eq!(h.objs_if(&dd, "either-position").len(), 1, "a position of 249 bytes: {out}");
     println!("IR20-6: book marks the reserve's line until its rest's end; buy passes it over before, said, and takes it after, at 9.25");

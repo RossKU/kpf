@@ -210,7 +210,7 @@ fn merged_at_the_indexer_then(h: &mut H, fee: bool, net: bool) -> Merged {
         let mut orders = vec![];
         let mut txs = vec![];
         for (j, (who, way, bps)) in [(&a, "long", "-1"), (&b, "short", "1")].into_iter().enumerate() {
-            let mut args = vec!["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k as usize + j], "--registry", &lib.registry, "--script", &place];
+            let mut args = vec!["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k as usize + j], "--registry", &lib.registry, "--script", &place];
             if fee {
                 args.extend(["--fee-bps", bps]);
             }

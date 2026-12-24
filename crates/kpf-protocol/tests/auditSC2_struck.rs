@@ -278,7 +278,17 @@ fn filed(w: &W, stake_of: &Staked, signer: &Keypair, market: &[u8; 32], t0: i64,
     // (Read back from the transaction alone, as a loop finds a charge on its key: decision 347.)
     let read = match stake_of {
         Staked::Member(..) => kpf_protocol::committee_read::step(&sg.tx, &CID, &[]).expect("the step read").filed,
-        Staked::Exit(_) => kpf_protocol::committee_read::exit_step(&sg.tx, &CID).expect("the exit's step read").filed,
+        Staked::Exit(x) => {
+            // (The same behind the withdrawal of an exit of another committee: the reader took the withdrawal for the step
+            // of this id, and the charge was seen by nobody, the member it is on among them. The pattern of review A24D-2.)
+            let tag = kpf_protocol::committee_artifacts::struck_exit_base().contracts.values().next().unwrap().entries["withdraw"].dispatch_tag.as_bytes().to_vec();
+            let sig = [kpf_protocol::tx::push_data(&tag), kpf_protocol::tx::push_data(&CObj::Exit(x.s).redeem())].concat();
+            let mut tx = sg.tx.clone();
+            tx.inputs.insert(0, TransactionInput::new_with_compute_budget(TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x5e; 32]), index: 0 }, sig, 0, 0));
+            let behind = kpf_protocol::committee_read::exit_step(&tx, &CID).expect("read behind another's withdrawal");
+            assert_eq!((behind.entry.as_str(), behind.filed.map(|f| f.charge)), ("charge", Some(c)));
+            kpf_protocol::committee_read::exit_step(&sg.tx, &CID).expect("the exit's step read").filed
+        }
     };
     assert_eq!(read, Some(kpf_protocol::committee_read::Filed { charge: c, at: 1, seal, seal_at: 2 }));
     assert_eq!((sg.tx.outputs[2].script_public_key.clone(), sg.tx.outputs[2].covenant.map(|x| x.covenant_id)), (CObj::Seal(seal).spk(), Some(Hash::from_bytes(CID))), "the seal, under the committee's id");

@@ -36,7 +36,7 @@ fn several_legs_at_the_command_line() {
     let mut anchor = 0;
     // An order of `who` in `market`, its way, units, limit and margin, with any flags more: its file.
     let mut order = |h: &mut H, who: &str, market: &str, way: &str, units: &str, limit: &str, more: &[&str]| -> (String, String) {
-        let mut args = vec!["order", "place", "--direction", way, "--market", market, "--units", units, "--price", limit, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
+        let mut args = vec!["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", limit, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
         args.extend_from_slice(more);
         let (d, out) = h.build(who, &args);
         anchor += 1;
@@ -186,7 +186,7 @@ fn an_order_apart() {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let out_dir = h.p("apart-out");
     let fund = h.funding_at(100_000, 0);
-    let out = h.ok(&["order", "place", "--direction", "long", "--market", &m1, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place, "--apart", "--funder", &a, "--funding", &fund, "--out-dir", &out_dir]);
+    let out = h.ok(&["order", "place", "--lib-unchecked", "--direction", "long", "--market", &m1, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place, "--apart", "--funder", &a, "--funding", &fund, "--out-dir", &out_dir]);
     assert!(out.contains("--apart: the order is placed from a key of its own"), "{out}");
     let keys: Vec<PathBuf> = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("apart-")).collect();
     assert_eq!(keys.len(), 1, "the apart key's file written beside the others");

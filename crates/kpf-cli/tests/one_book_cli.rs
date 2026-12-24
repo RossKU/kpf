@@ -27,7 +27,7 @@ fn orders_of_every_fee_number_cross_on_one_book() {
     let w = World::new(&mut h, None);
     let (a, b, c) = (h.key("a"), h.key("b"), h.key("c"));
     let place = |h: &mut H, who: &str, dir: &str, fee: Option<&str>, anchor: &str, daa: u64| -> (String, String) {
-        let mut args = vec!["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--daa", "30000"];
+        let mut args = vec!["order", "place", "--lib-unchecked", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--daa", "30000"];
         if let Some(f) = fee {
             args.extend(["--fee-bps", f]);
         }
@@ -80,7 +80,7 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     let put = |h: &mut H, who: &str, dir: &str, price: &str, fee: &str, anchor: &str, daa: u64, name: &str| {
-        let (d, out) = h.build(who, &["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", price, "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee, "--expiry", "900000", "--daa", "30000"]);
+        let (d, out) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", dir, "--market", &w.market, "--units", "4", "--price", price, "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee, "--expiry", "900000", "--daa", "30000"]);
         assert!(out.contains("names fee books (`fee_book_bps`): it is read no more"), "{out}");
         std::fs::copy(h.obj(&d, "bilateral-order", daa), format!("{book}/{name}.json")).unwrap();
     };
@@ -132,13 +132,13 @@ fn a_buy_takes_lines_of_no_fee_alone_and_within_its_fee_bps() {
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     // A resting short that pays 1 bp a day (its number 1): whoever buys it is paid.
-    let (d, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[0], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "1", "--expiry", "900000", "--daa", "30000"]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[0], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "1", "--expiry", "900000", "--daa", "30000"]);
     std::fs::copy(h.obj(&d, "bilateral-order", 30_100), format!("{book}/pays.json")).unwrap();
     // A resting short that asks 2 bp a day (its number -2): whoever buys it pays.
-    let (d, _) = h.build(&c, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[1], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "-2", "--expiry", "900000", "--daa", "30000"]);
+    let (d, _) = h.build(&c, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[1], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "-2", "--expiry", "900000", "--daa", "30000"]);
     std::fs::copy(h.obj(&d, "bilateral-order", 30_090), format!("{book}/asks.json")).unwrap();
     let buy = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["buy", "--dir", &book, "--market", &w.market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &w.anchors[2], "--registry", &w.registry, "--scripts", &w.lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["buy", "--lib-unchecked", "--dir", &book, "--market", &w.market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &w.anchors[2], "--registry", &w.registry, "--scripts", &w.lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
@@ -161,7 +161,7 @@ fn the_fee_bound_is_500_bp_and_its_payer_is_told_the_year() {
     let w = World::new(&mut h, None);
     let (a, b) = (h.key("a"), h.key("b"));
     let place = |dir: &str, fee: &str, anchor: &str| -> Vec<String> {
-        ["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee, "--daa", "30000"].iter().map(|s| s.to_string()).collect()
+        ["order", "place", "--lib-unchecked", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee, "--daa", "30000"].iter().map(|s| s.to_string()).collect()
     };
     let (_, out) = h.build(&a, &strs(&place("long", "500", &w.anchors[0])));
     assert!(out.contains("your fee number is 500.00 bp a day (you pay 500.00 bp a day; that is 1825 % of the price a year (a day's 500.00 bp times 365))"), "{out}");

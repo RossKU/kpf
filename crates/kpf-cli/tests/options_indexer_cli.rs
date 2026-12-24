@@ -242,11 +242,11 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     let last = (day - 2_500).to_string();
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     // The orders and their match.
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "12", "--price", "0.5", "--margin", "6.24", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "12", "--price", "0.5", "--margin", "6.24", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let place_a = tx_in(&d);
     let long = h.obj(&d, "series order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let place_b = tx_in(&d);
     let short = h.obj(&d, "series order", 30_200);
     let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchOption")]);
@@ -407,7 +407,7 @@ fn the_indexer_keeps_the_sides_sold() {
     let reg = lib.registry.clone();
     let mut order = |h: &mut H, ch: &mut Chain, who: &str, way: &str, more: &[&str]| -> String {
         let an = anchors.next().unwrap().clone();
-        let mut v = vec!["order", "place", "--market", &market, "--direction", way, "--units", "10", "--anchor", &an, "--registry", &reg];
+        let mut v = vec!["order", "place", "--lib-unchecked", "--market", &market, "--direction", way, "--units", "10", "--anchor", &an, "--registry", &reg];
         v.extend_from_slice(more);
         let (d, at) = step(h, ch, who, "KpfOrderPlace", &v);
         h.obj(&d, if more.contains(&"--series") { "series order" } else { "bilateral-order" }, at)
@@ -505,11 +505,11 @@ fn the_indexer_keeps_the_committees_silence() {
     let day = kpf_cli::series_cmds::series_from(&sf).unwrap().day as u64;
     let last = (day - 2_500).to_string();
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let place_a = tx_in(&d);
     let long = h.obj(&d, "series order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let place_b = tx_in(&d);
     let short = h.obj(&d, "series order", 30_200);
     let (d, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchOption")]);
@@ -582,7 +582,7 @@ fn the_indexer_keeps_the_committees_silence() {
     assert_eq!((shown[3]["t0"].as_i64(), shown[3]["side"].as_str(), shown[3]["bond"].as_str()), (Some(31_000), Some("B"), Some("3")));
     // Decision 185: an order placed with the registry's folder reads the committee's one answer from its lines.
     let place = s(&h, "KpfOrderPlace");
-    let (_, out) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--dir", &dir, "--script", &place]);
+    let (_, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--dir", &dir, "--script", &place]);
     assert!(out.contains("This committee has answered 1 statement(s) of no price on chain, 1 of this market (read in the Indexer's lines of"), "{out}");
     drop(h);
 }
@@ -620,11 +620,11 @@ fn the_indexer_keeps_the_options_behind_a_reserve() {
     ch.block(30_100, vec![tx_in(&d)]);
     let ra = h.obj(&d, "either-reserve", 30_100);
     let open = h.obj(&d, "script-KpfResOpenBilateral", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "12", "--price", "0.5", "--margin", "7", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "12", "--price", "0.5", "--margin", "7", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     ch.block(30_200, vec![tx_in(&d)]);
     let long = h.obj(&d, "series-order-behind", 30_200);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_200);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
     ch.block(30_300, vec![tx_in(&d)]);
     let short = h.obj(&d, "series order", 30_300);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_300);
@@ -650,11 +650,11 @@ fn the_indexer_keeps_the_options_behind_a_reserve() {
     let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "50", "--lib", &lib.genesis, "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &open]);
     ch.block(30_500, vec![tx_in(&d)]);
     let rb = h.obj(&d, "either-reserve", 30_500);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &place]);
     ch.block(30_600, vec![tx_in(&d)]);
     let writer = h.obj(&d, "series-order-behind", 30_600);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_600);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &place]);
     ch.block(30_700, vec![tx_in(&d)]);
     let facing = h.obj(&d, "series order", 30_700);
     let (d, said) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &facing, "--short", &writer, "--reserve", &rb, "--script", &format!("{mcopy},{}", s(&h, "KpfOrderMatchWrittenOption")), "--take-script", &s(&h, "KpfResTakeOption")]);

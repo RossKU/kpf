@@ -19,7 +19,7 @@ fn facing(h: &mut H, lib: &Lib, market: &str, b: &str, a: &str, funder: &str) ->
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
@@ -44,7 +44,7 @@ fn the_wait_is_told_and_a_buy_with_a_reserve_rests() {
     let place = |h: &mut H, extra: &[&str], k: usize| -> (bool, String, String, String) {
         let fund = h.funding_at(100_000, 0);
         let out = h.p(&format!("place{k}"));
-        let mut v = vec!["order", "place", "--reserve", r.as_str(), "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--funder", &b, "--funding", &fund, "--out-dir", &out];
+        let mut v = vec!["order", "place", "--lib-unchecked", "--reserve", r.as_str(), "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--funder", &b, "--funding", &fund, "--out-dir", &out];
         let sc = s(h, "KpfOrderPlace");
         v.extend(["--script", &sc]);
         v.extend(extra);
@@ -81,7 +81,7 @@ fn the_wait_is_told_and_a_buy_with_a_reserve_rests() {
     let (d, _) = h.build(&a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "12", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let resting = h.obj(&d, "either-order", 30_700);
     std::fs::copy(&resting, format!("{book}/{}", PathBuf::from(&resting).file_name().unwrap().to_string_lossy())).unwrap();
-    let (d, out) = h.build(&b, &["buy", "--reserve", &r, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
+    let (d, out) = h.build(&b, &["buy", "--lib-unchecked", "--reserve", &r, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
     assert!(out.contains("THE WAIT") && out.contains("YOUR ORDER RESTS at 12 KAS") && out.contains("from 600 DAA after it lands anyone may take it"), "{out}");
     assert!(!out.contains("bought 10 unit(s)") && h.objs(&d, "either-position", 31_000).is_empty(), "nothing matched at once: {out}");
     let mine = h.obj(&d, "either-order", 31_000);
@@ -107,7 +107,7 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
     // (Two positions' leasts: a part of it may be taken, its rest keeping one.)
-    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("THE WAIT"), "{out}");
     let off = h.obj(&d, "either-order", 31_000);
     let feed = h.p("feed.log");
@@ -165,7 +165,7 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     assert!(out.contains("your crossing order short 1.66666666 at 20 KAS is placed at its own limit, to take as much of it as --take-budget covers, with 1.66666666 KAS of margin"), "{out}");
     // B's order taken whole or not at all (its min fill all of it): the same budget covers no take at its limit, the price
     // every match of it writes (review IR20-1: no trade at the market's price is written), and nothing is placed; said.
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--min-fill", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--min-fill", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let whole = h.obj(&d, "either-order", 31_000);
     let w4 = h.p("w4");
     std::fs::create_dir_all(&w4).unwrap();

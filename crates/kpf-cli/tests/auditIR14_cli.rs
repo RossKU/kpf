@@ -38,7 +38,7 @@ fn one_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, u
     let mut place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mut orders = vec![];
     for (i, (who, way)) in [(a, "long"), (b, "short")].into_iter().enumerate() {
-        let mut args: Vec<&str> = vec!["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
+        let mut args: Vec<&str> = vec!["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
         if margin.parse::<f64>().unwrap_or(0.0) < 5.0 {
             // (The tool writes no order below 5 KAS of margin without --small; a side also comes there by the other
             // side's withdrawal, or a net that scales the counter margins down: review T32-5.)

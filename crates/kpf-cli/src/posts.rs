@@ -4,7 +4,7 @@
 //!
 //! No message passes off chain and nothing here is trusted by a script. A post is the member's own transaction, read
 //! back from the node's waiting transactions or from the chain; the attest of whatever note is written from it checks its
-//! signature. A dispute is read from its own transaction (`post::dispute_of`); the hint in its payload is believed only
+//! signature. A dispute is read from its own transaction (`post::disputes_in`); the hint in its payload is believed only
 //! where that transaction disputes a price point at the hint's time.
 //!
 //! What the node is asked, stated and bounded: `getMempoolEntriesByAddresses` and `getUtxosByAddresses` of the addresses
@@ -12,8 +12,10 @@
 //! landing; and each transaction read, asked by its landing (`getTransactionsByAcceptingBlock`: rusty-kaspa v2.3.0,
 //! decision 134), whole with where each of its inputs landed, so that the one before it is asked the same way; each
 //! transaction read once a process (IR13-8). No log of the chain is kept: a reader begun at any time reads every post and
-//! dispute that stands or that a walk back from what stands passes, `KEEP_DAA` back (review IR13, IR13-1). A walk back
-//! along the spends of one coin reads at most `WALK_MAX` transactions.
+//! dispute that stands or that a walk back from what stands passes, `KEEP_DAA` back (review IR13, IR13-1). A round asks
+//! the node for a bounded number of transactions, and what it leaves the next one reads (review A24D-5): of the disputes
+//! and the statements of no price from a place kept in the member's folder (`reading.rs`), of the posts and the notes
+//! past those this process read before.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,12 +27,14 @@ use kpf_protocol::committee_build::CObj;
 use kpf_protocol::error::to_hex;
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::OLive;
-use kpf_protocol::post::{dispute_of, post_of, Ask, Disputed, Post, Record};
+use kpf_protocol::no_price::Stated;
+use kpf_protocol::post::{disputes_in, post_of, Ask, Disputed, Post, Record};
 use serde_json::{json, Value};
 
 use crate::cmds::R;
 use crate::files::{read_json, write_json};
 use crate::node::{Node, Transport};
+use crate::reading::Place;
 
 /// How far back a reader reads the disputes and the posts it answers: one epoch of the testnet's committee (five
 /// minutes), past the answer of any dispute (its period, 600 DAA at the tool's default).
@@ -38,14 +42,15 @@ pub(crate) const KEEP_DAA: u64 = 3_000;
 /// How far back a member's answer round reads the statements of no price: Q, a day, and an hour, so that one stated while
 /// the member was away is answered when it comes back within its Q (docs/DESIGN-SILENCE.md 5.2).
 pub(crate) const NO_PRICE_BACK: u64 = 900_000;
-/// The most transactions a walk back along one coin's spends reads.
+/// The most transactions a walk back along the coins of one key, or along the copies of an epoch table, asks the node for
+/// in a round. Those this process read before are not counted, so the next round reads on (review A24D-5).
 pub(crate) const WALK_MAX: usize = 48;
 /// A day of DAA: the window of a member's budget (`--post-max`).
 pub(crate) const DAY_DAA: u64 = 864_000;
 /// The most coins of its own key a member's roll spends (`roll_duty`).
 const ROLL_COINS_MAX: usize = 16;
 /// The most transactions read and kept in a process (IR13-8: a transaction read once is read for good).
-const READ_KEPT: usize = 8_192;
+const READ_KEPT: usize = 16_384;
 
 /// A transaction read from the chain: itself, its landing, and where each of its inputs landed (`ChainTx::landed`).
 pub(crate) type Got = (Transaction, u64, Vec<Option<u64>>);
@@ -60,11 +65,20 @@ fn kept_read(id: &str) -> Option<Got> {
     READ.with(|r| r.borrow().get(id).cloned())
 }
 
+/// Whether this process read the transaction `id` before (it is not asked of the node again).
+pub(crate) fn known_read(id: &str) -> bool {
+    READ.with(|r| r.borrow().contains_key(id))
+}
+
 fn keep_read(id: &str, t: &Got) {
     READ.with(|r| {
         let mut r = r.borrow_mut();
+        // (Full: the older half by landing is let go, never all, so that a walk longer than a round still ends.)
         if r.len() >= READ_KEPT {
-            r.clear();
+            let mut d: Vec<u64> = r.values().map(|t| t.1).collect();
+            d.sort_unstable();
+            let least = d[d.len() / 2];
+            r.retain(|_, t| t.1 > least);
         }
         r.insert(id.to_string(), t.clone());
     });
@@ -140,13 +154,20 @@ pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, net: Network, keys: &[[u8; 3
     queue.sort();
     queue.dedup();
     let mut done: HashSet<String> = HashSet::new();
-    let mut steps = 0;
+    let (mut steps, mut left) = (0, 0);
     while let Some((id, at, landing)) = queue.pop() {
-        if done.contains(&id) || steps >= WALK_MAX * keys.len().max(1) {
+        if done.contains(&id) {
             continue;
         }
+        // (Anybody pays coins to a member's address: what a round leaves, the next one reads, past those read before.)
+        if !known_read(&id) {
+            if steps >= WALK_MAX * keys.len().max(1) {
+                left += 1;
+                continue;
+            }
+            steps += 1;
+        }
         let Some((tx, daa, landed)) = tx_at(n, &id, landing)? else { continue };
-        steps += 1;
         // (A coin of one of the keys, or the walk leaves them.)
         if tx.outputs.get(at as usize).is_none_or(|o| !spks.contains(&o.script_public_key)) || daa < since {
             continue;
@@ -163,6 +184,9 @@ pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, net: Network, keys: &[[u8; 3
         if !out.iter().any(|(x, _, _)| *x == id) {
             out.push((id, Some(daa), tx));
         }
+    }
+    if left > 0 {
+        println!("BEHIND: {left} transaction(s) paying {} key(s) of the committee's are left to read, {steps} read this round: read on next round (somebody pays many coins to the members' addresses)", keys.len());
     }
     Ok(out)
 }
@@ -188,7 +212,7 @@ fn attest_in(i: &kaspa_consensus_core::tx::TransactionInput) -> Option<Vec<Recor
 /// back along the copies each note spent, each by the landing its input shows (one of a waiting transaction by the
 /// copy's listing: `landed_of`). Each signed price once, each held to verify for `committee` (what it says of its
 /// market and time is the caller's to take). The node is asked a listing and a list of waiting transactions for each
-/// table, and each transaction once a process (`tx_at`); at most `WALK_MAX` transactions in all.
+/// table, and each transaction once a process (`tx_at`); at most `WALK_MAX` a table asked for in a round, the rest in the next.
 pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, net: Network, tables: &[EpochTable], committee: &[u8; 32]) -> R<Vec<Record>> {
     let mut out: Vec<Record> = vec![];
     let mut done: HashSet<String> = HashSet::new();
@@ -217,13 +241,17 @@ pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, net: Network, tables: 
             }
         }
         while let Some((id, landing)) = queue.pop() {
-            if steps >= WALK_MAX {
-                break;
-            }
-            if !done.insert(id.clone()) {
+            if done.contains(&id) {
                 continue;
             }
-            steps += 1;
+            if !known_read(&id) {
+                if steps >= WALK_MAX * tables.len().max(1) {
+                    println!("BEHIND: the notes written against the epoch table [{}, {}) are not all read ({steps} transactions this round): read on next round", t.from, t.until);
+                    break;
+                }
+                steps += 1;
+            }
+            done.insert(id.clone());
             if let Some((tx, _, landed)) = tx_at(n, &id, landing)? {
                 take(n, &tx, &landed, &mut queue)?;
             }
@@ -256,123 +284,75 @@ pub(crate) fn dispute_addresses(net: Network) -> Vec<String> {
     DISPUTE_SCRIPTS.iter().filter_map(|s| tb::code_of(s).ok()).map(|c| p2sh_address(c, net)).collect()
 }
 
-/// The input of `tx` that spends a copy of a dispute script, and the copy it spent.
-fn copy_spent(tx: &Transaction) -> Option<TransactionOutpoint> {
-    let codes: Vec<&[u8]> = DISPUTE_SCRIPTS.iter().filter_map(|s| tb::code_of(s).ok()).collect();
-    tx.inputs.iter().find(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| codes.contains(&&l[..]))).map(|i| i.previous_outpoint)
+/// The disputes of the libraries `libs` that wait at the node or that the chain accepted at `since` or later: the copies
+/// of the dispute script the node lists under those libraries' ids, walked back as far as a round reads and from where
+/// the one before stopped (`reading::Place`: `place`), and every dispute of each transaction so read (review A24D-3,
+/// A24D-5).
+pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, now: u64, place: &mut Place) -> R<Vec<DisputeSeen>> {
+    let of = |t: &Transaction| disputes_in(t).into_iter().filter(|d| libs.contains(&d.lib)).collect::<Vec<_>>();
+    let seen = place.walk(n, net, libs, since, now, &DISPUTE_SCRIPTS, &|t| !of(t).is_empty())?;
+    Ok(seen.into_iter().flat_map(|s| of(&s.tx).into_iter().map(move |d| DisputeSeen { id: s.id.clone(), daa: s.daa, ask: kpf_protocol::post::ask_of(&s.tx), lib: d.lib, d, tx: s.tx.clone(), landed: s.landed.clone() })).collect())
 }
 
-/// The disputes of the libraries `libs` that wait at the node or that the chain accepted at `since` or later: the
-/// copies of the two dispute scripts the node lists under those libraries' ids, each asked by its landing, and back along
-/// each copy's spends (a dispute, a lapse or a dismiss spends a copy and writes it again), each by the landing its input
-/// shows.
-pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<DisputeSeen>> {
-    let addrs = dispute_addresses(net);
-    let listed = n.utxos(&addrs)?;
-    let of_lib: HashMap<TransactionOutpoint, [u8; 32]> = listed.iter().filter_map(|u| u.covenant_id.map(|c| (u.op, c.as_bytes()))).filter(|(_, c)| libs.contains(c)).collect();
-    let mut out: Vec<DisputeSeen> = vec![];
-    for t in waiting(n, &addrs)? {
-        let (Some(d), Some(lib)) = (dispute_of(&t), copy_spent(&t).and_then(|o| of_lib.get(&o).copied())) else { continue };
-        out.push(DisputeSeen { id: t.id().to_string(), daa: None, d, ask: kpf_protocol::post::ask_of(&t), lib, tx: t.clone(), landed: vec![] });
-    }
-    let mut queue: Vec<(String, u32, [u8; 32], u64)> = listed.iter().filter(|u| u.daa >= since).filter_map(|u| of_lib.get(&u.op).map(|l| (u.op.transaction_id.to_string(), u.op.index, *l, u.daa))).collect();
-    let mut done: HashSet<String> = HashSet::new();
-    let mut steps = 0;
-    while let Some((id, at, lib, landing)) = queue.pop() {
-        if done.contains(&id) || steps >= WALK_MAX * 2 {
-            continue;
-        }
-        let Some((tx, daa, landed)) = tx_at(n, &id, landing)? else { continue };
-        steps += 1;
-        if daa < since || tx.outputs.get(at as usize).and_then(|o| o.covenant).map(|b| b.covenant_id.as_bytes()) != Some(lib) {
-            continue;
-        }
-        done.insert(id.clone());
-        if let Some(d) = dispute_of(&tx) {
-            if !out.iter().any(|s| s.id == id) {
-                out.push(DisputeSeen { id: id.clone(), daa: Some(daa), d, ask: kpf_protocol::post::ask_of(&tx), lib, tx: tx.clone(), landed: landed.clone() });
-            }
-        }
-        if let Some(prev) = copy_spent(&tx) {
-            let p = prev.transaction_id.to_string();
-            let j = tx.inputs.iter().position(|i| i.previous_outpoint == prev).unwrap_or(0);
-            if let Some(d) = landed.get(j).copied().flatten().filter(|d| *d >= since) {
-                if !done.contains(&p) {
-                    queue.push((p, prev.index, lib, d));
-                }
-            }
-        }
-    }
-    Ok(out)
+/// A statement of no price read: its transaction's id and landing, and what it says.
+#[derive(Clone, Debug)]
+pub(crate) struct Silence {
+    pub id: String,
+    pub daa: u64,
+    pub s: Stated,
+    /// The day it asks (0: none).
+    pub day: i64,
 }
 
-/// The statements of no price of the libraries `libs` that wait at the node or that the chain accepted at `since` or
-/// later (docs/DESIGN-SILENCE.md 5.2, decision 158): the copies of the three state scripts the node lists under those
-/// libraries' ids, each asked by its landing, and back along each copy's spends, as `disputes_of` reads the disputes.
-/// Each: its transaction's id, its `t0` and what it says.
-pub(crate) fn no_prices_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<(String, i64, Vec<u8>)>> {
-    let read = |t: &Transaction| kpf_protocol::no_price::stated_in(t).map(|(_, t0, said)| (t0, said));
-    Ok(copies_walked(n, net, libs, since, &kpf_protocol::no_price::STATE_SCRIPTS, &read)?.into_iter().map(|(id, _, _, (t0, said))| (id, t0, said)).collect())
+/// The statements of no price of the libraries `libs` that name `market` of `committee`, landed at `since` or later and
+/// standing at the node (docs/DESIGN-SILENCE.md 5.2, decision 158; review A24D-2, A24D-4, A24D-5): the copies of the three
+/// state scripts walked back as `disputes_of` walks the dispute's, every statement of each transaction read, and of
+/// those the ones whose output the node lists at its address; one answered, applied or voided is let go. The oldest
+/// first.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn no_prices_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, now: u64, committee: &[u8; 32], market: &[u8; 32], place: &mut Place) -> R<Vec<Silence>> {
+    let of = |t: &Transaction| -> Vec<(Stated, i64)> {
+        let mine = |s: Stated| {
+            let (_, _, day, m, c, _) = kpf_protocol::no_price::said_read(&s.said)?;
+            (libs.contains(&s.lib) && m == *market && c == *committee).then_some((s, day))
+        };
+        kpf_protocol::no_price::stated_in(t).into_iter().filter_map(mine).collect()
+    };
+    let seen = place.walk(n, net, libs, since, now, &kpf_protocol::no_price::STATE_SCRIPTS, &|t| !of(t).is_empty())?;
+    // (One that waits is read once it lands: Q is a day.)
+    let mut all: Vec<(Silence, TransactionOutpoint, Option<String>)> = vec![];
+    for x in &seen {
+        let Some(daa) = x.daa else { continue };
+        for (s, day) in of(&x.tx) {
+            let k = s.output.unwrap_or(0);
+            let at = x.tx.outputs.get(k).and_then(|o| kpf_protocol::network::spk_address(&o.script_public_key, net));
+            all.push((Silence { id: x.id.clone(), daa, s, day }, TransactionOutpoint { transaction_id: x.tx.id(), index: k as u32 }, at));
+        }
+    }
+    let mut stand: HashSet<TransactionOutpoint> = HashSet::new();
+    let addrs: Vec<String> = all.iter().filter_map(|(_, _, a)| a.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    for some in addrs.chunks(500) {
+        stand.extend(n.utxos(some)?.into_iter().map(|u| u.op));
+    }
+    let standing: HashSet<String> = all.iter().filter(|(_, op, _)| stand.contains(op)).map(|(x, _, _)| x.id.clone()).collect();
+    place.forget(&all.iter().map(|(x, _, _)| x.id.clone()).filter(|id| !standing.contains(id)).collect(), now);
+    let mut v: Vec<Silence> = all.into_iter().filter(|(_, op, _)| stand.contains(op)).map(|(x, _, _)| x).collect();
+    v.sort_by(|a, b| (a.daa, &a.id).cmp(&(b.daa, &b.id)));
+    Ok(v)
 }
+
+/// An answer of a statement of no price read at the node, with its library.
+pub(crate) type Answered = kpf_protocol::no_price::Answer;
 
 /// The answers of statements of no price of the libraries `libs` that wait at the node or that the chain accepted at
-/// `since` or later (docs/DESIGN-SILENCE.md 5.3, review S5; decision 185): the copies of `KpfBiAnswerNoPrice` the node
-/// lists under those libraries' ids, and back along each copy's spends, as `no_prices_of` reads the statements. Each: its
-/// transaction's id, its library, its landing (none while it waits), the statement's `t0`, what it says and the day of
-/// the day note that answered it (0: a citation).
-#[allow(clippy::type_complexity)]
-pub(crate) fn no_price_answers_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<Vec<(String, [u8; 32], Option<u64>, i64, Vec<u8>, i64)>> {
-    Ok(copies_walked(n, net, libs, since, &["KpfBiAnswerNoPrice"], &kpf_protocol::no_price::answered_in)?.into_iter().map(|(id, lib, daa, (t0, said, day))| (id, lib, daa, t0, said, day)).collect())
-}
-
-/// What `read` finds in the transactions that spent a copy of one of `scripts` under the libraries `libs`: those that wait
-/// at the node, and from each copy the node lists (one of them that landed at `since` or later) back along the copies each
-/// spent, each asked by the landing its input shows; at most `WALK_MAX` twice. Each: the transaction's id, its library
-/// (a waiting one's, the copy's it spent where the node lists it, else nothing), its landing and what `read` found.
-#[allow(clippy::type_complexity)]
-fn copies_walked<T: Transport, X>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64, scripts: &[&'static str], read: &dyn Fn(&Transaction) -> Option<X>) -> R<Vec<(String, [u8; 32], Option<u64>, X)>> {
-    // (Of a source of several scripts, every part.)
-    let codes: Vec<&[u8]> = scripts.iter().flat_map(|s| kpf_protocol::split::parts_of(s)).filter_map(|s| tb::code_of(s).ok()).collect();
-    let addrs: Vec<String> = codes.iter().map(|c| p2sh_address(c, net)).collect();
-    let listed = n.utxos(&addrs)?;
-    let of_lib: HashMap<TransactionOutpoint, [u8; 32]> = listed.iter().filter_map(|u| u.covenant_id.map(|c| (u.op, c.as_bytes()))).filter(|(_, c)| libs.contains(c)).collect();
-    let spent_copy = |tx: &Transaction| tx.inputs.iter().position(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| codes.contains(&&l[..])));
-    let mut out: Vec<(String, [u8; 32], Option<u64>, X)> = vec![];
-    for t in waiting(n, &addrs)? {
-        let lib = spent_copy(&t).and_then(|j| of_lib.get(&t.inputs[j].previous_outpoint).copied()).unwrap_or([0; 32]);
-        if let Some(x) = read(&t) {
-            out.push((t.id().to_string(), lib, None, x));
-        }
-    }
-    let mut queue: Vec<(String, u32, [u8; 32], u64)> = listed.iter().filter(|u| u.daa >= since).filter_map(|u| of_lib.get(&u.op).map(|l| (u.op.transaction_id.to_string(), u.op.index, *l, u.daa))).collect();
-    let mut done: HashSet<String> = HashSet::new();
-    let mut steps = 0;
-    while let Some((id, at, lib, landing)) = queue.pop() {
-        if done.contains(&id) || steps >= WALK_MAX * 2 {
-            continue;
-        }
-        let Some((tx, daa, landed)) = tx_at(n, &id, landing)? else { continue };
-        steps += 1;
-        if daa < since || tx.outputs.get(at as usize).and_then(|o| o.covenant).map(|b| b.covenant_id.as_bytes()) != Some(lib) {
-            continue;
-        }
-        done.insert(id.clone());
-        if let Some(x) = read(&tx) {
-            if !out.iter().any(|(y, ..)| *y == id) {
-                out.push((id.clone(), lib, Some(daa), x));
-            }
-        }
-        if let Some(j) = spent_copy(&tx) {
-            let prev = tx.inputs[j].previous_outpoint;
-            if let Some(d) = landed.get(j).copied().flatten().filter(|d| *d >= since) {
-                let p = prev.transaction_id.to_string();
-                if !done.contains(&p) {
-                    queue.push((p, prev.index, lib, d));
-                }
-            }
-        }
-    }
-    Ok(out)
+/// `since` or later (docs/DESIGN-SILENCE.md 5.3, review S5; decision 185): every answer of each transaction read on the
+/// walk of `KpfBiAnswerNoPrice`'s copies, of this call alone; and how many transactions it left unread (one call reads
+/// `reading::READS_MAX`: a count, which nothing is decided by).
+pub(crate) fn no_price_answers_of<T: Transport>(n: &mut Node<T>, net: Network, libs: &[[u8; 32]], since: u64) -> R<(Vec<Answered>, usize)> {
+    let of = |t: &Transaction| kpf_protocol::no_price::answered_in(t).into_iter().filter(|x| libs.contains(&x.lib)).collect::<Vec<_>>();
+    let mut place = Place::open(None, libs);
+    let seen = place.walk(n, net, libs, since, u64::MAX, &["KpfBiAnswerNoPrice"], &|t| !of(t).is_empty())?;
+    Ok((seen.iter().flat_map(|s| of(&s.tx)).collect(), place.left()))
 }
 
 /// The most transactions a reader walks back from the output a dispute spends to the statement's own `state`
@@ -387,7 +367,11 @@ pub(crate) const STATEMENT_STEPS: usize = 128;
 /// held to the position it spent), with that transaction: from the output the dispute spends, back along the library's
 /// objects each transaction spent, while each landed at the statement's time or later, each asked by the landing its
 /// spender's input shows (`landed_of`: the dispute's own, where it waits, by the statement's listing). `Err`: why not.
-pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<(kpf_protocol::post::Shown, Transaction), String> {
+///
+/// Each step is of the object the disputed statement goes on from, by the output that wrote it (review A24D-3): what
+/// other operations the same transaction holds is not read in its place. Several positions only where the output is bound
+/// to no input.
+pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: Network) -> Result<(Vec<kpf_protocol::post::Shown>, Transaction), String> {
     let mut op = d.d.statement;
     let j = d.tx.inputs.iter().position(|i| i.previous_outpoint == op).ok_or("the dispute spends no statement")?;
     let mut landing = landed_of(n, &d.tx, &d.landed, j, net)?;
@@ -403,10 +387,11 @@ pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: 
         if (daa as i64) < d.d.t0 {
             return Err(format!("a step back from the statement landed at DAA {daa}, before the statement's time {}: no statement's own transaction on the way", d.d.t0));
         }
-        if let Some(s) = kpf_protocol::post::state_shown(&tx) {
-            return Ok((s, tx));
+        let shown = kpf_protocol::post::state_written(&tx, op.index as usize);
+        if !shown.is_empty() {
+            return Ok((shown, tx));
         }
-        op = kpf_protocol::post::object_spent(&tx, &d.lib).ok_or("a step back from the statement spends no object of the library")?;
+        op = kpf_protocol::post::object_before(&tx, op.index as usize, &d.lib).ok_or("a step back from the statement goes on from no object of the library")?;
         let k = tx.inputs.iter().position(|i| i.previous_outpoint == op).unwrap_or(0);
         landing = landed_of(n, &tx, &landed, k, net)?;
     }
@@ -424,7 +409,7 @@ pub(crate) fn markets_read<T: Transport>(n: &mut Node<T>, d: &DisputeSeen, net: 
     let (shown, stx) = statement_of(n, d, net)?;
     let all = |l: &kpf_protocol::post::Legs| -> Option<Vec<_>> { (0..l.legs.len()).map(|i| l.market_of(i)).collect::<Option<Vec<_>>>().filter(|v| !v.is_empty()) };
     for (payload, from) in [(&d.tx.payload, "the dispute's own payload"), (&stx.payload, "the statement's own transaction")] {
-        if let Some(l) = kpf_protocol::post::legs_in(payload).filter(|l| shown.holds(l)) {
+        if let Some(l) = kpf_protocol::post::legs_in(payload).filter(|l| shown.iter().any(|s| s.holds(l))) {
             return all(&l).map(|v| (v, from)).ok_or_else(|| "the legs hold a leg of no market".to_string());
         }
     }
@@ -550,34 +535,63 @@ pub(crate) fn journal_failed(key_path: &str, txid: &str) {
     }
 }
 
-/// The prices the key already published for `market` at `t0` of `committee`: in its journal, and in the posts read.
+/// The prices the key already published for `market` at `t0` of `committee`: in its journal, and in the posts read, each
+/// held to the key's signature.
 pub(crate) fn published(key_path: &str, seen: &[Seen], key: &[u8; 32], committee: &[u8; 32], market: &[u8; 32], t0: i64) -> Vec<i64> {
     let (jc, jm) = (to_hex(committee), to_hex(market));
     let mut v: Vec<i64> = journal(key_path).iter().filter(|l| l["committee"].as_str() == Some(jc.as_str()) && l["market"].as_str() == Some(jm.as_str()) && l["t0"].as_i64() == Some(t0)).filter_map(|l| l["price"].as_i64()).collect();
     for s in seen.iter().filter(|s| s.post.committee == *committee) {
-        v.extend(s.post.records.iter().filter(|r| r.market == *market && r.sp.t0 == t0 && r.sp.key == *key).map(|r| r.sp.price));
+        // (Signed by the key alone: anybody pays the member a coin with a payload that says a price of its key, and a member
+        // that believed it would hold its own price back as a second one.)
+        v.extend(s.post.verified().iter().filter(|r| r.market == *market && r.sp.t0 == t0 && r.sp.key == *key).map(|r| r.sp.price));
     }
     v.sort();
     v.dedup();
     v
 }
 
-/// What the member's posts of `market` paid from `from` on, by its journal (a post's fee is on its first record's line):
-/// a budget a market (review IR13, IR13-4).
-pub(crate) fn spent_since(key_path: &str, market: &[u8; 32], from: u64) -> u64 {
+/// The two purses of `--post-max`, a day a market (review A24D-4, decision 442): a quarter for the statements of no price,
+/// the rest for the disputes and the days. Neither pays for the other, so a flood of one leaves the other its posts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purse {
+    Disputes,
+    Silence,
+}
+
+impl Purse {
+    /// What it holds a day of `post_max`.
+    pub(crate) fn of(self, post_max: u64) -> u64 {
+        match self {
+            Purse::Silence => post_max / 4,
+            Purse::Disputes => post_max - post_max / 4,
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Purse::Silence => "silence",
+            Purse::Disputes => "dispute",
+        }
+    }
+}
+
+/// What the member's posts of `market` paid out of `purse` from `from` on, by its journal (a post's fee is on its first
+/// record's line, with its purse; a line of no purse, written before the two, is of the disputes'): a budget a market
+/// (review IR13, IR13-4).
+pub(crate) fn spent_since(key_path: &str, market: &[u8; 32], from: u64, purse: Purse) -> u64 {
     let m = to_hex(market);
-    journal(key_path).iter().filter(|l| l["daa"].as_u64().is_some_and(|d| d >= from) && l["market"].as_str() == Some(m.as_str())).filter_map(|l| l["fee"].as_u64()).sum()
+    let of = |l: &Value| (l["for"].as_str() == Some(Purse::Silence.word())) == (purse == Purse::Silence);
+    journal(key_path).iter().filter(|l| l["daa"].as_u64().is_some_and(|d| d >= from) && l["market"].as_str() == Some(m.as_str()) && of(l)).filter_map(|l| l["fee"].as_u64()).sum()
 }
 
 /// Writes the post's records into the member's journal, before the transaction leaves the tool (a post nobody recorded is
 /// the risk: after a restart the member reads it first).
-pub(crate) fn journal_post(key_path: &str, post: &Post, txid: &str, fee: u64, daa: u64) -> R<()> {
+pub(crate) fn journal_post(key_path: &str, post: &Post, txid: &str, fee: u64, daa: u64, purse: Purse) -> R<()> {
     use std::io::Write as _;
     let p = journal_path(key_path);
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|x| format!("{}: {x} (the member's journal of posts must be writable: nothing is posted without it)", p.display()))?;
     for (k, r) in post.records.iter().enumerate() {
         // (The post's fee is written on its first record alone.)
-        writeln!(f, "{}", json!({ "committee": to_hex(&post.committee), "market": to_hex(&r.market), "t0": r.sp.t0, "price": r.sp.price, "txid": txid, "fee": if k == 0 { fee } else { 0 }, "daa": daa })).map_err(|x| x.to_string())?;
+        writeln!(f, "{}", json!({ "committee": to_hex(&post.committee), "market": to_hex(&r.market), "t0": r.sp.t0, "price": r.sp.price, "txid": txid, "fee": if k == 0 { fee } else { 0 }, "daa": daa, "for": purse.word() })).map_err(|x| x.to_string())?;
     }
     Ok(())
 }
@@ -691,7 +705,7 @@ pub(crate) struct Member<'a> {
     /// Where its signed prices are kept (`--dir`), with its record of the committee and its journals of what it saw.
     pub dir: PathBuf,
     pub libs: Vec<[u8; 32]>,
-    /// What its posts may pay a day, in sompi (`--post-max`).
+    /// What its posts may pay a day, in sompi (`--post-max`), in two purses (`Purse`).
     pub post_max: u64,
     /// The epoch tables given (`--epoch-table`) and those its own rolls wrote.
     pub tables: std::cell::RefCell<Vec<OLive<EpochTable>>>,
@@ -713,6 +727,9 @@ pub(crate) struct Member<'a> {
     /// docs/DESIGN-STAKE-CAP.md, review SC2-7: between an epoch's begin and its roll a stranger's join is of the time
     /// before it, so the loop rolls at the boundary).
     pub epoch_ends: std::cell::Cell<Option<std::time::Instant>>,
+    /// Whether the last round left something of the disputes or the statements unread: the next begins at once
+    /// (review A24D-5, decision 444).
+    pub behind: std::cell::Cell<bool>,
 }
 
 /// How far back a member's loop with `--post-days` posts a day of its market it has not posted (ten minutes; it keeps
@@ -826,6 +843,23 @@ impl Member<'_> {
         }
     }
 
+    /// The member's place in its reading of the disputes or of the statements of no price (`what`), of its folder: by its
+    /// market, since one folder may serve two.
+    fn place(&self, what: &str) -> Place {
+        Place::open(Some(&self.dir.join(format!("reading-{what}-{}.json", &to_hex(&self.market)[..8]))), &self.libs)
+    }
+
+    /// A walk's place put away: written where the walk was read whole or to its bound, and what it says said (an alarm).
+    fn placed(&self, mut p: Place, what: &str, read: bool) {
+        if read {
+            p.save();
+            self.behind.set(self.behind.get() || p.behind);
+        }
+        for l in &p.said {
+            println!("ALARM: the {what}: {l}");
+        }
+    }
+
     fn rolled_path(&self) -> PathBuf {
         PathBuf::from(format!("{}.rolled.jsonl", self.key_path))
     }
@@ -898,7 +932,8 @@ pub(crate) fn committee_file_at(path: &str, node: &mut crate::tcmds::N, net: Net
 /// read (waiting, and in the chain `KEEP_DAA` back), and for each that disputes a price of its market (its own transaction
 /// says a price point; its hint names the committee, the market and the time) within the dispute's period: its kept
 /// signature of that time, where it holds one and its key is in that time's epoch table, posted once a market and a
-/// time (several records in one post), within `--post-max` a day. Its own posts are read first, waiting and in the
+/// time (several records in one post), within its share of `--post-max` a day (`Purse`); then the statements of no price
+/// that stand (`silences_asked`), out of the share of their own. Its own posts are read first, waiting and in the
 /// chain, and its journal: a time it posted is never posted again, and a price it did not sign at the time is never
 /// signed.
 pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) -> R<Round> {
@@ -927,12 +962,17 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let tables = mb.tables_with(&followed);
     let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;
     let since = now.saturating_sub(KEEP_DAA);
+    mb.behind.set(false);
+    let mut place = mb.place("disputes");
     // (Decision 137: disputes not read this round leave the days to post; the round's error is said after them.)
-    let (disputes, unread) = match disputes_of(n, mb.net, &mb.libs, since) {
+    let read = disputes_of(n, mb.net, &mb.libs, since, now, &mut place);
+    mb.placed(place, "disputes", read.is_ok());
+    let (disputes, unread) = match read {
         Ok(d) => (d, None),
         Err(x) => (vec![], Some(format!("the disputes were not read this round: {x}"))),
     };
-    let mut asked: Vec<(i64, String)> = vec![];
+    // (The times asked, each with what asks it and the purse that pays its post.)
+    let mut asked: Vec<(i64, String, Purse)> = vec![];
     for s in &disputes {
         let what = format!("the dispute {} ({} of the library {}, kind {} of DAA {})", &s.id[..16.min(s.id.len())], s.d.script, &to_hex(&s.lib)[..16], s.d.kind, s.d.t0);
         if !s.d.asks_price() {
@@ -966,8 +1006,8 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         if !markets.contains(&(committee, market)) {
             continue;
         }
-        if !asked.iter().any(|(t, _)| *t == s.d.t0) {
-            asked.push((s.d.t0, s.id.clone()));
+        if !asked.iter().any(|(t, ..)| *t == s.d.t0) {
+            asked.push((s.d.t0, s.id.clone(), Purse::Disputes));
             seen_line(&mb.dir, "disputed.jsonl", json!({ "committee": to_hex(&committee), "market": to_hex(&market), "t0": s.d.t0, "daa": s.d.t0 }));
         }
     }
@@ -975,38 +1015,26 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     // minutes that is a day of its market, and each day whose signature it keeps (decision 138: kept until its post is
     // seen in the chain, within the day table's life), is asked of the member unasked, as a dispute asks it: its kept
     // signature of it posted once, and again where that post is lost. A day it cannot post is said once.)
-    // (The committee's silence, docs/DESIGN-SILENCE.md 5.2 and decision 158: a statement of no price of this committee
-    // and market asks the member's kept signature of its t0 where t0 is within 1,800 DAA, else of the newest grid time it
-    // keeps; of D where it asks D's day note. Part of every answer round, with no flag.)
-    match no_prices_of(n, mb.net, &mb.libs, now.saturating_sub(NO_PRICE_BACK)) {
-        Ok(found) => {
-            for (id, t0, said) in found {
-                let (asked_day, m, c): (i64, [u8; 32], [u8; 32]) = (i64::from_le_bytes(said[16..24].try_into().expect("8 bytes")), said[25..57].try_into().expect("32 bytes"), said[58..90].try_into().expect("32 bytes"));
-                if c != committee || m != market {
-                    continue;
-                }
-                let kept_at = |t: i64| kept(&mb.dir, &mb.key, &committee, &market, t).is_some();
-                match kpf_protocol::no_price::post_time(t0, asked_day, now as i64, &kept_at) {
-                    Some(t) => {
-                        println!("the statement of no price {} (t0 {t0}{}): its post is of DAA {t}", &id[..16.min(id.len())], if asked_day > 0 { format!(", no day note of D {asked_day}") } else { String::new() });
-                        if !asked.iter().any(|(x, _)| *x == t) {
-                            asked.push((t, id.clone()));
-                        }
-                    }
-                    None => println!("the statement of no price {} (t0 {t0}): no kept signature of {} in {}: not posted", &id[..16.min(id.len())], if asked_day > 0 { format!("D {asked_day}") } else { format!("a grid time from {t0} on") }, mb.dir.display()),
-                }
-            }
-        }
-        Err(x) => println!("the statements of no price were not read this round: {x}"),
-    }
     if let Some(len) = mb.days {
         let mut days = kpf_protocol::options::days_between(&market, now as i64 - DAY_POST_BACK, now as i64, len);
         days.extend(kept_days(&mb.dir, &mb.key, &market, len, now as i64));
         for d in days {
-            if !asked.iter().any(|(t, _)| *t == d) && !day_seen_mark(&mb.dir, d, &market).exists() {
-                asked.push((d, DAY_ASKED.to_string()));
+            if !asked.iter().any(|(t, ..)| *t == d) && !day_seen_mark(&mb.dir, d, &market).exists() {
+                asked.push((d, DAY_ASKED.to_string(), Purse::Disputes));
             }
         }
+    }
+    // (The disputes and the days in the order of their times; the silences after them, the oldest unanswered first.)
+    asked.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    match silences_asked(mb, n, &tables, now) {
+        Ok(v) => {
+            for (t, id) in v {
+                if !asked.iter().any(|(x, ..)| *x == t) {
+                    asked.push((t, id, Purse::Silence));
+                }
+            }
+        }
+        Err(x) => println!("the statements of no price were not read this round: {x}"),
     }
     if asked.is_empty() {
         if mb.notes {
@@ -1014,11 +1042,10 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         }
         return unread.map_or(Ok(out), Err);
     }
-    asked.sort();
-    let first = asked.iter().map(|(t, _)| *t).min().unwrap_or(0).max(0) as u64;
+    let first = asked.iter().map(|(t, ..)| *t).min().unwrap_or(0).max(0) as u64;
     let mine = posts_of(n, mb.net, &[mb.key], first)?;
     let mut records = vec![];
-    for (t0, did) in &asked {
+    for (t0, did, purse) in &asked {
         let day = did == DAY_ASKED;
         // (A day's line is said once; a day just passed whose signature is not kept yet says nothing.)
         let say = |line: String| {
@@ -1028,7 +1055,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         };
         let Some(sp) = kept(&mb.dir, &mb.key, &committee, &market, *t0) else {
             if !day || now as i64 - t0 > DAY_QUIET {
-                say(format!("not posted for DAA {t0} ({}): no kept signature of that time in {} (a member that was not signing then has none, and never signs a past time anew)", if day { DAY_ASKED.to_string() } else { format!("disputed by {}", &did[..16.min(did.len())]) }, mb.dir.display()));
+                say(format!("not posted for DAA {t0} ({}): no kept signature of that time in {} (a member that was not signing then has none, and never signs a past time anew)", if day { DAY_ASKED.to_string() } else { format!("{} {}", if *purse == Purse::Silence { "asked by the statement of no price" } else { "disputed by" }, &did[..16.min(did.len())]) }, mb.dir.display()));
             }
             continue;
         };
@@ -1038,7 +1065,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         // identical signatures are never proof).)
         let mut lost = false;
         if day {
-            let ours = |s: &Seen| s.post.committee == committee && s.post.records.iter().any(|r| r.market == market && r.sp.t0 == *t0 && r.sp.key == mb.key && r.sp.price == sp.price);
+            let ours = |s: &Seen| s.post.committee == committee && s.post.verified().iter().any(|r| r.market == market && r.sp.t0 == *t0 && r.sp.key == mb.key && r.sp.price == sp.price);
             if mine.iter().any(|s| s.daa.is_some() && ours(s)) {
                 let _ = std::fs::write(day_seen_mark(&mb.dir, *t0, &market), format!("{now}\n"));
                 continue;
@@ -1066,15 +1093,24 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
                 if day {
                     println!("the day of its market at DAA {t0}: its kept signature posted unasked (docs/DESIGN-OPTIONS.md 2.8, 1)");
                 }
-                records.push(Record { market, sp })
+                records.push((*purse, Record { market, sp }))
             }
             Ok(t) => say(format!("not posted for DAA {t0}: this key is not in the epoch table of its epoch [{}, {}): a signature of it adds no weight", t.s.from, t.s.until)),
             Err(x) => say(format!("not posted for DAA {t0}: {x}")),
         }
     }
     let spent: HashSet<TransactionOutpoint> = HashSet::new();
-    for chunk in records.chunks(kpf_protocol::post::RECORDS_MAX) {
-        let post = Post { committee, records: chunk.to_vec() };
+    let of = |p: Purse| records.iter().filter(|(x, _)| *x == p).map(|(_, r)| *r).collect::<Vec<Record>>();
+    let mut chunks: Vec<(Purse, Vec<Record>)> = vec![];
+    for p in [Purse::Disputes, Purse::Silence] {
+        chunks.extend(of(p).chunks(kpf_protocol::post::RECORDS_MAX).map(|c| (p, c.to_vec())));
+    }
+    let mut empty: Vec<Purse> = vec![];
+    for (purse, chunk) in chunks {
+        if empty.contains(&purse) {
+            continue;
+        }
+        let post = Post { committee, records: chunk.clone() };
         let coin = {
             let n = node.as_mut().expect("a node");
             mb.coins(n, &spent)?.into_iter().next().ok_or_else(|| format!("no coin of the member's key {} at the node: a post spends one of its own", p2pk_address(&mb.key, mb.net)))?
@@ -1082,15 +1118,17 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         let rate = mb.rate_soon(node.as_mut().expect("a node"), now);
         let b = kpf_protocol::post::post_tx(&coin, &post, rate).map_err(crate::cmds::e)?;
         let sg = b.sign(&mb.keys).map_err(crate::cmds::e)?;
-        // (A budget a market: a stream of disputes in one market spends nothing of another's, review IR13, IR13-4.)
-        let paid = spent_since(mb.key_path, &market, now.saturating_sub(DAY_DAA));
-        if paid + sg.fee > mb.post_max {
-            println!("NOT POSTED: the posts of the last day of the market {} paid {} KAS, and this one {} KAS more is beyond --post-max {} KAS a day a market", &to_hex(&market)[..16], crate::args::fmt_kas(paid as i128), crate::args::fmt_kas(sg.fee as i128), crate::args::fmt_kas(mb.post_max as i128));
-            break;
+        // (A budget a market: a stream of disputes in one market spends nothing of another's, review IR13, IR13-4; and in a
+        // market a purse for the disputes and one for the silence, review A24D-4.)
+        let paid = spent_since(mb.key_path, &market, now.saturating_sub(DAY_DAA), purse);
+        if paid + sg.fee > purse.of(mb.post_max) {
+            println!("NOT POSTED: the posts of the last day of the market {} for {} paid {} KAS, and this one {} KAS more is beyond --post-max {} KAS a day a market ({} KAS of it for them)", &to_hex(&market)[..16], if purse == Purse::Silence { "the statements of no price" } else { "the disputes and the days" }, crate::args::fmt_kas(paid as i128), crate::args::fmt_kas(sg.fee as i128), crate::args::fmt_kas(mb.post_max as i128), crate::args::fmt_kas(purse.of(mb.post_max) as i128));
+            empty.push(purse);
+            continue;
         }
         let id = sg.tx.id().to_string();
         if mb.submit() {
-            journal_post(mb.key_path, &post, &id, sg.fee, now)?;
+            journal_post(mb.key_path, &post, &id, sg.fee, now, purse)?;
         }
         let times: Vec<String> = chunk.iter().map(|r| r.sp.t0.to_string()).collect();
         if let Err(x) = crate::ocmds::finish_signed(mb.a, &format!("price post: {} record(s), DAA {}", chunk.len(), times.join(", ")), &sg, mb.net, node, mb.submit()) {
@@ -1111,7 +1149,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         if let Ok(all) = posts_of(n, mb.net, &keys, first) {
             let records = records_of(&all, &committee);
             for r in &records {
-                if asked.iter().any(|(t, _)| *t == r.sp.t0) && r.market == market {
+                if asked.iter().any(|(t, ..)| *t == r.sp.t0) && r.market == market {
                     seen_line(&mb.dir, "posts-seen.jsonl", json!({ "committee": to_hex(&committee), "market": to_hex(&market), "t0": r.sp.t0, "key": to_hex(&r.sp.key), "price": r.sp.price }));
                 }
             }
@@ -1128,6 +1166,71 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         day_notes_duty(mb, node, &tables, now);
     }
     unread.map_or(Ok(out), Err)
+}
+
+/// The times the standing statements of no price ask the member's kept signature of, each with the statement's id, the
+/// oldest statement first (docs/DESIGN-SILENCE.md 5.2, decision 158; review A24D-4, decisions 441 and 443). A statement
+/// is asked for while its output stands, and where the members' posts of one time at or after its `t0` reach the quorum
+/// under an epoch table that still stands, no more: whoever answers it writes the note from those. Else the time
+/// `no_price::post_time` gives, the same for every member; a time the member posted is not posted again, so it posts
+/// for a statement once, and again at the next such time only where the quorum's posts did not come.
+fn silences_asked(mb: &Member, n: &mut Node<crate::node::WsTransport>, tables: &[OLive<EpochTable>], now: u64) -> R<Vec<(i64, String)>> {
+    let (committee, market) = (mb.m.committee_id, mb.market);
+    let mut place = mb.place("silence");
+    let read = no_prices_of(n, mb.net, &mb.libs, now.saturating_sub(NO_PRICE_BACK), now, &committee, &market, &mut place);
+    mb.placed(place, "statements of no price", read.is_ok());
+    let found = read?;
+    if found.is_empty() {
+        return Ok(vec![]);
+    }
+    let times = kept_times(&mb.dir, &mb.key, &market);
+    let sparing = 2 * spent_since(mb.key_path, &market, now.saturating_sub(DAY_DAA), Purse::Silence) > Purse::Silence.of(mb.post_max);
+    let spoken = found.iter().filter(|x| x.day <= 0).map(|x| x.s.t0).min().and_then(|t| quorum_newest(n, mb.net, tables, &committee, &market, t));
+    let mut v: Vec<(i64, String)> = vec![];
+    for x in &found {
+        let (id, t0) = (&x.id[..16.min(x.id.len())], x.s.t0);
+        if let Some(t) = spoken.filter(|t| x.day <= 0 && *t >= t0) {
+            println!("the statement of no price {id} (t0 {t0}): the members' posts of DAA {t} reach the quorum and answer it: no post more for it");
+            continue;
+        }
+        match kpf_protocol::no_price::post_time(t0, x.day, now as i64, sparing, &|t| times.contains(&t)) {
+            Some(t) => {
+                println!("the statement of no price {id} (t0 {t0}{}): its post is of DAA {t}", if x.day > 0 { format!(", no day note of D {}", x.day) } else { String::new() });
+                if !v.iter().any(|(y, _)| *y == t) {
+                    v.push((t, x.id.clone()));
+                }
+            }
+            None if sparing && now as i64 - t0 <= kpf_protocol::thin::P_PRICE && x.day <= 0 => println!("the statement of no price {id} (t0 {t0}): more than half of what the posts for the silence may pay a day is spent: one post at the next multiple of {} DAA answers every statement before it", kpf_protocol::no_price::LATE_STEP),
+            None => println!("the statement of no price {id} (t0 {t0}): no kept signature of {} in {}: not posted", if x.day > 0 { format!("D {}", x.day) } else { format!("a grid time from {t0} on") }, mb.dir.display()),
+        }
+    }
+    Ok(v)
+}
+
+/// The times of the prices of `market` signed by `key` that `dir` keeps, by the names of their files (`kept_name`, and
+/// the name of before, which says no market: `kept` holds it to one).
+fn kept_times(dir: &Path, key: &[u8; 32], market: &[u8; 32]) -> HashSet<i64> {
+    let ends = [format!("-{}-{}.json", &to_hex(key)[..8], &to_hex(market)[..8]), format!("-{}.json", &to_hex(key)[..8])];
+    let Ok(rd) = std::fs::read_dir(dir) else { return HashSet::new() };
+    rd.flatten().filter_map(|f| { let n = f.file_name().to_string_lossy().into_owned(); ends.iter().find_map(|e| n.strip_prefix("price-")?.strip_suffix(e.as_str())?.parse::<i64>().ok()) }).collect()
+}
+
+/// The newest time from `t0` on at which the members' posts of `market` in the chain make a price under an epoch table that stands at
+/// the node, so that a note of it can still be written. `None`: there is none, or it could not be read.
+fn quorum_newest<T: Transport>(n: &mut Node<T>, net: Network, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], t0: i64) -> Option<i64> {
+    let mut keys: Vec<[u8; 32]> = tables.iter().filter(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)).flat_map(|t| t.s.members.iter().filter(|m| m.taken()).map(|m| m.key)).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    // (Those in a block: one that waits may be dropped.)
+    let landed: Vec<Seen> = posts_of(n, net, &keys, t0.max(0) as u64).ok()?.into_iter().filter(|s| s.daa.is_some()).collect();
+    let records = records_of(&landed, committee);
+    let mut times: Vec<i64> = records.iter().filter(|r| r.market == *market && r.sp.t0 >= t0).map(|r| r.sp.t0).collect();
+    times.sort_unstable();
+    times.dedup();
+    times.into_iter().rev().find(|t| {
+        let Ok(table) = table_for(tables, committee, *t, Some(&mut *n), net) else { return false };
+        Attestation::collect(&table.s, committee, market, *t, &kpf_protocol::post::of_table(&table.s, committee, market, *t, &records)).is_ok()
+    })
 }
 
 /// What `day_note_due` finds of the day note of a market at a day.
@@ -1168,8 +1271,10 @@ pub(crate) fn day_note_due<T: Transport>(n: &mut Node<T>, tables: &[OLive<EpochT
     // (Markets of one hour share the day table: the writing read back must be of this market's note; notes of other
     // markets of the hour alone leave this one to write. Where the writings are not all read back (the newest not yet at
     // its chain block, live run 44: a second note of 1 KAS), the round waits and reads again.)
-    if day.op.index == 0 {
-        let found = crate::ccmds::day_notes_found(n, &known, committee, market, d, net)?;
+    // (Read whatever output it stands at: a writing behind another operation of its transaction leaves it at another than
+    // the first. Review A24D-2's pattern.)
+    let found = crate::ccmds::day_notes_found(n, &known, committee, market, d, net)?;
+    if found.writings > 0 || day.op.index == 0 {
         if !found.notes.is_empty() {
             return Ok(DayNoteDue::Written);
         }
@@ -1641,7 +1746,7 @@ pub fn price_post_cmd(a: &crate::args::Args) -> R<()> {
     let submit = a.has("submit");
     println!("post: {} record(s) of the committee {}, a payload of {} bytes; anyone copies their signatures into a note's attest", post.records.len(), &to_hex(&committee)[..16], sg.tx.payload.len());
     if submit {
-        journal_post(key_path, &post, &id, sg.fee, now)?;
+        journal_post(key_path, &post, &id, sg.fee, now, Purse::Disputes)?;
     }
     let r = crate::ocmds::finish_signed(a, "price post", &sg, net, &mut node, submit);
     if r.is_err() && submit {

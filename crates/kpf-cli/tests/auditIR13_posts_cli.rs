@@ -451,7 +451,7 @@ fn world_all(tag: &str, price: &str, t0: u64, topped: bool, far: Option<u64>) ->
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     fake.block(33_100, vec![tx_in(&d)]);
     let ra = h.obj(&d, "either-reserve", 33_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let mut txs = vec![tx_in(&d)];
     let long = h.obj(&d, "either-order", 33_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
@@ -936,11 +936,11 @@ fn token_close(w: &mut W, price: &str, token: &str, t0: u64) -> (String, String)
     let registry = files(&d, "-tx.json")[0].clone();
     let market = w.market.clone();
     let place = w.script("KpfOrderPlace");
-    let (d, _) = w.h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    let (d, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
     w.block(33_530, vec![tx_in(&d)]);
     let long = w.h.obj(&d, "bilateral-order", 33_530);
     let place = w.h.obj(&d, "script-KpfOrderPlace", 33_530);
-    let (d, _) = w.h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, _) = w.h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     w.block(33_531, vec![tx_in(&d)]);
     let short = w.h.obj(&d, "bilateral-order", 33_531);
     let m = w.script("KpfOrderMatch");

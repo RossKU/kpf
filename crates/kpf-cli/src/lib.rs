@@ -33,6 +33,7 @@ mod reserve_cmds;
 mod ncmds;
 mod next_grid;
 mod posts;
+mod reading;
 pub mod sending;
 pub mod series_cmds;
 pub mod option_cmds;
@@ -243,7 +244,9 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    reads the disputes of those libraries at the node (waiting, and in the chain) and posts its kept
                    signature of a disputed price of its market (read from the position's legs, held to the statement's
                    own transaction; a hint alone only where those are not read), once a time (several in one post),
-                   at most --post-max KAS a day (1); never a price it did not sign at the time; where no epoch table
+                   at most --post-max KAS a day a market (1): three quarters of it for the disputes and the days, a
+                   quarter for the statements of no price, each posted for once while it stands; what a round could not
+                   read is kept in --dir and read on, the oldest first, with an alarm while it is behind; never a price it did not sign at the time; where no epoch table
                    covers the present it rolls the committee, and retires the tables its rolls wrote, and every
                    day table of the committee it knows, whoever rolled it, thirty days after its day. With
                    [--judge-stake FILE...] [--judge-key KEY...] --feed-log FILE [--answer-max KAS] a contested charge on

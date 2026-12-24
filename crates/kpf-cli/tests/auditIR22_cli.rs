@@ -93,7 +93,7 @@ impl Story {
         let place = self.h.obj(&self.lib.dir, "script-KpfOrderPlace", 30_050);
         let mat = self.h.obj(&self.lib.dir, "script-KpfOrderMatch", 30_050);
         let order = |s: &mut Story, who: &str, way: &str| -> String {
-            let (d, _) = s.h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+            let (d, _) = s.h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
             s.anchor += 1;
             s.h.obj(&d, "bilateral-order", 30_100 + s.anchor as u64)
         };

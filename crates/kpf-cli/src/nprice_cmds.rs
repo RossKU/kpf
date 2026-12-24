@@ -85,9 +85,9 @@ pub const SILENCE_LINES: &str = "silence.jsonl";
 pub(crate) fn answers_read(a: &Args, node: &mut N, net: Network, lib: Option<&[u8; 32]>, committee: &[u8; 32], market: &[u8; 32]) -> Option<Answered> {
     if let (Some(n), Some(lib)) = (node.as_mut(), lib) {
         return Some(match crate::posts::no_price_answers_of(n, net, &[*lib], 0) {
-            Ok(v) => {
-                let of = |m: bool| v.iter().filter(|(_, _, _, _, said, _)| np::said_read(said).is_some_and(|(_, _, _, mk, c, _)| c == *committee && (!m || mk == *market))).count();
-                Answered { committee: of(false), market: of(true), from: format!("read at the node: {} answer(s) of the library {} walked back", v.len(), &to_hex(lib)[..16]) }
+            Ok((v, left)) => {
+                let of = |m: bool| v.iter().filter(|x| np::said_read(&x.said).is_some_and(|(_, _, _, mk, c, _)| c == *committee && (!m || mk == *market))).count();
+                Answered { committee: of(false), market: of(true), from: format!("read at the node: {} answer(s) of the library {} walked back{}", v.len(), &to_hex(lib)[..16], if left > 0 { ", and older ones left unread" } else { "" }) }
             }
             Err(x) => Answered { committee: 0, market: 0, from: format!("the node's reading of the library's answers failed: {x}") },
         });
@@ -480,8 +480,10 @@ fn void_cmd(a: &Args) -> R<()> {
 pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Value, value: u64, landed: Option<u64>) -> (Vec<BilateralObj>, Vec<OptionObj>, Vec<TokenObj>) {
     let (mut b, mut o, mut tk): (Vec<BilateralObj>, Vec<OptionObj>, Vec<TokenObj>) = (vec![], vec![], vec![]);
     if let Ok(Some(fp)) = FamPos::of_file(v) {
-        if let Some((_, t0, said)) = np::stated_in(tx) {
-            let s = fp.silent();
+        // (Of every statement the transaction states, those on this position: each copy shows the position it is stated
+        // on; review A24D-2.)
+        let s = fp.silent();
+        for (t0, said) in np::stated_in(tx).into_iter().filter(|x| x.on.as_ref().is_none_or(|on| *on == s)).map(|x| (x.t0, x.said)) {
             let (side, k) = (i64::from_le_bytes(said[..8].try_into().expect("8")), i64::from_le_bytes(said[8..16].try_into().expect("8")) as usize);
             if let Ok((st, said)) = s.statement(side, k, t0, value as i64) {
                 let (field, family) = fp.bound(side, t0).file_bytes();
@@ -530,19 +532,62 @@ pub(crate) fn sync_candidates(tx: &kaspa_consensus_core::tx::Transaction, v: &Va
     (b, o, tk)
 }
 
-/// A statement of no price of a token position that `tx` states, rebuilt from its state transaction alone (decision
-/// 187): a registry's folder keeps no token position's file, so the position is read from what the copy is shown
-/// (`no_price::shown_in`, `token_of`), and what it held from the statement's output less its bond.
-pub(crate) fn stated_token(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<BilateralObj> {
-    let Some((s, t0, said)) = np::shown_in(tx) else { return vec![] };
-    let (Some(t), Some((side, k, ..)), Some(v0)) = (np::token_of(&s), np::said_read(&said), tx.outputs.first().map(|o| o.value as i64)) else { return vec![] };
-    let Some(held) = s.bond(side, t0, v0).map(|b| v0 - b) else { return vec![] };
-    let Ok((st, again)) = s.statement(side, k as usize, t0, held) else { return vec![] };
-    if again != said {
-        return vec![];
+/// What a transaction that spends the object of the file `v` (at `op`, of the library `lib` under the id `id`, holding
+/// `value`, landed at `landed`) made of the committee's silence, as the files a side's own loop writes (review A24D-1):
+/// of a position of any family, the statement of no price stated on it; of a statement of no price, what its answer, its
+/// void or its fallback close writes. `None`: the spender is no such transaction. `Err`: it wrote an object under the
+/// id that is not rebuilt.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn silence_made(tx: &kaspa_consensus_core::tx::Transaction, op: &kaspa_consensus_core::tx::TransactionOutpoint, v: &Value, value: u64, landed: Option<u64>, lib: &[u8; 32], id: &Hash) -> Option<Result<Vec<(usize, Made2)>, String>> {
+    let (name, _) = crate::bwatch::spender_of(tx, op)?;
+    let stated: Option<NoPriceObj> = v.get("bilateral").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|x| BilateralObj::decode(&x).ok()).and_then(|o| if let BilateralObj::NoPrice(o) = o { Some(o) } else { None });
+    if stated.is_none() && !np::STATE_SCRIPTS.contains(&name) {
+        return None;
     }
-    let (field, family) = FamPos::Tok(t).bound(side, t0).file_bytes();
-    vec![BilateralObj::NoPrice(NoPriceObj { on: s.bound(side, t0), st, said, field, family })]
+    let (bs, os, ts) = sync_candidates(tx, v, value, landed);
+    let spk = |h: &[u8; 32]| kpf_protocol::thin_build::hash_spk(lib, h);
+    let note = |i: usize| -> Option<Made2> {
+        let no = stated.as_ref()?;
+        let fp = FamPos::of_bytes(no.field, &no.family).ok()?;
+        let (_, r, ak) = no.on.fallback(no.st.t0, no.st.held)?;
+        let out = no.st.outs.list().into_iter().find(|o| !o.key && spk(&o.to) == tx.outputs[i].script_public_key)?;
+        note_made(&fp, &no.on, out.to, i, r, ak, lib)
+    };
+    let read = |i: usize| -> Option<Made2> {
+        let at = &tx.outputs[i].script_public_key;
+        if let Some(b) = bs.iter().find(|b| spk(&b.hash()) == *at) {
+            return Some(Made2::Obj(i, b.clone(), None));
+        }
+        let pos = os.iter().find_map(|o| if let OptionObj::Position(p) = o { Some(FamPos::Opt(p.clone())) } else { None }.filter(|p| spk(&p.silent().hash()) == *at));
+        let pos = pos.or_else(|| ts.iter().find_map(|o| if let TokenObj::Position(p) = o { Some(FamPos::Tok(p.clone())) } else { None }.filter(|p| spk(&p.silent().hash()) == *at)));
+        pos.map(|p| p.made(i, lib)).or_else(|| note(i))
+    };
+    let mut made = vec![];
+    for i in crate::bwatch::under_id(tx, id) {
+        match read(i) {
+            Some(m) => made.push((i, m)),
+            None => return Some(Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows"))),
+        }
+    }
+    Some(Ok(made))
+}
+
+/// Every statement of no price of a token position that `tx` states, each rebuilt from its state transaction alone (decision
+/// 187): a registry's folder keeps no token position's file, so the position is read from what the copy is shown
+/// (`no_price::Stated::on`, `token_of`), and what it held from the statement's own output less its bond.
+pub(crate) fn stated_token(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<BilateralObj> {
+    let read = |x: np::Stated| {
+        let (s, t0, said) = (x.on?, x.t0, x.said);
+        let (t, (side, k, ..), v0) = (np::token_of(&s)?, np::said_read(&said)?, tx.outputs.get(x.output?)?.value as i64);
+        let held = s.bond(side, t0, v0).map(|b| v0 - b)?;
+        let (st, again) = s.statement(side, k as usize, t0, held).ok()?;
+        if again != said {
+            return None;
+        }
+        let (field, family) = FamPos::Tok(t).bound(side, t0).file_bytes();
+        Some(BilateralObj::NoPrice(NoPriceObj { on: s.bound(side, t0), st, said, field, family }))
+    };
+    np::stated_in(tx).into_iter().filter_map(read).collect()
 }
 
 /// The Indexer's line of a statement of no price `no` that the transaction `t` made (decision 186): its market and

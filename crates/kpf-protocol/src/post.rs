@@ -9,7 +9,7 @@
 //!
 //! A **hint** is what a dispute's builder writes in the dispute's own payload: `kpf-ask-1` ‖ committee (32) ‖ market (32)
 //! ‖ t0 (8). It spares a member the reading of the position a dispute is of; it is never trusted: a member posts only
-//! where the dispute's own transaction disputes a price point at the hint's time ([`dispute_of`], [`price_point`]).
+//! where the dispute's own transaction disputes a price point at the hint's time ([`disputes_in`], [`price_point`]).
 //!
 //! The market of a disputed leg is read without trusting anyone from the position's **legs** ([`Legs`]: `kpf-legs-1` ‖
 //! the position's fixed part's hash ‖ the bytes of each leg), held to the statement's own `state` transaction
@@ -177,6 +177,9 @@ pub struct Disputed {
     pub position: [u8; 32],
     /// The output of the statement the dispute spends (its object's input).
     pub statement: kaspa_consensus_core::tx::TransactionOutpoint,
+    /// The library whose object it is, and the input of the copy the dispute runs.
+    pub lib: [u8; 32],
+    pub copy: usize,
 }
 
 impl Disputed {
@@ -186,18 +189,20 @@ impl Disputed {
     }
 }
 
-/// The dispute a transaction is, if one of its inputs spends a copy of `KpfStmtDisputePoint` or `KpfStmtDispute` by
-/// its entry `dispute` (read from that input's own signature script, as `thin_read::call_of` reads a call).
-pub fn dispute_of(tx: &Transaction) -> Option<Disputed> {
-    tx.inputs.iter().find_map(|i| {
-        let c = crate::thin_read::call_of(&i.signature_script)?;
+/// Every dispute a transaction makes: one an input that spends a copy of `KpfStmtDisputePoint` or `KpfStmtDispute` by its
+/// entry `dispute` (read from that input's own signature script, as `thin_read::call_of` reads a call), each of the
+/// statement its own `who` names (review A24D-3: a dispute put behind another was read by nobody).
+pub fn disputes_in(tx: &Transaction) -> Vec<Disputed> {
+    let read = |copy: usize| {
+        let c = crate::thin_read::call_of(&tx.inputs[copy].signature_script)?;
         if c.entry != "dispute" || !["KpfStmtDisputePoint", "KpfStmtDispute"].contains(&c.script) {
             return None;
         }
         let point = if c.script == "KpfStmtDisputePoint" { Some(c.int("point")?) } else { None };
-        let statement = tx.inputs.iter().find(|x| crate::thin_read::slot_of(&x.signature_script).is_some())?.previous_outpoint;
-        Some(Disputed { script: c.script, kind: c.int("kind")?, t0: c.int("t0")?, point, disputer: c.key("dkey")?, stater: c.key("stater")?, dispute_period: c.int("disputePeriod")?, position: c.key("position")?, statement })
-    })
+        let (j, lib, _) = crate::thin_read::object_named(tx, copy)?;
+        Some(Disputed { script: c.script, kind: c.int("kind")?, t0: c.int("t0")?, point, disputer: c.key("dkey")?, stater: c.key("stater")?, dispute_period: c.int("disputePeriod")?, position: c.key("position")?, statement: tx.inputs[j].previous_outpoint, lib, copy })
+    };
+    (0..tx.inputs.len()).filter_map(read).collect()
 }
 
 /// What a payload begins with where it carries a position's legs.
@@ -315,6 +320,8 @@ pub struct Shown {
     pub position: [u8; 32],
     /// Of an option position, the base its statement showed (`base` of `KpfBiStateOption` and its twin behind).
     pub base: Option<i64>,
+    /// The inputs of the transaction the copy names (`who`), the position's the first.
+    pub places: [i64; 3],
 }
 
 /// The marked fixed part of an option position of the terms `terms` (90 bytes), the root `root` and the base `base`
@@ -348,10 +355,25 @@ impl Shown {
     }
 }
 
-/// The position a transaction's `state` entry shows, if the transaction is a statement's (`STATE_SCRIPTS`), held to
-/// the object it spent: `blake2b(push(fixed) ‖ moving)` is that object's state.
-pub fn state_shown(tx: &Transaction) -> Option<Shown> {
-    let (script, entry, args) = tx.inputs.iter().find_map(|i| call_in(&i.signature_script, &STATE_SCRIPTS))?;
+/// Every position the `state` entries of a transaction show, one a copy of `STATE_SCRIPTS` it spends, each held to the
+/// object its own `who` names: `blake2b(push(fixed) ‖ moving)` is that object's state (review A24D-3: read by the first
+/// script and the first object, a statement beside another was read as the other, or not at all).
+pub fn states_shown(tx: &Transaction) -> Vec<Shown> {
+    (0..tx.inputs.len()).filter_map(|copy| state_at(tx, copy)).collect()
+}
+
+/// The positions the statement at the output `output` of `tx` may be stated on: that whose copy names the input the
+/// output goes on from (`thin_read::authorized_by`); every one shown where the output is bound to no input. Empty: the
+/// output was written by another operation (an answer, a dismissal), whatever is stated beside it.
+pub fn state_written(tx: &Transaction, output: usize) -> Vec<Shown> {
+    let by = crate::thin_read::authorized_by(tx, output).map(|a| a as i64);
+    states_shown(tx).into_iter().filter(|s| by.is_none_or(|a| s.places.contains(&a))).collect()
+}
+
+/// The position the copy at the input `copy` of `tx` states on, where it is a statement's.
+fn state_at(tx: &Transaction, copy: usize) -> Option<Shown> {
+    let sig = &tx.inputs[copy].signature_script;
+    let (script, entry, args) = call_in(sig, &STATE_SCRIPTS)?;
     if entry != "state" {
         return None;
     }
@@ -373,16 +395,22 @@ pub fn state_shown(tx: &Transaction) -> Option<Shown> {
         (_, 122) => form[90..].try_into().ok()?,
         _ => return None,
     };
-    let (_, position) = tx.inputs.iter().find_map(|i| crate::thin_read::slot_of(&i.signature_script))?;
+    let (_, _, position) = crate::thin_read::object_named(tx, copy)?;
     if crate::committee::blake2b(&[&[0x20u8][..], &fixed[..], &moving[..]].concat()) != position {
         return None;
     }
-    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root, position, base })
+    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root, position, base, places: crate::thin_read::places(sig)? })
 }
 
-/// The object of the library `lib` a transaction spends (its first input that is an object of it): the output spent.
-pub fn object_spent(tx: &Transaction, lib: &[u8; 32]) -> Option<kaspa_consensus_core::tx::TransactionOutpoint> {
-    tx.inputs.iter().find(|i| crate::thin_read::slot_of(&i.signature_script).is_some_and(|(l, _)| l == *lib)).map(|i| i.previous_outpoint)
+/// The object of the library `lib` that the output `output` of `tx` goes on from: the output spent. That of the input the
+/// output's binding names, where it is an object of `lib`; else the transaction's one object of `lib`, and none where it
+/// spends several.
+pub fn object_before(tx: &Transaction, output: usize, lib: &[u8; 32]) -> Option<kaspa_consensus_core::tx::TransactionOutpoint> {
+    let of = |j: usize| tx.inputs.get(j).filter(|i| crate::thin_read::slot_of(&i.signature_script).is_some_and(|(l, _)| l == *lib)).map(|i| i.previous_outpoint);
+    crate::thin_read::authorized_by(tx, output).and_then(of).or_else(|| {
+        let mut all = (0..tx.inputs.len()).filter_map(of);
+        all.next().filter(|_| all.next().is_none())
+    })
 }
 
 /// A payload of a position's legs at a side's address: `coin` in (a coin of the payer), its change back; where `to` is
