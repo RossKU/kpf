@@ -1053,8 +1053,9 @@ holder, `I` its worth exercised at its entry):
 **The answer** (`KpfBiAnswerNoPrice`, place 1 of `who` the citation or the day note): a citation of a note of the leg's
 committee and market (its head's 33..99) at a time (99..108) at or after t0; or a day note under the committee's id of
 a day at or after t0, of D alone where it asks D. The position again as bound, holding the bond less; a time within
-1,800 DAA of t0: half the bond (rounded down) to `rkey` at the last output, the rest to the other side's key before it;
-later, or D's note: 0.1 KAS to `rkey`, the rest to the stater.
+1,800 DAA of t0, or D's note where its output landed 600 DAA or more before t0 (decision 367 of
+`docs/DESIGN-STAKE-CAP.md`): half the bond (rounded down) to `rkey` at the last output, the rest to the other side's key
+before it; later, or a younger note of D: 0.1 KAS to `rkey`, the rest to the stater.
 
 **Its file** (`BilateralObj::NoPrice`, kind 40 in a file's `bilateral` field): the position as the scripts are shown it,
 the statement, `said`, and the position its family's file keeps (a field number, 0 `bilateral`, 1 `option`, 2 `token`,

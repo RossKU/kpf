@@ -1748,7 +1748,7 @@ By reading, but for the dismiss, the lapse and the freeze, which the tests above
   `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
 
 Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826; with
-each price disputed once 336,480.
+each price disputed once 336,518, and with 367 336,533.
 
 ## One price spoken of, one silent: each price disputed once (24 December 2026)
 
@@ -1767,7 +1767,7 @@ lapse, whatever was disputed before**. The ways differ in where that is kept.
 | A | each answer by a price note writes the mark of its price | about 20 more in each of 7 price answers, 25 in the dispute, by estimate; and a point beyond the trace, answered by the row's answer, must write none, or it carries into a price's mark | as D | as D |
 | B | once a price is disputed the statement falls at the lapse unless every price was shown | an entry more in each price answer that writes a dispute again, 60 to 90 each by estimate | every price's note and an answer each, in one transaction after another, inside one lapse of 1,800 DAA, of which 1,200 are the wait: with six legs it does not fit | **one bond undoes a true statement whenever one source is silent, and forces n notes always** |
 | C | the prices disputed in order: after the k-th, the next | about 60, by estimate | as D | as D; but whoever disputes a silent third price first loses a bond on each right one before it, to the liar's profit |
-| **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **346 fewer** (28 scripts: 24 answers -21 to -38 each, the dispute +140, the lapse +52, the dismiss +49, the hold -1; measured) | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
+| **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **308 fewer** (28 scripts: 24 answers -21 to -38 each, the dispute +178, 38 of them for 366, the lapse +52, the dismiss +49, the hold -1; measured) | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
 
 D is taken. No transaction is added; a second dispute is longer by the statement's words (some 230 bytes of one leg, 112 a
 leg more), an answer shorter.
@@ -1822,8 +1822,8 @@ somebody shows the note, for 0.1 KAS, where any other false statement costs half
 367. **`KpfBiAnswerNoPrice` takes the day note for proof that the statement was false where its output landed 600 DAA or
      more before t0.** The review proposed the statement's own landing. That is not safe for an honest stater: a
      statement held up for more than a minute, and a note written while it waited, would cost it half its bond for a note it
-     could not have seen. Against `t0`, the time the stater names, every note that counts stood a minute before it; the
-     script is shorter, and a later landing changes nothing. The tool names a time of the present; one who signs ahead of
+     could not have seen. Against `t0`, the time the stater names, every note that counts stood a minute before it, and
+     a later landing changes nothing. The tool names a time of the present; one who signs ahead of
      `t0` by more than a minute looks again before it sends. A stater who names an older `t0` to escape lands
      late, and anyone voids it.
 
@@ -1834,5 +1834,5 @@ somebody shows the note, for 0.1 KAS, where any other false statement costs half
      once (decisions 440 to 447). To close it the note would carry the time it was first written, in the day table's attest
      and in every script that rebuilds the note: a new committee family, not worth it for a hold of one answer's time.
 
-     @@N367@@ bytes. Test: `auditS1_no_price.rs` `answer_by_day_note`, a DAA before and at the minute, and a statement
+     949 to 964 bytes. Test: `auditS1_no_price.rs` `answer_by_day_note`, a DAA before and at the minute, and a statement
      that landed late.

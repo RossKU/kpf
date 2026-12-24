@@ -496,7 +496,7 @@
       ],
       "script_len": 746,
       "source": "contracts/KpfStmtDisputePoint.sil",
-      "source_sha256": "45be080131411f6a11e0710cb832b5ffb50dd0d83727693d1dfdf81764d58b4c"
+      "source_sha256": "2c796308bcc30ef40c9f301bc77791d1b2070dcd5b3b544186b4ac1599be9df2"
     },
     "KpfStmtDisputeLapse": {
       "artifact": "KpfStmtDisputeLapse.json",
@@ -506,17 +506,17 @@
       ],
       "script_len": 715,
       "source": "contracts/KpfStmtDisputePoint.sil",
-      "source_sha256": "45be080131411f6a11e0710cb832b5ffb50dd0d83727693d1dfdf81764d58b4c"
+      "source_sha256": "2c796308bcc30ef40c9f301bc77791d1b2070dcd5b3b544186b4ac1599be9df2"
     },
     "KpfStmtDisputeOpen": {
       "artifact": "KpfStmtDisputeOpen.json",
-      "artifact_sha256": "40a840b1b001855a963fd799062c8df032192d991aa79165c902f1e31bf8a45e",
+      "artifact_sha256": "8474b210cda70937ca9678beb13e514a8c44bd84a711cdbb9f2a6ed85d92be64",
       "entries": [
         "dispute"
       ],
-      "script_len": 617,
+      "script_len": 655,
       "source": "contracts/KpfStmtDisputePoint.sil",
-      "source_sha256": "45be080131411f6a11e0710cb832b5ffb50dd0d83727693d1dfdf81764d58b4c"
+      "source_sha256": "2c796308bcc30ef40c9f301bc77791d1b2070dcd5b3b544186b4ac1599be9df2"
     }
   },
   "format": "kpf-artifacts/split-1",

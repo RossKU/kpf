@@ -350,7 +350,7 @@ and 7,370.
 | `KpfBiStateTicketLegsBehind` | 2,825 | 2,848 | +23 |
 | `KpfBiStateTicketOption` | 2,434 | 2,447 | +13 |
 
-**After decisions 364 to 366** (the same day): 336,480 bytes, 346 fewer. The dispute writes the mark, so no answer builds a
+**After decisions 364 to 367** (the same day): 336,533 bytes, 293 fewer. The dispute writes the mark, so no answer builds a
 second hash of its statement.
 A dispute is 1,560 bytes and 3,660 of compute mass, from 1,420 and 3,520; an answer of the end with both margins 4,243 and
 6,903, from 4,261 and 6,921; of an option's beside the companion 7,572 and 10,802, from 7,590 and 10,820.
@@ -360,10 +360,11 @@ A dispute is 1,560 bytes and 3,660 of compute mass, from 1,420 and 3,520; an ans
 | the other 13 answers of an end | -22 each; `KpfBiAnswerWithdrawToken` -27 |
 | `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`, `KpfBiAnswerRowOption` | -23, -21, -22 |
 | the 5 price answers of futures; of an option; of a token position | -28 each; -29; -38 |
-| `KpfStmtDisputeOpen` | 477 to 617 |
+| `KpfStmtDisputeOpen` | 477 to 655 |
 | `KpfStmtDisputeLapse` | 663 to 715 |
 | `KpfStmtDisputeDismiss` | 697 to 746 |
 | `KpfStmtHold` | 1,925 to 1,924 |
+| `KpfBiAnswerNoPrice` | 949 to 964 (367) |
 
 ## What is next, by size
 

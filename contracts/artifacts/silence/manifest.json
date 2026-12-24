@@ -3,10 +3,10 @@
   "contracts": {
     "KpfBiAnswerNoPrice": {
       "artifact": "KpfBiAnswerNoPrice.json",
-      "artifact_sha256": "62247c8f8a985b9391e950dcc40e358167ae081ca6500b35968a6664aa71eb42",
-      "script_len": 949,
+      "artifact_sha256": "6767f489c24d7cb5f48eb8fcc01dbdcb3deab65aefc089ca9768650af40047fc",
+      "script_len": 964,
       "source": "contracts/KpfBiAnswerNoPrice.sil",
-      "source_sha256": "81957668233edf592a741390797f5f648dcb1c58b4b93d35735de43a13d10e89"
+      "source_sha256": "0f46d6a3ec2e844f89e2a6491913164090bef438ea8b6e1cffcb7a0dd1eb7e96"
     },
     "KpfBiStateNoPriceOptionBehind": {
       "artifact": "KpfBiStateNoPriceOptionBehind.json",
