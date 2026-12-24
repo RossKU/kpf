@@ -1882,11 +1882,43 @@ script is changed. The code is `crates/kpf-cli/src/bwatch_ladder.rs`, one ladder
      posts at 0.0026), a sixtieth for the days of its options (0.5 KAS), the rest for the statements of no price (7). None
      pays for another. An alarm where a tenth of one is left. It is a bound: with nobody attacking, a member pays for
      the disputes there are.
+378. **Two copies held by two transactions: all but one are taken from their holders and let go.** A node replaces one
+     waiting transaction at a time for whoever submits to it (rusty-kaspa `RbfPolicy::Mandatory`,
+     `mining/src/mempool/replace_by_fee.rs`). An option's end spends its answer and its companion, a price's answer its
+     script and `KpfPriceCite`, a price note `KpfPriceWrite` and an epoch table. Of a held script of the library the loop
+     sends a `library copy`, one copy more, as the holder's replacement, a sompi a gram over it; and at once a payment of
+     that transaction's coin to its own key, as the replacement of that. Both are signed before the first is sent. The held
+     copy is then spent by nothing, and nothing entered the library. `KpfLibCopy`'s own copy, where it is held by a third,
+     is let go first by the same. Then the send has one holder left and replaces it (370). One copy of each script
+     is enough, however many are held.
+     - **What it costs**: the payment's fee, 1,626 grams: 0.0017 KAS at the floor, 0.016 at 1,000 sompi a gram. It asks for
+       a copy's worth in free coins for a moment, 14.5 KAS; without them the loop says so.
+     - **What it risks**: the first gets into a block before the second replaces it. Then a copy more stands in the library
+       for good, 13 KAS. The time between is one answer of the node, and the first pays a sompi more than a hold that
+       was not getting in. Not measured on a node.
+     - **The time**: none of it is a chain that must land. Where the funder has other coins the answer is chained on nothing;
+       on one coin it waits for the payment's block, since a node offers a block only what has no parent waiting: one
+       block, a few DAA of the 1,200.
+     - **Open**: two held things that are no script of the library, by two holders: a day note and the disputed point
+       itself, under a day's price of an option. The loop says it.
+379. **What another transaction took the place of is sent again at twice what it paid.** A holder may come back by a
+     replacement of the answer. Each round (20 DAA) then asks twice the rate of it, up to `--fee-max`: from 100 sompi a gram
+     past 1,200 in four rounds, against some 60 rounds in the window. A holder that outbids is at the head of the queue, so it
+     lands and pays, and the copy is free or written again. It keeps the loop out of the whole window only by outbidding
+     `--fee-max`'s rate each round: an answer weighs 12,600 to 18,200 grams, so 1 KAS is 5,500 to 7,900 sompi a gram, and
+     the least hold, `KpfLibCopy`'s 5,800 grams, pays 0.3 to 0.5 KAS at that beside the 13 KAS of its copy; some 55 times (c).
+     Below that the answer lands.
 
-**What this does not close.** A node replaces one waiting transaction at a time (rusty-kaspa `RbfPolicy::Mandatory`). A send
-that spends copies of two scripts is held where every copy of both is held, each by a transaction of its own: an
-answer by a price's citation (its script, two copies of `KpfPriceCite`), an option's end (its answer and its companion, one
-copy each), a price note (four copies of `KpfPriceWrite`, four epoch tables). More copies raise the price of the hold, some
-0.01 KAS a copy, and do not end it. What would: the loop first replaces one hold by a `library copy` of that script, at the
-price of a copy (13 KAS, put away for good), then sends its own on the copy that wrote. Not built: it spends the
-participant's coins at another's bidding. The loop says it in an alarm each round, and gets through as soon as one hold lands.
+**A `copy` of no copies (k = 0) was looked at for 378 and not taken.** `KpfLibCopy.copy` and `more` with k = 0 would write a held
+copy again for a fee, nothing put away. The mempool takes it: an output that waits may be spent by a replacement
+(`populate_mempool_entries`), a block a step. Two things speak against it.
+
+- **It makes every copy cheap to spend, for anyone.** Today a copy of a script whose own operation one cannot do is spent only
+  by `copy` with one more, 13 KAS a time. With k = 0 it is 0.0078 KAS (0.002 and 5,811 grams at the floor; c). A match of a
+  side behind a reserve holds its copies to 20 DAA unspent (review IR10-1): both copies of `KpfOrderMatchBehind` spent every
+  two seconds hold back every such match of the library, at 780 KAS a minute today, at 0.47 with k = 0. `KpfBiOut`'s signed
+  outs, each bound to a copy's outpoint, all die for 0.03 KAS where it is 52.
+- **The counts stop telling `copy` apart.** Nearly every script asks as many outputs under the library's id as inputs and no
+  number, so with k = 0 each entry passes beside `copy` as beside any other operation; today none does.
+
+With 378 as built the scripts, the library's 132 names and its bytes are as they were.

@@ -609,6 +609,17 @@ impl OBuilt {
         (on.len() == 1 && of.iter().all(|k| self.tx.outputs[*k].covenant.is_some_and(|c| c.covenant_id == id))).then(|| on[0])
     }
 
+    /// The plain coin at input `i` taken at another output of the same key instead. Refused where an output's id begins at it.
+    pub fn swap_coin(&mut self, i: usize, op: TransactionOutpoint, value: u64) -> Result<()> {
+        if !matches!(self.plans.get(i), Some(OPlan::Key { .. })) || self.tx.outputs.iter().any(|o| o.covenant.is_some_and(|c| c.authorizing_input as usize == i)) {
+            return invalid(format!("input {i} is no plain coin"));
+        }
+        self.tx.inputs[i].previous_outpoint = op;
+        self.entries[i].amount = value;
+        self.entries[i].block_daa_score = 0;
+        self.set_change(0)
+    }
+
     /// What `sg`, this transaction signed, is signed again from at a higher rate (`Raise`). `None` without a change output,
     /// or where an input is signed by two keys.
     pub fn raise(&self, sg: &OSigned) -> Option<Raise> {
