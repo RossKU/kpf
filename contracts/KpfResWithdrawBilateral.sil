@@ -19,11 +19,13 @@ pragma silverscript ^0.1.0;
 //       The owner signs (s). `amount` is paid to its key, at the output past
 //       the places of the inputs counted from the last. The reserve goes on
 //       holding the rest.
-//   back(who, ageb, slotLen, terms, rh, gbook, moving)
-//       Anyone, signing nothing: a called reserve holding at least what its
-//       claims are still owed and its floors. Every claim of it then counts
-//       whole (4.4). Where no share of the call was paid, it is not called
-//       again. Where one was, it stays called until its claims are paid whole.
+//   back(who, ageb, slotLen, terms, rh, gbook, moving, at)
+//       Anyone, signing nothing, of a called reserve, in two steps. The first
+//       writes `at`, when the call began. The second, the wait after it, takes
+//       a reserve holding at least what its claims are still owed and its
+//       floors. Every claim of it then counts whole (4.4). Where no share of
+//       the call was paid, it is not called again. Where one was, it stays
+//       called until its claims are paid whole.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -36,6 +38,9 @@ contract KpfResWithdrawBilateral(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
+    // How long a call stands before it is brought back, in DAA: a close stated
+    // at the call, a dispute of it and its answer.
+    int constant CALL_WAIT = 3600;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -153,7 +158,7 @@ contract KpfResWithdrawBilateral(int init_version) {
         goesOn();
     }
 
-    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] rh, byte[69] gbook, byte[171] moving) {
+    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] rh, byte[69] gbook, byte[171] moving, int at) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -166,34 +171,51 @@ contract KpfResWithdrawBilateral(int init_version) {
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         byte[] gb = byte[](gbook);
-        require(blake2b(p33(blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))));
+        require(blake2b(p33(fx) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
         require(mv.slice(103, 111) == z8);
 
-        // Brought back. It is called, and it holds its floors and at least what
-        // its claims are still owed: what they ask, less what the call has paid
-        // them (10) and what they wrote off (28). Anyone counts every claim of
-        // it whole at once, signing nothing, so that the order in which they
-        // are paid changes nothing. The asks counted whole (45) are what they
-        // ask less what they wrote off, the floors of claims not counted whole
-        // (37) nothing, and the count of its calls brought back (61) one more,
-        // so that a claim of this call counts whole under any later call.
-        // Where nothing was paid or written off it is not called again, and
-        // the payer pays its claims. A claim that was paid a part is read by
-        // KpfResCallPayBilateral alone, so the reserve then stays called, and
-        // the last claim paid ends the call. That takes a claim not counted
-        // whole yet, so that nobody writes the same again and again.
-        require(mv.slice(130, 138) != z8);
-        int off = int(byte[8](gb.slice(28, 36)));
-        int due = int(byte[8](mv.slice(76, 84))) - off;
-        require(int(byte[8](mv.slice(67, 75))) - int(byte[8](gb.slice(19, 27))) >= due - int(byte[8](gb.slice(10, 18))));
+        // The call's wait. A payer calls a reserve by 1. That is no time, for a
+        // note may land long before it is applied. The first step writes in
+        // its place when the reserve's output landed, which is no sooner than
+        // the call, and changes nothing else. It is written once a call, so
+        // nobody puts the wait off by spending the reserve again. Until the
+        // wait is over whoever faces the reserve can close beside the claim
+        // that called it, and no claim is paid whole before theirs.
+        int called = int(byte[8](mv.slice(130, 138)));
+        require(called > 0);
         byte[] call = z8;
-        if (gb.slice(10, 18) + gb.slice(28, 36) != z8 + z8) {
-            require(int(byte[8](gb.slice(45, 53))) != due);
-            call = mv.slice(130, 138);
+        if (called == 1) {
+            require(at == OpTxInputDaaScore(j));
+            call = byte[](at as byte[8]);
+        } else {
+            require(tx.daa >= called + CALL_WAIT);
+
+            // Brought back. It holds its floors and at least what its claims
+            // are still owed: what they ask, less what the call has paid them
+            // (10) and what they wrote off (28). Anyone counts every claim of
+            // it whole at once, signing nothing, so that the order in which
+            // they are paid changes nothing. The asks counted whole (45) are
+            // what they ask less what they wrote off, the floors of claims not
+            // counted whole (37) nothing, and the count of its calls brought
+            // back (61) one more, so that a claim of this call counts whole
+            // under any later call. Where nothing was paid or written off it is
+            // not called again, and the payer pays its claims. A claim that was
+            // paid a part is read by KpfResCallPayBilateral alone, so the
+            // reserve then stays called, and the last claim paid ends the call.
+            // That takes a claim not counted whole yet, so that nobody writes
+            // the same again and again.
+            int off = int(byte[8](gb.slice(28, 36)));
+            int due = int(byte[8](mv.slice(76, 84))) - off;
+            require(int(byte[8](mv.slice(67, 75))) - int(byte[8](gb.slice(19, 27))) >= due - int(byte[8](gb.slice(10, 18))));
+            if (gb.slice(10, 18) + gb.slice(28, 36) != z8 + z8) {
+                require(int(byte[8](gb.slice(45, 53))) != due);
+                call = mv.slice(130, 138);
+            }
+            fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + byte[](0x20) + z8 + byte[](due as byte[8]) + z8 + byte[]((int(byte[8](gb.slice(61, 69))) + 1) as byte[8]) + p33(blake2b(gb.slice(9, 36))))));
         }
-        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + byte[](0x20) + z8 + byte[](due as byte[8]) + z8 + byte[]((int(byte[8](gb.slice(61, 69))) + 1) as byte[8]) + p33(blake2b(gb.slice(9, 36))))));
 
         // The reserve goes on, the one output of its id, holding what it held.
         byte[32] id = OpInputCovenantId(j);

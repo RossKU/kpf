@@ -31,7 +31,10 @@ that a claim of this call counts whole under any later call. Where nothing was p
 called again (rebuild D), and the payer pays its claims. Where something was, a claim's note holds what it was paid and
 the payer does not read it: the reserve stays called, `KpfResCallPayBilateral` pays each claim whole, and the last ends
 the call (review A24C-3, decision A24C-F4). That asks that a claim is not counted whole yet, so that nobody writes the
-same again and again. Anyone's close stated while it was called stands after it.
+same again and again. **It waits** (review A24F-2, decision 381): the payers call a reserve by 1 at 130; a first `back`, by
+anyone and whatever the reserve holds, writes there when the reserve's output landed (its argument `at`, held to the
+input's landing) and nothing else; the rest is taken 3,600 DAA after that (the transaction's lock time). So whoever closes
+beside the first claim has the same multiple of its floor. Anyone's close stated while it was called stands after it.
 
 **Sizes and stack.** 2,020 bytes (1,926 before rebuild D; 2,326 with `forgo` and the read of what claims owe it; 1,854
 before `back`); 50 of 244 (as before).

@@ -10,11 +10,11 @@ fn note_coins(sg: &OSigned, w: &W, h: &[u8; 32]) -> i64 {
     sg.tx.outputs.iter().find(|o| o.script_public_key == hash_spk(&w.lib, h)).map(|o| o.value as i64).expect("the object")
 }
 
-/// A24F-1. Both sides behind: what a failed execution of A's ticket leaves in the position, B's ticket pays its own
-/// executor with. So failing A's ticket late and then executing one of B's takes one fee of A's a round, and after as many
-/// rounds as A's ticket holds fees nobody can execute A's stop.
+/// A24F-1, closed (decision 380). Both sides behind: what a failed execution of A's stop leaves in the position is there
+/// for A's stop alone. B's tickets that cut pay their own fee whole, a ticket with two levels each time, and the engine
+/// refuses one a sompi short. So A's stop fails as often as anyone pays for it and gives one fee in all.
 #[test]
-fn a24f_1_the_other_sides_ticket_takes_what_a_failed_execution_left() {
+fn a24f_1_the_other_sides_cuts_pay_their_own_fee() {
     let w = world();
     let (ra, rb) = (open(&w, &w.a, 300 * KAS, 99), open(&w, &w.b, 300 * KAS, 100));
     let n = 20 * SC;
@@ -25,156 +25,326 @@ fn a24f_1_the_other_sides_ticket_takes_what_a_failed_execution_left() {
     let mut pos = e.pos.clone();
     let fee = 20_000_000;
     // A's stop as the tool places it: 1 KAS, a fee of 0.2, the whole closed at 9.9 or below.
-    let mut nt = ticket(&w, &pos, SIDE_A, P10 * 99 / 100, 0, fee, KAS, 103);
+    let stop = |pos: &OLive<Either>, k: u32| ticket(&w, pos, SIDE_A, P10 * 99 / 100, 0, fee, KAS, k);
+    let mut nt = stop(&pos, 103);
     let p = P10 * 98 / 100;
-    let start = nt.value as i64;
     let me = xk(&w.w);
-    // What the attacker's key pays in bonds and has back, its fees apart; every coin is its own.
-    let mut net = 0i64;
+    let exit = |pos: &OLive<Either>, nt: &OLive<ExitNote>, ra: &OLive<Reserve>, t0: i64, k: u32| {
+        let f = vec![fund_at(me, k, t0 as u64)];
+        eb::exit_behind(&w.lib, pos, nt, &w.script("KpfBiStateBehind"), SIDE_A, &[p], t0, me, None, w.payer(&w.w, &f)).or_else(|_| eb::exit_behind(&w.lib, pos, nt, &w.script("KpfBiStateBehind"), SIDE_A, &[p], t0, me, Some(ra), w.payer(&w.w, &f))).expect("A's ticket executed")
+    };
     let mut t0 = 10_000i64;
-    let mut rounds = 0;
-    while nt.value as i64 - fee >= 10_000_000 {
-        rounds += 1;
-        // The stop stated for a time already past the max delay, when the level had been passed or not: it is void.
-        let f = vec![fund_at(me, 200 + rounds * 10, t0 as u64)];
-        let (b, st, _, _) = eb::exit_behind(&w.lib, &pos, &nt, &w.script("KpfBiStateBehind"), SIDE_A, &[p], t0, me, None, w.payer(&w.w, &f)).or_else(|_| eb::exit_behind(&w.lib, &pos, &nt, &w.script("KpfBiStateBehind"), SIDE_A, &[p], t0, me, Some(&ra), w.payer(&w.w, &f))).expect("A's ticket executed");
+    // Seven failures, more than the ticket holds fees: stated for a time past the max delay and void.
+    for round in 0..7u32 {
+        let (b, st, _, _) = exit(&pos, &nt, &ra, t0, 200 + round * 10);
         let sg = ok("A's ticket executed", &b, &w.keys);
         if let Some(i) = sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &ra.s.hash())) {
             ra = nth(&sg, i, ra.s, t0 as u64 + 200);
         }
         let took = nt.value as i64 - note_coins(&sg, &w, &nt.s.hash());
-        assert_eq!(took, fee, "a fee leaves A's ticket every round");
+        assert_eq!(took, if round == 0 { fee } else { 0 }, "one fee leaves A's ticket, and no second");
         nt = find(&w, &sg, &nt.s.hash(), nt.s, t0 as u64 + 200);
-        net -= st.bond;
         let landed = t0 as u64 + 200;
         let live = nth(&sg, 0, st, landed);
         let on = pos.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, t0, &me);
-        let f = vec![fund_at(me, 201 + rounds * 10, landed)];
+        let f = vec![fund_at(me, 201 + round * 10, landed)];
         let shown = [[&[0x20u8][..], &on.fixed()[..]].concat(), on.moving()].concat();
         let b = thb::stated_void_shown(&w.lib, &live, &shown, &w.script("KpfStmtVoid"), me, w.payer(&w.w, &f)).expect("a void");
         let sv = ok("void: it landed late", &b, &w.keys);
-        // (All but the change, which is hundreds of KAS.)
-        let mine: Vec<i64> = sv.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&me)).map(|o| o.value as i64).collect();
-        let back = mine.iter().filter(|v| **v < 100 * KAS).sum::<i64>();
-        println!("the bond {} KAS, of which back {}", st.bond as f64 / 1e8, back as f64 / 1e8);
-        net += back;
         let after = on.voided(&st, landed);
-        assert_eq!(after, pos.s, "the position as it was");
         pos = find(&w, &sv, &after.hash(), after, landed + 10);
         assert_eq!(pos.value as i64 - pos.s.pot(), fee, "A's fee is in the position");
-        // B's own ticket, at a level always passed, keeping all but a hundredth: its fee is A's.
-        let size = pos.s.x.legs[0].size;
-        let bt = ticket(&w, &pos, SIDE_B, 100 * P10, size - size / 100, fee, KAS, 300 + rounds * 10);
-        let t1 = t0 + 1_000;
-        let f = vec![fund_at(me, 202 + rounds * 10, t1 as u64)];
-        let (b, st, tk, _) = eb::ticket_part_behind(&w.lib, &pos, &bt, &w.script("KpfBiStateBehind"), SIDE_B, P10, t1, me, None, w.payer(&w.w, &f)).expect("B's ticket");
+        t0 += 1_000;
+    }
+    // B's own ticket of two levels, the price past the one and then past the other: each cut pays its own fee.
+    let size = pos.s.x.legs[0].size;
+    let keep = [size - size / 100, size - size / 50];
+    let hu = kpf_protocol::exit::ticket_h_249(&pos.s, SIDE_B, 1, keep[0], keep[1]).expect("the ticket's h");
+    let bt = ExitNote { hu, key: xk(&w.b), side: SIDE_B, lo: P10 * 1_003 / 1_000, hi: P10 * 10_035 / 10_000, after: 0, expiry: 0, fee, k: 1, keep_lo: keep[0], keep_hi: keep[1] };
+    bt.check(3 * fee).expect("a ticket the script places");
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(300), daa: 6_000 };
+    let f = vec![KeyUtxo { amount: 2_500 * KAS as u64, ..fund_at(xk(&w.b), 300, 6_000) }];
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &bt.offer(), 3 * fee as u64, w.payer(&w.b, &f)).expect("a placement");
+    let sg = ok("B's ticket placed", &b, &w.keys);
+    let mut bt = find(&w, &sg, &bt.hash(), bt, 6_000);
+    for cut in 0..2u32 {
+        let f = vec![fund_at(me, 310 + cut * 10, t0 as u64)];
+        let at = [P10, P10 * 1_007 / 1_000][cut as usize];
+        let (b, st, tk, _) = eb::ticket_part_behind(&w.lib, &pos, &bt, &w.script("KpfBiStateBehind"), SIDE_B, at, t0, me, None, w.payer(&w.w, &f)).expect("B's ticket");
+        // The hole as it was: the fee out of the position, the ticket whole.
+        let (at, all) = (b.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &bt.s.hash())).unwrap(), b.tx.outputs[0].value);
+        let mut forged = b.clone();
+        forged.tx.outputs[at].value += fee as u64;
+        forged.tx.outputs[0].value -= fee as u64;
+        refused_at("B's cut paid with A's fee", &forged, &w.keys, 1);
+        refused_at("B's cut a sompi short", &moved(&b, at, -1), &w.keys, 1);
+        assert_eq!(all as i64, pos.value as i64 + fee + st.bond);
         let sg = ok("B's ticket executed", &b, &w.keys);
-        assert_eq!(note_coins(&sg, &w, &bt.s.hash()), bt.value as i64, "B's ticket pays nothing");
-        net -= st.bond;
-        let live = nth(&sg, 0, st, t1 as u64 + 10);
-        let on = pos.s.bound_by(KIND_POSITION_WITHDRAW, SIDE_B, t1, &me);
-        let f = vec![fund_at(me, 203 + rounds * 10, t1 as u64 + 800)];
+        assert_eq!(bt.value as i64 - note_coins(&sg, &w, &bt.s.hash()), fee, "B's ticket pays its fee");
+        bt = find(&w, &sg, &bt.s.hash(), bt.s, t0 as u64 + 10);
+        let live = nth(&sg, 0, st, t0 as u64 + 10);
+        let on = pos.s.bound_by(KIND_POSITION_WITHDRAW, SIDE_B, t0, &me);
+        let f = vec![fund_at(me, 311 + cut * 10, t0 as u64 + 800)];
         let (b, mb) = eb::apply_mark_both(&w.lib, &live, &on, &tk, &ra, &rb, &w.script("KpfBiApplyWithdrawBehind"), &w.script("KpfResSettleBilateral"), w.payer(&w.w, &f)).expect("applied");
         let sg = ok("B's part applied", &b, &w.keys);
-        net += st.bond + fee;
-        assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&me) && o.value as i64 >= st.bond + fee), "its executor has A's fee");
         let (x, y) = (mb.ma.reserve, mb.settled);
         let (xa, xb) = if x.sid == ra.s.sid { (x, y) } else { (y, x) };
-        ra = find(&w, &sg, &xa.hash(), xa, t1 as u64 + 900);
-        rb = find(&w, &sg, &xb.hash(), xb, t1 as u64 + 900);
-        pos = find(&w, &sg, &mb.ma.position.hash(), mb.ma.position.clone(), t1 as u64 + 900);
-        assert_eq!(pos.value as i64, pos.s.pot(), "nothing is left for A's next execution");
-        t0 = t1 + 3_000;
+        ra = find(&w, &sg, &xa.hash(), xa, t0 as u64 + 900);
+        rb = find(&w, &sg, &xb.hash(), xb, t0 as u64 + 900);
+        pos = find(&w, &sg, &mb.ma.position.hash(), mb.ma.position.clone(), t0 as u64 + 900);
+        assert_eq!(pos.value as i64, pos.s.pot() + fee, "A's fee is where it was");
+        t0 += 3_000;
     }
-    println!("{rounds} rounds: A's ticket of {} KAS holds {}; the attacker is out {} KAS of bonds, its transactions' fees apart", start as f64 / 1e8, nt.value as f64 / 1e8, -net as f64 / 1e8);
-    assert_eq!((rounds, nt.value as i64), (4, fee), "what is left does not pay the fee and stay an output");
-    // The stop is due now, honestly, and nobody can execute it.
-    let f = vec![fund_at(me, 999, t0 as u64)];
-    let r = eb::exit_behind(&w.lib, &pos, &nt, &w.script("KpfBiStateBehind"), SIDE_A, &[p], t0, me, Some(&ra), w.payer(&w.w, &f));
-    println!("the stop now: {:?}", r.as_ref().err().map(|e| e.to_string()));
-    assert!(r.is_err() || run(&r.unwrap().0, &w.keys).is_err());
+    // A's stop again (a cut ends the ticket of the leg as it was): due, and executed with the fee that waits for it.
+    let nt = stop(&pos, 400);
+    let (b, _, _, _) = exit(&pos, &nt, &ra, t0, 401);
+    let sg = ok("A's stop", &b, &w.keys);
+    assert_eq!(note_coins(&sg, &w, &nt.s.hash()), nt.value as i64, "its fee is the one left by its failures");
 }
 
-/// A24F-2. Two claimants of the same gain on one reserve. Applied close after close they have the same; where the first
-/// is counted whole by `back` before the other's note lands, it has all. The bond a dispute of the other's close costs.
+/// How the two claimants of `a24f_2_...` stand when somebody brings R back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Back {
+    /// Nobody does.
+    Never,
+    /// C tries it in the block of its own note: the call's time is written, and the rest is refused until its wait is over.
+    AtOnce,
+    /// A closes only after the wait: what stays.
+    WaitOver,
+}
+
+/// C's and A's coins of one gain each of 800 KAS on R, which holds 900. C's note lands `held` DAA before it is applied.
+fn two_claimants(how: Back, held: u64) -> [i64; 2] {
+    let w = world();
+    let rb0 = open(&w, &w.b, 900 * KAS, 100);
+    let (p0, p1) = (10 * P10, 14 * P10);
+    let n = 20 * SC;
+    let mut now = Opened { r: rb0.r.clone(), seed: rb0.seed };
+    let mut ps = vec![];
+    for (i, who) in [&w.c, &w.a].into_iter().enumerate() {
+        let k = 101 + 10 * i as u32;
+        let long = place(&w, &order(&w, who, None, 1, n, p0, 200 * KAS, true), k);
+        let short = place(&w, &order(&w, &w.b, Some(&now), 2, n, p0, 0, true), k + 1);
+        let e = enter(&w, &long, &short, None, Some(&now), n, p0);
+        now = Opened { r: e.rb.clone().unwrap(), seed: rb0.seed };
+        ps.push(e.pos);
+    }
+    let mut r = now.r.clone();
+    let shown_end = |pos: &OLive<Either>, r: &mut OLive<Reserve>, n: u32| {
+        let who = w.who_of(&pos.s.x.a_key);
+        let f = coin(who, n);
+        let (b, st, _, e) = eb::end_behind_shown(&w.lib, pos, r, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, &[p1], T0, w.payer(who, &f)).expect("a close");
+        let sg = ok("a close", &b, &w.keys);
+        *r = find(&w, &sg, &r.s.hash(), r.s, LANDED);
+        let live = nth(&sg, 0, st, LANDED);
+        let f = coin(&w.f, n + 1);
+        let sa = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
+        find(&w, &sa, &e.note.hash(), e.note, 6_600)
+    };
+    let notes = [shown_end(&ps[0], &mut r, 150), shown_end(&ps[1], &mut r, 153)];
+    let mut got = [0i64; 2];
+    let mut claims: Vec<(usize, OLive<EitherNote>)> = vec![];
+    let leg = w.tpl().leg(n, p0);
+    let mut k = 160;
+    let t = 6_600 + held;
+    for i in [0, 1] {
+        if i == 1 && how != Back::Never {
+            let s = w.script("KpfResWithdrawBilateral");
+            // Not in one step, whatever the lock time: the reserve holds what C's claim asks.
+            let one = Reserve { called: 0, ..r.s }.with_level(0, r.s.owed, r.s.calls() + 1);
+            let f = coin(&w.f, k);
+            refused_at("brought back at the call", &eb::back_behind_as(&w.lib, &r, &s, &one, w.payer(&w.f, &f)).expect("built"), &w.keys, 1);
+            // The time written is when the call landed, not when C's note did.
+            r = dated(&w, &r, k + 1);
+            assert_eq!((r.s.called as u64, back_from(&r.s) as u64), (t, t + CALL_WAIT_DAA as u64));
+            let (b, next) = eb::back_behind(&w.lib, &r, &s, w.payer(&w.f, &f)).expect("built");
+            assert_eq!(b.tx.lock_time, t + CALL_WAIT_DAA as u64);
+            let mut early = b.clone();
+            early.tx.lock_time -= 1;
+            refused_at("brought back a DAA before the wait is over", &early, &w.keys, 1);
+            // Nor is the time written again, which would put the wait off.
+            let again = Reserve { called: r.daa as i64, ..r.s };
+            let late = with_arg(&eb::back_behind_as(&w.lib, &r, &s, &again, w.payer(&w.f, &f)).expect("built"), 1, 7, iv(r.daa as i64));
+            refused_at("the call's time written twice", &late, &w.keys, 1);
+            if how == Back::WaitOver {
+                let sg = ok("back", &b, &w.keys);
+                r = find(&w, &sg, &next.hash(), next, t + 3_700);
+                let (sg, a) = apply(&w, &r, &claims[0].1, None, k + 3);
+                got[0] += a.to_key;
+                claims.clear();
+                r = find(&w, &sg, &a.reserve.hash(), a.reserve, t + 3_700);
+            }
+        }
+        let was = r.s.called;
+        let (sg, a) = apply(&w, &r, &notes[i], Some(&leg), k + 4);
+        if was > CALLED {
+            assert_eq!(a.reserve.called, was, "a later claim keeps the call's time");
+            let f = coin(&w.f, k + 5);
+            let anew = Applied { reserve: Reserve { called: CALLED, ..a.reserve }, ..a.clone() };
+            refused_at("a later claim begins the wait anew", &eb::apply_behind_as(&w.lib, &r, &notes[i], &[leg], &anew, &w.script("KpfResApplyLeftBilateral"), w.payer(&w.f, &f)).expect("built"), &w.keys, 1);
+        }
+        got[i] += a.to_key;
+        r = find(&w, &sg, &a.reserve.hash(), a.reserve, t);
+        if let Some((cn, _)) = a.claim {
+            claims.push((i, find(&w, &sg, &cn.hash(), cn, t)));
+        }
+        k += 6;
+    }
+    assert!(brought_back(&Reserve { called: 5_000, ..r.s }).is_err(), "it holds less than both ask");
+    for z in 0..12u32 {
+        let Some(i) = (0..claims.len()).find(|i| share_paid(&r.s, &claims[*i].1.s, claims[*i].1.value as i64).is_ok()) else { break };
+        let f = coin(&w.f, 180 + z);
+        let (b, sp) = eb::call_pay_behind(&w.lib, &r, &claims[i].1, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("a share");
+        let sg = ok("a share", &b, &w.keys);
+        got[claims[i].0] += sp.paid;
+        r = find(&w, &sg, &sp.reserve.hash(), sp.reserve, t + 200);
+        match sp.again {
+            Some(g) => claims[i].1 = find(&w, &sg, &g.hash(), g, t + 200),
+            None => { claims.remove(i); }
+        }
+    }
+    got
+}
+
+/// A24F-2, closed (decision 381). Two claimants of the same gain on one reserve have the same, also where the first tries
+/// `back` in the block of its own note, and where it let that note lie for a day before it applied it. The control: a leg
+/// nobody closes before the call's wait is over is left its floor.
 #[test]
-fn a24f_2_back_pays_the_first_close_and_leaves_the_second_its_floor() {
-    let run_with = |a_first: bool| {
+fn a24f_2_back_waits_for_whoever_closes_beside_the_first() {
+    let even = two_claimants(Back::Never, 400);
+    println!("nobody brings R back: C {} A {}", even[0] as f64 / 1e8, even[1] as f64 / 1e8);
+    assert!((even[0] - even[1]).abs() < KAS, "the level is the same for both");
+    for held in [400, 864_000] {
+        assert_eq!(two_claimants(Back::AtOnce, held), even, "C's try changes nothing, its note applied {held} DAA after it landed");
+    }
+    let late = two_claimants(Back::WaitOver, 400);
+    println!("A closes after the wait: C {} A {}", late[0] as f64 / 1e8, late[1] as f64 / 1e8);
+    assert_eq!(late[0], 800 * KAS);
+    assert!(even[1] - late[1] > 340 * KAS, "what stays");
+}
+
+/// Two equal claimants race, at the engine: from the call on, in any order and at any time, anyone writes the call's time,
+/// tries to bring R back, applies the other's note, has a share paid, and R's owner adds coins too few or enough. Whoever
+/// closed before the wait is over has what the other has, to a sompi of rounding.
+#[test]
+fn a24f_2_two_equal_claimants_racing() {
+    let (mut backs, mut early, mut shares) = (0, 0, 0);
+    for seed in 0..std::env::var("A24F_RACES").ok().and_then(|v| v.parse().ok()).unwrap_or(24u64) {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut rnd = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
         let w = world();
         let rb0 = open(&w, &w.b, 900 * KAS, 100);
         let (p0, p1) = (10 * P10, 14 * P10);
         let n = 20 * SC;
         let mut now = Opened { r: rb0.r.clone(), seed: rb0.seed };
-        let mut ps = vec![];
+        let mut notes = vec![];
         for (i, who) in [&w.c, &w.a].into_iter().enumerate() {
             let k = 101 + 10 * i as u32;
             let long = place(&w, &order(&w, who, None, 1, n, p0, 200 * KAS, true), k);
             let short = place(&w, &order(&w, &w.b, Some(&now), 2, n, p0, 0, true), k + 1);
             let e = enter(&w, &long, &short, None, Some(&now), n, p0);
             now = Opened { r: e.rb.clone().unwrap(), seed: rb0.seed };
-            ps.push(e.pos);
+            let note = e.pos.s.end_note(KIND_POSITION_CLOSE, SIDE_A, &[p1], T0, e.pos.value as i64).expect("a close's note");
+            // (The note as its close writes it: `two_claimants` makes the same by the statement.)
+            notes.push(Some(OLive { s: note, value: 5 * KAS as u64, id: Some(w.oid), op: op(150 + i as u32), daa: 6_600 }));
         }
         let mut r = now.r.clone();
-        // A's close, the reserve shown: what whoever disputes it stakes and loses where it is right.
-        let f = coin(&w.a, 140);
-        let (_, st, _, _) = eb::end_behind_shown(&w.lib, &ps[1], &r, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, &[p1], T0, w.payer(&w.a, &f)).expect("A's close");
-        let bond = st.bond;
-        let shown_end = |pos: &OLive<Either>, r: &mut OLive<Reserve>, n: u32| {
-            let who = w.who_of(&pos.s.x.a_key);
-            let f = coin(who, n);
-            let (b, st, _, e) = eb::end_behind_shown(&w.lib, pos, r, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, &[p1], T0, w.payer(who, &f)).expect("a close");
-            let sg = ok("a close", &b, &w.keys);
-            *r = find(&w, &sg, &r.s.hash(), r.s, LANDED);
-            let live = nth(&sg, 0, st, LANDED);
-            let f = coin(&w.f, n + 1);
-            let sa = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
-            find(&w, &sa, &e.note.hash(), e.note, 6_600)
-        };
-        let notes = [shown_end(&ps[0], &mut r, 150), shown_end(&ps[1], &mut r, 153)];
+        let leg = w.tpl().leg(n, p0);
+        let mut daa = 7_000u64;
         let mut got = [0i64; 2];
         let mut claims: Vec<(usize, OLive<EitherNote>)> = vec![];
-        let leg = w.tpl().leg(n, p0);
-        let mut k = 160;
-        for i in [0, 1] {
-            if i == 1 && !a_first {
-                // C (or anyone) in the block of C's own note: every claim counted whole; C's paid.
-                let f = coin(&w.f, k);
-                let (b, next) = eb::back_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
-                let sg = ok("back", &b, &w.keys);
-                r = find(&w, &sg, &next.hash(), next, 7_000);
-                let (sg, a) = apply(&w, &r, &claims[0].1, None, k + 1);
-                got[0] += a.to_key;
-                claims.clear();
-                r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_000);
-            }
-            let (sg, a) = apply(&w, &r, &notes[i], Some(&leg), k + 2);
-            got[i] += a.to_key;
-            r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_000);
-            if let Some((cn, _)) = a.claim {
-                claims.push((i, find(&w, &sg, &cn.hash(), cn, 7_000)));
-            }
+        let first = rnd(2) as usize;
+        let mut k = 1_000;
+        let mut added = false;
+        while notes.iter().any(|n| n.is_some()) || !claims.is_empty() {
             k += 5;
-        }
-        for z in 0..12u32 {
-            let Some(i) = (0..claims.len()).find(|i| share_paid(&r.s, &claims[*i].1.s, claims[*i].1.value as i64).is_ok()) else { break };
-            let f = coin(&w.f, 180 + z);
-            let (b, sp) = eb::call_pay_behind(&w.lib, &r, &claims[i].1, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("a share");
-            let sg = ok("a share", &b, &w.keys);
-            got[claims[i].0] += sp.paid;
-            r = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 7_200);
-            match sp.again {
-                Some(g) => claims[i].1 = find(&w, &sg, &g.hash(), g, 7_200),
-                None => { claims.remove(i); }
+            assert!(k < 2_000, "seed {seed}: stuck");
+            let called_at = r.s.called;
+            // The other's note lands and is applied before the wait is over, as its loop does.
+            let due = called_at > CALLED && daa as i64 + 600 >= back_from(&r.s);
+            let act = if r.s.called == 0 && claims.is_empty() && notes[first].is_some() { 0 } else if due && notes[1 - first].is_some() { 1 } else { rnd(5) };
+            match act {
+                0 | 1 => {
+                    let i = if notes[first].is_some() { first } else { 1 - first };
+                    let Some(nt) = notes[i].take() else { continue };
+                    let (sg, a) = apply(&w, &r, &nt, Some(&leg), k);
+                    got[i] += a.to_key;
+                    r = find(&w, &sg, &a.reserve.hash(), a.reserve, daa);
+                    if let Some((cn, _)) = a.claim {
+                        claims.push((i, find(&w, &sg, &cn.hash(), cn, daa)));
+                    }
+                }
+                2 => {
+                    let f = coin(&w.f, k);
+                    let s = w.script("KpfResWithdrawBilateral");
+                    if r.s.called == CALLED {
+                        r = OLive { daa, ..dated(&w, &r, k) };
+                    } else if let Ok((mut b, next)) = eb::back_behind(&w.lib, &r, &s, w.payer(&w.f, &f)) {
+                        if (daa as i64) < back_from(&r.s) {
+                            early += 1;
+                            b.tx.lock_time = daa;
+                            refused_at("back before the wait is over", &b, &w.keys, 1);
+                        } else {
+                            backs += 1;
+                            let sg = ok("brought back", &b, &w.keys);
+                            r = find(&w, &sg, &next.hash(), next, daa);
+                        }
+                    }
+                }
+                3 if !claims.is_empty() => {
+                    let i = rnd(claims.len() as u64) as usize;
+                    let (who, c) = claims[i].clone();
+                    if r.s.called == 0 {
+                        let (sg, a) = apply(&w, &r, &c, None, k);
+                        got[who] += a.to_key;
+                        r = find(&w, &sg, &a.reserve.hash(), a.reserve, daa);
+                        assert!(a.claim.is_none(), "a claim of a reserve brought back is paid whole");
+                        claims.remove(i);
+                    } else if share_paid(&r.s, &c.s, c.value as i64).is_ok() {
+                        shares += 1;
+                        let f = coin(&w.f, k);
+                        let (b, sp) = eb::call_pay_behind(&w.lib, &r, &c, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("a share");
+                        let sg = ok("a share", &b, &w.keys);
+                        got[who] += sp.paid;
+                        r = find(&w, &sg, &sp.reserve.hash(), sp.reserve, daa);
+                        match sp.again {
+                            Some(g) => claims[i].1 = find(&w, &sg, &g.hash(), g, daa),
+                            None => { claims.remove(i); }
+                        }
+                    } else if added && notes.iter().all(|n| n.is_none()) && brought_back(&Reserve { called: 5_000, ..r.s }).is_err() {
+                        // Its level paid, and nothing more to come: its key ends it.
+                        let by = [&w.c, &w.a][who];
+                        let f = coin(by, k);
+                        let (b, sp) = eb::call_end_claim_behind(&w.lib, &r, &c, &w.script("KpfResCallPayBilateral"), w.payer(by, &f)).expect("a claim ended");
+                        let sg = ok("a claim ended by its key", &b, &w.keys);
+                        got[who] += sp.paid;
+                        r = find(&w, &sg, &sp.reserve.hash(), sp.reserve, daa);
+                        claims.remove(i);
+                    }
+                }
+                _ if !added && notes.iter().all(|n| n.is_none()) => {
+                    // Its owner makes R whole, or not.
+                    added = true;
+                    let more = if rnd(2) == 0 { 100 * KAS } else { 1_200 * KAS };
+                    let f = vec![KeyUtxo { amount: 2_500 * KAS as u64, ..coin(&w.b, k)[0].clone() }];
+                    let (b, next) = thb::reserve_deposit(&w.lib, &r, &w.script("KpfBackedDeposit"), more, w.payer(&w.b, &f)).expect("an addition");
+                    let sg = ok("the owner adds", &b, &w.keys);
+                    r = find(&w, &sg, &next.hash(), next, daa);
+                }
+                _ => {}
             }
+            daa += rnd(500);
         }
-        (got, bond)
-    };
-    let (even, bond) = run_with(true);
-    let (first, _) = run_with(false);
-    println!("no back between: C {} A {}; back in the block of C's note: C {} A {}; the bond of A's close {}", even[0] as f64 / 1e8, even[1] as f64 / 1e8, first[0] as f64 / 1e8, first[1] as f64 / 1e8, bond as f64 / 1e8);
-    assert!((even[0] - even[1]).abs() < KAS, "the level is the same for both");
-    assert_eq!(first[0], 800 * KAS);
-    assert!(even[1] - first[1] > 340 * KAS && first[0] - even[0] > bond + 100 * KAS, "worth more than the bond a dispute of A's close loses");
+        assert!((got[0] - got[1]).abs() <= 4, "seed {seed}: C {} A {}", got[0], got[1]);
+        assert_eq!((r.s.called, r.s.owed), (0, 0), "the call ended");
+    }
+    println!("{backs} times brought back, {early} times refused before the wait was over, {shares} shares");
+    assert!(backs > 0 && early > 0 && shares > 0);
 }
 
 // ---------------------------------------------------------------- the walk with options and tokens
@@ -436,15 +606,7 @@ impl Walk {
         let ri = self.ri(&n.s.sid).unwrap();
         let f = self.coin(&self.w.f.clone());
         let s = self.w.script("KpfResApplyLeftOptionBilateral");
-        let (b, a) = match ob::apply_written_tx(&self.w.lib, &self.rs[ri].r, &n, &l, &s, self.w.payer(&self.w.f, &f)) {
-            Err(e) if e.to_string().contains("too small to be mined") => {
-                self.did("an option's note too small for the tool");
-                let a = obh::apply_written(&self.rs[ri].r.s, &n.s, &l, n.value as i64).expect("applied");
-                let more = Applied { to_key: a.to_key.max(TOP), ..a.clone() };
-                (ob::apply_written_as(&self.w.lib, &self.rs[ri].r, &n, &l, &more, &s, self.w.payer(&self.w.f, &f)).expect("topped up"), a)
-            }
-            x => x.unwrap_or_else(|e| panic!("an option's note that no reserve takes: {e}")),
-        };
+        let (b, a) = ob::apply_written_tx(&self.w.lib, &self.rs[ri].r, &n, &l, &s, self.w.payer(&self.w.f, &f)).unwrap_or_else(|e| panic!("an option's note that no reserve takes: {e}"));
         let was = self.rs[ri].r.s;
         let sg = self.took("an option's note applied", &b);
         self.ex.onotes.swap_remove(i);
@@ -632,22 +794,11 @@ fn a24f_held_what_stands_alone_takes_four_coins_of_keys() {
     refused_at("a note applied with five coins", &note_with(5), &w.keys, 1);
 }
 
-/// What a payment is filled up to so that a block takes its output.
-const TOP: i64 = 10_000_000;
-
-/// The note `n` applied to `r`, its key paid `TOP` where the reserve pays less, the rest the funder's: the transaction,
-/// and what the reserve paid.
-pub fn topped_up(w: &W, r: &OLive<Reserve>, n: &ANote, p: Payer) -> (OBuilt, Applied) {
-    let a = apply_fees(&r.s, &n.n.s, &n.legs, &n.fees, n.n.value as i64).expect("applied");
-    let more = Applied { to_key: a.to_key.max(TOP), ..a.clone() };
-    (eb::apply_behind_fees_as(&w.lib, r, &n.n, &n.legs, &n.fees, &more, &w.script(eb::payer_of_fees(n.legs.len(), &n.fees)), p).expect("topped up"), a)
-}
-
-/// A24F-9. A leg of half a KAS closes against a called reserve: its floor, 0.025 KAS, is due at once and the rest is a claim.
-/// The builder fills a small payment up to what a block takes alone, and not to what it takes beside a claim: the tool
-/// makes no transaction of the note, and the row stays. The script takes the same act filled up further.
+/// A24F-9, closed (decision 389). A leg of half a KAS closes against a called reserve: its floor, 0.025 KAS, is due at once
+/// and the rest is a claim. Beside the claim's output a block takes no payment as small, so the builder fills it up out of
+/// the sender's coin, by no more than it needs. The reserve pays the floor alone. A payment a block takes is not touched.
 #[test]
-fn a24f_9_a_small_floor_beside_a_claim_is_not_applied_by_the_tool() {
+fn a24f_9_a_small_floor_beside_a_claim_is_filled_up_by_its_sender() {
     let w = world();
     let rb = open(&w, &w.b, 300 * KAS, 100);
     let n = SC / 20;
@@ -661,13 +812,14 @@ fn a24f_9_a_small_floor_beside_a_claim_is_not_applied_by_the_tool() {
     let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P10 * 11 / 10, 103);
     assert_eq!(note.s.asked, 5_000_000);
     let leg = w.tpl().leg(n, P10);
-    let f = coin(&w.f, 105);
-    let no = eb::apply_behind(&w.lib, &r, &note, &[leg], &w.script("KpfResApplyLeftBilateral"), w.payer(&w.f, &f)).err().map(|e| e.to_string());
-    println!("the tool: {no:?}");
-    assert!(no.is_some_and(|e| e.contains("too small to be mined")));
-    let an = ANote { n: note, legs: vec![leg], fees: vec![] };
-    let f = coin(&w.f, 106);
-    let (b, a) = topped_up(&w, &r, &an, w.payer(&w.f, &f));
-    let sg = ok("filled up by its sender", &b, &w.keys);
-    assert_eq!((a.paid, paid(&sg, &xk(&w.a))), (2_500_000, TOP));
+    let (sg, a) = apply(&w, &r, &note, Some(&leg), 105);
+    let got = paid(&sg, &xk(&w.a));
+    println!("the floor of {} KAS is paid as {}", a.paid as f64 / 1e8, got as f64 / 1e8);
+    assert_eq!((a.paid, a.reserve.held), (2_500_000, r.s.held + a.came - 2_500_000), "the reserve pays the floor");
+    assert!((3_000_000..=4_500_000).contains(&got), "filled up by what the transaction needs: {got}");
+    // The same payment with no claim beside it goes out as a block takes it alone.
+    r.s = Reserve { called: 0, owed: 0, held: 300 * KAS, basis: e.rb.as_ref().unwrap().s.basis, ..r.s }.with_level(0, 0, 0);
+    r.value = (301 * KAS) as u64;
+    let (sg, a) = apply(&w, &r, &note, Some(&leg), 107);
+    assert_eq!((a.paid, a.claim.is_none(), paid(&sg, &xk(&w.a))), (5_000_000, true, 5_000_000));
 }

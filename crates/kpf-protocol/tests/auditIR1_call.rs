@@ -746,10 +746,10 @@ fn ir1_c_doors_that_held() {
     let rl = find(&w, &sd, &added.hash(), added, 7_100);
     assert!(rl.s.held >= rl.s.owed && rl.s.claims.paid1 > 0);
     // (Review A24C-3: its claims count whole, and it stays called until they are paid.)
-    assert_eq!(brought_back(&rl.s).ok(), Some(rl.s.with_level(0, rl.s.owed - rl.s.claims.paid2, rl.s.calls() + 1)), "the model: a share was paid, so it stays called");
+    assert_eq!(brought_back(&Reserve { called: 5_000, ..rl.s }).ok(), Some(Reserve { called: 5_000, ..rl.s }.with_level(0, rl.s.owed - rl.s.claims.paid2, rl.s.calls() + 1)), "the model: a share was paid, so it stays called");
     let unpaid = Reserve { claims: kpf_protocol::reserve::Claims { paid1: 0, ..rl.s.claims }, ..rl.s };
-    assert_eq!(brought_back(&unpaid).ok(), Some(Reserve { called: 0, ..unpaid }.with_level(0, rl.s.owed, rl.s.calls() + 1)), "the model: the same reserve, no share paid, is brought back");
+    assert_eq!(brought_back(&Reserve { called: 5_000, ..unpaid }).ok(), Some(Reserve { called: 0, ..unpaid }.with_level(0, rl.s.owed, rl.s.calls() + 1)), "the model: the same reserve, no share paid, is brought back");
     let f = coin(&w.f, 7_527);
     let back = Reserve { called: 0, ..rl.s }.with_level(0, rl.s.owed, rl.s.calls() + 1);
-    refused("a called reserve brought back after a share", &eb::back_behind_as(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), &back, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused("a called reserve brought back after a share", &eb::back_behind_as(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), &back, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
 }

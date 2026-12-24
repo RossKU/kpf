@@ -530,9 +530,9 @@ fn checked_a_reserve_hedged_across_markets_pays_whole() {
             assert_eq!(paid_to(&sg, &xk(&w.cp[0])), 15 * KAS);
         } else {
             assert_eq!((a.paid, r4.s.called), (5 * KAS, CALLED), "not hedged: the second market's row counted at the first's move; the note pays its floor");
-            assert!(brought_back(&r4.s).is_ok(), "R holds what its claim asks and no share was paid");
+            assert!(brought_back(&Reserve { called: 5_000, ..r4.s }).is_ok(), "R holds what its claim asks and no share was paid");
             let fb = coin(&w.f, k + 10);
-            let (bb, back) = eb::back_behind(&w.lib, &r4, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
+            let (bb, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..r4.s }, ..r4.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
             let bsg = ok("R brought back by anyone", &bb, &w.keys);
             let r5 = find(&w, &bsg, &back.hash(), back, 7_000);
             assert_eq!(r5.s.called, 0);

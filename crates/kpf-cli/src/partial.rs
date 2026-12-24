@@ -15,7 +15,8 @@
 //! | the same, the leaver behind a reserve | that the newcomer brings little margin beside what the leaver owes | the side that stays: `--least-margin` |
 //! | tokens deposited | another token, a program that can take tokens back, a high cap, a low haircut, a scale or an amount its market never sells, a committee of the writer's own | the other side: `--token`, `--cap`, `--haircut`, `--depth`, `--scale` |
 //! | two positions merged by both | that it is a merge | `--agree-merge` |
-//! | an option closed by both | that the signer is paid less than agreed | `--price` |
+//! | a position closed by both | that the signer is paid less than agreed, or that it is a close at the writer's price (review A24F-4) | `--price` |
+//! | an act no line above names, one that spends no position among them (review A24F-3) | what it does | refused |
 //! | any | a coin of the signer's among the inputs | `--spend`, the most it pays net |
 
 use kpf_protocol::backed::TokenOf;
@@ -373,6 +374,9 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
         }
         Ok(())
     };
+    if spent.is_empty() {
+        return Err(format!("REFUSED: it spends no position: an offer of your side, an order, a ticket or a cancel is written and signed by your own key with your own tool, never on another's word. {NOTHING}"));
+    }
     match (&spent[..], &written[..]) {
         // ---- one position to another: a side sold, tokens deposited, or an act of the same two.
         ([(i, x)], [(j, y)]) => {
@@ -386,6 +390,8 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
             if !(x.futures_183 && y.futures_183) {
                 return Err(format!("REFUSED: it changes the {} at input {i} without a side sold, tokens deposited or a merge: `key sign` signs no such act. {NOTHING}", r.spent[0].1.kind()));
             }
+            signs_inside(&["KpfBiNet", "KpfBiNetHoldingFee"])?;
+            println!("YOU AGREE TO A NET: two legs of one market of the position at input {i} are set off at their entries, and no key is paid");
         }
         // ---- two positions made one.
         ([(_, x1), (_, x2)], [(_, y)]) => {
@@ -401,7 +407,9 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
                     println!("  {l}");
                 }
             }
-            if !(x1.futures_183 && x2.futures_183) {
+            if x1.futures_183 && x2.futures_183 {
+                signs_inside(&["KpfBiMerge", "KpfBiMergeHoldingFee"])?;
+            } else {
                 signs_inside(&["KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind"])?;
                 if !a.has("agree-merge") {
                     return Err(format!("REFUSED: it makes your two positions one, for good: say so with --agree-merge. {NOTHING}"));
@@ -414,33 +422,25 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
                 let Some(k) = x.x.key_of(s).filter(|k| keys.has(k)) else { continue };
                 println!("YOU AGREE TO END THE POSITION at input {i} (it holds {} KAS). Your side {} had:", fmt_kas(r.part.entries[*i].amount as i128), say(s));
                 x.legs(s, true).iter().for_each(|l| println!("  {l}"));
-                if x.option.is_some() {
-                    signs_inside(&["KpfBiCloseBoth", "KpfBiCloseBothBehind"])?;
-                }
-                if x.option.is_some() || a.has("price") {
-                    // (A side behind a reserve is paid into it, by the note the close writes.)
-                    let mut got = r.paid(&k);
-                    for (j, o) in &r.written {
-                        if let Seen::Bil(BilateralObj::Either(EitherObj::Note { n, .. })) = o {
-                            if x.behind(s) && n.sid == x.sids[(s - 1) as usize] {
-                                println!("your reserve is brought {} KAS by the note at output {j}, less 0.2 KAS for whoever applies it; it is asked nothing", fmt_kas(r.part.tx.outputs[*j].value as i128));
-                                got += r.part.tx.outputs[*j].value as i128;
-                            }
-                        }
-                    }
-                    paid_held(a, got, &k, net, "end your side here")?;
-                }
                 if x.tl.is_some() {
                     return Err(format!("REFUSED: a close by both of a token position leaves its tokens with the vault for good. {NOTHING}"));
                 }
+                signs_inside(&["KpfBiCloseBoth", "KpfBiCloseBothBehind"])?;
+                // (A side behind a reserve is paid into it, by the note the close writes.)
+                let mut got = r.paid(&k);
+                for (j, o) in &r.written {
+                    if let Seen::Bil(BilateralObj::Either(EitherObj::Note { n, .. })) = o {
+                        if x.behind(s) && n.sid == x.sids[(s - 1) as usize] {
+                            println!("your reserve is brought {} KAS by the note at output {j}, less 0.2 KAS for whoever applies it, and it is asked {} KAS", fmt_kas(r.part.tx.outputs[*j].value as i128), fmt_kas(n.asked as i128));
+                            got += r.part.tx.outputs[*j].value as i128 - n.asked as i128;
+                        }
+                    }
+                }
+                paid_held(a, got, &k, net, "end your side here")?;
             }
             return Ok(());
         }
-        _ => {
-            if spent.iter().chain(&written).any(|(_, f)| !f.futures_183) {
-                return Err(format!("REFUSED: it spends {} positions and writes {}: `key sign` signs no such act. {NOTHING}", spent.len(), written.len()));
-            }
-        }
+        _ => return Err(format!("REFUSED: it spends {} positions and writes {}: `key sign` signs no such act. {NOTHING}", spent.len(), written.len())),
     }
     if a.has("price") {
         return Err(format!("--price is the price agreed for a side you leave, and no side of a key given is handed on here. {NOTHING}"));
@@ -469,6 +469,9 @@ fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &F
     println!("side {} of the position at input {i} goes from {} to {}; {} stays. That side:", say(s), p2pk_address(&leaver, net), p2pk_address(&newcomer, net), p2pk_address(&stayer, net));
     x.legs(s, false).iter().for_each(|l| println!("  {l}"));
     println!("  before {}, after {}; the side that stays {}", x.backed(s), y.backed(s), x.backed(3 - s));
+    if x.futures_183 && y.futures_183 {
+        signs_inside(&["KpfBiHandOver", "KpfOfferTakeBilateral"])?;
+    }
     if !(x.futures_183 && y.futures_183) {
         signs_inside(&["KpfBiHandOver", "KpfBiHandOverBehind", "KpfOfferTakeBilateral", "KpfOfferTakeBehind"])?;
     }
@@ -505,6 +508,9 @@ fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &F
         println!("the newcomer brings {} KAS: --least-margin is {} KAS", fmt_kas(had as i128), fmt_kas(want as i128));
     }
     if keys.has(&newcomer) {
+        if let Some(t) = &y.tl {
+            token_committee_held(&y.x, t)?;
+        }
         println!("YOU TAKE THE SIDE: every loss of it from its entries on is yours, and every gain. You watch it from the moment it lands");
     }
     Ok(())
@@ -644,13 +650,43 @@ pub(crate) fn registry_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consens
     Ok(())
 }
 
-/// `origin_checked` where no key given is one of the object's two sides: whoever posts a bond or adds coins to a
-/// stranger's object. A side's own object is its own to know.
+/// `origin_checked` of whoever posts a bond on an object, but for the side of one whose file is in a folder its own tool
+/// filled (`registry sync`, or the loop's). A key at a side's place proves nothing of the file: whoever writes a registry's
+/// genesis, or a library's, names any key it likes there (review A24F-7).
 pub(crate) fn stranger_checked(a: &Args, keys: &KeySet, sides: [[u8; 32]; 2], lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
-    if sides.iter().any(|k| keys.has(k)) || OWN_FOLDER.with(|c| c.get()) {
+    if OWN_FOLDER.with(|c| c.get()) || (sides.iter().any(|k| keys.has(k)) && in_own_folder(a)) {
+        return Ok(());
+    }
+    if sides.iter().any(|k| keys.has(k)) && !a.has("lib") && !a.has("registry") {
+        println!("a side of it is yours, and its file is in no folder of your own tool: who made its library and its registry is read (a file of either names your key where its maker likes)");
+    }
+    origin_checked(a, lib, registry)
+}
+
+/// `origin_checked` of whoever adds coins to a position, its own too, wherever its file is: what goes in is gone where the
+/// position is a forged one (review A24F-7). The loop's own duties act on its folder.
+pub(crate) fn coins_in_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
+    if OWN_FOLDER.with(|c| c.get()) {
         return Ok(());
     }
     origin_checked(a, lib, registry)
+}
+
+/// Whether the object's file, `--position` or `--statement`, lies in a folder that `registry sync` (`place.json`) or the
+/// loop (`watch-state.json`) keeps.
+fn in_own_folder(a: &Args) -> bool {
+    ["statement", "position"].iter().find_map(|f| a.get(f)).and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf())).is_some_and(|d| ["place.json", "watch-state.json"].iter().any(|n| d.join(n).is_file()))
+}
+
+/// Review A24F-6: whoever buys a side of a position with a token margin is held to its token's price as to its legs', and
+/// the script takes any committee two accomplices signed for. `deposit_held` refuses the same to the other side of a
+/// deposit. There is no way to force it.
+pub(crate) fn token_committee_held(x: &Bilateral, tl: &TokenLeg) -> R<()> {
+    let first = x.legs.first().map(|l| l.committee).ok_or("the position has no leg")?;
+    if tl.committee != first {
+        return Err(format!("REFUSED: the token leg names another committee ({}) than the position's first leg ({}): that committee would sign the token's price against you. No such side is bought, and --force does not take it. {NOTHING}", &to_hex(&tl.committee)[..16], &to_hex(&first)[..16]));
+    }
+    Ok(())
 }
 
 /// The library of an order placed with no --lib, that of its anchor's file: taken only where --lib-unchecked says so.

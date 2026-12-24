@@ -203,7 +203,7 @@ fn a_close_by_both_asked_of_the_counterparty_and_rebuilt() {
     let v1 = read(&first);
     assert_eq!(v1["format"], "kpf-two-partial/1");
     // (The counterparty signs last: the whole transaction runs in the engine.)
-    let cosigned = h.ok(&["key", "sign", "--tx", &first, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &h.p("signed")]);
+    let cosigned = h.ok(&["key", "sign", "--tx", &first, "--lib", &lib.genesis, "--key", &b, "--price", "1", "--inputs-unchecked", "--out-dir", &h.p("signed")]);
     assert!(cosigned.contains("not submitted"), "{cosigned}");
     // A rebuild: the previous partial's coin is spent first, and what that pays funds the new partial.
     let (out_dir, out) = h.build_in(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--ask-counterparty", "--price", "10.1", "--dir", &dir, "--script", &s(&h, "KpfBiCloseBoth")]);
@@ -217,14 +217,14 @@ fn a_close_by_both_asked_of_the_counterparty_and_rebuilt() {
     assert_eq!(v2["coin"], v1["next"], "the new partial is funded by the coin the previous carrier wrote");
     assert_eq!(v2["next"]["txid"].as_str(), Some(pay.as_str()), "the payment that spends the previous partial's coin writes the next one's");
     assert_ne!(v2["coin"]["txid"], v1["coin"]["txid"]);
-    let cosigned = h.ok(&["key", "sign", "--tx", &second, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &h.p("signed2")]);
+    let cosigned = h.ok(&["key", "sign", "--tx", &second, "--lib", &lib.genesis, "--key", &b, "--price", "1", "--inputs-unchecked", "--out-dir", &h.p("signed2")]);
     assert!(cosigned.contains("not submitted"), "{cosigned}");
     // 249: A in the position at 10, nothing owed by B's reserve.
     let (pos, _) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
     let (out_dir, out) = h.build_in(&a, &["position", "exit", "--position", &pos, "--side", "a", "--ask-counterparty", "--price", "10", "--script", &s(&h, "KpfBiCloseBothBehind")]);
     assert!(out.contains("partly signed") && out.contains("to the counterparty's key"), "{out}");
     let f = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("exit-ask-")).expect("the partial").display().to_string();
-    let cosigned = h.ok(&["key", "sign", "--tx", &f, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &h.p("signed3")]);
+    let cosigned = h.ok(&["key", "sign", "--tx", &f, "--lib", &lib.genesis, "--key", &b, "--price", "1", "--inputs-unchecked", "--out-dir", &h.p("signed3")]);
     assert!(cosigned.contains("not submitted"), "{cosigned}");
     // At 12 B's reserve would owe A a gain: a close by both asks a reserve nothing.
     let err = h.refused(&a, &["position", "exit", "--position", &pos, "--side", "a", "--ask-counterparty", "--price", "12", "--script", &s(&h, "KpfBiCloseBothBehind")]);

@@ -80,7 +80,7 @@ const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 // KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).
 const STATE_LEN: usize = 2_202;
 const ANSWER_LEN: usize = 2_500;
-const STATE_LEGS_LEN: usize = 2_963;
+const STATE_LEGS_LEN: usize = 2_972;
 const ANSWER_B_LEN: usize = 2_670;
 const APPLY_LEGS_LEN: usize = 7_614;
 

@@ -79,7 +79,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **fallback close** | フォールバック決済 | The committee silent for a long while: the position settles at its last signed price |
 | **call**, **call close** | コール、コール決済 | Of the 171 family (legacy): a reserve below its lower level; each position under it closed at the call's prices. Of the 249 form: a reserve is **called** by the note it cannot pay, and each position it backs is closed one by one at its own price (by either side or, once the reserve is called, by anyone); no price is said for a whole reserve, and `reserve call`, `call-close` and `call-end` are refused of this form |
 | **claim**, **share** | | Of a reserve of the 249 form that cannot pay in full: a **claim** is what a note it cannot pay asks, owed to a key or to another reserve; each claim is paid one **share** of all the reserve held, never first come, a part below a note's least is swept, and the last claim ends the call |
-| **back** | | `reserve back`: anyone writes a called reserve not called again where it holds what its claims ask and no share was paid |
+| **back** | | `reserve back`: anyone brings back a called reserve that holds what its claims are owed and its floors: when it was called is written, and 3,600 DAA later every claim counts whole; not called again where no share was paid |
 | **payout limit**, **requirement**, **gate** | 払い出し上限、必要額、関門 | The most a reserve pays at once and an hour; what it must hold; the check on every entry |
 | **dispute period**, **max delay**, **statement life** | 異議期間、最大遅延、申告の寿命 | The time to dispute (600 DAA at the least); how late a statement may land; the two together |
 | **price grid**, **grid time** | 価格グリッド | The times members sign at (multiples of 100 DAA) |
@@ -171,8 +171,8 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   `write-expiry` (price notes), `charge create` / `stake`, `member top-up`, `committee retire-table`,
   `registry read`, `offer sweep` (KOB's `kob order sweep`), `key coins`, `key send`, `node call`, `statement kill`
   (review T35-7: a statement sent that has not landed by its time and max delay, its funding coin spent back),
-  `reserve back` (anyone writes a called reserve of a bilateral registry not called again, where it holds what its
-  claims ask and no share was paid) and `offer refund` (anyone ends an offered side's note after its expiry: all it
+  `reserve back` (anyone, in two steps 3,600 DAA apart, counts every claim of a called reserve of a bilateral registry
+  whole, where it holds what they are owed) and `offer refund` (anyone ends an offered side's note after its expiry: all it
   holds goes back to the leaver but 0.1 KAS, the sender's; `offer cancel` is its leaver's).
 - **Flags beyond section 4:** `--reserve` (was `--shard`), `--statement` (`--stated`), `--feed-log` (`--tick-log`),
   `--price-note` / `--ledger-note` (`--note`, by what the note is), `--vault-note` (`--ticket`), `--expiry` (`--day`

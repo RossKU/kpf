@@ -58,7 +58,7 @@ const BUDGET: usize = 230;
 /// 4,322 to 4,512 bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale
 /// said and the cut held), 123 items as before. The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further),
 /// 121 items as before.
-const STATE_LEN: usize = 2_362;
+const STATE_LEN: usize = 2_364;
 const ANSWER_LEN: usize = 2_670;
 const APPLY_LEN: usize = 3_361;
 const SETTLE_LEN: usize = 1_708;
@@ -949,7 +949,7 @@ fn ir19_checked_the_companion_and_the_apply_never_disagree_with_a_cut() {
 /// review IR19-2). The deepest stacks are pinned, within the budget of 230.
 #[test]
 fn ir19_checked_stacks_on_every_path_of_a_part() {
-    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514)] {
+    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 564)] {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
     }
     let w = world();

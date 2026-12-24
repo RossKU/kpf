@@ -289,7 +289,7 @@ fn payee_rule() {
             // note of coins, and what it owes falls.
             let rich = Reserve { held: a.reserve.held + 100 * KAS, ..a.reserve };
             assert!(apply(&rich, &c, &[], cv).is_err(), "a claim of a called reserve is not paid first come");
-            let rich = brought_back(&rich).expect("brought back: it holds what its claims ask");
+            let rich = brought_back(&Reserve { called: 5_000, ..rich }).expect("brought back: it holds what its claims ask");
             let k = apply(&rich, &c, &[], cv).expect("the claim applied");
             assert_eq!((k.to_key, k.paid, k.reserve.owed, k.reserve.basis), (0, c.asked, 0, 0));
             let (coins, v) = k.payee_note.expect("a note of coins");
@@ -474,9 +474,9 @@ fn called_by_its_note() {
     assert_eq!((a4.paid, c4.asked, a4.reserve.owed), (5 * KAS, 5 * KAS, 30 * KAS), "under the call: its floor, the rest a claim");
     let r4 = a4.reserve;
     assert!(r4.rows.iter().all(|x| x.gross == 0) && r4.floors() == 0);
-    assert!(brought_back(&r4).is_err(), "27.2 KAS held for 30 owed: not brought back");
+    assert!(brought_back(&Reserve { called: 5_000, ..r4 }).is_err(), "27.2 KAS held for 30 owed: not brought back");
     assert!(withdrawn(&r4, KAS).is_err(), "called: nothing withdrawn");
-    let r5 = brought_back(&Reserve { held: r4.held + 4 * KAS, ..r4 }).expect("its owner adds 4 KAS: brought back by anyone");
+    let r5 = brought_back(&Reserve { called: 5_000, held: r4.held + 4 * KAS, ..r4 }).expect("its owner adds 4 KAS: brought back by anyone");
     assert_eq!((r5.called, r5.cr(), r5.calls()), (0, 30 * KAS, 1));
     let k2 = apply(&r5, &c2, &[], v2).expect("a claim of a reserve brought back");
     assert_eq!((k2.paid, k2.claim.is_none()), (25 * KAS, true), "paid whole");
@@ -1228,7 +1228,7 @@ fn floors_random_books() {
             }
             if b.r.called != 0 {
                 calls_seen += 1;
-                if let Ok(next) = brought_back(&b.r) {
+                if let Ok(next) = brought_back(&Reserve { called: 5_000, ..b.r }) {
                     // (Still called where a share was paid: it holds what its claims are still owed, decision A24C-F4.)
                     assert!(next.held >= next.owed - next.claims.paid1 - next.claims.paid2 + next.floors(), "back counts the floors");
                     assert_eq!(next.called != 0, next.claims.paid1 + next.claims.paid2 != 0);
