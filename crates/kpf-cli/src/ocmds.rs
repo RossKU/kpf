@@ -319,6 +319,11 @@ pub(crate) fn ledger_close() {
     LEDGER.with(|l| *l.borrow_mut() = None);
 }
 
+/// Whether a round of a participant's loop is open.
+pub(crate) fn in_round() -> bool {
+    LEDGER.with(|l| l.borrow().is_some())
+}
+
 /// Whether a send of the loop's spends `op` while it waits (none where no round is open).
 pub(crate) fn ledger_spends(op: &TransactionOutpoint) -> bool {
     LEDGER.with(|l| l.borrow().as_ref().is_some_and(|g| g.spent.contains(op)))
@@ -568,9 +573,9 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         dirs.dedup();
         // (Docs/LIVE-61.md, finding 7: sent before and waiting: said so, and what its first sending wrote is left as it
         // is; a file it did not write, its process stopped, is written.)
-        if crate::sending::waits(n, &sg.tx) {
+        // (Inside a loop it is not asked: a loop keeps what it sent, and a dispute waits for no request more.)
+        if !in_round() && crate::sending::waits(n, &sg.tx) {
             println!("{}", crate::sending::again_said(&sg.tx));
-            ledger_record(&sg.tx, false);
             crate::next_grid::accepted();
             if !a.has("no-save") && !out_dir(a, false).join(format!("{}-tx.json", &sg.tx.id().to_string()[..8])).exists() {
                 save(false)?;
