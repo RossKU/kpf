@@ -426,23 +426,14 @@ fn hint(on: &TokenPosition, st: &Statement, pt: i64) -> Vec<u8> {
 /// files written as `token_cmds` writes them, and with `--submit` into the folder as well; what it spent and wrote kept
 /// for the round's next sends.
 fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[TMade]) -> R<OSigned> {
-    let sa = send_args(w);
-    // (Decision 256 of docs/DESIGN-STAKE-CAP.md: not built again on what the loop's own send waiting at the node spends.)
-    if let Some(x) = super::own_held(w, &b.tx) {
-        return Err(x);
-    }
-    let sg = match bound {
-        Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
-        None => crate::fees::sign_due(&sa, node, &b, &w.keys)?,
-    };
-    // (Decision 120: the folder's files of it in its record, written before it is sent.)
-    if sa.has("submit") && node.is_some() {
-        crate::sending::plan(&sg.tx, &w.dir, crate::token_cmds::made_files(&sg.tx, made, lib, w.net)?);
-    }
-    if let Err(x) = crate::token_cmds::sent(&sa, title, &sg, w.net, node, lib, made) {
-        return Err(super::refused_aside(w, node, &sg.tx, x));
-    }
-    if sa.has("submit") && node.is_some() {
+    let sg = super::ladder::sent(w, node, title, b, bound, lib, &mut |sa, node, sg| {
+        // (Decision 120: the folder's files of it in its record, written before it is sent.)
+        if sa.has("submit") && node.is_some() {
+            crate::sending::plan(&sg.tx, &w.dir, crate::token_cmds::made_files(&sg.tx, made, lib, w.net)?);
+        }
+        crate::token_cmds::sent(sa, title, sg, w.net, node, lib, made).map(|_| ())
+    })?;
+    if w.a.has("submit") && node.is_some() {
         crate::token_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
     }
     let scripts: Vec<(usize, &'static str)> = made.iter().filter_map(|m| match m {
@@ -535,8 +526,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let (b, q) = tb::bilateral_point_asking(&lib, &obj, said, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {named} of the token statement, a bond of {} KAS, by DAA {by}", fmt_kas(st.bond as i128));
     let made = TokenObj::Pointed { on: on.clone(), q, said: said.to_vec(), u };
-    let sg = send(w, node, "statement dispute", b, Some(Bound::Land(by)), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtDisputePoint")])?;
-    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, by);
+    let sg = send(w, node, "statement dispute", b, Some(crate::fees::dispute_bound(st, landed as i64)), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtDisputePoint")])?;
+    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, st, landed as i64);
     state.disputed.push((super::dispute_key(st), pid(on), named));
     state.pending.push((to_hex(&q.hash()), now));
     if cited(on, st, tk, pt) {
@@ -603,7 +594,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let (b, right, name) = answer_built_at(w, node, lib, &obj, on, tk, at, &coin)?;
     println!("answer{}: the point {at} of the token statement is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" });
     let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &[TMade::Obj(0, made), TMade::Script(1, name)]).map(|_| ())
+    send(w, node, "statement answer", b, Some(crate::fees::answer_bound(&q, obj.daa as i64, right, at)), lib, &[TMade::Obj(0, made), TMade::Script(1, name)]).map(|_| ())
 }
 
 /// Duty 2 (Z7, as `bwatch::shield`): a point of a wrong token statement disputed that is not the one it is wrong at: its
@@ -626,7 +617,7 @@ fn shield(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &To
         return Err(format!("the point {pt} is not wrong after all"));
     }
     println!("answer: the shield's wrong point {pt} of the token statement is WRONG: the token position again; half the stater's bond to the funder");
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &[TMade::Obj(0, TokenObj::Position(on.clone())), TMade::Script(1, name)]).map(|_| ())
+    send(w, node, "statement answer", b, Some(crate::fees::answer_bound(q, obj.daa as i64, right, pt)), &lib, &[TMade::Obj(0, TokenObj::Position(on.clone())), TMade::Script(1, name)]).map(|_| ())
 }
 
 /// Reviews IR26-3 and IR26-5, as `super::answer_first`: the point the loop disputes of `st`, its answer built first
@@ -696,7 +687,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, o
         return Ok(format!("the committee's price note of DAA {} proves the price of {} RIGHT", st.t0, en.path));
     }
     let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfBiAnswerPriceToken"), TMade::Script(2, "KpfPriceCite")])?;
+    send(w, node, "statement answer", b, Some(crate::fees::answer_bound(q, en.l.f.daa.unwrap_or(0) as i64, right, at)), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfBiAnswerPriceToken"), TMade::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the {} of {} (point {}) by the committee's price note of DAA {}: {}", if i == on.x.legs.len() + 1 { "token's price" } else { "price" }, en.path, at, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" }))
 }
 
@@ -959,7 +950,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             // left to it.)
             let late = q.late(landed);
             if keep && (late || lapse_from(q, landed as i64) <= now) {
-                if let Some(who) = super::hold::waits_on(w, node, &en.l.f) {
+                if let Some(who) = super::ladder::left_to(w, node, &en.l.f, Bound::Race) {
                     println!("{}: {} is spent by {who} waiting at the node: looked at again once it lands or leaves", if late { "dismiss" } else { "lapse" }, en.path);
                     continue;
                 }

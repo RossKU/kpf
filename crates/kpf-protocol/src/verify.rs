@@ -28,6 +28,11 @@ pub fn set_chain_view(blocks: Vec<(kaspa_consensus_core::Hash, kaspa_consensus_c
     CHAIN_VIEW.with(|c| *c.borrow_mut() = blocks);
 }
 
+/// The view of the chain this thread's engine reads (`set_chain_view`).
+pub fn chain_view() -> Vec<(kaspa_consensus_core::Hash, kaspa_consensus_core::Hash)> {
+    CHAIN_VIEW.with(|c| c.borrow().clone())
+}
+
 /// The sequencing commitment this thread's chain view gives for `block`, if it is in it.
 pub fn chain_commitment(block: &kaspa_consensus_core::Hash) -> Option<kaspa_consensus_core::Hash> {
     CHAIN_VIEW.with(|c| c.borrow().iter().find(|(b, _)| b == block).map(|(_, c)| *c))

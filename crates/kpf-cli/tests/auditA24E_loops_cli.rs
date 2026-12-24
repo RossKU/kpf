@@ -1,13 +1,13 @@
 //! Review A24E, the fixes of the statement path (docs/audit/REVIEW-A24E-statement-fixes.md), with the loops as they run,
-//! on a test's node that runs no scripts. The world and the node are `posts_cli.rs`'s, copied; this node refuses what
-//! spends what a waiting transaction spends, unless it is sent as its replacement, as rusty-kaspa does, and its fee
-//! estimate is the test's.
+//! on a test's node that runs no scripts: the review's tests, turned by its fixes (decisions 370 to 377 of
+//! docs/DESIGN-STAKE-CAP.md). The world and the node are `posts_cli.rs`'s, copied; this node refuses what spends what a
+//! waiting transaction spends, unless it is sent as its replacement: of one transaction alone, at a higher rate, as
+//! rusty-kaspa does (`RbfPolicy::Mandatory`). It says each waiting transaction's fee; its estimate is the test's.
 //!
-//! - `a24e_1_*`: the copy of an answer's script held by a waiting transaction: a dispute replaces it, an answer does not.
-//! - `a24e_2_*`: an answer WRONG is priced to land before the lapse, not before the answer RIGHT it races, and is never
-//!   sent again at more.
-//! - `a24e_3_*`: a second dispute is priced to land before the apply, not before the freeze.
-//! - `a24e_4_*`: on 183 bytes a price with no reading hides a lie at a later leg.
+//! - `a24e_1_*`: what a send with a deadline spends, held by a waiting transaction, does not stop it.
+//! - `a24e_2_*`: an answer WRONG is priced to land before the answer RIGHT it races, and raised while it waits.
+//! - `a24e_3_*`: a second dispute is priced to land before the freeze.
+//! - `a24e_4_*`: on 183 bytes a price with no reading hides no lie at a later leg.
 
 #![allow(dead_code)]
 
@@ -48,11 +48,33 @@ struct Fake {
     oversize: Vec<String>,
     /// The estimate: the feerates of its three buckets (0.9 s, 4 s) and the seconds of the third.
     est: Option<(f64, f64, f64, f64)>,
+    /// The fee of a hold the test made (its coin is of no transaction).
+    fees: BTreeMap<String, u64>,
 }
 
 impl Fake {
     fn new() -> Fake {
         Fake { chain: vec![(hash_of(0), 30_000, vec![])], ..Default::default() }
+    }
+
+    /// The fee of a waiting transaction: what its inputs hold less what it writes; 0 where an input is not known.
+    fn fee_of(&self, t: &Transaction) -> u64 {
+        if let Some(f) = self.fees.get(&t.id().to_string()) {
+            return *f;
+        }
+        let outs = self.outputs();
+        let value = |op: &kaspa_consensus_core::tx::TransactionOutpoint| {
+            let all = self.chain.iter().flat_map(|(_, _, t)| t.iter()).chain(self.submitted.iter());
+            let made = all.filter(|x| x.id() == op.transaction_id).find_map(|x| x.outputs.get(op.index as usize)).map(|o| o.value);
+            // (The funding file's coins, 1,000 KAS each, are of no transaction of the chain.)
+            made.or_else(|| outs.get(&(op.transaction_id.to_string(), op.index)).and_then(|(_, e)| e["utxoEntry"]["amount"].as_u64())).unwrap_or(1_000 * KAS)
+        };
+        let have: u64 = t.inputs.iter().map(|i| value(&i.previous_outpoint)).sum();
+        have.saturating_sub(t.outputs.iter().map(|o| o.value).sum())
+    }
+    /// Sompi a gram of the mass a block counts, rounded down.
+    fn rate_of(&self, t: &Transaction) -> u64 {
+        self.fee_of(t) / kpf_protocol::tx::masses(t, &[]).fee_mass.max(t.storage_mass()).max(1)
     }
 
     fn block(&mut self, daa: u64, txs: Vec<Transaction>) {
@@ -169,7 +191,7 @@ let (fast, mid, slow, wait) = self.est.unwrap_or((100.0, 100.0, 100.0, 9.0));
             "getMempoolEntry" => {
                 let id = p["transactionId"].as_str().unwrap_or("");
                 match self.waiting.iter().find(|t| t.id().to_string() == id) {
-                    Some(t) => Ok(json!({"entry": {"fee": 0, "transaction": Fake::body(t), "isOrphan": false}})),
+                    Some(t) => Ok(json!({"mempoolEntry": {"fee": self.fee_of(t), "transaction": Fake::body(t), "isOrphan": false}})),
                     None => Err("transaction not found in the mempool".into()),
                 }
             }
@@ -214,6 +236,15 @@ let (fast, mid, slow, wait) = self.est.unwrap_or((100.0, 100.0, 100.0, 9.0));
                 let by: Vec<_> = self.waiting.iter().filter(|x| x.id() != t.id() && x.inputs.iter().any(|i| t.inputs.iter().any(|j| j.previous_outpoint == i.previous_outpoint))).map(|x| x.id()).collect();
                 if let (Some(b), "submitTransaction") = (by.first(), method) {
                     return Err(format!("node rejected the request: Rejected transaction {id}: output of it already spent by transaction {b} in the memory pool"));
+                }
+                if method == "submitTransactionReplacement" {
+                    if by.len() != 1 {
+                        return Err(format!("node rejected the request: Rejected transaction {id}: replace by fee found {} double spending transactions in the mempool", by.len()));
+                    }
+                    let (new, old) = (self.rate_of(&t), self.waiting.iter().find(|x| x.id() == by[0]).map(|x| self.rate_of(x)).unwrap_or(0));
+                    if new <= old {
+                        return Err(format!("node rejected the request: Rejected transaction {id}: its feerate {new} is not above the {old} of what it replaces"));
+                    }
                 }
                 self.waiting.retain(|x| !by.contains(&x.id()));
                 if !self.waiting.iter().any(|w| w.id() == t.id()) && !self.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
@@ -286,6 +317,8 @@ struct Lib {
     genesis: String,
     registry: String,
     anchors: Vec<String>,
+    /// The `library copy` transactions after them.
+    more: Vec<String>,
 }
 impl H {
     fn new(tag: &str) -> H {
@@ -316,7 +349,7 @@ impl H {
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
-        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
+        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files, more: txs[2..].to_vec() }
     }
     fn funding_at(&mut self, kas: u64, daa: u64) -> String {
         self.n += 1;
@@ -431,6 +464,7 @@ fn world(tag: &str, price: &str, t0: u64) -> W {
     h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed_def, "--out", &market]);
     let lib = h.lib(&funder, 4);
     fake.block(30_050, vec![tx_file(&lib.genesis), tx_file(&lib.registry)]);
+    fake.block(30_051, lib.more.iter().map(|f| tx_file(f)).collect());
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     fake.block(33_100, vec![tx_in(&d)]);
@@ -603,6 +637,10 @@ impl W {
     }
 }
 
+fn unhex(x: &str) -> Vec<u8> {
+    (0..x.len() / 2).map(|i| u8::from_str_radix(&x[2 * i..2 * i + 2], 16).unwrap()).collect()
+}
+
 /// The posts among the transactions the node was sent.
 fn posts(v: &[Transaction]) -> Vec<Post> {
     v.iter().filter_map(post_of).collect()
@@ -621,33 +659,72 @@ impl W {
     /// The object of the file `base` made another by `f`, written by a transaction of the test (that of `base`'s
     /// statement, its output paying to the new state) in a block at `daa`, holding `value`: its file.
     fn made(&self, base: &str, name: &str, value: Option<u64>, daa: u64, f: &dyn Fn(BilateralObj) -> BilateralObj) -> String {
+        let o = f(BilateralObj::decode(&unhex(read(base)["bilateral"].as_str().unwrap())).unwrap());
+        self.stands(base, name, "bilateral", o.kind(), o.hash(), o.encode(), value.unwrap_or(read(base)["amount"].as_u64().unwrap()), daa)
+    }
+    /// The object of the hash `hash` standing at an output of a transaction of its own in a block at `daa`, holding
+    /// `value`, under the library and the id of the file `base`: its file, its bytes in the field `field`.
+    #[allow(clippy::too_many_arguments)]
+    fn stands(&self, base: &str, name: &str, field: &str, kind: &str, hash: [u8; 32], bytes: Vec<u8>, value: u64, daa: u64) -> String {
         let mut v = read(base);
-        let hex = |x: &str| (0..x.len() / 2).map(|i| u8::from_str_radix(&x[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<u8>>();
-        let lib: [u8; 32] = hex(v["library"].as_str().unwrap()).try_into().unwrap();
-        let o = f(BilateralObj::decode(&hex(v["bilateral"].as_str().unwrap())).unwrap());
+        let lib: [u8; 32] = unhex(v["library"].as_str().unwrap()).try_into().unwrap();
         let mut t = self.stmt_tx.clone();
         let at = t.outputs.iter().position(|x| x.covenant.is_some()).unwrap();
-        t.outputs[at].script_public_key = kpf_protocol::thin_build::hash_spk(&lib, &o.hash());
-        let value = value.unwrap_or(v["amount"].as_u64().unwrap());
+        t.outputs[at].script_public_key = kpf_protocol::thin_build::hash_spk(&lib, &hash);
         t.outputs[at].value = value;
         t.finalize();
         let to = |b: Vec<u8>| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        let redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &o.hash());
+        let redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &hash);
         v["outpoint"]["txid"] = json!(t.id().to_string());
         v["outpoint"]["index"] = json!(at);
         v["amount"] = json!(value);
         v["covenantId"] = json!(t.outputs[at].covenant.unwrap().covenant_id.to_string());
         v["redeem"] = json!(to(redeem));
         v["address"] = json!(spk_address(&t.outputs[at].script_public_key, Network::Testnet10).unwrap());
-        v["bilateral"] = json!(to(o.encode()));
-        v["kind"] = json!(o.kind());
+        v.as_object_mut().unwrap().remove("bilateral");
+        v[field] = json!(to(bytes));
+        v["kind"] = json!(kind);
         v["daa"] = json!(daa);
         // (Nothing of the chain before it is asked.)
         v["spends"] = json!([]);
         self.block(daa, vec![t]);
-        let p = self.h.p(&format!("{name}-{}.json", o.kind().replace(' ', "-")));
+        let p = self.h.p(&format!("{name}-{}.json", kind.replace(' ', "-")));
         std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         p
+    }
+    /// The position of the world's statement, as one of both margins.
+    fn position(&self) -> kpf_protocol::bilateral::Bilateral {
+        let BilateralObj::Either(EitherObj::Statement { on, .. }) = BilateralObj::decode(&unhex(read(&self.stmt)["bilateral"].as_str().unwrap())).unwrap() else { panic!("a statement") };
+        on.x
+    }
+    /// Each copy of the scripts `names` that stands held by a waiting transaction of its own that pays `rate` sompi a
+    /// gram: those transactions, in the order of the copies' files.
+    fn hold(&self, names: &[&str], rate: u64) -> Vec<Transaction> {
+        let mut out = vec![];
+        for n in names {
+            let mut fs = files(&self.lib.dir, &format!("-script-{n}.json"));
+            // (The files of the copies that stand: the genesis' copy is spent by the `library copy` that wrote three.)
+            let live = self.node.lock().unwrap().outputs();
+            fs.retain(|f| kpf_cli::files::ObjFile::load(f).is_ok_and(|o| live.contains_key(&(o.op.transaction_id.to_string(), o.op.index))));
+            out.extend(fs.iter().map(|f| self.hold_file(f, rate)));
+        }
+        out
+    }
+    /// What the file `f` names held the same way.
+    fn hold_file(&self, f: &str, rate: u64) -> Transaction {
+        let o = kpf_cli::files::ObjFile::load(f).unwrap();
+        let mut n = self.node.lock().unwrap();
+        let mut t = self.stmt_tx.clone();
+        let of = t.inputs[0].clone();
+        let mine = kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: Hash::from_bytes(kpf_protocol::committee::blake2b(o.op.transaction_id.to_string().as_bytes())), index: o.op.index };
+        t.inputs = [o.op, mine].into_iter().map(|previous_outpoint| kaspa_consensus_core::tx::TransactionInput { previous_outpoint, ..of.clone() }).collect();
+        t.outputs.truncate(1);
+        t.set_storage_mass(0);
+        t.finalize();
+        let fee = rate * kpf_protocol::tx::masses(&t, &[]).fee_mass;
+        n.fees.insert(t.id().to_string(), fee);
+        n.waiting.push(t.clone());
+        t
     }
     /// B's close at 10, the true price, whose note asks A's reserve for 19 KAS nobody lost: false at its end alone.
     fn false_end(&self) -> String {
@@ -683,11 +760,22 @@ impl W {
     }
 }
 
-/// B shields the price of a close whose end is false, and holds the one copy of the end's answer by a waiting `library
-/// copy` at the relay floor. A's loop, every round of the 1,200 DAA, has its answer WRONG refused and sends no
-/// replacement; B's price is answered RIGHT, and the statement is disputed no more: only a freeze is left.
+/// The rate a transaction paid of the mass a block counts, rounded down, as the test's node counts it.
+fn rate(w: &W, t: &Transaction) -> u64 {
+    w.node.lock().unwrap().rate_of(t)
+}
+
+/// The one answer (or other send) of `v` that spends `op` last.
+fn last(v: &[Transaction]) -> &Transaction {
+    v.last().expect("a send")
+}
+
+/// Review A24E-1, TURNED (decision 370). B shields the price of a close whose end is false, and holds the one copy of the
+/// end's answer by a waiting `library copy` at the relay floor. Before, A's loop was refused each round of the 1,200 DAA and
+/// the lie was final; now its first round's answer WRONG replaces the hold. The control: a hold that pays more than the
+/// node's estimate asks is outbid too, by its own rate.
 #[test]
-fn a24e_1_a_held_copy_of_the_answer_makes_the_lie_final() {
+fn a24e_1_a_held_copy_of_the_answer_is_replaced() {
     let w = world("held", "10", 33_500);
     let q = w.shielded(&w.false_end());
     let name = "KpfBiAnswerCloseBehind";
@@ -700,69 +788,91 @@ fn a24e_1_a_held_copy_of_the_answer_makes_the_lie_final() {
     assert!(out.contains("a SHIELD: the point 2 of a wrong statement") && out.contains("the wrong point 0 of the statement is WRONG") && !out.contains("was not countered"), "{out}");
     w.node.lock().unwrap().waiting.push(hold.clone());
     let wa = w.folder("a-loop", &q, 33_530);
-    for daa in [33_540, 33_840, 34_140, 34_440, 34_700] {
-        let out = w.round(&w.a, &wa, daa, &["--submit"]);
-        assert!(out.contains("the shield of") && out.contains("was not countered"), "DAA {daa}: {out}");
-        println!("DAA {daa}: {}", out.lines().find(|l| l.contains("was not countered")).unwrap());
-        assert!(w.submitted().is_empty(), "DAA {daa}: nothing got in");
-        assert!(w.node.lock().unwrap().waiting.iter().any(|t| t.id() == hold.id()), "DAA {daa}: the hold was not replaced");
-    }
-    let again = w.answered_right(&q, 34_735);
-    let wa = w.folder("a-again", &again, 34_735);
-    let out = w.round(&w.a, &wa, 34_745, &["--submit"]);
-    println!("{}", out.lines().filter(|l| l.contains("WRONG") || l.contains("disputed")).collect::<Vec<_>>().join("\n"));
-    assert!(out.contains("it stands again, and each price is disputed once") && !out.contains("== statement dispute"), "{out}");
+    let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+    assert!(out.contains("the answer is sent as its replacement") && out.contains("as a replacement of the waiting transaction") && !out.contains("was not countered"), "{out}");
+    assert!(!w.node.lock().unwrap().waiting.iter().any(|t| t.id() == hold.id()), "the hold is out");
+    assert_eq!(w.submitted().len(), 1, "the answer is in");
+
+    let w = world("heldhigh", "10", 33_500);
+    let q = w.shielded(&w.false_end());
+    let holds = w.hold(&[name], 350);
+    assert_eq!(holds.len(), 1, "one copy, as the library is created");
+    let wa = w.folder("a-loop", &q, 33_530);
+    let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+    let sent = w.submitted();
+    assert!(!out.contains("was not countered") && sent.len() == 1 && rate(&w, &sent[0]) > 350, "{out}");
 }
 
-/// The dispute of the same lie, all four copies of its own script held the same way, goes out as the hold's replacement.
+/// The dispute of the same lie, all four copies of its own script held, each by a transaction of its own (a node replaces
+/// one at a time), goes out as the replacement of one of them; with one held, on another copy.
 #[test]
 fn a24e_1_held_copies_of_the_dispute_are_replaced() {
     let w = world("heldopen", "10", 33_500);
     let lie = w.false_end();
-    let o = w.h.p("hold");
-    w.h.ok(&["library", "copy", "--lib", &w.lib.genesis, "--copy", "KpfStmtDisputeOpen", "--scripts", &w.lib.dir, "--funder", &w.b, "--funding", &w.coins, "--out-dir", &o]);
-    let mut hold = tx_in(&format!("{o}/dry-run"));
-    // (The test's node runs no script: one transaction stands for a hold of each copy.)
-    let spare = hold.inputs[1].clone();
-    for f in w.h.objs(&w.lib.dir, "script-KpfStmtDisputeOpen", 30_050) {
-        let op = kpf_cli::files::ObjFile::load(&f).unwrap().op;
-        if !hold.inputs.iter().any(|i| i.previous_outpoint == op) {
-            hold.inputs.push(kaspa_consensus_core::tx::TransactionInput { previous_outpoint: op, ..spare.clone() });
-        }
-    }
-    assert_eq!(hold.inputs.len(), 6, "the copier, four copies and a coin");
-    hold.finalize();
-    w.node.lock().unwrap().waiting.push(hold);
+    let holds = w.hold(&["KpfStmtDisputeOpen"], 100);
+    assert_eq!(holds.len(), 4);
     let wa = w.folder("a-loop", &lie, 33_510);
     let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
     assert!(out.contains("the dispute is sent as its replacement") && out.contains("== statement dispute") && !w.submitted().is_empty(), "{out}");
 }
 
-/// The answer WRONG of the shield races an answer RIGHT due 1,200 DAA after the dispute (DAA 34,730). The loop prices it
-/// against the lapse (DAA 35,330): of a node whose floor is estimated at 80 s it pays the floor. Fees rise; the
-/// answer waits on, and no round sends it again.
+/// Beyond the review's E1 (decision 371): the statement itself, or the disputed point, held the same way, by a transaction
+/// of the liar's own that pays the floor on a busy node (its own dispute, or its own answer WRONG, never meant to land: at
+/// 1,200 DAA it replaces it by the answer RIGHT). The loop left it to land; now it is replaced. One that pays what the
+/// estimate asks is left to land, as before (decision 256).
 #[test]
-fn a24e_2_an_answer_wrong_is_priced_for_the_lapse_and_never_raised() {
+fn a24e_1_a_slow_transaction_on_the_point_is_replaced() {
+    for (tag, est, taken) in [("slow", (900.0, 400.0, 300.0, 8.0), true), ("quick", (100.0, 100.0, 100.0, 1.0), false)] {
+        let w = world(&format!("point{tag}"), "10", 33_500);
+        let q = w.shielded(&w.false_end());
+        let hold = w.hold_file(&q, 100);
+        w.est(est);
+        let wa = w.folder("a-loop", &q, 33_530);
+        let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+        assert_eq!(!w.node.lock().unwrap().waiting.iter().any(|t| t.id() == hold.id()), taken, "{tag}: {out}");
+        assert_eq!(w.submitted().len(), taken as usize, "{tag}: {out}");
+        assert_eq!(out.contains("left to it"), !taken, "{tag}: {out}");
+    }
+}
+
+/// Review A24E-2, TURNED (decisions 372 and 373). The answer WRONG of the shield races an answer RIGHT due 1,200 DAA after
+/// the dispute (DAA 34,730). Before, it was priced against the lapse (35,330), paid the floor of a node whose floor is
+/// estimated at 80 s, and was never sent again. Now it is priced against 34,730; fees rise, and each round that finds
+/// it below the estimate replaces it, in the folder's files too; one that finds it enough leaves it.
+#[test]
+fn a24e_2_an_answer_wrong_is_priced_for_the_right_and_raised() {
     let w = world("priced", "10", 33_500);
     let q = w.shielded(&w.false_end());
     let wa = w.folder("a-loop", &q, 33_530);
     w.est((900.0, 400.0, 100.0, 80.0));
     let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
-    assert!(out.contains("after DAA 35330 another may come first") && out.contains("is 100 sompi a gram") && out.contains("== statement answer"), "{out}");
+    assert!(out.contains("after DAA 34730 another may come first") && out.contains("is 400 sompi a gram") && out.contains("== statement answer"), "{out}");
     assert_eq!(w.submitted().len(), 1);
-    w.est((2_000.0, 1_500.0, 1_000.0, 60.0));
-    for daa in [33_900, 34_300, 34_600, 34_700] {
+    let named = |id: String| files(&wa, ".json").iter().filter(|f| read(f)["outpoint"]["txid"] == json!(id)).count();
+    assert_eq!(named(w.submitted()[0].id().to_string()), 2, "the position and the copy it wrote");
+    for (daa, est, sends) in [(33_900, (2_000.0, 1_500.0, 1_000.0, 60.0), 2), (34_300, (2_000.0, 1_500.0, 1_000.0, 60.0), 2), (34_725, (2_000.0, 1_500.0, 1_000.0, 60.0), 3), (34_800, (2_000.0, 1_500.0, 1_000.0, 60.0), 3)] {
+        w.est(est);
         let out = w.round(&w.a, &wa, daa, &["--submit"]);
-        assert!(out.contains("was not countered") && out.contains("waiting at the node: left to it"), "DAA {daa}: {out}");
-        assert_eq!(w.submitted().len(), 1, "DAA {daa}: not sent again");
+        assert_eq!(w.submitted().len(), sends, "DAA {daa}: {out}");
+        assert!(!out.contains("not raised") && !out.contains("was not countered"), "DAA {daa}: {out}");
     }
+    let sent = w.submitted();
+    let rates: Vec<u64> = sent.iter().map(|t| rate(&w, t)).collect();
+    println!("the answer's rates: {rates:?}");
+    assert!((400..=401).contains(&rates[0]) && (1_500..=1_502).contains(&rates[1]) && (2_000..=2_002).contains(&rates[2]), "{rates:?}");
+    assert_eq!(w.node.lock().unwrap().waiting.iter().map(|t| t.id()).collect::<Vec<_>>(), vec![last(&sent).id()], "the last alone waits");
+    assert_eq!((named(sent[0].id().to_string()), named(sent[1].id().to_string()), named(sent[2].id().to_string())), (0, 0, 2), "the folder's files are those of the one that waits");
+    // (It lands, and the next round keeps nothing of it.)
+    w.mine(34_810);
+    w.round(&w.a, &wa, 34_820, &["--submit"]);
+    assert_eq!(read(&format!("{wa}/watch-state.json"))["raised"], json!([]));
 }
 
-/// A lie at a silent price that stands again since DAA 34,735 is frozen by its stater from 35,035. The loop's second
-/// dispute, 65 DAA later on a node whose floor is estimated at 25 s, is priced against the apply (35,335): it pays the
-/// floor and lands about 35,050.
+/// Review A24E-3, TURNED (decision 374). A lie at a silent price that stands again since DAA 34,735 is frozen by its stater
+/// from 35,035. Before, the loop's second dispute was priced against the apply (35,335) and landed past the freeze. Now it
+/// is priced against the freeze while that is ahead, raised against it while it waits, and against the apply after it.
 #[test]
-fn a24e_3_a_second_dispute_is_priced_past_the_freeze() {
+fn a24e_3_a_second_dispute_is_priced_before_the_freeze() {
     let w = world("second", "7", 33_500);
     let dkey = kpf_cli::keys::party(&w.b, Network::Testnet10).unwrap();
     let row = w.made(&w.stmt, "row", Some(read(&w.stmt)["amount"].as_u64().unwrap() + KAS), 33_530, &|o| {
@@ -770,17 +880,25 @@ fn a24e_3_a_second_dispute_is_priced_past_the_freeze() {
         BilateralObj::Either(EitherObj::Pointed { on, q: kpf_protocol::thin::Pointed { st, disputer: dkey, point: 1 }, said, note })
     });
     let again = w.answered_right(&row, 34_735);
-    let wa = w.folder("a-loop", &again, 34_735);
     w.est((900.0, 400.0, 100.0, 25.0));
+    let late = w.folder("a-late", &again, 34_735);
+    let out = w.round(&w.a, &late, 35_040, &["--jobs", "watch,keep"]);
+    assert!(out.contains("dispute: the point 2") && out.contains("it must land by DAA 35335, now 35040"), "past the freeze: {out}");
+    let wa = w.folder("a-loop", &again, 34_735);
     let out = w.round(&w.a, &wa, 34_800, &["--submit", "--jobs", "watch,keep,freeze"]);
-    assert!(out.contains("dispute: the point 2") && out.contains("by DAA 35335") && out.contains("is 100 sompi a gram (its bucket: 25.0 s"), "{out}");
+    assert!(out.contains("dispute: the point 2") && out.contains("by DAA 35335") && out.contains("after DAA 35035 a freeze may come first") && out.contains("is 400 sompi a gram (its bucket: 4.0 s"), "{out}");
+    w.est((2_000.0, 1_500.0, 1_000.0, 25.0));
+    let out = w.round(&w.a, &wa, 34_900, &["--submit", "--jobs", "watch,keep,freeze"]);
+    let sent = w.submitted();
+    assert!(sent.len() == 2 && out.contains("replaced: the loop's dispute") && rate(&w, &sent[1]) >= 1_500, "{out}");
 }
 
-/// B's close of a position of both margins, two markets: the first leg at 10, the second a lie at 7. The log of the first
-/// market stops before the statement's time: the loop judges nothing of the statement, though its log of the second
-/// market shows the lie. With the first market's reading, the same loop disputes the second price.
+/// Review A24E-4, TURNED (decision 375). B's close of a position of both margins, two markets: the first leg at 10, the
+/// second a lie at 7. The log of the first market stops before the statement's time. Before, the loop judged nothing of the
+/// statement; now it disputes the second price. The controls: with the first market's reading it does the same; with the
+/// second market's log stopped too, it disputes nothing and says why.
 #[test]
-fn a24e_4_a_price_with_no_reading_hides_a_lie_at_a_later_leg() {
+fn a24e_4_a_price_with_no_reading_hides_no_lie_at_a_later_leg() {
     let w = world("hidden", "10", 33_500);
     let m2 = [0xd2u8; 32];
     let lie = w.made(&w.stmt, "two", Some(48 * KAS), 33_510, &|o| {
@@ -799,28 +917,61 @@ fn a24e_4_a_price_with_no_reading_hides_a_lie_at_a_later_leg() {
         f
     };
     let m2_hex = m2.iter().map(|x| format!("{x:02x}")).collect::<String>();
-    let run = |folder: &str, first: &str, daa: u64| {
+    let run = |folder: &str, first: &str, second: &str, daa: u64| {
         w.at(daa);
-        let (f1, f2) = (format!("{}={first}", w.market), format!("{m2_hex}={}", log("m2.log", 33_500)));
+        let (f1, f2) = (format!("{}={first}", w.market), format!("{m2_hex}={second}"));
         w.h.ok(&["executor", "run", "--dir", folder, "--watch-for", &w.a, "--bond-max", "100", "--scripts", &w.lib.dir, "--node", &w.url, "--rounds", "1", "--funder", &w.funder, "--funding", &w.coins, "--out-dir", folder, "--feed-log", &f1, "--feed-log", &f2, "--epoch-table", &w.table])
     };
-    let read = w.folder("a-read", &lie, 33_510);
-    let out = run(&read, &log("m1.log", 33_500), 33_540);
+    let (read1, read2, stopped) = (log("m1.log", 33_500), log("m2.log", 33_500), log("stopped.log", 33_300));
+    let out = run(&w.folder("a-read", &lie, 33_510), &read1, &read2, 33_540);
     assert!(out.contains("dispute: the point 4"), "{out}");
-    let wa = w.folder("a-loop", &lie, 33_510);
-    let stopped = log("m1-stopped.log", 33_300);
-    for daa in [33_540, 33_900, 34_190] {
-        let out = run(&wa, &stopped, daa);
-        assert!(!out.contains("dispute: the point"), "DAA {daa}: {out}");
-        assert!(out.contains("has no reading at the grid time 33500"), "DAA {daa}: {out}");
+    let out = run(&w.folder("a-loop", &lie, 33_510), &stopped, &read2, 33_540);
+    assert!(out.contains("dispute: the point 4"), "THE FIX: {out}");
+    let out = run(&w.folder("a-none", &lie, 33_510), &stopped, &stopped, 33_540);
+    assert!(!out.contains("dispute: the point") && out.contains("has no reading at the grid time 33500"), "{out}");
+}
+
+/// Review A24E-1, TURNED (decisions 370 and 376). B's true close disputed at its price by a stranger. `library create`
+/// writes four copies of `KpfPriceWrite`, which every market of the library writes its notes through (one before): with one
+/// held, the note goes on another; with all four held, it replaces one. Then the note's answer RIGHT, at 34,730, waits as
+/// fees rise, and is raised by a process that never read the note's citation.
+#[test]
+fn a24e_1_held_copies_of_the_price_write_stop_no_note() {
+    for held in [1, 4] {
+        let mut w = world(&format!("heldnote{held}"), "10", 33_500);
+        let stranger = w.stranger.clone();
+        let (_, pointed) = w.disputed(&stranger);
+        for m in &w.members {
+            w.sign(m, 33_520);
+            w.answer(m, 33_540, &[]);
+        }
+        w.mine(33_545);
+        let mut holds = w.hold(&["KpfPriceWrite"], 100);
+        assert_eq!(holds.len(), 4, "four copies stand once the library is created");
+        if held == 1 {
+            w.node.lock().unwrap().waiting.retain(|t| holds[..3].iter().all(|h| h.id() != t.id()));
+            holds.drain(..3);
+        }
+        let sent = w.submitted().len();
+        let wb = w.folder("b-loop", &pointed, 33_530);
+        let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
+        assert_eq!(out.contains("the price write is sent as its replacement"), held == 4, "{held}: {out}");
+        assert_eq!(w.submitted().len(), sent + 1, "{held}: the note is in");
+        w.node.lock().unwrap().waiting.retain(|t| holds.iter().all(|h| h.id() != t.id()));
+        w.mine(33_560);
+        let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
+        assert!(out.contains("RIGHT: the statement stands again") && w.submitted().len() == sent + 2, "{held}: {out}");
+        w.est((2_000.0, 1_500.0, 1_000.0, 60.0));
+        let out = w.round(&w.b, &wb, 34_800, &["--submit"]);
+        let all = w.submitted();
+        assert!(all.len() == sent + 3 && rate(&w, last(&all)) > 2 * rate(&w, &all[all.len() - 2]), "{held}: {out}");
     }
 }
 
-/// B's true close disputed at its price by a stranger, and the one copy of `KpfPriceWrite`, which every market of the
-/// library writes its notes through, held the same way: no loop writes the committee's price till the point lapses.
+/// A price note that waits as fees rise is raised, and the folder's file names the one that waits: its citation reads it.
 #[test]
-fn a24e_1_a_held_copy_of_the_price_write_lapses_every_disputed_price() {
-    let mut w = world("heldnote", "10", 33_500);
+fn a24e_2_a_price_note_that_waits_is_raised() {
+    let mut w = world("slownote", "10", 33_500);
     let stranger = w.stranger.clone();
     let (_, pointed) = w.disputed(&stranger);
     for m in &w.members {
@@ -828,17 +979,167 @@ fn a24e_1_a_held_copy_of_the_price_write_lapses_every_disputed_price() {
         w.answer(m, 33_540, &[]);
     }
     w.mine(33_545);
-    let o = w.h.p("hold");
-    w.h.ok(&["library", "copy", "--lib", &w.lib.genesis, "--copy", "KpfPriceWrite", "--scripts", &w.lib.dir, "--funder", &stranger, "--funding", &w.coins, "--out-dir", &o]);
-    let hold = tx_in(&format!("{o}/dry-run"));
-    w.node.lock().unwrap().waiting.push(hold.clone());
     let sent = w.submitted().len();
     let wb = w.folder("b-loop", &pointed, 33_530);
-    for daa in [33_550, 34_200, 34_730, 35_300] {
-        let out = w.round(&w.b, &wb, daa, &["--submit"]);
-        assert!(out.contains("already spent by transaction") && !out.contains("RIGHT: the statement stands again"), "DAA {daa}: {out}");
-        assert_eq!(w.submitted().len(), sent, "DAA {daa}: no note, no replacement");
+    w.round(&w.b, &wb, 33_550, &["--submit"]);
+    w.est((2_000.0, 1_500.0, 1_000.0, 60.0));
+    let out = w.round(&w.b, &wb, 33_600, &["--submit"]);
+    let all = w.submitted();
+    assert!(all.len() == sent + 2 && out.contains("replaced: the loop's price write") && rate(&w, last(&all)) > 1_000, "{out}");
+    let notes = files(&wb, "-note.json");
+    assert_eq!(notes.iter().map(|f| read(f)["txid"].clone()).collect::<Vec<_>>(), vec![json!(last(&all).id().to_string())]);
+    w.mine(33_610);
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
+    assert!(out.contains("RIGHT: the statement stands again") && w.submitted().len() == sent + 3, "{out}");
+}
+
+/// The freeze (its one copy held) and the lapse (all four held) are sent as the replacement of a hold.
+#[test]
+fn a24e_1_held_copies_of_the_freeze_and_the_lapse_are_replaced() {
+    let w = world("heldfreeze", "10", 33_500);
+    let q = w.shielded(&w.false_end());
+    let again = w.answered_right(&q, 34_735);
+    assert_eq!(w.hold(&["KpfStmtHold"], 100).len(), 1);
+    let wa = w.folder("a-loop", &again, 34_735);
+    let out = w.round(&w.a, &wa, 35_040, &["--submit", "--jobs", "watch,keep,freeze"]);
+    assert!(out.contains("the freeze is sent as its replacement") && w.submitted().len() == 1, "{out}");
+    let w = world("heldlapse", "10", 33_500);
+    let q = w.shielded(&w.false_end());
+    assert_eq!(w.hold(&["KpfStmtDisputeLapse"], 100).len(), 4);
+    let wa = w.folder("a-loop", &q, 33_530);
+    let out = w.round(&w.a, &wa, 35_330, &["--submit"]);
+    assert!(out.contains("the lapse is sent as its replacement") && w.submitted().len() == 1, "{out}");
+}
+
+/// B's withdrawal of an option position (a call A holds and B wrote), stated right but for its end, a sompi off, its
+/// row 1 disputed by B's own key at `t0 + 30`; and B's close of a position with a token leg, the same.
+fn option_shield(w: &W) -> String {
+    use kpf_protocol::option_stmt::OptionObj;
+    use kpf_protocol::options::{next_day_of, option_match, Series, CALL, DAY_DAA};
+    let (a, b) = (kpf_cli::keys::party(&w.a, Network::Testnet10).unwrap(), kpf_cli::keys::party(&w.b, Network::Testnet10).unwrap());
+    let kas = KAS as i64;
+    let x = w.position();
+    let terms = kpf_protocol::bilateral::BilateralTerms { t: x.t, market: x.legs[0].market, committee: x.legs[0].committee, scale: KAS as i64, price_max: x.legs[0].price_max, dispute_period: x.dispute_period, bond_bps: x.bond_bps };
+    let s = Series { terms, code: CALL, strike: 10 * kas, day: next_day_of(&terms.market, 40_000, DAY_DAA) };
+    let n = 10 * kas;
+    let order = |owner: [u8; 32], way: i64, margin: i64, cap: i64, seed: u8| kpf_protocol::bilateral::BilateralOrder { tpl: s.hash(), owner, direction: way, left: n, price: kas / 2, margin, tip: 0, counter_margin: 0, margin_cap: cap, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [seed; 8] };
+    let (l, r) = (order(a, 1, 520_000_000, 1_500, 1), order(b, 2, 10 * kas, 0, 2));
+    let p = option_match(&s, &l, l.value(), &r, r.value(), n, kas / 2, [30_000; 2]).expect("the match").position;
+    let w9 = p.take(2, 875_000_000, &[9 * kas], w.t0 as i64, p.pot(), (0, 0), None).expect("B's withdrawal");
+    let st = Statement { outs: more_out(&w9.st.outs), ..w9.st };
+    let on = p.bound_by(st.kind, 2, w.t0 as i64, &b);
+    let o = OptionObj::Pointed { on, q: kpf_protocol::thin::Pointed { st, disputer: b, point: 1 }, said: w9.tk.said() };
+    w.stands(&w.stmt, "option", "option", o.kind(), o.hash(), o.encode(), (p.pot() + 2 * st.bond) as u64, w.t0 + 30)
+}
+
+fn token_shield(w: &W) -> String {
+    use kpf_protocol::token::{deposited, TokenLeg, TokenObj, VAULT_VALUE};
+    let b = kpf_cli::keys::party(&w.b, Network::Testnet10).unwrap();
+    let kas = KAS as i64;
+    let mut x = w.position();
+    (x.a_margin, x.b_margin, x.a_cooldown, x.b_cooldown, x.count) = (20 * kas, 20 * kas, 0, 0, 1);
+    let tl = TokenLeg { market: [0xd3; 32], committee: x.legs[0].committee, scale: kas, cap: 2 * kas, amount: 100 * kas, side: 1, h: 2_000, vault: [0x77; 32] };
+    let p = deposited(&x, tl, 30_000, i64::MAX).expect("a token position");
+    let held = p.pot() + VAULT_VALUE;
+    let (st, tk, e) = p.close(2, &[10 * kas], kas / 2, w.t0 as i64, held).expect("B's close");
+    let st = Statement { outs: more_out(&st.outs), ..st };
+    let on = p.bound_by(st.kind, 2, w.t0 as i64, &b);
+    let o = TokenObj::Pointed { on, q: kpf_protocol::thin::Pointed { st, disputer: b, point: 1 }, said: tk.said(), u: e.u };
+    w.stands(&w.stmt, "token", "token", o.kind(), o.hash(), o.encode(), (held + 2 * st.bond) as u64, w.t0 + 30)
+}
+
+/// The outputs `o`, the first of them a sompi more, the second, where there is one, a sompi less.
+fn more_out(o: &Outs) -> Outs {
+    // (A second or later output of no key is a note.)
+    let mut v: Vec<(Out, bool)> = o.list().iter().enumerate().map(|(i, x)| (*x, i > 0 && !x.key)).collect();
+    v[0].0.value += 1;
+    if let Some((x, _)) = v.get_mut(1) {
+        x.value -= 1;
     }
-    let out = w.round(&w.b, &wb, 35_330, &["--submit"]);
-    assert!(out.contains("lapse: nobody answered the point 2"), "the stranger's bond comes back, the close is undone: {out}");
+    Outs::with_notes(&v).unwrap()
+}
+
+/// The script the loop answers with, as a dry round says it.
+fn answered_by(w: &W, folder: &str) -> Vec<String> {
+    let t = tx_in(&format!("{folder}/dry-run"));
+    let ins: Vec<_> = t.inputs.iter().map(|i| i.previous_outpoint).collect();
+    let mut v: Vec<String> = std::fs::read_dir(&w.lib.dir)
+        .unwrap()
+        .map(|e| e.unwrap().path().display().to_string())
+        .filter(|p| p.contains("-script-") && kpf_cli::files::ObjFile::load(p).is_ok_and(|o| ins.contains(&o.op)))
+        .map(|p| p.rsplit("-script-").next().unwrap().trim_end_matches(".json").to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Reviews A24E-1 and A24E-2 on the option and the token loops, which the review read and did not run: the answer WRONG of
+/// a shield, its script held by a transaction at the floor, replaces it; it is priced against the answer RIGHT
+/// (DAA 34,730), and raised as fees rise.
+#[test]
+fn a24e_1_and_2_on_the_option_and_token_loops() {
+    for (tag, make) in [("option", option_shield as fn(&W) -> String), ("token", token_shield)] {
+        let w = world(&format!("loops{tag}"), "10", 33_500);
+        let q = make(&w);
+        w.est((900.0, 400.0, 100.0, 80.0));
+        let dry = w.folder("a-dry", &q, 33_530);
+        let out = w.round(&w.a, &dry, 33_540, &[]);
+        assert!(out.contains("a SHIELD: the point 1 of a wrong") && !out.contains("was not countered"), "{tag}: {out}");
+        assert!(out.contains("after DAA 34730 another may come first") && out.contains("is 400 sompi a gram"), "{tag}: {out}");
+        let scripts = answered_by(&w, &dry);
+        println!("{tag}: the end's answer spends copies of {scripts:?}");
+        assert_eq!(scripts.len(), if tag == "option" { 2 } else { 1 });
+        let holds = w.hold(&[&scripts[0]], 100);
+        let wa = w.folder("a-loop", &q, 33_530);
+        let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+        assert!(out.contains("the answer is sent as its replacement") && w.submitted().len() == 1, "{tag}: {out}");
+        assert!(!w.node.lock().unwrap().waiting.iter().any(|t| t.id() == holds[0].id()), "{tag}: the hold is out");
+        w.est((2_000.0, 1_500.0, 1_000.0, 60.0));
+        let out = w.round(&w.a, &wa, 33_900, &["--submit"]);
+        let sent = w.submitted();
+        assert!(sent.len() == 2 && rate(&w, &sent[1]) >= 1_500 && out.contains("replaced: the loop's statement answer"), "{tag}: {out}");
+    }
+}
+
+/// What the ladder does not close (open, docs/audit/REVIEW-A24E-statement-fixes.md, "Fixed"): an answer that spends copies
+/// of two scripts, every copy of each held by a transaction of its own. A node replaces one waiting transaction at a
+/// time, so nothing is taken, and the loop says so each round. An option's end is so answered: beside its companion.
+#[test]
+fn a24e_1_open_two_scripts_held_by_two_transactions() {
+    let w = world("twoheld", "10", 33_500);
+    let q = option_shield(&w);
+    let dry = w.folder("a-dry", &q, 33_530);
+    w.round(&w.a, &dry, 33_540, &[]);
+    let scripts = answered_by(&w, &dry);
+    let holds = w.hold(&scripts.iter().map(String::as_str).collect::<Vec<_>>(), 100);
+    assert_eq!(holds.len(), 2);
+    let wa = w.folder("a-loop", &q, 33_530);
+    let out = w.round(&w.a, &wa, 33_540, &["--submit"]);
+    assert!(out.contains("is held by 2 transactions waiting at the node") && w.submitted().is_empty(), "{out}");
+    // (The node itself: a replacement of two is refused, as rusty-kaspa's `RbfPolicy::Mandatory` does.)
+    w.node.lock().unwrap().waiting.pop();
+    let out = w.round(&w.a, &wa, 33_560, &["--submit"]);
+    assert!(out.contains("the answer is sent as its replacement") && w.submitted().len() == 1, "with one of them gone: {out}");
+}
+
+/// Review A24E-5 (decision 377): a member's posts pay at most 30 KAS a day a market unless said; a post that leaves a tenth
+/// or less of its purse is followed by an alarm, and one its purse does not hold by another.
+#[test]
+fn a24e_5_the_members_purse_is_thirty_and_says_when_a_tenth_is_left() {
+    let mut w = world("purse", "10", 33_500);
+    let a = w.a.clone();
+    w.disputed(&a);
+    for m in &w.members {
+        w.sign(m, 33_520);
+    }
+    let out = w.answer(&w.members[0], 33_540, &[]);
+    assert!(out.contains("at most 30 KAS of posts a day") && out.contains("price post: 1 record(s)") && !out.contains("a tenth or less is left"), "{out}");
+    let j = std::fs::read_to_string(format!("{}.posted.jsonl", w.members[0])).unwrap();
+    let fee = serde_json::from_str::<Value>(j.lines().next().unwrap()).unwrap()["fee"].as_u64().unwrap();
+    let max = |x: f64| format!("{:.8}", fee as f64 * x / 1e8);
+    // (Three quarters of 1.4 fees: one post and a twentieth more.)
+    let out = w.answer(&w.members[1], 33_540, &["--post-max", &max(1.4)]);
+    assert!(out.contains("price post: 1 record(s)") && out.contains("ALARM: a tenth or less is left of what the member posts for the disputes"), "{out}");
+    let out = w.answer(&w.members[2], 33_540, &["--post-max", &max(1.3)]);
+    assert!(!out.contains("price post: 1 record(s)") && out.contains("ALARM: NOT POSTED"), "{out}");
 }
