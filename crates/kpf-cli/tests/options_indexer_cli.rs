@@ -372,8 +372,10 @@ fn the_indexer_keeps_the_sides_sold() {
     let m0 = h.key("member0");
     let genesis = h.p("committee.json");
     let (cd, _) = h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let mut committee_txs = vec![(tx_in(&cd), 30_000)];
     let empty = h.obj(&cd, "committee", 30_000);
     let (cd, _) = h.build(&funder, &["member", "join", "--committee", &empty, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &m0]);
+    committee_txs.push((tx_in(&cd), 30_010));
     let staked = h.obj(&cd, "committee", 30_010);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
@@ -383,6 +385,7 @@ fn the_indexer_keeps_the_sides_sold() {
     let sf = h.p("series.json");
     h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
     let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let genesis_txs = genesis_txs.into_iter().chain(committee_txs).collect();
     let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
     let dir = h.p("registry");
     let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();

@@ -56,10 +56,17 @@ fn at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition)> {
     Ok((l, t))
 }
 
+/// Why a ticket on a token position of several futures legs is neither placed nor executed here (audit A24B-2): the
+/// script closes the whole position by it, the legs it does not name among them.
+pub(crate) const ONE_LEG: &str = "a ticket on a token position of several futures legs closes every one of them, the legs it does not name too (audit A24B-2)";
+
 fn place_cmd(a: &Args, net: Network) -> R<()> {
     let mut node = connect(a)?;
     let (l, t) = at(a, &mut node, net)?;
     let x = &t.x;
+    if x.legs.len() > 1 {
+        return Err(format!("REFUSED: {ONE_LEG}: none is placed on it. Close it yourself (`position close`)"));
+    }
     let side = side_of(a.need("side")?)?;
     let key = x.key_of(side).ok_or("a side is a or b")?;
     let k = int_or(a, "leg", 1)?;
@@ -132,6 +139,9 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     let (l, t) = at(a, &mut node, net)?;
     let (tl, n) = ticket_at(a.need("ticket")?, &l, &mut node, net)?;
     let n = n.on_183(&t.x).ok_or("REFUSED: the ticket is dead on this position: a statement of its side's own key, its hand-over or a taking of its side ended it, or its leg is gone")?;
+    if t.x.legs.len() > 1 {
+        return Err(format!("REFUSED: {ONE_LEG}: it is not executed here. Its owner cancels it (`position exit --cancel`)"));
+    }
     if n.keep_lo != 0 || n.keep_hi != 0 {
         return Err("REFUSED: the ticket keeps units, and a token position is not parted by a ticket: its side parts it (`position withdraw --cut`) or closes it".into());
     }

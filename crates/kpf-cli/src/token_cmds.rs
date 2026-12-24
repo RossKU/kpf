@@ -91,8 +91,8 @@ its reserve (the 249 form, step T2):
    closed by both or taken out of the middle (`position out`). On the form of both margins a side is offered (`offer
    place`) and taken (`offer take`, the buyer shown the tokens, their cap and haircut, the vault looked up at the node)
    as an option position's is, and has its ticket (`position exit --stop KAS | --take KAS | --after DAA | --anyone`,
-   `--execute --ticket T.json --price KAS --token-price KAS --t0 DAA`, `--cancel`): it closes the whole, and one placed
-   before the tokens entered still holds. `position hand-over
+   `--execute --ticket T.json --price KAS --token-price KAS --t0 DAA`, `--cancel`): it closes the whole, so a position of
+   one futures leg alone takes one; one placed before the tokens entered still holds. `position hand-over
    --side a|b --to KEY [--price KAS] [--partial FILE]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
    on the 249 form the side in the position alone (the token's), to a newcomer in the position. On the form of
    both margins `position withdraw --side a|b [--amount KAS | --leave KAS] [--cut UNITS [--leg K]] [--token-out]` with
@@ -374,6 +374,9 @@ pub fn deposit_token_cmd(a: &Args) -> R<()> {
     println!("they count at min(the stated price, {} KAS) less {} basis points: {} KAS at the cap, in side {}'s standing alone; no coin leaves against them. Its end pays side {}'s coins first, then what it owes beyond them in these tokens at the same count, to side {}", fmt_kas(cap as i128), h, fmt_kas(t.tk_cap() as i128), word(side), word(side), word(3 - side));
     println!("a statement on it stakes {} KAS more (a fifth of what the token counts at its cap); the position holds {} KAS more for its vault note", fmt_kas((t.tk_cap() / kpf_protocol::token::BOND_PART) as i128), fmt_kas(VAULT_VALUE as i128));
     println!("the token's market (its name, of the token): {}; a close states it from its log (--token-feed FILE), and the loop judges it by --feed-log {}=FILE", to_hex(&t.market), to_hex(&t.market));
+    if x.legs.len() > 1 {
+        println!("WARNING: {}: cancel any ticket of yours that stands on this position before the tokens enter (`position exit --cancel`)", crate::token_exit::ONE_LEG);
+    }
     if apart {
         use crate::partial::{self, Seen};
         let mk = |f: kpf_protocol::thin_build::Swap| build(f).map(|t| t.0).map_err(e);

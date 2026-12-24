@@ -289,7 +289,7 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   TOKEN=CAP:HAIRCUT:DEPTH`). DEPTH is what that token's market pays for the units: name what you could sell. Close or liquidate it with `--token-price KAS` beside `--price`, and `kpf vault pay
   --vault FILE --note FILE --tokens FILE` (anyone) pays the vault note its end writes. With both margins
   in the position a token position is withdrawn from and parted (`position withdraw [--cut N] [--token-out]`), its side
-  offered, taken and handed over, and given a ticket (`position exit --stop KAS`, which closes the whole); facing a
+  offered, taken and handed over, and given a ticket (`position exit --stop KAS`, which closes the whole, so of one futures leg alone); facing a
   reserve its side is handed over. None is merged, netted, closed by both or sorted. The loop judges, disputes, answers,
   applies and pays them, and liquidates one whole (`--feed-log TOKEN-MARKET=FILE` is its token's log).
 

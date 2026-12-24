@@ -24,8 +24,6 @@ use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::error::{from_hex, to_hex};
 use kpf_protocol::kob::TokenState;
-use kpf_protocol::option_stmt::OptionObj;
-use kpf_protocol::options::OptionBilateral;
 use kpf_protocol::token::TokenObj;
 use serde_json::{json, Value};
 
@@ -480,6 +478,44 @@ fn the_loop_merges_positions_facing_a_reserve() {
         let kept = made.iter().all(|f| ticket_live(&t, f));
         assert!(kept, "a merge ended a ticket the loop does not place again: {out}");
     }
+}
+
+/// Audit A24B-2: a ticket on a token position of two futures legs would close both. None is placed or executed; the loop
+/// says it of one placed before the tokens entered.
+#[test]
+fn a_ticket_on_a_token_position_of_two_legs() {
+    let mut w = W::new("h1-two-legs", 4);
+    let (a, b, funder, scripts) = (w.a.clone(), w.b.clone(), w.funder.clone(), w.lib.dir.clone());
+    let l = Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() };
+    let (m1, m2) = (w.m1.clone(), w.m2.clone());
+    let p1 = one_183(&mut w.h, &l, &m1, &a, &b, &funder, 0);
+    let p2 = one_183(&mut w.h, &l, &m2, &a, &b, &funder, 1);
+    let s = w.s("KpfBiMerge");
+    let fund = w.h.funding_at(1_000, 31_000);
+    let od = w.h.p("merged");
+    w.h.ok(&["position", "merge", "--position", &p1, "--with", &p2, "--script", &s, "--funder", &funder, "--funding", &fund, "--out-dir", &od]);
+    let two = w.h.obj(&format!("{od}/dry-run"), "bilateral-position", 31_100);
+    let place = w.s("KpfOfferPlaceBilateral");
+    let ticket = ["--side", "a", "--stop", "9", "--anchor", &l.anchors[2], "--registry", &l.registry, "--script", &place, "--daa", "31200"];
+    let (d, _) = w.h.build(&a, &[&["position", "exit", "--position", &two], &ticket[..]].concat());
+    let t = w.h.obj(&d, "offered-side", 31_200);
+    let mine = tokens_file(&mut w.h, &a, 150);
+    let s = w.s("KpfBiDepositToken");
+    let od = w.h.p("two-dep");
+    let fund = w.h.funding_at(1_000, 31_400);
+    let out = w.h.ok(&["position", "deposit-token", "--position", &two, "--tokens", &mine, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--key", &b, "--script", &s, "--funder", &funder, "--funding", &fund, "--out-dir", &od]);
+    assert!(out.contains("WARNING: a ticket on a token position of several futures legs"), "{out}");
+    let tp = w.h.obj(&format!("{od}/dry-run"), "token-position", 31_500);
+    let err = w.h.refused(&a, &[&["position", "exit", "--position", &tp], &ticket[..]].concat());
+    assert!(err.contains("closes every one of them"), "{err}");
+    let st = w.s("KpfBiStateToken");
+    let err = w.h.refused(&funder, &["position", "exit", "--execute", "--ticket", &t, "--position", &tp, "--prices", "8.9,10", "--token-price", "0.5", "--t0", "31600", "--script", &st]);
+    assert!(err.contains("it is not executed here"), "{err}");
+    let TokenObj::Position(x) = token_of(&tp) else { panic!("a token position") };
+    let (f1, f2, f3) = (format!("{m1}={}", log(&w.h, "t1.log", &[(31_600, "8.9")])), format!("{m2}={}", log(&w.h, "t2.log", &[(31_600, "10")])), format!("{}={}", to_hex(&x.tl.market), log(&w.h, "t3.log", &[(31_600, "0.5")])));
+    let dir = folder(&w.h, "two", &[&tp, &t]);
+    let (_, out, err) = looped(&mut w.h, &scripts, &funder, &a, &dir, 31_630, &["--key", &a, "--feed-log", &f1, "--feed-log", &f2, "--feed-log", &f3]);
+    assert!(written(&dir, "token-statement").is_empty() && (out.contains("closes every one of them") || err.contains("closes every one of them")), "{out}{err}");
 }
 
 /// The jobs on by default (docs/GOAL-COVERAGE.md, H6): days and liquidate beside the others where the loop holds a watched

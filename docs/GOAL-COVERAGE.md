@@ -160,6 +160,8 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
   another option or of an earlier state; a side below its line, or an option whose day has come (both `--force`).
 - *Read by*: the loop (a taking as a hand-over; a token's ticket executed, where before each round spent it as dead) and
   the Indexer (options; token positions from their deposit on, their vaults, and tickets on either).
+- *A token's ticket* is placed and executed on a position of one futures leg alone: the script closes every leg by it, the
+  legs it does not name among them (audit A24B-2). One placed before the tokens entered lives on; the loop says so.
 - *Stays refused*: a close by both of a token position. `KpfBiCloseBoth` writes no vault note, so the tokens would stay
   with the vault for good.
 - *Tests*: `auditO1_statements`, `auditO3_options_249` and `auditTK3_token` (`h1_*`), `h1_sides_cli`.

@@ -1162,6 +1162,14 @@ pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::Ex
             };
             let Some(n) = (if t.on_249() { None } else { tk.on_183(&t.x) }) else { continue };
             r.live.insert(path.clone());
+            // (Audit A24B-2: one placed before the tokens entered lives on, and closes legs it does not name. The loop
+            // executes none of these, and says to its owner that any other key may.)
+            if t.x.legs.len() > 1 {
+                if stands && mine(&n.key) {
+                    r.failed.push(format!("your ticket {path} on {}: {}: cancel it (`position exit --cancel --ticket FILE --position FILE`)", en.path, crate::token_exit::ONE_LEG));
+                }
+                continue;
+            }
             if !stands || closing.contains(&en.path) || r.spent.contains(path) || w.rt.spent.borrow().contains(&en.l.f.op) {
                 continue;
             }
@@ -1256,7 +1264,7 @@ pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::Ex
     }
     for en in all.iter().filter(|en| !closing.contains(&en.path) && !w.rt.spent.borrow().contains(&en.l.f.op)) {
         let TokenObj::Position(t) = &en.l.obj else { continue };
-        if t.on_249() {
+        if t.on_249() || t.x.legs.len() > 1 {
             continue;
         }
         for side in [SIDE_A, SIDE_B] {
