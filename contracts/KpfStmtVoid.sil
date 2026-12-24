@@ -83,6 +83,18 @@ contract KpfStmtVoid(int init_version) {
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -274,6 +286,7 @@ contract KpfStmtVoid(int init_version) {
         // the last, or late on a bilateral position whose other side's margin
         // takes the cut, at the one before it.
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
         if (toStater > 0) {
             require(m - s >= tx.inputs.length);
             require(tx.outputs[m - s].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));

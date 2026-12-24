@@ -1849,6 +1849,9 @@ pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::Ex
                 println!("exits: another key's ticket {path} is past its level: not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS", fmt_kas(s.st.bond as i128), fmt_kas(budget as i128));
                 continue;
             }
+            if !mine(&n.key) && !super::registry_known(w, &super::folder(w).0, &en.l.lib, &en.l.f.covenant_id, path) {
+                continue;
+            }
             println!("exits: {} ticket {path} of side {} of the option position {} is past its level or its time (grid time {t0}): executed at {} KAS on leg {}", if mine(&n.key) { "your" } else { "another key's" }, side_word(n.side), en.path, fmt_kas(at as i128), n.k);
             let script = super::script_file(w, "KpfBiStateOption");
             match xc::execute_other(&w.a.with_only(base), path, &en.path, &prices, t0, script, file.as_deref()) {

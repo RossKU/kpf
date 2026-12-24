@@ -109,9 +109,12 @@ note at the third place of `who` (an offer note of tag 31 to `EXIT_MARK` and a t
 levels, its time, its expiry, its gift (the fee), its leg k and the units each level keeps of leg k, 8 bytes each, then
 the chain before leg k and leg k; `docs/DESIGN-LAYOUT-W3.md`, 4). Through the note it states either a close, at row k's
 price past a level that keeps nothing by half the tolerance or at or after the time, the fee the last entry of `outs`,
-to the stater, paid out of the side's own share when the close is applied (`KpfBiAnswerCloseBehind`), or a part, past a
-level that keeps units, its amount the fee, paid at the apply out of the side's margin or, of a side behind, out of its
-reserve. The note is written again under the id as it was, after a reserve shown. Of kind 4 it is also anyone's where
+to the stater, paid when the close is applied (`KpfBiAnswerCloseBehind`), or a part, past a
+level that keeps units, its amount the fee, paid at the apply. A side in
+the position pays the fee out of its due or its margin. A side behind pays it out of the ticket's own coins, which the
+statement holds beside what the position held (`held` counts it), less what the position holds beyond its margins and
+its leasts, a fee a failed execution left there; no reserve pays one (review A24C-4, decision A24C-F1). The note is
+written again under the id, holding no less but for that, after a reserve shown. Of kind 4 it is also anyone's where
 that side is behind a called reserve, shown by its fixed hash and moving part (`rfixed`, `rmoving`) and written again as
 it was. Of kind 3 it is the other side's key, the side said being in the position. A side's own key writes its own time,
 and a key that is not a side's writes none. A side's own statement shows the reserve its note asks the same way where
@@ -148,7 +151,7 @@ of 100 and period of 600). `KpfBiAnswerCloseLegsBehind` answers an end, `KpfBiAn
 s)`.** As `KpfBiStateBehind`'s, with the one difference that a mark of several legs is of one side behind and the
 other in the position. The stater signs (`s`). Of kinds 2 and 4 it is the key of the side said, or any key's through
 the side's exit note at the third place of `who` (shown by `xn`, as `KpfBiStateBehind` reads it, at row k's price;
-`docs/DESIGN-LAYOUT-W3.md`, 4, and `docs/DESIGN-EXIT-ONE.md`, 2.3; the note written again under the id as it was, after
+`docs/DESIGN-LAYOUT-W3.md`, 4, and `docs/DESIGN-EXIT-ONE.md`, 2.3; the note written again under the id (less the fee of a side behind), after
 a reserve shown). Of kind 4 it is also anyone's where that side is behind a called reserve, shown by its fixed hash and
 moving part (`rfixed`, `rmoving`) and written again as it was. Of kind 3 it is the other side's key, the side said being
 in the position. A side's own key writes its own time, and a key that is not a side's writes none. A side's own

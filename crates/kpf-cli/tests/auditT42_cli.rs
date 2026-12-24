@@ -37,7 +37,7 @@ fn t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed() {
     let ra2 = h.obj(&d, "either-reserve", 30_300);
     let err = h.refused(&c, &["reserve", "call", "--reserve", &ra2, "--price", "100", "--t0", "30400"]);
     assert!(err.contains("called by the note it cannot pay"), "{err}");
-    let err = h.refused(&c, &["position", "close", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    let err = h.refused(&c, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(err.contains("REFUSED") && err.contains("called"), "anyone's close of a reserve not called: {err}");
     let (d, out) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "30400", "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("asks 900 KAS"), "{out}");

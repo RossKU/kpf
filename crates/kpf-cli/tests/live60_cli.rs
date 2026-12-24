@@ -623,7 +623,7 @@ fn an_option_statement_is_frozen_voided_and_thawed() {
     // By hand: `statement freeze` of the option file.
     let hold = w.h.obj(&w.lib.dir, "script-KpfStmtHold", 30_050);
     let c = w.c.clone();
-    let (d, out) = w.h.build_at(&c, 31_420, &["statement", "freeze", "--statement", &again, "--script", &hold]);
+    let (d, out) = w.h.build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
     assert!(out.contains("frozen: a withdrawal") && out.contains("== statement freeze"), "THE CORRECTION: an option file frozen by hand: {out}");
     // `registry read-tx`: the freeze read into a folder that holds the statement.
     let dir = folder(&w.h, "wr", &[&again]);

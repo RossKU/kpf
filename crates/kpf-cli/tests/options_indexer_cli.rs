@@ -290,7 +290,7 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     let high = tx_in(&d);
     let stmt = h.obj(&d, "option statement", day + 10);
     let state2 = h.obj(&d, "script-KpfBiStateOption", day + 10);
-    let (d, _) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, _) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     let dispute = tx_in(&d);
     let q = h.obj(&d, "disputed option statement", day + 20);
     ch.block(day + 10, vec![high]);

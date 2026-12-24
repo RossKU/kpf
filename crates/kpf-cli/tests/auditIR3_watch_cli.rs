@@ -653,12 +653,12 @@ fn ir4_6_a_dispute_eleven_bp_in_the_staters_favour_is_built() {
     let stated = m.h.obj(&dd, "bilateral-statement", 31_010);
     let copy = m.h.obj(&m.lib, "script-KpfStmtDisputePoint", 30_050);
     let fund = m.h.funding_at(1_000, 31_000);
-    let (ok, out, err) = m.h.run(&["statement", "dispute", "--statement", &stated, "--price", "10", "--force", "--script", &copy, "--funder", &m.c, "--funding", &fund]);
+    let (ok, out, err) = m.h.run(&["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price", "10", "--force", "--script", &copy, "--funder", &m.c, "--funding", &fund]);
     assert!(!ok && err.contains("within 12 basis points in its favour"), "at the most a citation carries: refused: {out}{err}");
     let note = m.h.p("note.json");
     let market_id = read(&m.market)["id"].as_str().unwrap().to_string();
     std::fs::write(&note, serde_json::to_string(&json!({"kind": "price note", "market": market_id, "t0": 31000, "price": 1_000_000_000u64, "spreadBps": 10, "least": 1_000_000_000u64, "most": 1_000_000_000u64})).unwrap()).unwrap();
-    let (dd, out) = m.h.build(&m.c, &["statement", "dispute", "--statement", &stated, "--price-note", &note, "--script", &copy]);
+    let (dd, out) = m.h.build(&m.c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price-note", &note, "--script", &copy]);
     assert!(out.contains("the point 2 is disputed"), "at the committee's own spread: built: {out}");
     assert_eq!(files(&dd, "-disputed-bilateral-statement.json").len(), 1);
 }

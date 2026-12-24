@@ -60,10 +60,10 @@ const BUDGET: usize = 230;
 /// bytes and 126 deep since build STEP-LEGS, the step of several legs; build OUT, docs/DESIGN-LEG-OUT.md, a leg out: the
 /// statement 4,767 bytes and 129 deep, the apply 14,048 and 195; the corrections of review IR23: the statement 4,773, the
 /// apply 14,088; the corrections of review IR24: the statement 4,789, the scale said and the cut held).
-const STATE_LEN: usize = 2_848;
-const APPLY_LEN: usize = 7_573;
-const STATE_STACK: usize = 50;
-const APPLY_STACK: usize = 65;
+const STATE_LEN: usize = 2_963;
+const APPLY_LEN: usize = 7_614;
+const STATE_STACK: usize = 49;
+const APPLY_STACK: usize = 64;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
 
@@ -415,9 +415,9 @@ fn floors_kept(r: &Reserve) {
 /// The reserve a mark writes, computed apart from `either_legs::mark_test_legs`: each leg's row entered again at its
 /// price (`F` its floor out at its entry, rounded down, and in at its price, rounded up), the held and basis by the
 /// side's gains, a fee leg's fee to `t0` in the held alone; the piece of leg `k` out as a payer takes a leg out at the
-/// new entry (`leave_fee`), its floor (`floor_out`) off `F`; the ticket's fee `fa` out of the held.
+/// new entry (`leave_fee`), its floor (`floor_out`) off `F`.
 #[allow(clippy::too_many_arguments)]
-fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &[i64], t0: i64, k: i64, u: i64, fa: i64) -> Reserve {
+fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &[i64], t0: i64, k: i64, u: i64) -> Reserve {
     let mut r = *r0;
     let mut f = r0.floors();
     for (i, l) in legs.iter().enumerate() {
@@ -437,7 +437,6 @@ fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a:
             r = leave_fee(&r, q, &piece, fee.as_ref()).unwrap().0;
         }
     }
-    r.held -= fa;
     r.with_floors(f.max(0))
 }
 
@@ -470,7 +469,7 @@ fn legs_marks_and_parts_applied() {
             let s = mark(&w, &pos, &r.r, SIDE_A, amount, k, u, &a, T0);
             let af = applied(&w, &s);
             assert!(af.ma.whole, "book {bi} cell a k {k}: {:?}", af.ma.why);
-            let want = expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a, T0, k, u, 0);
+            let want = expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a, T0, k, u);
             assert_eq!(af.ma.reserve, want, "book {bi} cell a k {k}: R's rows, F, basis and held as computed apart");
             floors_kept(&af.r.s);
             for (i, l) in af.pos.s.x.legs.iter().enumerate() {
@@ -486,7 +485,7 @@ fn legs_marks_and_parts_applied() {
         assert!(s.m.paid > 0, "book {bi}: A is paid its margin on the cut units");
         let af = applied(&w, &s);
         assert!(af.ma.whole, "book {bi} cell b: {:?}", af.ma.why);
-        assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a2, T0, 1, specs[0].n / 2, 0), "book {bi} cell b: R as computed apart");
+        assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a2, T0, 1, specs[0].n / 2), "book {bi} cell b: R as computed apart");
         floors_kept(&af.r.s);
         assert_eq!(af.pos.s.x.margin_of(SIDE_A), s.m.next.x.margin_of(SIDE_A), "A's margin less what it was paid");
     }
@@ -499,7 +498,7 @@ fn legs_marks_and_parts_applied() {
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
     assert!(af.ma.moved > 0, "A's reserve is paid its gain");
-    assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_A, &pos.s.x.legs, &pos.s.x.fees, &a, T0, 0, 0, 0));
+    assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_A, &pos.s.x.legs, &pos.s.x.fees, &a, T0, 0, 0));
 }
 
 /// Given back where the reserve does not pay: R holds little and B, behind, loses on every leg; the position comes back
@@ -679,7 +678,7 @@ fn legs_a_tickets_part_of_leg_k() {
     assert!(s.m.paid > 0, "A is paid its margin on the cut units");
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
-    assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a, T0, 2, 2 * SC, L_FEE), "R pays the fee: as computed apart");
+    assert_eq!(af.ma.reserve, expected(&r.r.s, SIDE_B, &pos.s.x.legs, &pos.s.x.fees, &a, T0, 2, 2 * SC), "R pays no fee (review A24C-4): as computed apart");
     assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "C: the fee and its bond");
     assert_eq!(af.pos.s.x.time_of(SIDE_B), pos.s.x.time_of(SIDE_B), "a stranger writes no time");
     assert!(nt2.s.of_249(&af.pos.s), "the ticket stands after the part");
@@ -788,7 +787,7 @@ fn legs_random_books_keep_their_floors() {
         if ma.whole {
             applied_n += 1;
             floors_kept(&ma.reserve);
-            assert_eq!(ma.reserve, expected(&rs, behind, &legs, &e.x.fees, &prices, T0, k, u, 0), "book {book}: the reserve as computed apart");
+            assert_eq!(ma.reserve, expected(&rs, behind, &legs, &e.x.fees, &prices, T0, k, u), "book {book}: the reserve as computed apart");
         } else {
             back_n += 1;
             assert_eq!(ma.reserve, rs);

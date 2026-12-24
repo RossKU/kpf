@@ -226,7 +226,7 @@ fn the_loop_answers_and_applies_a_withdrawal() {
     assert!(ok && !out.contains("WRONG") && !out.contains("== statement dispute") && out.contains("no alarm"), "{err}\n{out}");
     // A disputes its end (A's key the disputer's): B's loop answers it RIGHT beside the companion.
     let a_funds = w.a.clone();
-    let (d, _) = w.h.build(&a_funds, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050)]);
+    let (d, _) = w.h.build(&a_funds, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050)]);
     let q = w.h.obj(&d, "disputed option statement", 31_020);
     let dir = folder(&w.h, "wb", &[&q]);
     let b = w.b.clone();
@@ -618,6 +618,15 @@ fn the_holder_closes_the_writer_behind_a_called_reserve() {
     let (a, b) = (w.a.clone(), w.b.clone());
     let market = w.market.clone();
     let called = reserve_changed(&rb, &w.h.p("reserve-called.json"), |r| r.called = 31_000);
+    // (By hand, a stranger closes it too, its bond at stake: whose object it is is read first, `origin_cli.rs`.)
+    let stranger = w.h.key("stranger");
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateOptionBehind", 30_050);
+    let coins = w.h.funding_at(1_000, 30_900);
+    let base = ["position", "close", "--called", "--position", &pos, "--side", "b", "--price", "12", "--t0", "31000", "--reserve", &called, "--script", &st, "--funder", &stranger, "--funding", &coins, "--out-dir", &w.h.p("by-hand")];
+    let (ok, _, err) = w.h.run(&base);
+    assert!(!ok && err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let (ok, out, err) = w.h.run(&[&base[..], &["--lib", &w.lib.genesis, "--registry", &w.lib.registry]].concat());
+    assert!(ok && out.contains("the called mark said"), "{err}\n{out}");
     let dir = folder(&w.h, "c0", &[&pos, &called]);
     let f = format!("{}={}", market, log(&w.h, "c12.jsonl", &[(31_000, "12")]));
     let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f]);
@@ -980,10 +989,10 @@ fn the_loop_executes_keeps_and_places_tickets_on_an_option_position() {
 
     // The Executor: nothing at 10, the leg out at 9.4.
     let dir = folder(&w.h, "wc0", &[&pos, &ticket]);
-    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fq]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--registry", &reg, "--jobs", "exits", "--feed-log", &fq]);
     assert!(ok && !out.contains("== position exit"), "{err}\n{out}");
     let dir = folder(&w.h, "wc", &[&pos, &ticket]);
-    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fx]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--registry", &reg, "--jobs", "exits", "--feed-log", &fx]);
     assert!(ok && out.contains("exits: another key's ticket") && out.contains("leg 2 out whole, the other 1 leg(s) going on") && out.contains("a key of neither side"), "{err}\n{out}");
     let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the statement")) else { panic!("a statement") };
     let tk = PosWithdraw::read(&said).expect("its words");

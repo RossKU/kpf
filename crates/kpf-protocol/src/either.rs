@@ -1495,20 +1495,24 @@ fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool, age: i64
     Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!gone).then(|| EitherNote { side: paid + p, root, ..*c }), by_key, age: aged, counter: shown })
 }
 
-/// `KpfResWithdrawBilateral.back`: a called reserve of which nothing was paid by share nor written off, holding at least
-/// what it owes and its floors, is uncalled by anyone; its claims stay, each counted whole (`Cr` what it owes, `Eu`
-/// nothing, the call count one more) and paid whole by the payer (rebuild D, 4.4).
+/// `KpfResWithdrawBilateral.back`: anyone counts every claim of a called reserve whole at once, where it holds its floors
+/// and at least what its claims are still owed (`Cr` what they ask less what they wrote off, `Eu` nothing, the call count
+/// one more). Where nothing of the call was paid nor written off it is uncalled, and the payer pays its claims (rebuild
+/// D, 4.4). Where something was, it stays called: `KpfResCallPayBilateral` pays each claim whole, in any order, and the
+/// last ends the call (review A24C-3, decision A24C-F4).
 pub fn brought_back(rs: &Reserve) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.called == 0 {
         return no("a called reserve of a bilateral registry is brought back");
     }
-    if rs.claims.paid1 != 0 || rs.claims.paid2 != 0 {
-        return no("a share was paid or a claim written off: the call ends with its last claim");
+    let due = rs.owed - rs.claims.paid2;
+    if rs.held - rs.floors() < due - rs.claims.paid1 {
+        return no("it holds less than its claims are still owed and its floors");
     }
-    if rs.held < rs.owed.saturating_add(rs.floors()) {
-        return no("it holds less than its claims ask and its floors");
+    let begun = rs.claims.paid1 != 0 || rs.claims.paid2 != 0;
+    if begun && rs.cr() == due {
+        return no("every claim of it counts whole already: each is paid whole (reserve call-pay), and the last ends the call");
     }
-    Ok(Reserve { called: 0, ..*rs }.with_level(0, rs.owed, rs.calls() + 1))
+    Ok(Reserve { called: if begun { rs.called } else { 0 }, ..*rs }.with_level(0, due, rs.calls() + 1))
 }
 
 // ---------------------------------------------------------------- the end
@@ -1632,26 +1636,24 @@ impl Either {
         self.end_judged(kind, tk, stater_key, outs, held) == Some(true)
     }
 
+    /// What a ticket of `side` brings of its fee `fee` at an execution, of a position holding `held` (review A24C-4,
+    /// decision A24C-F1): nothing where the side is in the position, whose margin or due pays it; of a side behind the
+    /// fee, less what the position holds beyond its margins and its leasts (a fee a failed execution left there). The
+    /// statement holds it beside `held`, and the ticket written again holds it less.
+    pub fn ticket_brings(&self, side: i64, fee: i64, held: i64) -> i64 {
+        if self.behind(side) { fee.saturating_sub(held.saturating_sub(self.pot()).max(0)).max(0) } else { 0 }
+    }
+
     /// The end `e` of a close of `side` through its exit note whose fee is `fee`, as the close answers compute it
-    /// (review IR14-1): the fee out of the side's own share. A side in the position pays it of its due, which stays a
-    /// payment. A side behind pays it of what the note brings its reserve: the note holds the fee less, and keeps what
-    /// its reserve's apply keeps (a note's least, and the payee's least where both are behind); where both are behind
-    /// and the side won, the note asks the fee less too. `None` where the share cannot pay it so (answered wrong).
+    /// (reviews IR14-1 and A24C-4): the fee out of the owner's own coins. A side in the position pays it of its due,
+    /// which stays a payment. A side behind pays it of its ticket's coins, which the statement holds, so its end is any
+    /// close's. `None` where the due cannot pay it so (answered wrong).
     pub fn exit_end(&self, e: &EitherEnd, side: i64, fee: i64) -> Option<EitherEnd> {
         if fee < PAY_MIN {
             return None;
         }
-        if self.nb() == 2 {
-            let nv = e.note_value.checked_sub(fee)?;
-            let asked = if side != e.note.side { e.note.asked.checked_sub(fee)? } else { e.note.asked };
-            if nv < NOTE_MIN + BEHIND_LEAST || asked < 0 {
-                return None;
-            }
-            return Some(EitherEnd { note: EitherNote { asked, ..e.note }, note_value: nv, ..*e });
-        }
         if self.behind(side) {
-            let nv = e.note_value.checked_sub(fee)?;
-            return (nv >= NOTE_MIN).then_some(EitherEnd { note_value: nv, ..*e });
+            return Some(*e);
         }
         let (k, d) = e.due?;
         (d.checked_sub(fee)? >= PAY_MIN).then_some(EitherEnd { due: Some((k, d - fee)), ..*e })
@@ -1936,10 +1938,10 @@ impl Either {
 
     /// An exit (docs/DESIGN-EXIT-ONE.md, 2.3, with the corrections of review IR14): the close of `side` at the prices
     /// `a` of `t0`, stated by `stater_key` (any key) through the side's exit note `n`, of this position holding `held`,
-    /// showing `shown`, the reserve its note asks, where given. Its entries are the close's with the note's fee out of
-    /// the side's own share (`exit_end`), and the fee to the stater, the last; its bond the side's rule's (what the note
-    /// asks of a reserve not the stater's own counted, as a side's own close counts it); the statement holds the
-    /// position's coins alone (the note is written again); the position it binds has the stater's time written where it
+    /// showing `shown`, the reserve its note asks, where given. Its entries are the close's with the ticket's fee out of
+    /// the owner's own coins (`exit_end`), and the fee to the stater, the last; its bond the side's rule's (what the
+    /// note asks of a reserve not the stater's own counted, as a side's own close counts it); the statement holds the
+    /// position's coins and what the ticket of a side behind brings (`ticket_brings`); the position it binds has the stater's time written where it
     /// is a side's key, else none. The end returned is the one stated. Refused where `KpfBiStateBehind` refuses it or
     /// its end would be answered wrong.
     #[allow(clippy::too_many_arguments)]
@@ -1948,11 +1950,12 @@ impl Either {
         if a.len() != self.x.legs.len() {
             return no("an end states one price a leg");
         }
+        let held = held + self.ticket_brings(side, n.fee, held);
         let named = (self.x.legs.len() == 1) as i64;
         let rows = self.x.trace_without_at(a, named, t0);
         let b = self.bound_by(KIND_POSITION_CLOSE, side, t0, &stater_key);
         let e = b.ended(KIND_POSITION_CLOSE, side, named, &rows, &stater_key, held).ok_or_else(|| Error::Invalid("no close by another key below the side's maintenance and the tolerance more (docs/DESIGN-EXIT-ONE.md, 2.6)".into()))?;
-        let e = b.exit_end(&e, side, n.fee).ok_or_else(|| Error::Invalid(if self.behind(side) { "the note's fee is more than what the end's note brings the side's reserve can pay (0.8 KAS at the most; where both are behind and the side won, no more than its gain): no exit" } else { "the side's due at this price cannot pay the note's fee and stay a payment (0.1 KAS): no exit" }.into()))?;
+        let e = b.exit_end(&e, side, n.fee).ok_or_else(|| Error::Invalid("the side's due at this price cannot pay the note's fee and stay a payment (0.1 KAS): no exit".into()))?;
         let l = &self.x.legs[0];
         let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
         let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
@@ -2198,10 +2201,9 @@ impl Either {
         let moved = if both { 0 } else { gp };
         let mut mp = self.margin_of(p).checked_add(moved)?;
         // (The side said pays its amount out of its margin where it is in the position; a side behind's amount is its
-        // ticket's fee, which its reserve pays at the apply: docs/DESIGN-LAYOUT-W3.md, 4.1.)
-        let pa = if self.behind(side) { 0 } else { amount };
-        if side == p {
-            mp = mp.checked_sub(pa)?;
+        // ticket's fee, which the statement holds beside the margins and the leasts: decision A24C-F1.)
+        if !self.behind(side) {
+            mp = mp.checked_sub(amount)?;
         }
         if mp < 0 {
             return None;
@@ -2232,7 +2234,7 @@ impl Either {
                 }
             }
         }
-        let value = held.checked_add(moved)?.checked_sub(pa)?.checked_sub(paid)?;
+        let value = held.checked_add(moved)?.checked_sub(amount)?.checked_sub(paid)?;
         Some(Marked { next, value, behind: q, gain: gp, amount, cut: u, paid })
     }
 
@@ -2297,7 +2299,7 @@ impl Either {
             return Some("a mark takes out nothing (it settles only) or 0.1 KAS at the least");
         }
         if self.behind(side) && tk.amount != 0 && !ticket {
-            return Some("a side behind takes nothing out of the position: it marks to bank its gain in its reserve (its ticket's fee alone, out of its reserve)");
+            return Some("a side behind takes nothing out of the position: it marks to bank its gain in its reserve (its ticket's fee alone, out of its ticket's coins)");
         }
         let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, stater_key);
         let Some(m) = b.mark_next_at(side, tk.amount, tk.cut(), &tk.rows, held, t0) else { return Some("no margin of a side in the position falls below nothing") };
@@ -2332,8 +2334,8 @@ impl Either {
 
     /// A ticket's part on this form (docs/DESIGN-LAYOUT-W3.md, 4): the mark of `side` through its exit note `n` that cuts
     /// the leg to the units its fired level keeps, stated by `stater_key` (any key) at the price `a` of `t0`, its amount
-    /// the note's fee: out of the side's margin where it is in the position, out of its reserve at the apply where it is
-    /// behind. Refused where `KpfBiStateBehind` or the end refuses it.
+    /// the note's fee: out of the side's margin where it is in the position, out of its ticket's coins where it is
+    /// behind (`ticket_brings`). Refused where `KpfBiStateBehind` or the end refuses it.
     #[allow(clippy::too_many_arguments)]
     pub fn part_by(&self, side: i64, a: i64, t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
         let Some(l) = self.x.legs.first().filter(|_| n.k == 1) else { return no("a ticket's part on this form is of a position of one leg (its leg 1)") };
@@ -2352,6 +2354,7 @@ impl Either {
                 return no(why);
             }
         }
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
         let rows = self.x.trace_cut_at(&[a], t0, 1, u);
         let tk = PosWithdraw::of_cut(side, amount, rows, 1, self.x.legs[0].scale, u);
         let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);
@@ -2650,10 +2653,11 @@ impl Either {
         let moved = if both == 1 { 0 } else { gp };
         let mut mp = add(at8(&mv, 58 + 9 * p)?, moved)?;
         let due = mp;
-        let mut pa = 0;
+        let pa = mul(amount, ok as i64)?;
         if side == p {
-            pa = mul(amount, ok as i64)?;
             mp = sub(mp, pa)?;
+        } else if sub(held, pa)? < add(add(add(at8(&mv, 67)?, at8(&mv, 76)?)?, BEHIND_LEAST)?, mul(BEHIND_LEAST, both)?)? {
+            ok = false;
         }
         if mp < 0 {
             ok = false;
@@ -2975,19 +2979,11 @@ impl Either {
                     q = SIDE_A;
                     asked = sub(0, g)?;
                 }
-                let mut nv = mul(2, BEHIND_LEAST)?;
                 if kind == KIND_POSITION_CLOSE && ob.len() == 82 {
                     xf = at8(&ob, 74)?;
-                    nv = sub(nv, xf)?;
-                    if side != q {
-                        asked = sub(asked, xf)?;
-                    }
-                    if xf < PAY_MIN || nv < NOTE_MIN + BEHIND_LEAST || asked < 0 {
-                        ok = false;
-                    }
                 }
                 let h = note(q, &mv[(249 - 33 * q) as usize..(282 - 33 * q) as usize], &mv[(66 - 33 * q) as usize..(99 - 33 * q) as usize], asked);
-                due2 = [&[0x00][..], &h[..], &sm8(nv)].concat();
+                due2 = [&[0x00][..], &h[..], &sm8(2 * BEHIND_LEAST)].concat();
             } else {
                 let p = if ba == 1 { SIDE_B } else { SIDE_A };
                 let q = 3 - p;
@@ -3012,14 +3008,6 @@ impl Either {
                         if due < PAY_MIN {
                             ok = false;
                         }
-                    } else {
-                        c = sub(c, xf)?;
-                        if add(BEHIND_LEAST, c)? < NOTE_MIN {
-                            ok = false;
-                        }
-                    }
-                    if xf < PAY_MIN {
-                        ok = false;
                     }
                 }
                 let h = note(q, &p33(&z32), &mv[(33 * p - 33) as usize..(33 * p) as usize], asked);
@@ -3030,6 +3018,12 @@ impl Either {
             }
             if xf > 0 {
                 due2.extend([&[0x01][..], &stater_key[..], &sm8(xf)].concat());
+                if xf < PAY_MIN {
+                    ok = false;
+                }
+                if bs == 1 && sub(held, xf)? < add(add(at8(&mv, 67)?, at8(&mv, 76)?)?, mul(BEHIND_LEAST, ba + bb)?)? {
+                    ok = false;
+                }
             }
             if ob != due2 {
                 ok = false;
@@ -3330,14 +3324,6 @@ fn piece_out(rs: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, e2: i64, u:
 /// `KpfBiApplyWithdrawBehind` reads it (`KpfBiStateBehind` states 1 to n - 1).
 #[allow(clippy::too_many_arguments)]
 pub fn mark_test_cut(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32], u: i64) -> std::result::Result<(Reserve, i64), &'static str> {
-    mark_test_paying(rs, q, l, f, t0, r, e2, ga, h, u, 0)
-}
-
-/// `mark_test_cut` where the reserve also pays `fa`, the fee of a ticket's part of its own side (docs/DESIGN-LAYOUT-W3.md,
-/// 4.1): its held, its free and its output less it. What it returns is the reserve after and its side's whole gain (the
-/// fee not among it). The row's second chain has the leg cut (3.1).
-#[allow(clippy::too_many_arguments)]
-pub fn mark_test_paying(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32], u: i64, fa: i64) -> std::result::Result<(Reserve, i64), &'static str> {
     let chain_u = u;
     let u = if u >= l.size || u < 0 { 0 } else { u };
     if r >= RESERVE_ROWS || rs.rows[r].head() != RowHead::of(l) {
@@ -3365,9 +3351,9 @@ pub fn mark_test_paying(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, 
     let fl = (rs.floors() - down).max(0) + up;
     // (A part: the piece's floor leaves the floors before the free coins are counted; the test asks the rest as a mark.)
     let fl = if u != 0 { (fl - floor_out(&rs.t, q, &part_piece(l, e2, u), f).ok_or("the piece's floor is beyond what is counted")?).max(0) } else { fl };
-    let free = rs.held + gq - fa - rs.owed - fl;
+    let free = rs.held + gq - rs.owed - fl;
     if free < 0 {
-        return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry (and a ticket's fee it pays): a mark never takes a floor");
+        return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry: a mark never takes a floor");
     }
     // (Review IR15-1: the move asked of the other rows is the reserve's loss by the price, or, where its whole loss
     // passes the leg's floor (what a close of the leg is paid at once, called or not), that loss less the lesser of the
@@ -3399,7 +3385,7 @@ pub fn mark_test_paying(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, 
     let mut s = *rs;
     let ent = s.rows[r].entered + wp - we;
     s.rows[r].entered = ent.max(0);
-    s.held += gq - fa;
+    s.held += gq;
     s.basis += gp;
     // (The floors already hold the piece's out: `piece_out` writes the rest.)
     let (s, _) = piece_out(&s, q, l, f, e2, u, 0)?;
@@ -3420,12 +3406,10 @@ pub fn mark_applied(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &Reser
     let l = bound.x.legs[0];
     let r = rs.rows.iter().take(RESERVE_ROWS).position(|x| x.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of the reserve".into()))?;
     let row = tk.rows[0];
-    // (A side behind pays its ticket's fee out of its reserve: docs/DESIGN-LAYOUT-W3.md 4.1.)
-    let fa = if tk.side == q { tk.amount } else { 0 };
-    match mark_test_paying(rs, q, &l, bound.x.fee_of(0).as_ref(), st.t0, r, row.a, row.gain, &row.h, tk.cut(), fa) {
+    match mark_test_cut(rs, q, &l, bound.x.fee_of(0).as_ref(), st.t0, r, row.a, row.gain, &row.h, tk.cut()) {
         Ok((after, gq)) => {
             let m = if step { bound.step_next_at(tk.side, tk.amount, tk.cut(), &tk.rows, st.held, st.t0) } else { bound.mark_next_at(tk.side, tk.amount, tk.cut(), &tk.rows, st.held, st.t0) }.ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
-            Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq - fa, to_stater: tk.amount + st.bond })
+            Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq, to_stater: tk.amount + st.bond })
         }
         Err(why) => Ok(MarkApplied { whole: false, why: Some(why), position: mark_given_back_by(bound, &st.stater_key, st.t0), value: st.held, reserve: *rs, row: r, moved: 0, to_stater: st.bond }),
     }
@@ -3456,13 +3440,6 @@ pub fn mark_settle_fee(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t
 /// reserve's floors are asked, and the piece out of it after (`piece_out`), as the paying reserve's.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_settle_cut(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, u: i64) -> std::result::Result<(Reserve, i64), &'static str> {
-    mark_settle_paying(ws, s, l, f, t0, r, e2, u, 0)
-}
-
-/// `mark_settle_cut` where the receiving reserve also pays `fa`, the fee of a ticket's part of its own side
-/// (`KpfResSettleBilateral`, docs/DESIGN-LAYOUT-W3.md 4.1).
-#[allow(clippy::too_many_arguments)]
-pub fn mark_settle_paying(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, u: i64, fa: i64) -> std::result::Result<(Reserve, i64), &'static str> {
     if r >= RESERVE_ROWS || ws.rows[r].head() != RowHead::of(l) {
         return Err("the leg is not in the receiving reserve's row shown");
     }
@@ -3480,12 +3457,12 @@ pub fn mark_settle_paying(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>
     let up = (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
     let fl = (ws.floors() - down).max(0) + up;
     let fl = if u != 0 { (fl - floor_out(&ws.t, s, &part_piece(l, e2, u), f).ok_or("the piece's floor is beyond what is counted")?).max(0) } else { fl };
-    if ws.held + gq - fa - ws.owed - fl < 0 {
-        return Err("the receiving reserve would not hold what it owes and its floors after it, the leg's at its new entry (and a ticket's fee it pays)");
+    if ws.held + gq - ws.owed - fl < 0 {
+        return Err("the receiving reserve would not hold what it owes and its floors after it, the leg's at its new entry");
     }
     let mut w = *ws;
     w.rows[r].entered = (w.rows[r].entered + wp - we).max(0);
-    w.held += gq - fa;
+    w.held += gq;
     w.basis += gp;
     let (w, _) = piece_out(&w, s, l, f, e2, u, 0)?;
     Ok((w.with_floors(fl), gq))
@@ -3541,15 +3518,12 @@ pub fn mark_applied_both(bound: &Either, tk: &PosWithdraw, st: &Statement, ra: &
     let row_in = |x: &Reserve| x.rows.iter().take(RESERVE_ROWS).position(|y| y.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of a reserve shown".into()));
     let (rr, rw) = (row_in(r)?, row_in(w)?);
     let row = tk.rows[0];
-    // (A side behind pays its ticket's fee out of its reserve, the paying one's here, the receiving one's beside it:
-    // docs/DESIGN-LAYOUT-W3.md 4.1.)
-    let (fr, fw) = if tk.side == qr { (tk.amount, 0) } else { (0, tk.amount) };
-    match mark_test_paying(r, qr, &l, f.as_ref(), st.t0, rr, row.a, row.gain, &row.h, tk.cut(), fr) {
+    match mark_test_cut(r, qr, &l, f.as_ref(), st.t0, rr, row.a, row.gain, &row.h, tk.cut()) {
         Ok((after, gq)) => {
-            let (wafter, gw) = mark_settle_paying(w, qw, &l, f.as_ref(), st.t0, rw, row.a, tk.cut(), fw).map_err(|why| Error::Invalid(format!("{why}: KpfResSettleBilateral refuses the apply; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")))?;
+            let (wafter, gw) = mark_settle_cut(w, qw, &l, f.as_ref(), st.t0, rw, row.a, tk.cut()).map_err(|why| Error::Invalid(format!("{why}: KpfResSettleBilateral refuses the apply; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")))?;
             let m = bound.mark_next_at(tk.side, tk.amount, tk.cut(), &tk.rows, st.held, st.t0).ok_or_else(|| Error::Invalid("the mark's position".into()))?;
-            let ma = MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: rr, moved: gq - fr, to_stater: tk.amount + st.bond };
-            Ok(MarkBoth { ma, settled: wafter, settled_row: rw, settled_moved: gw - fw })
+            let ma = MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: rr, moved: gq, to_stater: tk.amount + st.bond };
+            Ok(MarkBoth { ma, settled: wafter, settled_row: rw, settled_moved: gw })
         }
         Err(why) => {
             let ma = MarkApplied { whole: false, why: Some(why), position: mark_given_back_by(bound, &st.stater_key, st.t0), value: st.held, reserve: *r, row: rr, moved: 0, to_stater: st.bond };

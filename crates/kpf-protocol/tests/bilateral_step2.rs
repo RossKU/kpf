@@ -1214,8 +1214,8 @@ fn two2_void_deliberate_rounds() {
     // corrections of review IR26, what is said held to six rows: 13 bytes longer, 0.000026 KAS more: 2.021502 and 0.9965.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void's script 24 bytes longer, 0.000024 KAS more.)
     // (Finding 3 of docs/REVIEW-COMPILER-6.md: the statement's script 7 bytes longer, 700 sompi more.)
-    const AHEAD_ROUND: i64 = 201_537_200;
-    const LATE_ROUND: i64 = 99_046_100;
+    const AHEAD_ROUND: i64 = 201_544_800;
+    const LATE_ROUND: i64 = 99_053_700;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1240,7 +1240,7 @@ fn two2_void_the_other_side() {
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi less.)
-    const B_ENDS: i64 = 9_276_500;
+    const B_ENDS: i64 = 9_268_900;
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
@@ -1251,7 +1251,7 @@ fn two2_void_the_other_side() {
     // sompi more; the corrections of review IR26: 13 bytes longer, 2,600 sompi more.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more.)
     // (Finding 3 of docs/REVIEW-COMPILER-6.md: the statement's script 7 bytes longer, 700 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_046_000;
+    const SMALL_LATE_ROUND: i64 = 4_053_600;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1404,7 +1404,7 @@ fn two2_void_the_quarter_in_the_margin() {
     // more each; the library compiled for size, docs/SIZE-V23.md: 323,600 sompi less each.)
     // (The committee's silence, docs/DESIGN-SILENCE.md decision 156: the void 24 bytes longer, 2,400 sompi more each.)
     // (Finding 3 of docs/REVIEW-COMPILER-6.md: the statement's script 7 bytes longer, 700 sompi more.)
-    const OWN_ROUNDS: [i64; 3] = [4_046_000, 53_296_100, 99_046_100];
+    const OWN_ROUNDS: [i64; 3] = [4_053_600, 53_303_700, 99_053_700];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2062,7 +2062,7 @@ fn two2_library() {
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
     // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
     // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
-    assert_eq!(sizes, [2_202, 2_424, 2_649, 1_281, 489], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP, docs/DESIGN-LAYOUT-W3.md 2: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858 and one argument more, `kind`, KpfBiAnswerClose 3,505 to 3,901 and one argument more, `lk`; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764, the band of the note judged; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077 and one argument more, `mk`, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerClose 4,077 to 4,088, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows)");
+    assert_eq!(sizes, [2_202, 2_522, 2_747, 1_385, 489], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP, docs/DESIGN-LAYOUT-W3.md 2: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858 and one argument more, `kind`, KpfBiAnswerClose 3,505 to 3,901 and one argument more, `lk`; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764, the band of the note judged; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077 and one argument more, `mk`, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerClose 4,077 to 4,088, a trace not the position's read no further; the corrections of review IR26: KpfBiState 4,068 to 4,081, what is said held to six rows)");
     let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 23), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::split::base_of(n, entry).expect("pinned");

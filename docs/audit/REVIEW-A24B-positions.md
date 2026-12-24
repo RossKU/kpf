@@ -1,5 +1,8 @@
 # Review A24B: positions of 183 bytes, both margins in them (24 December 2026)
 
+**Fixed the same day**: decisions A24C-F3, F5 and F6 of `docs/audit/REVIEW-A24C-reserves.md`, "The fixes, as built". This
+page is the review as it was written; its tests keep their attacks and show them refused.
+
 **Scope.** The library at `1566af1e`: the orders and their two matches (`KpfOrderPlace`, `KpfOrderMatch`,
 `KpfOrderMatchOption`, `KpfOrderCancel`), the offered side (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`),
 `KpfBiHandOver`, `KpfBiDeposit`, `KpfBiDepositToken`, `KpfBiPayVaultNote`, `KpfBiCloseBoth`, the merges and the nets with

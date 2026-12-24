@@ -161,7 +161,7 @@ fn several_legs_at_the_command_line() {
     v["bilateral"] = json!(to_hex(&BilateralObj::Position(lie.clone()).encode()));
     v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib, &lie.hash())));
     std::fs::write(&bad, serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    for args in [vec!["leg", "net", "--position", &bad, "--script", &net], vec!["position", "withdraw", "--position", &bad, "--side", "a", "--amount", "1", "--t0", "34000", "--price", "10", "--script", &change2, "--force"], vec!["position", "deposit", "--position", &bad, "--side", "a", "--amount", "1"]] {
+    for args in [vec!["leg", "net", "--position", &bad, "--script", &net], vec!["position", "withdraw", "--position", &bad, "--side", "a", "--amount", "1", "--t0", "34000", "--price", "10", "--script", &change2, "--force"], vec!["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &bad, "--side", "a", "--amount", "1"]] {
         let err = h.refused(&a, &args);
         assert!(err.contains("its count of legs is not its legs'"), "{args:?}: {err}");
     }

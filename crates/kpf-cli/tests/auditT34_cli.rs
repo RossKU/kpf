@@ -45,7 +45,7 @@ fn t34_4_closed_the_committee_line_counts_delta() {
         h.obj(&dd, "offered-side", 30_710)
     };
     let take = |h: &mut H, pos: &str, note: &str, more: &[&str]| -> Result<(String, String), String> {
-        let mut args = vec!["offer", "take", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take, "--price", "10"];
+        let mut args = vec!["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take, "--price", "10"];
         args.extend_from_slice(more);
         h.try_build(&c, &args)
     };

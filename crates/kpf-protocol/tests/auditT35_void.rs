@@ -491,13 +491,12 @@ fn merged(b1: &OBuilt, b2: &OBuilt, tail1: usize, tail2: usize) -> OBuilt {
 }
 
 /// Part 1, the places: two late bilateral statements (made by hand, of two registries' ids) voided in one transaction
-/// by one sender, each copy reading its own outputs at `n - 1 - 4 * j`: taken, each stater and ender paid as alone. The
-/// two statements' outputs swapped between their places: refused. The two objects under one id: refused (one object
-/// an id). The first's stater's output left out and the second's made to serve it (one key, both staters): refused,
-/// so no output pays two scripts. (The bytes shown have margins past `MARGIN_MAX`: no quarter is credited, the stater
-/// has the bond less 0.1 KAS. C ends both and F funds them: the pay is an output of its own, not F's change.)
+/// by one sender: each alone is taken, and together both copies refuse, since a void stands beside nothing but its id's
+/// objects, the library's copies and plain coins (review A24B-3, decision A24C-F5), so no output pays two scripts. Nor
+/// beside a statement on a position of another id. (The bytes shown have margins past `MARGIN_MAX`: no quarter is
+/// credited. C ends both and F funds them: the pay is an output of its own, not F's change.)
 #[test]
-fn t35_two_voids_one_transaction() {
+fn t35_two_voids_in_one_transaction_refused() {
     let w = world();
     let void = w.script("KpfStmtVoid");
     let void2 = LibScript { op: op(77_777), ..void.clone() };
@@ -512,19 +511,17 @@ fn t35_two_voids_one_transaction() {
     let (s1, b1) = mk(0x61, 4 * KAS, Hash::from_bytes([0x71; 32]), 300, &void);
     let (s2, b2) = mk(0x62, 2 * KAS + 7, Hash::from_bytes([0x72; 32]), 301, &void2);
     let both = merged(&b1, &b2, 2, 2);
-    let sg = ok("two voids in one transaction", &both, &w.keys);
-    let n = sg.tx.outputs.len();
-    let at = |k: usize| (sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64);
-    assert_eq!(at(n - 2), (p2pk_spk(&xk(&w.a)), s1.bond - VOID_ENDER_PAY));
-    assert_eq!(at(n - 6), (p2pk_spk(&xk(&w.a)), s2.bond - VOID_ENDER_PAY));
-    assert_eq!(at(n - 1), (p2pk_spk(&xk(&w.c)), VOID_ENDER_PAY));
-    assert_eq!(at(n - 5), (p2pk_spk(&xk(&w.c)), VOID_ENDER_PAY));
-    // The two tails swapped: refused by both copies.
-    let mut t = both.clone();
-    for k in 0..2 {
-        t.tx.outputs.swap(n - 1 - k, n - 5 - k);
+    for (b, s) in [(&b1, &s1), (&b2, &s2)] {
+        let sg = ok("a void alone", b, &w.keys);
+        assert_eq!((paid(&sg, &xk(&w.a)), paid(&sg, &xk(&w.c))), (s.bond - VOID_ENDER_PAY, VOID_ENDER_PAY));
     }
-    assert!(run(&t, &w.keys).is_err(), "the tails swapped");
+    let refused = |b: &OBuilt| {
+        let sg = b.sign(&w.keys).expect("signed");
+        let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+        (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>()
+    };
+    assert_eq!(refused(&both), vec![2, 3], "both copies refuse, each paid at its places as alone");
+    let n = both.tx.outputs.len();
     // One output for both staters: the first's stater output removed, the second's raised to both: refused.
     let mut t = both.clone();
     t.tx.outputs[n - 6].value += t.tx.outputs[n - 2].value;
@@ -533,7 +530,7 @@ fn t35_two_voids_one_transaction() {
     // Both objects under one id: refused.
     let (_, b3) = mk(0x63, 4 * KAS, Hash::from_bytes([0x71; 32]), 302, &void2);
     assert!(run(&merged(&b1, &b3, 2, 2), &w.keys).is_err(), "two objects of one id");
-    // A void beside a statement on another position (another id) in one transaction: taken.
+    // A void beside a statement on another position (another id) in one transaction: the void refuses.
     let x = w.pos(&w.a, &w.b, 10, P10, 20 * KAS, 20 * KAS);
     let on = w.live(&x, Hash::from_bytes([0x73; 32]), 303, 6_000);
     let (st, tk) = x.take(SIDE_A, KAS, &[P10], T0 + 1_000, on.value as i64).unwrap();
@@ -541,7 +538,7 @@ fn t35_two_voids_one_transaction() {
     let mut beside = merged(&b1, &bs, 2, 0);
     // (The statement's lock time is its t0, which `KpfBiState` holds to the present: the transaction beside it has that lock time.)
     beside.tx.lock_time = bs.tx.lock_time;
-    ok("a void beside a statement", &beside, &w.keys);
+    assert_eq!(refused(&beside), vec![2], "a void beside a statement");
 }
 
 // ================================================================================== 3. the window and the cooldown

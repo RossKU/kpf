@@ -27,27 +27,27 @@ const PINNED: &[(&str, u64, u64)] = &[
     ("both margins: order place", 1671, 5141),
     ("both margins: position close", 2678, 5878),
     ("both margins: position withdraw", 2926, 6226),
-    ("both margins: statement answer (the end)", 4243, 6903),
-    ("both margins: statement apply (the close)", 1770, 4580),
-    ("both margins: statement apply (the withdrawal)", 1805, 4625),
-    ("both margins: statement dispute", 1598, 3698),
+    ("both margins: statement answer (the end)", 4337, 6997),
+    ("both margins: statement apply (the close)", 1846, 4656),
+    ("both margins: statement apply (the withdrawal)", 1881, 4701),
+    ("both margins: statement dispute", 1420, 3520),
     ("futures: order match, beside the take", 8601, 12401),
     ("futures: order place, behind", 1837, 5307),
     ("futures: order place, in the position", 1667, 5137),
     ("futures: position withdraw (a mark)", 3753, 7053),
     ("futures: reserve deposit", 1493, 4593),
-    ("futures: statement apply, with the reserve", 5973, 9203),
+    ("futures: statement apply, with the reserve", 6012, 9242),
     ("option: order match, beside the take", 8284, 11824),
     ("option: order match, holder behind", 4155, 6555),
     ("option: order place, writer behind", 2106, 5576),
     ("option: position close at the day", 3591, 6891),
     ("option: position withdraw (the holder's mark)", 3664, 7334),
     ("option: position withdraw (the writer's)", 4187, 7487),
-    ("option: reserve apply-note", 4225, 7345),
-    ("option: statement answer, beside the companion", 7572, 10802),
-    ("option: statement apply (the close)", 1805, 4625),
-    ("option: statement apply, with the reserve", 5070, 8300),
-    ("option: statement dispute", 1597, 3697),
+    ("option: reserve apply-note", 4300, 7420),
+    ("option: statement answer, beside the companion", 7666, 10896),
+    ("option: statement apply (the close)", 1881, 4701),
+    ("option: statement apply, with the reserve", 5147, 8377),
+    ("option: statement dispute", 1419, 3519),
 ];
 
 #[test]
@@ -98,7 +98,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let stmt = h.obj(&d, "bilateral-statement", 31_010);
     let (_, out) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
     sizes.insert("both margins: statement apply (the close)".into(), h.measured(&out));
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("both margins: statement dispute".into(), h.measured(&out));
     let pointed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &pointed, "--script", &s(&h, "KpfBiAnswerClose")]);
@@ -107,7 +107,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &note]);
     sizes.insert("both margins: a ticket placed".into(), h.measured(&out));
     let ticket = h.obj(&d, "offered-side", 31_010);
-    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
+    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
     sizes.insert("both margins: a ticket executed (the close)".into(), h.measured(&out));
     let (_, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--cancel", "--ticket", &ticket, "--script", &note]);
     sizes.insert("both margins: a ticket cancelled".into(), h.measured(&out));
@@ -209,7 +209,7 @@ fn option_held_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
     sizes.insert("option: position withdraw (the writer's)".into(), h.measured(&out));
     let stmt = h.obj(&d, "option statement", 31_010);
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("option: statement dispute".into(), h.measured(&out));
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);

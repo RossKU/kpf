@@ -145,7 +145,7 @@ fn the_refusals() {
     }
     let err = run(&["position", "liquidate", "--position", &pos, "--side", "b", "--next-grid", &log]);
     assert!(err.contains("give --node URL"), "{err}");
-    let err = run(&["position", "deposit", "--position", &pos, "--side", "a", "--amount", "1", "--next-grid", &log, "--node", "ws://fake:1"]);
+    let err = run(&["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--amount", "1", "--next-grid", &log, "--node", "ws://fake:1"]);
     assert!(err.contains("unknown option --next-grid for `position deposit`"), "{err}");
     let err = run(&["position", "exit", "--position", &pos, "--side", "a", "--stop", "9", "--next-grid", &log, "--node", "ws://fake:1"]);
     assert!(err.contains("REFUSED: --next-grid is of a statement") && err.contains("not --stop"), "{err}");

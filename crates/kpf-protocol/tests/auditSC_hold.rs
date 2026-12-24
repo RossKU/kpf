@@ -282,6 +282,8 @@ fn freeze_void_thaw() {
     let f = w.coin(T0 as u64 + 400_000);
     let b = hold::void_tx(&w.lib, &frozen, &script, &good, &v, w.payer(&f)).expect("the void");
     let sg = w.ok("the void", &b);
+    // (Its three payments, counted from the last output, are asked by no other script: beside one it refuses, A24C-F5.)
+    assert_eq!(b.refused_beside_a_stranger(&w.keys).unwrap(), 1);
     let kept = bond - ANSWER_PAY;
     assert_eq!(sg.tx.outputs[0].script_public_key, thb::hash_spk(&w.lib, &st.position), "the position as the change binds it");
     assert_eq!(sg.tx.outputs[0].value as i64, st.held);
@@ -328,6 +330,7 @@ fn freeze_void_thaw() {
     w.refused("thawed a DAA short of W_MAX", &b);
     let b = hold::thaw_tx(&w.lib, &frozen, &script, w.payer(&f)).expect("the thaw");
     let sg = w.ok("the thaw", &b);
+    assert_eq!(b.refused_beside_a_stranger(&w.keys).unwrap(), 1, "nor beside another script (A24C-F5)");
     assert_eq!((sg.tx.outputs[0].value as i64, paid_to(&sg, &xk(&w.p))), (s.again.value as i64, 0), "the statement again, nothing of F to the stater");
     assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::lock::burn_spk() && o.value as i64 == bond), "F burned");
     let thawed = nth(&sg, 0, st.thawed(), T0 as u64 + W_MAX as u64 + 60);

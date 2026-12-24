@@ -46,7 +46,7 @@ fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
     assert!(out.contains("CALLED") && out.contains("the reserve pays 5 KAS") && out.contains("the rest, 25 KAS, is a claim"), "{out}");
     let rc = h.obj(&d, "either-reserve", 31_200);
     let err = h.refused(&a, &["reserve", "back", "--reserve", &rc, "--script", &s(&h, "KpfResWithdrawBilateral")]);
-    assert!(err.contains("REFUSED") && err.contains("holds less than its claims ask"), "{err}");
+    assert!(err.contains("REFUSED") && err.contains("holds less than its claims are still owed"), "{err}");
 }
 
 /// T41-1 (c), TURNED: a healthy reserve is frozen by nobody. R (A's reserve, 300 KAS) is short 10 at 10 against B; the
@@ -73,7 +73,7 @@ fn t41_1c_a_healthy_reserve_called_at_a_false_price_waits_for_good() {
     assert!(err.contains("called by the note it cannot pay"), "{err}");
     let err = h.refused(&c, &["reserve", "call-close", "--position", &pos]);
     assert!(err.contains("called by the note it cannot pay"), "{err}");
-    let err = h.refused(&c, &["position", "close", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    let err = h.refused(&c, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(err.contains("REFUSED"), "{err}");
     let err = h.refused(&c, &["reserve", "back", "--reserve", &ra2, "--script", &s(&h, "KpfResWithdrawBilateral")]);
     assert!(err.contains("REFUSED"), "{err}");

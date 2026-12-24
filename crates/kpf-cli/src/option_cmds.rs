@@ -1331,7 +1331,7 @@ fn withdraw_cmd(a: &Args) -> R<()> {
 /// `position close` (the side's key) and `position liquidate` (the other side's: the least step that restores, else the
 /// whole) of an option position at `--price` or the day note's (`--day-note`) of `--t0`.
 fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "price", "day-note", "t0", "script", "reserve", "called"])?;
+    let net = opts(a, &["position", "side", "price", "day-note", "t0", "script", "reserve", "called", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -1385,7 +1385,7 @@ fn stated_at(a: &Args, node: &mut N, net: Network) -> R<(OLoaded, OptionBilatera
 
 /// `statement dispute` of an option statement: the point `--point` (0 the end, 2i - 1 row i, 2i the price of row i).
 fn dispute_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "point", "script"])?;
+    let net = opts(a, &["statement", "point", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a, &mut node, net)?;
     if q.is_some() {
@@ -1396,6 +1396,7 @@ fn dispute_cmd(a: &Args) -> R<()> {
         return Err("give --point N (0 the end, 2i - 1 row i, 2i the price of row i)".into());
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [on.x.a_key, on.x.b_key], &l.lib, l.f.covenant_id)?;
     let obj = OLive { daa: l.f.known_daa()?, ..olive(&l, st) };
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -1573,6 +1574,7 @@ fn close_written_cmd(a: &Args, net: Network, node: &mut N, l: &OLoaded, p: &Opti
         if side != SIDE_B || !shown.as_ref().is_some_and(|(r, _)| r.s.called != 0) {
             return Err("REFUSED: --called closes the writer's side (--side b) behind a reserve that is called, shown with --reserve R.json".into());
         }
+        crate::partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &l.lib, l.f.covenant_id)?;
         fk
     } else {
         let k = p.key_of(side).ok_or("a side is a or b")?;

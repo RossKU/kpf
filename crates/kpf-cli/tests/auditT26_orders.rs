@@ -85,14 +85,14 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     // offer take, whole and a part (the note is input 2: the late coin is input 4).
-    h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &take_s, "--funder", &w.watch, "--funding", &coins(&h, "take", &[1, 60_000]), "--out-dir", &h.p("out-take")]);
-    h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &part_s, "--funder", &w.watch, "--funding", &coins(&h, "takepart", &[1, 60_000]), "--out-dir", &h.p("out-takepart")]);
+    h.ok(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &offered, "--offer", &note, "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &take_s, "--funder", &w.watch, "--funding", &coins(&h, "take", &[1, 60_000]), "--out-dir", &h.p("out-take")]);
+    h.ok(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &part_s, "--funder", &w.watch, "--funding", &coins(&h, "takepart", &[1, 60_000]), "--out-dir", &h.p("out-takepart")]);
     // bid hit, whole and a part.
     h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &bid, "--script", &fill_s, "--funder", &w.me, "--funding", &coins(&h, "fill", &[1, 70_000]), "--out-dir", &h.p("out-fill")]);
     h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &bid, "--units", "5", "--script", &bpart_s, "--funder", &w.me, "--funding", &coins(&h, "fillpart", &[1, 70_000]), "--out-dir", &h.p("out-fillpart")]);
     // position hand-over (both sign) and position deposit (the input after the copy).
     h.ok(&["position", "hand-over", "--position", &w.position1, "--to", &w.watch, "--script", &script_of(&h, &w, "KpfBackedHandOver"), "--key", &w.watch, "--funder", &w.me, "--funding", &coins(&h, "pass", &[1, 80_000]), "--out-dir", &h.p("out-pass")]);
-    h.ok(&["position", "deposit", "--position", &w.position1, "--script", &script_of(&h, &w, "KpfBackedDeposit"), "--amount", "3", "--funder", &w.me, "--funding", &coins(&h, "add", &[1, 80_000]), "--out-dir", &h.p("out-add")]);
+    h.ok(&["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &w.position1, "--script", &script_of(&h, &w, "KpfBackedDeposit"), "--amount", "3", "--funder", &w.me, "--funding", &coins(&h, "add", &[1, 80_000]), "--out-dir", &h.p("out-add")]);
 }
 
 /// A meeting's trade is at the offer's price a unit (`bid match`: the user is paid what it asked, 40 KAS for 10 units of

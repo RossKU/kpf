@@ -150,9 +150,12 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let outs = Outs::read_249(&p[8])?;
     // (The stater the statement names: the side's own key, anyone's where that side is behind a called reserve, or any
     // key's through the side's exit note at the third place (docs/DESIGN-EXIT-ONE.md 2.3); a key that is not a side's
-    // writes no time, and an exit's statement holds the position's coins alone, the note written again: review IR14-1.)
+    // writes no time. The statement holds the position's coins and, through the ticket of a side behind, what the ticket
+    // brings of its fee: decision A24C-F1.)
     let stater_key = b32(&p[9])?;
     let noted = p[0].len() == 24 && p[0][16..24] != p[0][8..16];
+    let fee = p.get(15).filter(|xn| noted && xn.len() >= 64).map_or(0, |xn| kpf_protocol::state::int8(&xn[32..40]));
+    let held = if noted { held + x.ticket_brings(tk.side, fee, held) } else { held };
     let on = x.bound_stated(kind, tk.side, t0, &stater_key, noted);
     // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
     // than that reserve holds where the statement shows it, review IR4-5.)
@@ -584,9 +587,7 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     if let Some(l) = on.x.legs.first() {
-        // (A ticket's fee of the reserve's own side, paid out of it: docs/DESIGN-LAYOUT-W3.md, 4.1.)
-        let fa = if q == tk.side { tk.amount } else { 0 };
-        if let Ok((after, _)) = ei::mark_test_paying(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h, tk.cut(), fa) {
+        if let Ok((after, _)) = ei::mark_test_cut(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h, tk.cut()) {
             v.push(either(EitherObj::Reserve { r: after, seed }));
         }
     }
@@ -613,13 +614,11 @@ fn mark_legs_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     let (Some((_, q)), Some(at), Some(last)) = (on.mark_sides(), kpf_protocol::either_legs::legs_rows_of(&rs, &on.x.legs), tk.rows.last()) else { return v };
-    // (A ticket's fee of the reserve's own side, paid out of it: docs/DESIGN-LAYOUT-W3.md, 4.1.)
-    let fa = if q == tk.side { tk.amount } else { 0 };
     let fees: Vec<Option<HoldingFee>> = (0..on.x.legs.len()).map(|i| on.x.fee_of(i)).collect();
     let prices: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
     // (A leg out, docs/DESIGN-LEG-OUT.md 4.2: its leg's piece is all its units.)
     let (k, u, _) = tk.piece();
-    if let Ok((after, _)) = kpf_protocol::either_legs::mark_test_legs_piece(&rs, q, &on.x.legs, &fees, t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0, fa) {
+    if let Ok((after, _)) = kpf_protocol::either_legs::mark_test_legs_piece(&rs, q, &on.x.legs, &fees, t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0) {
         v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
@@ -665,8 +664,7 @@ fn mark_settled_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     let (Some(s), Some(l), Some(row)) = ([SIDE_A, SIDE_B].into_iter().find(|s| on.sid_of(*s) == rs.sid), on.x.legs.first(), tk.rows.first()) else { return v };
-    let fa = if s == tk.side { tk.amount } else { 0 };
-    if let Ok((after, _)) = ei::mark_settle_paying(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, tk.cut(), fa) {
+    if let Ok((after, _)) = ei::mark_settle_cut(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, tk.cut()) {
         v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
@@ -1590,7 +1588,7 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
             EitherObj::Reserve { r, seed } if r.called != 0 && w.me.contains(&r.owner) && ei::brought_back(r).is_ok() => coin_of(w, pool).and_then(|coin| {
                 let s = script(w, &en.l.lib, "KpfResWithdrawUncall", node)?;
                 let (b, next) = eb::back_behind(&en.l.lib, &live(&en.l, *r), &s, payer(w, &coin)).map_err(e)?;
-                println!("back: reserve {} holds what its claims ask and no share was paid: not called again, its claims paid whole", &to_hex(&r.sid)[..16]);
+                println!("back: reserve {} holds what its claims are owed and its floors: every claim counts whole{}", &to_hex(&r.sid)[..16], if next.called == 0 { ", not called again" } else { "; a share was paid, so the call ends with the last of them paid" });
                 send(w, node, "reserve back", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: next, seed: *seed }), None), Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
             }),
             EitherObj::Position(p) => {

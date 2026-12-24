@@ -145,6 +145,11 @@ reading (the end reads no leg, and the fee's row answer writes a cut).
 
 ## The holes
 
+**A stranger's object** (not a hole of the goal, a defect found building H1 and closed): a buyer of a futures side, and
+whoever posted a bond or added coins on another's object, was not asked who made its library and registry. A seller's own
+registry could hold a second position naming the buyer's key, merged by anyone into the one bought. Every such command
+asks both now (`RUNBOOK.md`, "Whose object it is"; `origin_cli`).
+
 Each: what a participant cannot do; whether the goal needs it; what it takes; the recommendation.
 
 **H1. An option's or a token's side sold at the command line (183). Built.**

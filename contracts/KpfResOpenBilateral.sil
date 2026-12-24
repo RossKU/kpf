@@ -123,17 +123,16 @@ contract KpfResOpenBilateral(int init_version) {
         byte[] mv = byte[](moving);
         signedBy(s, mv.slice(1, 33));
 
-        // Empty fields. The second key, B's margin, what the legs were entered
-        // at and the call are nothing, and the id begins with a push byte. They
-        // are held as bytes and not as numbers that read as nothing. The state
-        // is the hash of the bytes, and whoever reads the reserve writes them
-        // again.
+        // Empty fields. The moving part is the one an empty reserve has, byte
+        // for byte, its push bytes too. The owner chooses four things in it:
+        // its key, what the reserve holds, its max delay and its bond rate. The
+        // second key, what it owes, what it is owed, the dispute period, the
+        // basis and the call are nothing. They are held as bytes, because the
+        // state is the hash of the bytes and whoever reads the reserve writes
+        // them again.
+        byte[] z9 = byte[](0x08) + byte[](0 as byte[8]);
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
-        require(mv.slice(34, 66) == z32);
-        require(mv.slice(76, 84) == byte[](0 as byte[8]));
-        require(mv.slice(121, 129) == byte[](0 as byte[8]));
-        require(mv.slice(130, 138) == byte[](0 as byte[8]));
-        require(mv.slice(138, 139) == byte[](0x20));
+        require(mv == byte[](0x20) + mv.slice(1, 33) + byte[](0x20) + z32 + byte[](0x08) + mv.slice(67, 75) + z9 + z9 + byte[](0x08) + mv.slice(94, 102) + z9 + byte[](0x08) + mv.slice(112, 120) + z9 + z9 + byte[](0x20) + mv.slice(139, 171));
 
         // The id. It is the hash of the opening, of the one committee whose
         // prices the positions under this reserve count at, of the reserve's
@@ -146,10 +145,6 @@ contract KpfResOpenBilateral(int init_version) {
         require(held > 0);
         require(held <= MARGIN_MAX);
 
-        // The dispute period. It is nothing, so that KpfStmtState states
-        // nothing on the reserve. A position under it has its own.
-        require(mv.slice(103, 111) == byte[](0 as byte[8]));
-
         // The ledger. Four empty rows. The ledger's hash holds the sum of their
         // gross units, which is nothing, their hash, 32 bytes of nothing, and
         // the hash of the first three numbers of the claims and floors, which
@@ -158,11 +153,11 @@ contract KpfResOpenBilateral(int init_version) {
         // whole and the count of its calls brought back, all nothing at its
         // opening (docs/DESIGN-RESERVE-SOUND.md, 4.5): this form has no option
         // rows. See also docs/ARCHITECTURE.md, 17.8a.
-        byte[] row = byte[](0x20) + z32 + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]);
+        byte[] row = byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9 + z9 + z9 + z9;
 
         // The reserve. It is written under the anchor's id, and its output
         // holds what it holds beside RESERVE_CARRIER. The copy goes on.
-        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + p33(blake2b(row + row + row + row)) + byte[](0x20) + z32 + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]))))))) + mv), held + RESERVE_CARRIER);
+        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + p33(blake2b(z9 + p33(blake2b(row + row + row + row)) + byte[](0x20) + z32 + p33(blake2b(z9 + z9 + z9)))))) + mv), held + RESERVE_CARRIER);
         goesOn();
     }
 

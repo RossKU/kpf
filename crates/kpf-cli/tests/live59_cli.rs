@@ -640,7 +640,7 @@ fn lapse_world(tag: &str) -> Lapse {
     let (d, _) = w.h.build_at(&b, 31_000, &["position", "close", "--position", &p1, "--side", "b", "--t0", "31000", "--price", "11", "--force", "--script", &state]);
     let lie = w.h.obj(&d, "bilateral-statement", 31_010);
     let copy = w.h.obj(&lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d, _) = w.h.build_at(&a, 31_020, &["statement", "dispute", "--statement", &lie, "--point", "2", "--script", &copy]);
+    let (d, _) = w.h.build_at(&a, 31_020, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "2", "--script", &copy]);
     let pointed = w.h.obj(&d, "disputed-bilateral-statement", 31_030);
     let p2 = p183(&mut w.h, &lib, &market, &a, &b, &f, 2);
     let (d, _) = w.h.build_at(&a, 31_000, &["position", "close", "--position", &p2, "--side", "a", "--t0", "31000", "--price", "10", "--force", "--script", &state]);

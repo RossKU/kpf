@@ -336,13 +336,13 @@ fn an_option_from_its_order_to_its_day() {
     assert!(ng(&["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--next-grid", "--key", &a]).contains("REFUSED: --next-grid reads the node's DAA score and sends over its connection: give --node URL"));
     assert!(ng(&["position", "close", "--position", &pos, "--side", "a", "--price", "11", "--next-grid", "oracle.jsonl", "--node", "ws://127.0.0.1:9"]).contains("REFUSED: --next-grid of an option position takes no feed's log"));
     assert!(ng(&["position", "liquidate", "--position", &pos, "--side", "b", "--price", "11", "--next-grid", "--t0", "31000", "--node", "ws://127.0.0.1:9"]).contains("REFUSED: --next-grid chooses the statement's time: not with --t0"));
-    assert!(ng(&["position", "deposit", "--position", &pos, "--side", "a", "--amount", "1", "--next-grid", "--node", "ws://127.0.0.1:9"]).contains("is of its statements"));
+    assert!(ng(&["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--amount", "1", "--next-grid", "--node", "ws://127.0.0.1:9"]).contains("is of its statements"));
     // B withdraws at 9 the most above its floor; A disputes point 0; the end answers it RIGHT.
     let state = script("KpfBiStateOption");
     let (d, said) = built(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
     assert!(said.contains("side B withdraws 9.75 KAS at 9 KAS") && said.contains("the bond 3 KAS"), "{said}");
     let stmt = obj(&d, "option statement", 31_010);
-    let (d, _) = built(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint")]);
+    let (d, _) = built(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint")]);
     let q = obj(&d, "disputed option statement", 31_020);
     let (_, said) = built(&funder, &["statement", "answer", "--statement", &q, "--script", &script("KpfBiAnswerWithdrawOption"), "--risk-script", &script("KpfBiRiskOption")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");

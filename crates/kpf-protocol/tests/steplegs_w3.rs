@@ -1129,11 +1129,11 @@ fn random_books_the_refusal_is_sound() {
 /// The five scripts' bytes as built, and the deepest stack each asked over this test's paths (build STEP-LEGS; the
 /// statement 4,789 bytes since the corrections of review IR24, the scale said and the cut held; the two closes 5,204 and
 /// 4,077 bytes before those of review IR25, a trace not the position's read no further).
-const STATE_LEGS_LEN: usize = 2_848;
-const CLOSE_LEGS_LEN: usize = 2_972;
-const CLOSE_LEN: usize = 2_649;
-const MERGE_LEN: usize = 2_712;
-const MERGE_FEE_LEN: usize = 2_834;
+const STATE_LEGS_LEN: usize = 2_963;
+const CLOSE_LEGS_LEN: usize = 3_043;
+const CLOSE_LEN: usize = 2_747;
+const MERGE_LEN: usize = 2_789;
+const MERGE_FEE_LEN: usize = 2_911;
 
 /// The bytes of the five scripts, pinned; the deepest stack of each script over the heaviest paths (a step of four
 /// legs, two with a fee, stated, answered and applied; the whole of four legs answered; the whole of six legs on the
@@ -1221,4 +1221,4 @@ fn sizes_stacks_and_masses() {
 /// The deepest stack each script asked over `sizes_stacks_and_masses`'s paths (build STEP-LEGS; build OUT, docs/DESIGN-LEG-OUT.md:
 /// the statement 126 to 129, the end 120 to 121, the apply 193 to 195; the library compiled for size, docs/SIZE-V23.md:
 /// 129, 121, 195, 121, 122, 192 and 202 to these).
-const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 50), ("KpfBiAnswerWithdrawBehind", 55), ("KpfBiApplyWithdrawLegsBehind", 65), ("KpfBiAnswerCloseLegsBehind", 49), ("KpfBiAnswerClose", 45), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];
+const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 49), ("KpfBiAnswerWithdrawBehind", 55), ("KpfBiApplyWithdrawLegsBehind", 64), ("KpfBiAnswerCloseLegsBehind", 50), ("KpfBiAnswerClose", 45), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];

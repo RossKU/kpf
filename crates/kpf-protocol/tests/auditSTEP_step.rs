@@ -71,11 +71,11 @@ const BUDGET: usize = 230;
 // 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
 // to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
 const STATE_LEN: usize = 2_202;
-const ANSWER_LEN: usize = 2_424;
-const CLOSE_LEN: usize = 2_649;
-const STATE_B_LEN: usize = 2_257;
-const ANSWER_B_LEN: usize = 2_550;
-const CLOSE_B_LEN: usize = 2_238;
+const ANSWER_LEN: usize = 2_522;
+const CLOSE_LEN: usize = 2_747;
+const STATE_B_LEN: usize = 2_362;
+const ANSWER_B_LEN: usize = 2_692;
+const CLOSE_B_LEN: usize = 2_309;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

@@ -488,7 +488,7 @@ fn ir5_1_one_dispute_taken_first_drops_the_chain_refused() {
     let mut theirs = vec![];
     for (k, dir) in [&d1, &d2].into_iter().enumerate() {
         let file = m.h.obj(dir, "bilateral-statement", 31_010);
-        let (dd, said) = m.h.build(&d, &["statement", "dispute", "--statement", &file, "--price", "10", "--force", "--script", &copies[k]]);
+        let (dd, said) = m.h.build(&d, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &file, "--price", "10", "--force", "--script", &copies[k]]);
         assert!(said.contains("the point 2 is disputed"), "{said}");
         theirs.push(tx_in(&dd));
     }
@@ -607,7 +607,7 @@ fn ir5_3_the_loop_posts_the_bond_a_liar_chose_refused() {
     // RA's file beside the position's: shown, 4 KAS; and so with `--reserve`.
     let (_, said) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(said.contains("it shows that reserve, its file beside the position's") && said.contains("its bond 4 KAS"), "B's close shows RA, found beside the position, and stakes 4 KAS:\n{said}");
-    let (d, said) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    let (d, said) = h.build(&b, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(said.contains("its bond 4 KAS"), "B's close showing RA stakes 4 KAS:\n{said}");
     let lie = h.obj(&d, "either-statement", 31_010);
     let ra3 = h.obj(&d, "either-reserve", 31_010);

@@ -244,7 +244,7 @@ fn ir14_6_the_creator_is_told_and_the_loop_alarms() {
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 10.0}))).unwrap();
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
-    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
+    let out = h.ok(&["executor", "run", "--registry", &lib.registry, "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
     assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateWithdraw (1), KpfBiStateTicketClose (1)") && out.contains("KpfBiStateMarkBehind (1)") && out.contains("KpfOfferPlaceOne (1)") && out.contains("review IR14-6"), "{out}");
 }
 
@@ -275,7 +275,7 @@ fn ir14_7_the_defaults() {
     let p0 = into(&w, &p, 30_600);
     let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let t = h.obj(&d, "offered-side", 31_010);
-    let (d, _) = h.build(&b, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.57408", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let (d, _) = h.build(&b, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &p0, "--price", "9.57408", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     into(&w, &h.obj(&d, "bilateral-statement", 31_110), 31_110);
     let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "watch"]);
     assert!(out.contains("== statement dispute") && out.contains("in its stater's favour"), "27 basis points disputed: {out}");
@@ -288,13 +288,13 @@ fn ir14_7_the_defaults() {
     let q1 = into(&wc, &p2, 30_600);
     let (d, _) = h.build(&a, &["position", "exit", "--position", &q0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let t0 = h.obj(&d, "offered-side", 31_010);
-    let (d, _) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t0, "--position", &q0, "--price", "9.5", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let (d, _) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t0, "--position", &q0, "--price", "9.5", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     into(&wc, &h.obj(&d, "bilateral-statement", 31_110), 31_110);
     std::fs::remove_file(&q0).unwrap();
     let (d, _) = h.build(&a, &["position", "exit", "--position", &q1, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     into(&wc, &h.obj(&d, "offered-side", 31_010), 31_010);
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 9.5}))).unwrap();
-    let out = h.ok(&["executor", "run", "--dir", &wc, "--keys", &c, "--key", &c, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &wc, "--feed-log", &feed_arg, "--jobs", "exits", "--exit-bonds", "6"]);
+    let out = h.ok(&["executor", "run", "--registry", &lib.registry, "--dir", &wc, "--keys", &c, "--key", &c, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &wc, "--feed-log", &feed_arg, "--jobs", "exits", "--exit-bonds", "6"]);
     assert!(out.contains("not executed this round") && out.contains("staked on exits not yet applied") && !out.contains("== position exit --execute"), "{out}");
 }
 

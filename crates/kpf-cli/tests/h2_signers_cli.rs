@@ -137,7 +137,7 @@ impl W {
             let (d, _) = self.h.build(&b, &v);
             let ob = self.h.obj(&d, "either-order", 30_200);
             let (l, sh) = if *way_a == "long" { (oa, ob) } else { (ob, oa) };
-            let (d, _) = self.h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &r, "--take", &takes[0], "--script", &mat]);
+            let (d, _) = self.h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &r, "--take", &takes[0], "--script", &mat, "--daa", "30900"]);
             r = self.h.obj(&d, "either-reserve", 30_300 + k as u64);
             pos.push(self.h.obj(&d, "either-position", 30_300 + k as u64));
         }
@@ -427,6 +427,41 @@ fn positions_facing_a_reserve_merged_by_both() {
     assert_eq!(either_of(&w.h.obj(&format!("{od}/dry-run"), "either-position", 31_600)).x.legs.len(), 2);
 }
 
+/// The same with a holding fee, whose merge both always sign (`KpfBiMergeHoldingFeeBehind`); and the loop sets two legs of
+/// one market off in a position with a fee, the balance of the units that go paid (`KpfBiNetHoldingFeeBehind`).
+#[test]
+fn positions_with_a_fee_merged_by_both_and_netted_by_the_loop() {
+    let mut w = W::new("h2-merge-fee", 8);
+    let (a, b, funder, scripts) = (w.a.clone(), w.b.clone(), w.funder.clone(), w.lib.dir.clone());
+    let (m1, m2) = (w.m1.clone(), w.m2.clone());
+    let fee: &[&str] = &["--fee-bps", "5"];
+    let (pos, r) = w.facing(&[(&m1, "long", "10", "10", fee), (&m2, "short", "5", "20", fee), (&m1, "short", "4", "10", fee)]);
+    let s = w.s("KpfBiMergeHoldingFeeBehind");
+    let mut merged = vec![];
+    for (name, with) in [("two", &pos[1]), ("one", &pos[2])] {
+        let args = ["position", "merge", "--position", &pos[0], "--with", with, "--script", &s];
+        let err = w.h.refused(&a, &args);
+        assert!(err.contains("or --partial FILE for the other to sign last"), "{err}");
+        let (f, _) = w.partial(&a, &format!("{name}.json"), &args);
+        let od = w.h.p(&format!("{name}-out"));
+        let (ok, _, err) = w.sign(&f, &b, &od, &[]);
+        assert!(!ok && err.contains("say so with --agree-merge"), "{err}");
+        let (ok, out, err) = w.sign(&f, &b, &od, &["--agree-merge"]);
+        assert!(ok && out.contains("one position of 2 leg(s)") && out.contains("holding fee"), "{err}\n{out}");
+        merged.push(w.h.obj(&format!("{od}/dry-run"), "either-position", 30_600));
+    }
+    let p = either_of(&merged[1]);
+    assert!(p.flagged() && p.x.legs.len() == 2 && p.x.legs[0].dir != p.x.legs[1].dir, "two legs of one market set against each other");
+    let f1 = format!("{m1}={}", log(&w.h, "f1.log", &[(31_000, "10")]));
+    let dir = folder(&w.h, "fee-net", &[&merged[1], &r]);
+    let (ok, out, err) = looped(&mut w.h, &scripts, &funder, &b, &dir, 31_030, &["--key", &b, "--feed-log", &f1, "--jobs", "keep,watch,merge,net"]);
+    assert!(ok, "{err}\n{out}");
+    let made = written(&dir, "either-position");
+    assert!(made.len() == 1 && written(&dir, "either-note").len() == 1, "{out}");
+    let p = either_of(&made[0]);
+    assert_eq!((p.x.legs.len(), p.x.legs[0].size, p.flagged()), (1, 6 * KAS as i64, true), "four of ten units set off, the fee kept on the rest");
+}
+
 #[test]
 fn the_loop_merges_positions_facing_a_reserve() {
     let mut w = W::new("h5-merge", 12);
@@ -509,7 +544,7 @@ fn a_ticket_on_a_token_position_of_two_legs() {
     let err = w.h.refused(&a, &[&["position", "exit", "--position", &tp], &ticket[..]].concat());
     assert!(err.contains("closes every one of them"), "{err}");
     let st = w.s("KpfBiStateToken");
-    let err = w.h.refused(&funder, &["position", "exit", "--execute", "--ticket", &t, "--position", &tp, "--prices", "8.9,10", "--token-price", "0.5", "--t0", "31600", "--script", &st]);
+    let err = w.h.refused(&funder, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &tp, "--prices", "8.9,10", "--token-price", "0.5", "--t0", "31600", "--script", &st]);
     assert!(err.contains("it is not executed here"), "{err}");
     let TokenObj::Position(x) = token_of(&tp) else { panic!("a token position") };
     let (f1, f2, f3) = (format!("{m1}={}", log(&w.h, "t1.log", &[(31_600, "8.9")])), format!("{m2}={}", log(&w.h, "t2.log", &[(31_600, "10")])), format!("{}={}", to_hex(&x.tl.market), log(&w.h, "t3.log", &[(31_600, "0.5")])));

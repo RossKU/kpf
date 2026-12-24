@@ -550,7 +550,7 @@ impl W {
     fn disputed(&mut self, who: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -561,7 +561,7 @@ impl W {
     fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let mut t = tx_in(&d);
         t.payload = payload;
         t.finalize();
@@ -888,7 +888,7 @@ fn a24d_2_a_statement_of_no_price_beside_another_is_answered() {
 fn a24d_3_a_dispute_beside_another_is_posted_for() {
     let mut w = world("behind", "10", 33_500);
     let (a, copy, stmt) = (w.a.clone(), w.script("KpfStmtDisputePoint"), w.stmt.clone());
-    let (d, _) = w.h.build(&a, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+    let (d, _) = w.h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
     let t = tx_in(&d);
     // The decoy: a close between keys of A's own, of another time, its end disputed. (Since decision 357 of
     // docs/DESIGN-STAKE-CAP.md a dispute of an end is posted for too, at the decoy's own time.)

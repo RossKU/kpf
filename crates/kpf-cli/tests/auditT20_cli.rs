@@ -77,7 +77,7 @@ fn t20_y5_exec_offers_takes_a_position_that_is_not_under_its_reserves_covenant_i
     };
     let take = |h: &H, position: &str, offer: &str, more: &[&str], tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("take{tag}"), 60_000), h.p(&format!("out-take{tag}")));
-        let mut v = vec!["offer", "take", "--position", position, "--offer", offer, "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        let mut v = vec!["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", position, "--offer", offer, "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         v.extend(more);
         h.run(&v)
     };

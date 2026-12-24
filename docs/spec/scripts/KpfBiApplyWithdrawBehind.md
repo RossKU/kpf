@@ -29,8 +29,9 @@ writes.
 A part (a mark that cuts the leg by u units, the cut written in the row's second chain: `docs/DESIGN-LAYOUT-W3.md`, 3.1)
 takes the piece out of the reserve as a payer takes a leg out at the new entry, its floor among it, and the test counts
 the leg's floor at n - u units. Where its side said is behind, the side in the position is paid what the statement's
-second entry says, its margin on the cut units. A part through a ticket of a side behind pays the ticket's fee, the
-amount, out of that side's reserve: this one where it is the side said's (`docs/DESIGN-LAYOUT-W3.md`, 4.1). A step
+second entry says, its margin on the cut units. No reserve pays the
+ticket's fee of a side behind: the statement holds it, out of the ticket's own coins (review A24C-4, decision A24C-F1).
+A step
 (kind 3 with a cut, flag 3) is taken as a mark. A whole liquidation (flag 0) never is.
 
 **Entry `apply(who, ageb, slotLen, terms, leg, moving, kind, t0, said, outs, bond, stater, maxDelay, held, rterms, rows,

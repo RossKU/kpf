@@ -23,14 +23,15 @@ owner wrote that count to nothing, opened the sweep of a called reserve's claims
 and gave the owner what came in later (review IR1-1: 10.8 KAS of a claimant's 27.4). A transaction that calls it is
 refused (the script has no such entry: `auditIR1_call::ir1_1_no_signature_opens_the_sweep_refused`).
 
-**Brought back.** `back`: anyone, signing nothing, writes a called reserve not called where no share of its call was
-paid and nothing written off (10..18 and 28..36 of its ledger nothing) and it holds at least what its claims ask and
-its floors (rebuild D). It writes the ledger's 36..69 again: the asks counted whole (45..53) what it owes, the floors of
-claims not counted whole (37..45) nothing, and the call count (61..69) one more, so that a claim of this call counts
-whole under any later call. Its claims stay, each paid whole by the payer: a reserve not called holds what it owes and
-its floors. It is a way to uncall a reserve
-made whole before any share, not the owner's way to keep its positions: anyone's close stated while it was called
-stands after it.
+**Brought back.** `back`: anyone, signing nothing, counts every claim of a called reserve whole where it holds its
+floors and at least what they are still owed (what they ask, less what the call paid them, 10..18 of its ledger, and
+what they wrote off, 28..36). It writes the ledger's 36..69 again: the asks counted whole (45..53) what they ask less
+what they wrote off, the floors of claims not counted whole (37..45) nothing, and the call count (61..69) one more, so
+that a claim of this call counts whole under any later call. Where nothing was paid nor written off the reserve is not
+called again (rebuild D), and the payer pays its claims. Where something was, a claim's note holds what it was paid and
+the payer does not read it: the reserve stays called, `KpfResCallPayBilateral` pays each claim whole, and the last ends
+the call (review A24C-3, decision A24C-F4). That asks that a claim is not counted whole yet, so that nobody writes the
+same again and again. Anyone's close stated while it was called stands after it.
 
 **Sizes and stack.** 2,020 bytes (1,926 before rebuild D; 2,326 with `forgo` and the read of what claims owe it; 1,854
 before `back`); 50 of 244 (as before).

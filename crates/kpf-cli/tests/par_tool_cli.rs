@@ -215,7 +215,7 @@ impl Cm {
     /// The dispute of the point `point` of `statement` by `who`, landed at `daa`: its file.
     fn dispute(&mut self, who: &str, statement: &str, point: &str, daa: u64) -> String {
         let copy = self.script("KpfStmtDisputePoint");
-        let (dd, _) = self.h.build(who, &["statement", "dispute", "--statement", statement, "--point", point, "--script", &copy]);
+        let (dd, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", statement, "--point", point, "--script", &copy]);
         self.h.obj(&dd, "disputed-bilateral-statement", daa)
     }
 
@@ -391,7 +391,7 @@ fn item9_on_the_249_form() {
     let pos = k.h.obj(&d, "either-position", 30_300);
     let (d, _) = k.h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--price", "10", "--t0", "33500", "--script", &s(&k, "KpfBiStateBehind")]);
     let stmt = k.h.obj(&d, "either-statement", 33_510);
-    let (d, _) = k.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &s(&k, "KpfStmtDisputePoint")]);
+    let (d, _) = k.h.build(&b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &s(&k, "KpfStmtDisputePoint")]);
     let pointed = k.h.obj(&d, "either-pointed", 33_520);
     let w = k.folder("a-loop");
     std::fs::copy(&pointed, format!("{w}/held-end.json")).unwrap();

@@ -99,7 +99,7 @@ fn a_covered_call_merged_and_withdrawn() {
     let (d, said) = built(&funder, &["position", "withdraw", "--position", &one, "--side", "a", "--price", "10", "--t0", "31000", "--key", &p, "--script", &state]);
     assert!(said.contains("side A withdraws 19.25 KAS at 10 KAS"), "{said}");
     let stmt = obj(&d, "option statement", 31_010);
-    let (d, _) = built(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &q, "--script", &script("KpfStmtDisputePoint")]);
+    let (d, _) = built(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &q, "--script", &script("KpfStmtDisputePoint")]);
     let disputed = obj(&d, "disputed option statement", 31_020);
     let (_, said) = built(&funder, &["statement", "answer", "--statement", &disputed, "--script", &script("KpfBiAnswerWithdrawOptionLegs"), "--risk-script", &script("KpfBiRiskOptionLegs")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");
@@ -110,12 +110,12 @@ fn a_covered_call_merged_and_withdrawn() {
     let f = h.p("fund-t.json");
     std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0xa3_0011u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 0 }])).unwrap()).unwrap();
     let no = |who: &str, args: &[&str]| { let mut v = vec!["position", "exit"]; v.extend(args); v.extend(["--funder", who, "--funding", &f]); h.fail(&v) };
-    assert!(no(&funder, &["--execute", "--position", &one, "--ticket", &stop, "--price", "9.6", "--t0", "31000", "--script", &state]).contains("no level of the ticket fires"));
-    let (d, said) = ticket(&funder, &["--execute", "--position", &one, "--ticket", &stop, "--price", "9.5", "--t0", "31000", "--script", &state]);
+    assert!(no(&funder, &["--execute", "--lib-unchecked", "--registry-unchecked", "--position", &one, "--ticket", &stop, "--price", "9.6", "--t0", "31000", "--script", &state]).contains("no level of the ticket fires"));
+    let (d, said) = ticket(&funder, &["--execute", "--lib-unchecked", "--registry-unchecked", "--position", &one, "--ticket", &stop, "--price", "9.5", "--t0", "31000", "--script", &state]);
     assert!(said.contains("side A through its ticket at 9.5 KAS (leg 1)") && said.contains("leg 1 out whole, the other 1 leg(s) going on") && said.contains("a key of neither side"), "{said}");
     let stmt = obj(&d, "option statement", 31_010);
     let again = obj(&d, "offered-side", 31_010);
-    let (dd, _) = built(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &q, "--script", &script("KpfStmtDisputePoint")]);
+    let (dd, _) = built(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &q, "--script", &script("KpfStmtDisputePoint")]);
     let disputed = obj(&dd, "disputed option statement", 31_020);
     let (_, said) = built(&funder, &["statement", "answer", "--statement", &disputed, "--script", &script("KpfBiAnswerWithdrawOptionLegs"), "--risk-script", &script("KpfBiRiskOptionLegs")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");
@@ -123,7 +123,7 @@ fn a_covered_call_merged_and_withdrawn() {
     let stays = obj(&dd, "option position", 32_000);
     let shown = h.ok(&["show", "--object", &stays]);
     assert!(shown.contains("leg: a call of 10 units at K 11 KAS") && !shown.contains("leg: futures"), "{shown}");
-    assert!(no(&funder, &["--execute", "--position", &stays, "--ticket", &again, "--price", "9.5", "--t0", "33000", "--script", &state]).contains("the ticket is dead on this position"));
+    assert!(no(&funder, &["--execute", "--lib-unchecked", "--registry-unchecked", "--position", &stays, "--ticket", &again, "--price", "9.5", "--t0", "33000", "--script", &state]).contains("the ticket is dead on this position"));
     let (_, said) = ticket(&p, &["--cancel", "--position", &stays, "--ticket", &again, "--script", &script("KpfOfferPlaceBilateral")]);
     assert!(said.contains("dead on this position") && said.contains("1 KAS back to you"), "{said}");
     // A ticket on the call's leg: no level, no time before its day; at its day its holder's is placed, by its leg.
@@ -138,7 +138,7 @@ fn a_covered_call_merged_and_withdrawn() {
     let (d, said) = ticket(&q, &v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(said.contains(&format!("from DAA {ds}, at the market: takes leg 2 out whole, the other 1 leg(s) going on")), "{said}");
     let at_day = obj(&d, "offered-side", 31_100);
-    let (_, said) = ticket(&funder, &["--execute", "--position", &one, "--ticket", &at_day, "--price", "10.4", "--t0", &ds, "--script", &state]);
+    let (_, said) = ticket(&funder, &["--execute", "--lib-unchecked", "--registry-unchecked", "--position", &one, "--ticket", &at_day, "--price", "10.4", "--t0", &ds, "--script", &state]);
     assert!(said.contains("side B through its ticket at 10.4 KAS (leg 2)") && said.contains("leg 2 out whole"), "{said}");
     // A part of a leg the position does not hold: refused.
     let f = h.p("fund-x.json");

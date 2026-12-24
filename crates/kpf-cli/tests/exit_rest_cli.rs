@@ -393,7 +393,7 @@ fn the_indexer_tells_tickets_live_and_dead_beside_offered_sides() {
     let live = step(&mut h, &a, &["position", "exit", "--position", &ps[1], "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
     let dead = step(&mut h, &a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.4", "--take", "11", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
     let offered = step(&mut h, &a, &["offer", "place", "--position", &ps[0], "--price", "3", "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
-    let (d, _) = h.build(&c, &["offer", "take", "--offer", &offered, "--position", &ps[0], "--committee", &staked, "--script", &h.obj(&lib.dir, "script-KpfOfferTakeBilateral", 30_050), "--price", "10", "--delta", "20"]);
+    let (d, _) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &offered, "--position", &ps[0], "--committee", &staked, "--script", &h.obj(&lib.dir, "script-KpfOfferTakeBilateral", 30_050), "--price", "10", "--delta", "20"]);
     txs.push(tx_in(&d));
     let taken = h.obj(&d, "bilateral-position", 31_020);
     let standing_b = step(&mut h, &b, &["offer", "place", "--position", &ps[1], "--price", "2", "--daa", "31000", "--anchor", &lib.anchors[10], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);

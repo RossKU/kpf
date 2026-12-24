@@ -154,10 +154,9 @@ impl Either {
         let gp = if p == SIDE_A { last.gain } else { last.gain.checked_neg()? };
         let mut mp = self.margin_of(p).checked_add(gp)?;
         // (The side said pays its amount out of its margin where it is in the position; a side behind's amount is its
-        // ticket's fee, which its reserve pays at the apply: docs/DESIGN-LAYOUT-W3.md, 4.1.)
-        let pa = if self.behind(side) { 0 } else { amount };
+        // ticket's fee, which the statement holds beside the margins and the leasts: decision A24C-F1.)
         if side == p {
-            mp = mp.checked_sub(pa)?;
+            mp = mp.checked_sub(amount)?;
         }
         if mp < 0 {
             return None;
@@ -200,7 +199,7 @@ impl Either {
                 }
             }
         }
-        let value = held.checked_add(gp)?.checked_sub(pa)?.checked_sub(paid)?;
+        let value = held.checked_add(gp)?.checked_sub(amount)?.checked_sub(paid)?;
         Some(Marked { next, value, behind: q, gain: gp, amount, cut: u, paid })
     }
 
@@ -338,6 +337,7 @@ impl Either {
                 return no(why);
             }
         }
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
         let (k, sc) = if u != 0 { (k, self.x.legs[k as usize - 1].scale) } else { (0, 0) };
         let rows = self.x.trace_cut_at(a, t0, k, u);
         let tk = PosWithdraw::of_cut(side, amount, rows, k, sc, u);
@@ -397,6 +397,7 @@ impl Either {
         if a.len() != self.x.legs.len() {
             return no("a leg out of several legs states one price a leg");
         }
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
         let rows = self.x.trace_without_at(a, k, t0);
         let tk = PosWithdraw::of_leg_out(side, amount, rows, k, &self.x.legs[k as usize - 1]);
         let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);
@@ -705,8 +706,8 @@ pub fn rows_packed(at: &[usize]) -> i64 {
 
 /// The mark's test and what it writes to the reserve `rs` behind side `q` of the legs `legs` (their holding fees
 /// `fees`, one a leg or none), each in its row `at`, the rows stating the prices `prices`, A's whole gain `ga` and the
-/// second chain `h` at the last, marked at `t0`, leg `k` cut by `u` (0: none), the reserve paying `fa` of a ticket's
-/// fee of its side (`KpfBiApplyWithdrawLegsBehind.apply`'s arithmetic). For each leg: its notional at its entry `we`
+/// second chain `h` at the last, marked at `t0`, leg `k` cut by `u` (0: none)
+/// (`KpfBiApplyWithdrawLegsBehind.apply`'s arithmetic). For each leg: its notional at its entry `we`
 /// and at its price `wp`, rounded down; A's gain by the price and by the fee to `t0`; the floors less the leg's floor
 /// at its entry (rounded down) and more at its price (rounded up); of the cut leg the piece (u at its price) out of its
 /// row, the floors (its floor and, where the reserve pays the fee, its bound), the ledger's gross and the basis (a
@@ -716,18 +717,18 @@ pub fn rows_packed(at: &[usize]) -> i64 {
 /// of what its legs were entered at, rounded up), would ask as much of that as the move asks of the legs' notional at
 /// their entries (`wet`, a sompi more): `x G / wet`, G the reserve's loss by the prices, or beyond the legs' floor its
 /// whole loss less the lesser of the fees' bound and the floor's part of the entries where larger (`mark_move`). The
-/// reserve after (its held by its whole gain less `fa`, its basis by its gain by the prices) and its side's whole gain;
+/// reserve after (its held by its whole gain, its basis by its gain by the prices) and its side's whole gain;
 /// `LegsRefused::Apply` where the script fails, `LegsRefused::Back` where it gives the position back.
 #[allow(clippy::too_many_arguments)]
-pub fn mark_test_legs(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64, fa: i64) -> std::result::Result<(Reserve, i64), LegsRefused> {
-    mark_test_legs_piece(rs, q, legs, fees, t0, at, prices, ga_said, h_said, k, u, false, fa)
+pub fn mark_test_legs(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64) -> std::result::Result<(Reserve, i64), LegsRefused> {
+    mark_test_legs_piece(rs, q, legs, fees, t0, at, prices, ga_said, h_said, k, u, false)
 }
 
 /// `mark_test_legs` of a mark that takes leg `k` out whole where `out` (docs/DESIGN-LEG-OUT.md, 4.2: said's 16..24 names
 /// it; `u` is not read, as the script reads the leg's size): the piece is all its units, as a payer takes a leg out at the new entry, and the second
 /// chain passes the leg by. Else the part of `u` units of leg `k` (0: none).
 #[allow(clippy::too_many_arguments)]
-pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64, out: bool, fa: i64) -> std::result::Result<(Reserve, i64), LegsRefused> {
+pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64, out: bool) -> std::result::Result<(Reserve, i64), LegsRefused> {
     use LegsRefused::{Apply, Back};
     let n = legs.len();
     if !(2..=MARK_LEGS_MAX).contains(&n) || at.len() != n || prices.len() != n || (!fees.is_empty() && fees.len() != n) {
@@ -828,7 +829,7 @@ pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<
     if rs.called != 0 {
         return Err(Back("the reserve is called: a mark is given back, and the side closes"));
     }
-    let free = rs.held + gq - fa - rs.owed - fl;
+    let free = rs.held + gq - rs.owed - fl;
     if free < 0 {
         return Err(Back("the reserve would not hold what it owes and its floors, the legs' at their new entries (and a ticket's fee it pays): a mark never takes a floor"));
     }
@@ -840,7 +841,7 @@ pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<
             return Err(Back("the reserve would not hold free the same move for every other row it keeps, of either side (docs/DESIGN-MARK-LIVE.md, 3.5; review IR11-2): a mark pays from free coins only, and the side closes"));
         }
     }
-    s.held += gq - fa;
+    s.held += gq;
     s.basis += gp;
     Ok((s.with_floors(fl), gq))
 }
@@ -865,15 +866,13 @@ pub fn mark_applied_legs(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &
     let fees: Vec<Option<HoldingFee>> = (0..n).map(|i| bound.x.fee_of(i)).collect();
     let prices: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
     let last = tk.rows[n - 1];
-    // (A side behind pays its ticket's fee out of its reserve: docs/DESIGN-LAYOUT-W3.md 4.1.)
-    let fa = if tk.side == q { tk.amount } else { 0 };
     let packed = rows_packed(&at) as usize;
     // (A leg out, docs/DESIGN-LEG-OUT.md 4.2: its leg's piece is all its units.)
     let (k, u, _) = tk.piece();
-    match mark_test_legs_piece(rs, q, &bound.x.legs, &fees, st.t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0, fa) {
+    match mark_test_legs_piece(rs, q, &bound.x.legs, &fees, st.t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0) {
         Ok((after, gq)) => {
             let m = if step { bound.legs_step_next(tk, st.held, st.t0) } else { bound.legs_mark_next_scripted(tk, st.held, st.t0) }.ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
-            Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: packed, moved: gq - fa, to_stater: tk.amount + st.bond })
+            Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: packed, moved: gq, to_stater: tk.amount + st.bond })
         }
         Err(LegsRefused::Apply(why)) => no(format!("{why}: KpfBiApplyWithdrawLegsBehind refuses to run; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")),
         Err(LegsRefused::Back(why)) => Ok(MarkApplied { whole: false, why: Some(why), position: mark_given_back_by(bound, &st.stater_key, st.t0), value: st.held, reserve: *rs, row: packed, moved: 0, to_stater: st.bond }),

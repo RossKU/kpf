@@ -97,14 +97,14 @@ fn the_story_of_two_bilateral_positions() {
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf statement dispute"), "{out}");
     // A dispute is sent by a watch at the feed's tick alone; a typed price to statement dispute is held as a watch's.
     let point = script(&h, "KpfStmtDisputePoint");
-    let err = h.refused(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030", "--jobs", "dispute", "--script", &point]);
+    let err = h.refused(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030", "--lib-unchecked", "--registry-unchecked", "--jobs", "dispute", "--script", &point]);
     assert!(err.contains("REFUSED: --jobs dispute disputes at the feed's last reading alone"), "{err}");
     let t13 = h.tick(31_000, "13");
-    let (_, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--feed-log", &t13, "--daa", "31030", "--jobs", "dispute", "--script", &point]);
+    let (_, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--feed-log", &t13, "--daa", "31030", "--lib-unchecked", "--registry-unchecked", "--jobs", "dispute", "--script", &point]);
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("the point 2 is disputed"), "a watch disputes at the tick: {out}");
-    let err = h.refused(&c, &["statement", "dispute", "--statement", &stated, "--price", "13", "--script", &point]);
+    let err = h.refused(&c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price", "13", "--script", &point]);
     assert!(err.contains("REFUSED: --price 13 KAS is 1818 basis points from the statement's own price"), "{err}");
-    let (_, out) = h.build(&c, &["statement", "dispute", "--statement", &stated, "--price", "13", "--script", &point, "--force"]);
+    let (_, out) = h.build(&c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price", "13", "--script", &point, "--force"]);
     assert!(out.contains("the point 2 is disputed"), "{out}");
     let (d, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31700", "--jobs", "apply", "--script", &settle]);
     assert!(out.contains("applied as stated: the position goes on (A 20 KAS, B 10 KAS), 10 KAS to the stater; its bond of 4 KAS back"), "{out}");
@@ -121,7 +121,7 @@ fn the_story_of_two_bilateral_positions() {
     let partial = h.p("pass.json");
     let fund = h.funding_at(1_000, 31_200);
     let out_dir = h.p("pass-out");
-    let out = h.ok(&["position", "hand-over", "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
+    let out = h.ok(&["position", "hand-over", "--lib", &lib.genesis, "--registry", &lib.registry, "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
     assert!(out.contains("waits for the signature of") && out.contains("key sign"), "{out}");
     let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");
@@ -160,7 +160,7 @@ fn the_story_of_two_bilateral_positions() {
         let kpf_protocol::bilateral::BilateralObj::Statement { st, .. } = o else { panic!("a statement") };
         st.outs.list()[1].value as u64
     };
-    let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (d, _) = h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let disputed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &disputed, "--price", "8.2", "--daa", "31030"]);
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");

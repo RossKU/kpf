@@ -676,7 +676,7 @@ fn the_loop_waits_for_an_answer_at_its_deadlines_pace() {
     let mut w = hold_world("live57-pace");
     let disp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
     let (lie, f) = (w.lie.clone(), w.funder.clone());
-    let (dd, _) = w.h.build_at(&f, 31_015, &["statement", "dispute", "--statement", &lie, "--point", "2", "--script", &disp]);
+    let (dd, _) = w.h.build_at(&f, 31_015, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "2", "--script", &disp]);
     let pointed = w.h.obj(&dd, "disputed-bilateral-statement", 31_020);
     let dir = folder(&w.h, "wa", &[&pointed]);
     for k in 0..8u8 {

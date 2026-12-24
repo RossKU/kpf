@@ -159,7 +159,7 @@ fn part_b_at_the_command_line() {
     // and dispute the price after it: the false price (point 2) is answered WRONG within the shield's dispute by the
     // committee's note, which it says (Z7).
     let dispute = script(&h, "KpfStmtDisputePoint");
-    let (dd, _) = h.build_at(&b, 31_015, &["statement", "dispute", "--statement", &lie, "--point", "0", "--script", &dispute]);
+    let (dd, _) = h.build_at(&b, 31_015, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "0", "--script", &dispute]);
     let shielded = h.obj(&dd, "disputed-bilateral-statement", 31_020);
     let w6 = h.p("watch6");
     std::fs::create_dir_all(&w6).unwrap();
@@ -261,7 +261,7 @@ fn the_showings_before_a_signature() {
     let (dd, out) = h.build(&a, &["offer", "place", "--position", &x, "--price", "3", "--committee", &staked, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &offer_place, "--daa", "30700"]);
     assert!(out.contains("the fewest that make a quorum: 1") && out.contains("WARNING (4.3, 1)") && out.contains("WARNING (4.3, 5)"), "{out}");
     let note = h.obj(&dd, "offered-side", 30_710);
-    let (_, out) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &x, "--committee", &staked, "--script", &offer_take, "--price", "10"]);
+    let (_, out) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &note, "--position", &x, "--committee", &staked, "--script", &offer_take, "--price", "10"]);
     assert!(out.contains("WARNING (4.3, 9): a side near its maintenance") && out.contains("WARNING (4.3, 7)") && out.contains("its judge block"), "{out}");
 }
 
@@ -298,9 +298,9 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     va["daa"] = json!(31_100);
     write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.marked(2), said: said.clone() }, &again);
     // By hand: a fresh statement is not frozen; one that stands again is, with F of its bond.
-    let err = h.try_build_at(&c, 31_420, &["statement", "freeze", "--statement", &lie, "--script", &hold]).unwrap_err();
+    let err = h.try_build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--script", &hold]).unwrap_err();
     assert!(err.contains("does not stand again"), "{err}");
-    let (dd, out) = h.build_at(&c, 31_420, &["statement", "freeze", "--statement", &again, "--script", &hold]);
+    let (dd, out) = h.build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
     assert!(out.contains("frozen: a close alone (kind 4) of DAA 31000") && out.contains("== statement freeze"), "{out}");
     let frozen = h.obj(&dd, "frozen-statement", 31_430);
     let shown = h.ok(&["show", "--object", &frozen]);

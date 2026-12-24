@@ -552,7 +552,7 @@ impl W {
     fn disputed(&mut self, who: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -563,7 +563,7 @@ impl W {
     fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let mut t = tx_in(&d);
         t.payload = payload;
         t.finalize();
@@ -981,7 +981,7 @@ fn w3_a_token_statements_disputed_futures_price_is_answered_from_the_posts() {
     w.t0 = t0;
     let b = w.b.clone();
     let copy = w.script("KpfStmtDisputePoint");
-    let (d, _) = w.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+    let (d, _) = w.h.build(&b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
     let dtx = tx_in(&d);
     w.block(t0 + 30, vec![dtx.clone()]);
     let pointed = w.h.obj(&d, "disputed-token-statement", t0 + 30);
@@ -1031,7 +1031,7 @@ fn w3_a_token_statements_disputed_token_price_is_answered_from_the_posts() {
     w.t0 = t0;
     let b = w.b.clone();
     let copy = w.script("KpfStmtDisputePoint");
-    let (d, _) = w.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "4", "--script", &copy]);
+    let (d, _) = w.h.build(&b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "4", "--script", &copy]);
     w.block(t0 + 30, vec![tx_in(&d)]);
     let pointed = w.h.obj(&d, "disputed-token-statement", t0 + 30);
     let (sign_at, answer_at) = ((t0 + 20).to_string(), (t0 + 40).to_string());

@@ -413,7 +413,7 @@ pub(crate) fn token_position_at(a: &Args, node: &mut N, net: Network) -> R<(TLoa
 
 /// `position deposit` of a token position: anyone adds coins to a side's margin (`KpfBiDeposit` takes it).
 fn add_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "script"])?;
+    let net = opts(a, &["position", "side", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -421,6 +421,7 @@ fn add_cmd(a: &Args) -> R<()> {
     let name = tkb::add_of(&t);
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [t.x.a_key, t.x.b_key], &l.lib, l.f.covenant_id)?;
     let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
     let (b, next) = tkb::token_add(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("{} KAS added to side {}'s margin of the token position; its token leg stays", fmt_kas(amount as i128), word(side));
@@ -462,7 +463,7 @@ pub(crate) fn token_price_of(a: &Args, t: &TokenPosition, t0: i64) -> R<i64> {
 /// The participant's loop liquidates through it (`bwatch_token::liquidations`). On the 249 form, `--reserve FILE` shows
 /// the reserve behind (`state_behind`).
 pub(crate) fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "price", "token-price", "token-feed", "feed-log", "t0", "script", "no-wait", "reserve"])?;
+    let net = opts(a, &["position", "side", "price", "token-price", "token-feed", "feed-log", "t0", "script", "no-wait", "reserve", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -674,6 +675,7 @@ fn state_behind(a: &Args, kind: i64, net: Network, node: &mut N, l: &TLoaded, t:
             if kind != KIND_POSITION_CLOSE || side != ns {
                 return Err(format!("REFUSED: anyone states a close of the side behind a called reserve (side {}), never a liquidation nor a close of the side in the position", word(ns)));
             }
+            crate::partial::stranger_checked(a, keys, [t.x.a_key, t.x.b_key], &l.lib, l.f.covenant_id)?;
             let (b, st, tk, end) = tkb::token_close_by_anyone(&l.lib, &pos, &g.live(*r), script, prices, pt, t0, fk, pay).map_err(|x| format!("REFUSED: {x}"))?;
             println!("anyone's close of side {} behind the called reserve {}: the funder states it, its bond {} KAS, disputable by the position's two sides; it writes no side's time; its token's price is held to the committee's spread on both sides (a stater of neither side: state the committee's own price of that time)", word(ns), &to_hex(&r.sid)[..16], fmt_kas(st.bond as i128));
             (b, st, tk, end, fk)
@@ -713,7 +715,7 @@ fn stated_at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition,
 /// `statement dispute` of a token statement: the point `--point` (0 the end, 2i - 1 row i, 2i the price of row i; the
 /// token row is the last).
 fn dispute_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "point", "script"])?;
+    let net = opts(a, &["statement", "point", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, u, q) = stated_at(a, &mut node, net)?;
     if q.is_some() {
@@ -724,6 +726,7 @@ fn dispute_cmd(a: &Args) -> R<()> {
         return Err("give --point N (0 the end, 2i - 1 row i, 2i the price of row i; the token row is the last)".into());
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [on.x.a_key, on.x.b_key], &l.lib, l.f.covenant_id)?;
     let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;

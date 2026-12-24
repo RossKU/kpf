@@ -306,9 +306,9 @@ fn the_loop_answers_and_lapses_disputes_of_a_token_statement() {
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
     // (B disputes, B funding: the disputer is the funder's key, and the loop's funder is another.)
-    let (d0, _) = w.h.build(&w.b, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &dsp]);
+    let (d0, _) = w.h.build(&w.b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &dsp]);
     let q0 = w.h.obj(&d0, "disputed-token-statement", 31_100);
-    let (d4, _) = w.h.build(&w.b, &["statement", "dispute", "--statement", &stmt, "--point", "4", "--script", &dsp]);
+    let (d4, _) = w.h.build(&w.b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "4", "--script", &dsp]);
     let q4 = w.h.obj(&d4, "disputed-token-statement", 31_100);
     let mlog = log(&w.h, "market.jsonl", &[(31_000, "7.5")]);
     let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.5")]);
@@ -364,7 +364,7 @@ fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
     let TokenObj::Statement { st: stated, .. } = token_of(&lie) else { panic!("a statement") };
     // B disputes its own end (right at its own prices: a shield), B's key funding the dispute.
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (dq, _) = w.h.build(&w.b, &["statement", "dispute", "--statement", &lie, "--point", "0", "--script", &dsp]);
+    let (dq, _) = w.h.build(&w.b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "0", "--script", &dsp]);
     let shield = w.h.obj(&dq, "disputed-token-statement", 31_060);
     let mlog = log(&w.h, "market.jsonl", &[(31_000, "6")]);
     let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.5")]);

@@ -247,6 +247,10 @@ contract KpfBiStateToken(int init_version) {
             if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && iAt(xb, 56) == 0) { ok = 1; }
             require(ok == 1);
 
+            // One leg. A ticket names one futures leg, and this close ends all.
+            // So the position has that leg and the token leg alone.
+            require(iAt(mv, 157) % 1000 == 2);
+
             // Who states. The side's own key writes the side's time. The
             // other side's key states at or after its own time and writes it.
             // Any other key writes none.

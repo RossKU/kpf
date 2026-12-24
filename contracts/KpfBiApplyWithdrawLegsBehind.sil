@@ -55,6 +55,18 @@ contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
     // Where the moving part of the position has the stater's time.
     int constant ATIME_AT = 166;
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -212,7 +224,6 @@ contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
         // has its price, and the last row has A's gain and the second chain.
         // One side is behind (`q`) and the other in the position.
         require(said.length == 116 + 112 * n);
-        int side = iAt(said, 0);
         int amount = iAt(said, 8);
         int q = 1;
         if (mv.slice(184, 216) == z32) { q = 2; }
@@ -423,18 +434,14 @@ contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
 
         // Whole where the last row states the legs' moves, A's gain and the
         // legs at their new entries and clocks in its second chain. The reserve
-        // is not called. It holds what it owes, the ticket's fee of its side
-        // and its floors after it.
+        // is not called. It holds what it owes and its floors after it.
         int whole = 1;
         if (iAt(said, 116 + 112 * n - 104) != ga) { whole = 0; }
         if (byte[32](said.slice(116 + 112 * n - 32, 116 + 112 * n)) != h2) { whole = 0; }
         if (iAt(rm, 130) != 0) { whole = 0; }
-        // A side behind pays its ticket's fee, the amount, out of its reserve
-        // (docs/DESIGN-LAYOUT-W3.md, 4.1). The side in the position paid its
-        // own in the position.
-        int fa = 0;
-        if (side == q) { fa = amount; }
-        int free = iAt(rm, 67) + gq - fa - iAt(rm, 76) - fl;
+        // The amount is no reserve's to pay: the statement holds it, a side's
+        // own out of its margin or a side behind's fee out of its ticket.
+        int free = iAt(rm, 67) + gq - iAt(rm, 76) - fl;
         if (free < 0) { whole = 0; }
 
         // The test, where the reserve pays: every row with none of the legs,
@@ -476,17 +483,17 @@ contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         int pm = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
         require(pm >= tx.inputs.length);
         require(tx.outputs[pm].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
         (int kq, int kr) = keptOf(j, held, bond, maxDelay);
         if (whole == 1) {
             // Applied. The position as the mark names it (flag 3). The reserve
-            // with its held moved by its whole gain, less the ticket's fee of
-            // its side, its basis by its gain by the prices, each leg's row as
-            // moved above, and its floors. The stater is paid its amount and
-            // its bond. The side in the position, where a part of the side
-            // behind states it, is paid the second entry (KpfBiStateLegsBehind
-            // writes it).
+            // with its held moved by its whole gain, its basis by its gain by
+            // the prices, each leg's row as moved above, and its floors. The
+            // stater is paid its amount and its bond. The side in the
+            // position, where a part of the side behind states it, is paid the
+            // second entry (KpfBiStateLegsBehind writes it).
             if (outs.length > 41) {
                 require(tx.outputs[pm - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](outs.slice(42, 74))))));
                 require(tx.outputs[pm - 1].value >= iAt(outs, 74));
@@ -494,9 +501,9 @@ contract KpfBiApplyWithdrawLegsBehind(int CASE, int init_version) {
             require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + outs.slice(1, 33) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c0].value >= iAt(outs, 33));
             gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 69);
-            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq - fa) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
+            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
             require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw2)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
-            require(tx.outputs[c1].value >= tx.inputs[k].value + gq - fa);
+            require(tx.outputs[c1].value >= tx.inputs[k].value + gq);
             require(tx.outputs[pm].value >= amount + bond + kq);
         } else {
             // Given back. The reserve written again as it was, and the bond to

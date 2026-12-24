@@ -912,7 +912,7 @@ fn a_claimants_loop_closes_answers_and_applies() {
     k.ch.block(31_860, sent.into_iter().map(|(_, t)| t).collect());
     let stmt = files(&k.ch.dir, "either-statement").into_iter().next().expect("the funder's close");
     let copy = k.h.obj(&k.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d, _) = k.h.build(&k.c, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &copy]);
+    let (d, _) = k.h.build(&k.c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &copy]);
     k.ch.block(31_870, vec![tx_in(&d)]);
     let _ = step(&k, &w, 3, 31_880);
     // (RIGHT no sooner than 1,200 DAA after the dispute landed: decision 352 of docs/DESIGN-STAKE-CAP.md.)
@@ -970,7 +970,7 @@ fn the_loop_writes_the_committees_price_note_for_a_disputed_price() {
     let pos = h.obj(&d, "either-position", 33_300);
     let (d, _) = h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--price", "10", "--t0", "33500", "--script", &s(&h, "KpfBiStateBehind")]);
     let stmt = h.obj(&d, "either-statement", 33_510);
-    let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, _) = h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &s(&h, "KpfStmtDisputePoint")]);
     let pointed = h.obj(&d, "either-pointed", 33_520);
     let w = h.p("b-loop");
     std::fs::create_dir_all(&w).unwrap();

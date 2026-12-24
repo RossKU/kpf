@@ -13,7 +13,7 @@ is behind, takes nothing out, and nothing moves in the position: the apply moves
 The end is right when the position has its legs, a row each, with a holding fee or without (of several legs, its fixed
 part with the mark of several legs), and holds its margins and a least; the last row's chain is its legs'; the stater is
 the side's key (or, of a part, another key's through the side's ticket, `docs/DESIGN-LAYOUT-W3.md`, 4); the amount is
-nothing or a payment (nothing for a side behind but its ticket's fee, which its reserve pays at the apply, and nothing
+nothing or a payment (nothing for a side behind but its ticket's fee, which the statement holds out of the ticket's coins, and nothing
 only of a side that won at least the least gain); no margin falls below zero; a stater in the position keeps its floor;
 the side in the position is not left to be liquidated where the side behind states; a stater in the position is not
 below its own line; and `outs` is exactly the position after the mark (flag 3).
