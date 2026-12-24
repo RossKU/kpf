@@ -566,6 +566,17 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         }
         dirs.sort();
         dirs.dedup();
+        // (Docs/LIVE-61.md, finding 7: sent before and waiting: said so, and what its first sending wrote is left as it
+        // is; a file it did not write, its process stopped, is written.)
+        if crate::sending::waits(n, &sg.tx) {
+            println!("{}", crate::sending::again_said(&sg.tx));
+            ledger_record(&sg.tx, false);
+            crate::next_grid::accepted();
+            if !a.has("no-save") && !out_dir(a, false).join(format!("{}-tx.json", &sg.tx.id().to_string()[..8])).exists() {
+                save(false)?;
+            }
+            return crate::sending::write_planned(&plan.into_iter().filter(|(d, name, _)| !d.join(name).exists()).collect::<Vec<_>>());
+        }
         let records = crate::sending::written(&dirs, title, sg, net, &plan)?;
         let r = if a.has("replace") { n.submit_replacement(&rpc_json(&sg.tx)) } else { n.submit(&rpc_json(&sg.tx)) };
         match r {
@@ -583,6 +594,9 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
             }
             Err(x) => {
                 crate::sending::done(&records);
+                if let Some(d) = crate::sending::landed(n, &sg.tx, net) {
+                    return Err(format!("ALREADY SENT: the transaction {} landed at DAA {d}, sent by an earlier command; nothing new was sent ({x})", sg.tx.id()));
+                }
                 if !a.has("no-save") {
                     save(true)?;
                 }

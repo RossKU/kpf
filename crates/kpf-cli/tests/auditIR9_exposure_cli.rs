@@ -35,7 +35,7 @@ fn facing_at(h: &mut H, lib: &Lib, market: &str, b: &str, a: &str, funder: &str,
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", held, "--lib", &lib.genesis, "--anchor", &lib.anchors[k[0]], "--registry", &lib.registry, "--script", &s(h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[1]], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[1]], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[2]], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
@@ -105,9 +105,9 @@ fn ir9_1_the_order_is_firm_at_the_command_line() {
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, _, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
-    let err = h.refused(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--counter-margin-bps", "501", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let err = h.refused(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--counter-margin-bps", "501", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(err.contains("at most 500 basis points of counter margin, the maintenance"), "{err}");
-    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("IT IS FIRM: you cannot cancel it, or change its price, until two minutes (1,200 DAA) after it lands"), "{out}");
     let o = h.obj(&d, "either-order", 31_000);
     let shown = h.ok(&["show", "--object", &o]);
@@ -158,7 +158,7 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
     let coins = h.funding_at(1_000, 30_000);
 
     // 1. An order paying 1 bp a day.
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--fee-bps", "1", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--fee-bps", "1", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let fee_order = h.obj(&d, "either-order", 31_000);
     let w1 = folder(&h, "w1", &pos, &r2, &[&fee_order]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w1, "31500", &[]);
@@ -172,7 +172,7 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
     println!("1. an order with a fee: taken at its limit, its own fee written");
 
     // 2. A second market of the same committee and terms, of which the loop holds no feed; then given one.
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market2, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market2, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let other = h.obj(&d, "either-order", 31_000);
     let w2 = folder(&h, "w2", &pos, &r2, &[&other]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w2, "31500", &[]);
@@ -188,7 +188,7 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
     // 3. Whole only, above the budget at its limit, on a book at 100 KAS a unit: not taken (review IR20-1 and IR20-3: every
     // match of it writes its limit, so no take short of it is placed), said.
     let (_, pos3, r3) = facing_at(&mut h, &lib, &market, &b, &a, &funder, "2", "100", "300", [7, 8, 9]);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r3, "--direction", "long", "--market", &market, "--units", "12", "--price", "200", "--min-fill", "12", "--anchor", &lib.anchors[10], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r3, "--direction", "long", "--market", &market, "--units", "12", "--price", "200", "--min-fill", "12", "--anchor", &lib.anchors[10], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let whole = h.obj(&d, "either-order", 31_000);
     let feed100 = h.p("feed100.log");
     std::fs::write(&feed100, feed_line(31_500, 100)).unwrap();
@@ -200,7 +200,7 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
 
     // 4. P4 at the default budget: at its limit, 1,900 KAS, its counter margin alone is 95 KAS and the bond of the close
     // beside it passes the budget: not taken, said (it was taken short of its limit, at 305.3125, before review IR20).
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "1", "--price", "1900", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "1", "--price", "1900", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let p4 = h.obj(&d, "either-order", 31_000);
     let w4 = folder(&h, "w4", &pos, &r2, &[&p4]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w4, "31500", &[]);
@@ -222,7 +222,7 @@ fn ir9_3_the_shortfall_is_brought_or_needed_not() {
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing_at(&mut h, &lib, &market, &b, &a, &funder, "10", "10", "100", [0, 1, 2]);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "1", "--price", "1900.0000002", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "1", "--price", "1900.0000002", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let bo = h.obj(&d, "either-order", 31_000);
     let (d, _) = h.build(&c, &["order", "place", "--takes-behind", "--margin", "96", "--direction", "short", "--market", &market, "--units", "1", "--price", "1900.0000002", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let co = h.obj(&d, "either-order", 31_000);
@@ -266,7 +266,7 @@ fn ir9_4_the_crossing_order_is_cancelled_when_the_market_moves_through_it() {
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let off = h.obj(&d, "either-order", 31_000);
     let feed = h.p("feed.log");
     std::fs::write(&feed, feed_line(31_000, 10)).unwrap();
@@ -307,7 +307,7 @@ fn ir9_5_a_stale_reading_is_refused() {
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let off = h.obj(&d, "either-order", 31_000);
     let feed = h.p("feed.log");
     std::fs::write(&feed, feed_line(1_000, 10)).unwrap();
@@ -338,7 +338,7 @@ fn ir9_6_one_budget_the_resend_and_the_close() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
     let order = |h: &mut H, k: usize, positions: &str| -> String {
-        let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", positions, "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", positions, "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
         h.obj(&d, "either-order", 31_000)
     };
     let (o1, o2) = (order(&mut h, 3, "2"), order(&mut h, 4, "3"));

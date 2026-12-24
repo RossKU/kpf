@@ -185,7 +185,7 @@ fn t35_4_one_log_judges_one_market() {
     let mut anchor = 0usize;
     let mut position = |h: &mut H, market: &str, units: &str| -> String {
         let mut order = |h: &mut H, who: &str, way: &str| -> String {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "40", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "40", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
             anchor += 1;
             h.obj(&dd, "bilateral-order", 30_100 + 10 * anchor as u64)
         };
@@ -262,7 +262,7 @@ fn t35_9_and_t35_7_no_apply_of_a_lie_judged_and_the_kill() {
     let mut anchor = 0usize;
     let mut position = |h: &mut H, market: &str, units: &str| -> String {
         let mut order = |h: &mut H, who: &str, way: &str| -> String {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "40", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "40", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
             anchor += 1;
             h.obj(&dd, "bilateral-order", 30_100 + 10 * anchor as u64)
         };

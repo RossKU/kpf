@@ -413,7 +413,7 @@ fn behind_steps_and_the_whole() {
     let b = ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOptionBehind"), &s.st, &s.tk.said(), w.payer(&f)).expect("the statement");
     let sg = w.ok("B's step at 11.1: stated", &b);
     // (A member reads the statement's own transaction of this form too: decision 357.)
-    let shown = kpf_protocol::post::state_shown(&sg.tx).expect("the statement's own transaction is read");
+    let shown = kpf_protocol::post::states_shown(&sg.tx).pop().expect("the statement's own transaction is read");
     assert!(shown.script == "KpfBiStateOptionBehind" && shown.holds(&kpf_protocol::post::legs_in(&sg.tx.payload).expect("its legs")));
     let obj = nth(&sg, 0, s.st, T0 as u64 + 10);
     let f = w.coin(T0 as u64 + 1_000);

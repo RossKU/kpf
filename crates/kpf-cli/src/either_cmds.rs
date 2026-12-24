@@ -223,14 +223,14 @@ pub(crate) fn not_built(what: &str) -> String {
 /// The flags of `buy`/`sell --reserve` of this form, held where the file given is no reserve of it (the 171-byte
 /// family's reserve, refused after: `entrance::legacy_171`).
 pub(crate) fn trade_flags(a: &Args) -> R<()> {
-    net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"]).map(|_| ())
+    net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"]).map(|_| ())
 }
 
 /// The flags of a reserve's command of this form, held where the file given is not of this form (the 171-byte family's,
 /// refused after: `entrance::legacy_171`).
 pub(crate) fn reserve_flags(cmd: &str, a: &Args) -> R<()> {
     let flags: &[&str] = match cmd {
-        "reserve open" => &["form", "market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "script"],
+        "reserve open" => &["form", "market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "script"],
         "reserve deposit" | "reserve withdraw" => &["reserve", "amount", "script"],
         "reserve apply-note" => &["note", "reserve", "script", "end", "counter"],
         _ => &["reserve", "script"],
@@ -506,8 +506,9 @@ pub(crate) fn limits_told() -> Vec<String> {
 // ---------------------------------------------------------------- the commands
 
 fn reserve_open(a: &Args) -> R<()> {
-    let net = net_of(a, &["market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "script"])?;
+    let net = net_of(a, &["market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "script"])?;
     let mut node = connect(a)?;
+    bc::market_for_money(a)?;
     let lib = bc::lib_of(a)?;
     let (t, _market, committee, _scale, _pmax) = crate::ccmds::market_parts(a.need("market")?)?;
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
@@ -524,7 +525,7 @@ fn reserve_open(a: &Args) -> R<()> {
 
 /// `order place --reserve MINE` / `--takes-behind`, and `buy`/`sell --reserve MINE` (`buy` some: the direction).
 fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
-    let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart", "daa"])?;
+    let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart", "daa"])?;
     if a.has("apart") {
         return Err(not_built("a key apart on an order of tag 32"));
     }
@@ -532,6 +533,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     // --market-only keeps its position to this market.
     let marked = !a.has("market-only");
     crate::ccmds::book_open(a.need("market")?)?;
+    bc::market_for_money(a)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -626,8 +628,19 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     }
     println!("{}", crate::entrance::one_book_told(fee_h));
     let lib = match &reserve {
-        Some((g, _, _)) => g.lib,
-        None => bc::lib_of(a)?,
+        // (The reserve's file names its library, and is whoever wrote it's word as the anchor's is.)
+        Some((g, _, _)) if a.has("lib") || !a.has("lib-unchecked") => {
+            let lib = bc::lib_for_money(a)?;
+            if lib != g.lib {
+                return Err("REFUSED: --reserve is of another library than --lib names. Nothing is sent".into());
+            }
+            lib
+        }
+        Some((g, _, _)) => {
+            println!("WARNING: the library {} is the one the reserve's file names, and its genesis was NOT checked (--lib-unchecked)", &to_hex(&g.lib)[..16]);
+            g.lib
+        }
+        None => bc::lib_for_money(a)?,
     };
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
     let s = bc::script_in(a, &lib, "KpfOrderPlace", &mut node, net)?;
@@ -2175,8 +2188,9 @@ fn close_both(a: &Args) -> R<()> {
 /// it is matched. What is left is said; with `--rest` it is placed at the limit.
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
-    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"])?;
+    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"])?;
     crate::ccmds::book_open(a.need("market")?)?;
+    bc::market_for_money(a)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book::of(BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? });

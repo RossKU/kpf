@@ -1,6 +1,6 @@
 //! Review A24D (24 December 2026): the committee, the library and the rest, at the script engine
-//! (`kpf_protocol::verify`). Findings: docs/audit/REVIEW-A24D-committee.md. A test named `a24d_N_...` shows finding N as
-//! it is today. What the loops do of the same transactions: crates/kpf-cli/tests/auditA24D_loops_cli.rs.
+//! (`kpf_protocol::verify`). Findings: docs/audit/REVIEW-A24D-committee.md. A test named `a24d_N_...` holds finding
+//! N closed: the readers read every operation of a transaction, each with its own object. What the loops do of the same transactions: crates/kpf-cli/tests/auditA24D_loops_cli.rs.
 
 #![allow(dead_code, unused_imports)]
 
@@ -19,6 +19,7 @@ use kpf_protocol::either::{Either, EitherOrder, BEHIND_LEAST};
 use kpf_protocol::either_build as eb;
 use kpf_protocol::no_price::{self as np, Ending, NoPriceSource, Silent};
 use kpf_protocol::option_behind as obh;
+use kpf_protocol::post;
 use kpf_protocol::option_build as ob;
 use kpf_protocol::options::{next_day_of, option_match, Leg, OptionBilateral, Series, CALL, DAY_DAA, PUT};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
@@ -225,11 +226,12 @@ fn stated(w: &W, s: &Silent, held: i64, side: i64, k: usize, t0: i64, what: &str
     let (b, st, said) = np::no_price_state(&w.lib, &pos, &w.script(s.script()), side, k, t0, w.payer(&f)).unwrap_or_else(|e| panic!("{what}: {e}"));
     let sg = w.ok(&format!("{what}: stated"), &b);
     // (A member reads the statement's time and words from its own transaction, as it reads a dispute: decision 158.)
-    assert_eq!(np::stated_in(&sg.tx), Some((s.script(), t0, said.clone())), "{what}: read from its transaction");
+    let read = np::stated_in(&sg.tx);
+    assert_eq!(read.iter().map(|x| (x.script, x.t0, x.said.clone())).collect::<Vec<_>>(), vec![(s.script(), t0, said.clone())], "{what}: read from its transaction");
     // (Decision 187: the position it is shown read back from its transaction, a token position's whole.)
-    assert_eq!(np::shown_in(&sg.tx), Some((s.clone(), t0, said.clone())), "{what}: the position shown, read from its transaction");
+    assert_eq!((read[0].on.as_ref(), read[0].position, read[0].output, read[0].lib), (Some(s), pos.op, Some(0), w.lib), "{what}: the position shown, its output and the statement's, read from its transaction");
     assert_eq!(np::token_of(s).map(|t| Silent::of_token(&t)), (s.fam == np::FAM_TOKEN).then(|| s.clone()), "{what}: a token position rebuilt from what it shows");
-    assert_eq!(np::answered_in(&sg.tx), None, "{what}: a statement answers nothing");
+    assert_eq!(np::answered_in(&sg.tx), vec![], "{what}: a statement answers nothing");
     assert_eq!((sg.tx.outputs[0].value as i64), held + st.bond, "{what}: the statement holds the position's coins and the bond");
     (nth(&sg, 0, st, t0 as u64 + 10), st, said)
 }
@@ -306,12 +308,39 @@ fn another(w: &W, name: &str) -> LibScript {
     LibScript { op: op(w.k()), ..w.script(name) }
 }
 
-/// **A24D-2.** B, short at 10 and losing at 11, states "no price since t0" on its position with A, and in the same
-/// transaction, first, the same on a position between two keys of its own. The engine takes both. The one reader of a
-/// statement of no price, which the members' loops and the other side's loop use, reads the first alone. Unanswered for
-/// a day it pays B its whole margin back, where a close at 11 pays A 10 KAS of it.
+/// Several operations in one transaction, each put behind those before it (`beside`, of any count).
+fn row(all: &[&OBuilt]) -> OBuilt {
+    // (The last behind the first, then the one before it, so that they stand in the order given.)
+    let mut t = all[0].clone();
+    for b in all[1..].iter().rev() {
+        t = beside(&shifted(&t), b);
+    }
+    t
+}
+
+/// `t` with every operation from its place 2 on named two places later (`beside` puts the next one at 2 and 3).
+fn shifted(t: &OBuilt) -> OBuilt {
+    let mut t = t.clone();
+    let n = t.tx.inputs.len();
+    for i in 2..n {
+        if let OPlan::Contract { args, .. } = &mut t.plans[i] {
+            let k = i as i64 + 2;
+            args[0] = if i % 2 == 0 { iv(k + 1) } else { bv(&[sm8(k - 1), sm8(k - 1), sm8(k - 1)].concat()) };
+        }
+    }
+    for o in t.tx.outputs.iter_mut().skip(2) {
+        if let Some(c) = o.covenant.as_mut() {
+            c.authorizing_input += 2;
+        }
+    }
+    t
+}
+
+/// **A24D-2, closed.** B, short at 10 and losing at 11, states "no price since t0" on its position with A, and in the same
+/// transaction, first, the same on a position between two keys of its own. The engine takes both. Every reader of a
+/// statement of no price reads both, each with the position it is stated on, so the false one is seen and answered.
 #[test]
-fn a24d_2_two_statements_of_no_price_and_the_reader_sees_the_first() {
+fn a24d_2_two_statements_of_no_price_are_both_read() {
     let w = world();
     let x = pos_of(&w, &w.a, &w.b, 20 * KAS);
     let own = pos_of(&w, &w.c, &w.b, 6 * KAS);
@@ -323,32 +352,58 @@ fn a24d_2_two_statements_of_no_price_and_the_reader_sees_the_first() {
     // The decoy is of the time before, by the other side of B's own position (C's key is B's too).
     let (bo, sto, _) = np::no_price_state(&w.lib, &po, &another(&w, so.script()), 1, 1, T0 - 100, w.payer(&f1)).expect("the decoy");
     let (bx, stx, saidx) = np::no_price_state(&w.lib, &px, &w.script(sx.script()), 2, 1, T0, w.payer(&f2)).expect("the statement");
-    let sg = w.ok("two statements of no price in one transaction", &beside(&bo, &bx));
-    let (_, t0, said) = np::stated_in(&sg.tx).expect("a statement is read");
-    assert_eq!(t0, sto.t0, "the decoy is read");
-    assert_ne!((t0, said), (stx.t0, saidx.clone()), "A24D-2: the statement on A's position is read by nobody");
-    let (shown, ..) = np::shown_in(&sg.tx).expect("a position is shown");
-    assert_eq!(shown, so);
-    // It stands on A's position, and it is false: a price of its own time answers it, if only somebody asks for one.
+    for (what, b, k) in [("behind a decoy", beside(&bo, &bx), 1), ("before one", beside(&bx, &bo), 0)] {
+        let sg = w.ok(&format!("two statements of no price in one transaction, {what}"), &b);
+        let read = np::stated_in(&sg.tx);
+        assert_eq!(read.len(), 2, "{what}");
+        assert_eq!((read[k].t0, &read[k].said, read[k].on.as_ref(), read[k].position, read[k].output), (stx.t0, &saidx, Some(&sx), px.op, Some(2 * k)), "{what}: the statement on A's position, with its own object and output");
+        assert_eq!((read[1 - k].t0, read[1 - k].on.as_ref(), read[1 - k].position), (sto.t0, Some(&so), po.op), "{what}: and the decoy");
+    }
+    // It is false: a price of its own time answers it.
+    let sg = w.ok("the statement behind the decoy", &beside(&bo, &bx));
     let obj = nth(&sg, 2, stx, T0 as u64 + 10);
     let c = w.cited(w.market.id(), T0, 1_100_000_000);
     let f = w.coin(T0 as u64 + 600);
     let (b, how) = np::no_price_answer(&w.lib, &obj, &saidx, &w.script("KpfBiAnswerNoPrice"), NoPriceSource::Cite(&w.script("KpfPriceCite"), &c), xk(&w.a), w.payer(&f)).expect("the answer");
     assert_eq!(how, Ending::False);
-    w.ok("it could have been answered", &b);
-    // Nobody does. From Q it is applied: each its margin.
-    let ap = applied(&w, &obj, "the false statement");
-    let (_, _, e) = x.leave(2, &[1_100_000_000], T0, x.pot()).expect("B's close at 11");
-    println!("applied: A {} KAS, B {} KAS and its bond; at 11 A is due {} KAS", paid_to(&ap, &xk(&w.a)) as f64 / 1e8, (paid_to(&ap, &xk(&w.b)) - stx.bond) as f64 / 1e8, e.pay_a as f64 / 1e8);
-    assert_eq!(paid_to(&ap, &xk(&w.a)), 20 * KAS);
-    assert_eq!(e.pay_a, 30 * KAS, "A was due 30");
+    let an = w.ok("it is answered", &b);
+    let a = np::answered_in(&an.tx);
+    assert_eq!(a.iter().map(|x| (x.t0, x.statement, x.lib)).collect::<Vec<_>>(), vec![(T0, obj.op, w.lib)]);
 }
 
-/// **A24D-3.** A closes at the price. B disputes the price with a bond, and in the same transaction, first, the end of a
-/// statement between two keys of its own. The reader of disputes, which tells the members what to post for, reads the
-/// first alone, which asks no price. The disputed price then lapses: A's close is undone and B has its bond back.
+/// A24D-2, more decoys: three statements in one transaction, the false one in the middle; the decoys by the stater's own
+/// key at the same time, one of them on another market, so that nothing but the position tells them apart.
 #[test]
-fn a24d_3_a_dispute_beside_another_asks_no_member() {
+fn a24d_2_the_middle_of_three_by_one_key_is_read() {
+    let w = world();
+    let x = pos_of(&w, &w.a, &w.b, 20 * KAS);
+    let (own, mut far) = (pos_of(&w, &w.c, &w.b, 6 * KAS), pos_of(&w, &w.c, &w.b, 7 * KAS));
+    far.legs[0].market = [0x99; 32];
+    let on = |p: &Bilateral, id: u8| {
+        let mut o = live(&w, Silent::of_bilateral(p), p.pot());
+        o.id = Some(Hash::from_bytes([id; 32]));
+        o
+    };
+    let (px, po, pf) = (on(&x, 0x54), on(&own, 0x77), on(&far, 0x78));
+    let state = |p: &OLive<Silent>| {
+        let f = w.coin(T0 as u64);
+        np::no_price_state(&w.lib, p, &another(&w, p.s.script()), 2, 1, T0, w.payer(&f)).expect("a statement")
+    };
+    let ((bo, ..), (bx, _, saidx), (bf, ..)) = (state(&po), state(&px), state(&pf));
+    let sg = w.ok("three statements of no price in one transaction", &row(&[&bo, &bx, &bf]));
+    let read = np::stated_in(&sg.tx);
+    assert_eq!(read.iter().map(|r| (r.position, r.output)).collect::<Vec<_>>(), vec![(po.op, Some(0)), (px.op, Some(2)), (pf.op, Some(4))]);
+    assert_eq!((read[1].on.as_ref(), &read[1].said), (Some(&px.s), &saidx));
+    let market = |k: usize| np::said_read(&read[k].said).expect("said").3;
+    assert_eq!((market(1), market(2)), (w.market.id(), [0x99; 32]), "each names its own market");
+}
+
+/// **A24D-3, closed.** A closes at the price. B disputes the price with a bond, and in the same transaction, first, the end
+/// of a statement between two keys of its own. The reader of disputes, which tells the members what to post for, reads
+/// both, each with the statement its own copy names, wherever it stands in the transaction; and the position a statement
+/// was stated on is read from the operation that wrote it, whatever is stated beside it.
+#[test]
+fn a24d_3_a_dispute_beside_another_asks_the_members() {
     let w = world();
     let x = pos_of(&w, &w.a, &w.b, 6 * KAS);
     let own = pos_of(&w, &w.c, &w.b, 6 * KAS);
@@ -357,22 +412,37 @@ fn a24d_3_a_dispute_beside_another_asks_no_member() {
     po.id = Some(Hash::from_bytes([0x77; 32]));
     let close = |p: &OLive<Bilateral>, side: i64| {
         let f = w.coin(T0 as u64);
-        let (b, st, _, _) = tb::bilateral_close(&w.lib, p, &w.script("KpfBiState"), side, &[1_050_000_000], T0, w.payer(&f)).expect("a close");
-        nth(&w.ok("a close at 10.5", &b), 0, st, T0 as u64 + 10)
+        let (b, st, _, _) = tb::bilateral_close(&w.lib, p, &another(&w, "KpfBiState"), side, &[1_050_000_000], T0, w.payer(&f)).expect("a close");
+        (b, st)
     };
-    let (sx, so) = (close(&px, 1), close(&po, 1));
+    // Both closes are stated in one transaction too, the decoy first.
+    let ((bc, stx), (bd, sto)) = (close(&px, 1), close(&po, 1));
+    let cs = w.ok("two closes in one transaction", &beside(&bd, &bc));
+    let (so, sx) = (nth(&cs, 0, sto, T0 as u64 + 10), nth(&cs, 2, stx, T0 as u64 + 10));
+    assert_eq!(post::states_shown(&cs.tx).len(), 2);
+    for (k, p) in [(0, &own), (2, &x)] {
+        let by = post::state_written(&cs.tx, k);
+        assert_eq!(by.iter().map(|s| (s.position, s.keys())).collect::<Vec<_>>(), vec![(p.hash(), Some((p.a_key, p.b_key)))], "the statement at output {k} is of its own position");
+    }
     let (f1, f2) = (w.coin(T0 as u64), w.coin(T0 as u64));
     let (bo, _) = tb::bilateral_point(&w.lib, &so, &another(&w, "KpfStmtDisputePoint"), xk(&w.b), 0, w.payer(&f1)).expect("the decoy");
     let (bx, qx) = tb::bilateral_point(&w.lib, &sx, &w.script("KpfStmtDisputePoint"), xk(&w.b), 2, w.payer(&f2)).expect("the dispute");
-    let alone = kpf_protocol::post::dispute_of(&w.ok("the dispute alone", &bx).tx).expect("a dispute");
-    assert!(alone.asks_price() && alone.position == sx.s.position, "alone it asks the members");
-    let sg = w.ok("two disputes in one transaction", &beside(&bo, &bx));
-    let read = kpf_protocol::post::dispute_of(&sg.tx).expect("a dispute is read");
-    assert_eq!((read.point, read.position), (Some(0), so.s.position), "A24D-3: the decoy is read");
-    assert!(!read.asks_price(), "and it asks no price: no member posts");
+    let alone = post::disputes_in(&w.ok("the dispute alone", &bx).tx);
+    assert!(alone.len() == 1 && alone[0].asks_price() && alone[0].position == sx.s.position, "alone it asks the members");
+    for (what, b, k) in [("behind a decoy", beside(&bo, &bx), 1), ("before one", beside(&bx, &bo), 0)] {
+        let sg = w.ok(&format!("two disputes in one transaction, {what}"), &b);
+        let read = post::disputes_in(&sg.tx);
+        assert_eq!(read.len(), 2, "{what}");
+        assert_eq!((read[k].point, read[k].position, read[k].statement, read[k].lib), (Some(2), sx.s.position, sx.op, w.lib), "{what}: with its own statement");
+        assert!(read[k].asks_price(), "{what}: the members post");
+        assert_eq!((read[1 - k].point, read[1 - k].statement), (Some(0), so.op), "{what}: the decoy");
+    }
+    // A lapse beside another statement: the output it wrote goes on from the dispute, never from what stands beside it.
+    let sg = w.ok("the dispute behind the decoy", &beside(&bo, &bx));
     let q = nth(&sg, 2, qx, T0 as u64 + 40);
     let f = w.coin(T0 as u64 + 2_000);
-    let lp = w.ok("the price lapses", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&f)).expect("a lapse"));
-    assert_eq!(paid_to(&lp, &xk(&w.b)), sx.s.bond, "B has its whole bond back");
-    assert_eq!(lp.tx.outputs[0].value as i64, x.pot(), "and the position stands as before A's close");
+    let lb = tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&f)).expect("a lapse");
+    let lp = w.ok("a lapse", &lb);
+    assert_eq!(post::object_before(&lp.tx, 0, &w.lib), Some(q.op));
+    assert!(post::state_written(&lp.tx, 0).is_empty(), "no statement of its own");
 }

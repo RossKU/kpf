@@ -191,7 +191,7 @@ fn locked_to_t0(what: &str, b: &OBuilt, t0: i64) {
 /// position its `state` entry shows (`post::Shown::holds`).
 fn carries_its_legs(what: &str, b: &OBuilt, keys: &KeySet) {
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
-    let shown = kpf_protocol::post::state_shown(&sg.tx).unwrap_or_else(|| panic!("{what}: a statement's own transaction shows its position"));
+    let shown = kpf_protocol::post::states_shown(&sg.tx).pop().unwrap_or_else(|| panic!("{what}: a statement's own transaction shows its position"));
     let legs = kpf_protocol::post::legs_in(&sg.tx.payload).unwrap_or_else(|| panic!("{what}: its payload carries the position's legs"));
     assert!(shown.holds(&legs), "{what}: the legs its payload carries are the position's it states on");
 }

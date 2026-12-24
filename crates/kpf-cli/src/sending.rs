@@ -89,6 +89,26 @@ pub(crate) fn written(dirs: &[PathBuf], title: &str, sg: &OSigned, net: Network,
     Ok(out)
 }
 
+/// Whether `tx` was sent before and waits at the node (docs/LIVE-61.md, finding 7: the same command given twice within a
+/// block builds the same transaction, which the node takes again without a word). Asked before a send.
+pub(crate) fn waits<T: crate::node::Transport>(n: &mut crate::node::Node<T>, tx: &Transaction) -> bool {
+    n.waiting(&tx.id().to_string()).unwrap_or(false)
+}
+
+/// Where `tx` landed, where an output of it is listed at the node: asked once the node refused it, since one in a block
+/// already is refused for the inputs it spent itself.
+pub(crate) fn landed<T: crate::node::Transport>(n: &mut crate::node::Node<T>, tx: &Transaction, net: Network) -> Option<u64> {
+    let mut at: Vec<String> = tx.outputs.iter().filter_map(|o| spk_address(&o.script_public_key, net)).collect();
+    at.sort();
+    at.dedup();
+    n.utxos(&at).ok()?.into_iter().find(|u| u.op.transaction_id == tx.id()).map(|u| u.daa)
+}
+
+/// What a command says of a transaction it sent before (`waits`).
+pub(crate) fn again_said(tx: &Transaction) -> String {
+    format!("ALREADY SENT: the transaction {} waits at the node since an earlier command; nothing new was sent. The same command on the same coins builds the same transaction: for a second one, give another coin, time or amount, or wait until this one is in a block", tx.id())
+}
+
 /// The planned files written, once the node took the send (none printed: the command writes and says them after).
 pub(crate) fn write_planned(plan: &[(PathBuf, String, Value)]) -> R<()> {
     for (d, n, v) in plan {

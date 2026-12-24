@@ -447,10 +447,10 @@ fn hold_world(tag: &str) -> Hold {
     h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
     let lib = h.lib(&funder, 4, &["--no-copies"]);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let lo = h.obj(&d1, "bilateral-order", 30_100);
     let place = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d2, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let so = h.obj(&d2, "bilateral-order", 30_110);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d3, _) = h.build(&funder, &["order", "match", "--long", &lo, "--short", &so, "--script", &mat, "--daa", "30500"]);

@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use kaspa_consensus_core::tx::{Transaction, TransactionId, TransactionOutpoint};
 use kpf_protocol::committee::{Charge, Committee, DayTable, EpochTable, Exit, Seal};
 use kpf_protocol::committee_build::CObj;
-use kpf_protocol::committee_read::{call, exit_step, records_again, step, Filed, Step};
+use kpf_protocol::committee_read::{exit_step, records_again, step, Filed, Step};
 use kpf_protocol::error::{from_hex, to_hex};
 use kpf_protocol::hold::Struck;
 use kpf_protocol::network::{p2sh_address, Network};
@@ -319,7 +319,8 @@ fn read_step(f: &mut Followed, unread: &mut Vec<Unread>, tx: &Transaction, daa: 
     learn_stakes(f, s.as_ref(), tx, id, daa);
     let s = s?;
     learn(f, tables_of(&s, tx, id, daa));
-    let Some((j, prev)) = tx.inputs.iter().enumerate().find(|(_, i)| call(&i.signature_script).is_some()).map(|(j, i)| (j, i.previous_outpoint)) else { return Some(s) };
+    // (The input of the step read: a committee of another id beside it is not walked back in its place.)
+    let (j, prev) = (s.input, tx.inputs[s.input].previous_outpoint);
     let txid = prev.transaction_id.to_string();
     let until = serves_until(&s.before);
     if txid == stop || s.before.from < floor || depth >= WALK_BACK_MAX || until <= now || unread.iter().any(|u| u.txid == txid) {
