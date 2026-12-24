@@ -253,9 +253,30 @@ on the old scripts both steps are taken. `a24h/liars.rs` (in `auditA24C_reserves
 on one reserve, then an honest close, by every payer: one leg either way, two, three, one with a fee, several with a fee, both
 sides behind, options. The floors are paid at once and all the rest is a claim. The takes' bound is exact at the engine.
 `ask_most` against 400,000 closes and nets at the extremes, counted in 128 bits: the most asked is the bound itself, never more.
-The walk of the 249 form with liars who own both sides: WALKNUMBERS
+The walk of the 249 form with liars who own both sides: ten walks of 120
+acts with options and tokens, 101 lies on futures and 4 on written options, 35 reserves called by a futures note, 54 honest asks
+of a called reserve, none cut; every position and every note ended.
 
 **The second wall.** Where the loop reads a transaction that spent a position, a statement or a note of its own key and cannot
-rebuild what it made, the alarm begins "UNWATCHED, ACT NOW" and says what to do.
+rebuild what it made, the alarm begins "UNWATCHED, ACT NOW" and says what to do. No test runs it.
 
-**Bytes.** SIZETABLE The library stays at 132 names.
+**Bytes.** Before the fixes (with those of A24F) and after; `KpfBiStateTokenWithdraw` with those of A24G too.
+
+| Script | Before | After |
+|---|---|---|
+| `KpfBiOut` | 2,171 | 2,227 |
+| `KpfResTakeLeg`, `KpfResTakeOption` | 2,408, 2,165 | 2,562, 2,317 |
+| `KpfResApplyLeftOneLeg`, `...NoLeg`, `...TwoLegs`, `...MoreLegs` | 2,465, 1,248, 2,854, 4,306 | 2,517, 1,252, 2,941, 4,573 |
+| `KpfResApplyLeftFeeOneLeg`, `...FeeLegs`, `...OptionBilateral` | 2,604, 4,982, 2,279 | 2,649, 5,297, 2,324 |
+| `KpfBiStateBehind`: mark, close, ticket's mark, ticket's close | 1,838, 1,511, 2,364, 2,080 | 1,849, 1,515, 2,375, 2,084 |
+| `KpfBiStateCut`, `...TicketCut`, `...MarkLegsBehind`, `...TicketLegsBehind`, `...ChangeHeldOption` | 1,751, 2,202, 1,963, 2,972, 2,105 | 7 more each |
+| `KpfBiStateWithdrawOption`, `...TicketOption` | 1,753, 2,447 | 4 more each |
+| `KpfBiStateTokenTake`, `...TokenCut` | 1,379, 1,793 | 1,434, 1,871 |
+
+A match beside a take is 154 bytes and 154 grams more (8,755 bytes, 12,555 of compute mass). The deepest stack the tests asked, of
+244, is as it was for the payers (44, 47, 46), `KpfResTakeLeg` (38) and the state scripts (53 at the most); `KpfResTakeOption` 35 to 36,
+the options' payer 44 to 42. `KpfBiOut` asks 49 now; it was not measured before. The library stays at 132 names.
+
+**Run.** All of `kpf-protocol`: 1,190 tests, all pass, the tests of A24G among them. All of `kpf-cli`: 552 pass and one failed, the
+recorded sizes of `size_v23_cli`; five sizes were raised by what the scripts grew, and it passes. `kpf-artifacts -- check`: the
+pinned artifacts match a fresh compile.

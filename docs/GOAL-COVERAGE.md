@@ -243,7 +243,7 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
 - *Cannot*: leave the middle where a stayer is behind, where a leg has a fee, or where a position has several legs. The
   loop's own merge makes positions of several legs.
 - *Goal*: needed by the table's row and the amendment's "a market at a time".
-- *Takes*: with a stayer behind, a script from `KpfBiOut` (2,171), about 2,700 (e): `DESIGN-SORT-LIVE.md` 2.5 has the
+- *Takes*: with a stayer behind, a script from `KpfBiOut` (2,227), about 2,700 (e): `DESIGN-SORT-LIVE.md` 2.5 has the
   cells and keeps a middle behind a reserve refused. Of several legs there is no design: the margin would have to be
   divided without a price.
 - **Later**: closing both at one grid time gives the same exit for two statements.
