@@ -70,10 +70,10 @@ fn world_with(tag: &str, a_margin: &str) -> World {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", a_margin, "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", a_margin, "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "series order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);
     let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &m]);
@@ -226,7 +226,7 @@ fn the_loop_answers_and_applies_a_withdrawal() {
     assert!(ok && !out.contains("WRONG") && !out.contains("== statement dispute") && out.contains("no alarm"), "{err}\n{out}");
     // A disputes its end (A's key the disputer's): B's loop answers it RIGHT beside the companion.
     let a_funds = w.a.clone();
-    let (d, _) = w.h.build(&a_funds, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050)]);
+    let (d, _) = w.h.build(&a_funds, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050)]);
     let q = w.h.obj(&d, "disputed option statement", 31_020);
     let dir = folder(&w.h, "wb", &[&q]);
     let b = w.b.clone();
@@ -401,11 +401,11 @@ fn the_loop_on_the_holder_behind_its_reserve() {
     let ra = w.h.obj(&d0, "either-reserve", 30_100);
     let last = w.last.to_string();
     let (series, market, place) = (w.series.clone(), w.market.clone(), s(&w, "KpfOrderPlace"));
-    let (d1, _) = w.h.build(&a, &["order", "place", "--series", &series, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let (d1, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
     let long = w.h.obj(&d1, "series-order-behind", 30_100);
     // (The writer's order: the world's own was matched in a dry run; one more of B's through its anchor, from files.)
     let place2 = w.h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = w.h.build(&b, &["order", "place", "--series", &series, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
+    let (d2, _) = w.h.build(&b, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
     let short = w.h.obj(&d2, "series order", 30_200);
     let (d3, out) = w.h.build(&w.funder.clone(), &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--script", &s(&w, "KpfOrderMatchBehindOption")]);
     assert!(out.contains("B (the writer) 15 KAS"), "{out}");
@@ -471,10 +471,10 @@ fn the_loop_on_the_writer_behind_its_reserve() {
     let rb = w.h.obj(&d0, "either-reserve", 30_100);
     let last = w.last.to_string();
     let (series, market, place) = (w.series.clone(), w.market.clone(), s(&w, "KpfOrderPlace"));
-    let (d1, _) = w.h.build(&b, &["order", "place", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let (d1, _) = w.h.build(&b, &["order", "place", "--lib-unchecked", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
     let short = w.h.obj(&d1, "series-order-behind", 30_100);
     let place2 = w.h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
+    let (d2, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
     let long = w.h.obj(&d2, "series order", 30_100);
     let (d3, out) = w.h.build(&w.funder.clone(), &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&w, "KpfOrderMatchBehindOption"), "--take-script", &s(&w, "KpfResTakeOption")]);
     assert!(out.contains("A (the holder) in the position with 0.2 KAS"), "{out}");
@@ -618,6 +618,15 @@ fn the_holder_closes_the_writer_behind_a_called_reserve() {
     let (a, b) = (w.a.clone(), w.b.clone());
     let market = w.market.clone();
     let called = reserve_changed(&rb, &w.h.p("reserve-called.json"), |r| r.called = 31_000);
+    // (By hand, a stranger closes it too, its bond at stake: whose object it is is read first, `origin_cli.rs`.)
+    let stranger = w.h.key("stranger");
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateOptionBehind", 30_050);
+    let coins = w.h.funding_at(1_000, 30_900);
+    let base = ["position", "close", "--called", "--position", &pos, "--side", "b", "--price", "12", "--t0", "31000", "--reserve", &called, "--script", &st, "--funder", &stranger, "--funding", &coins, "--out-dir", &w.h.p("by-hand")];
+    let (ok, _, err) = w.h.run(&base);
+    assert!(!ok && err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let (ok, out, err) = w.h.run(&[&base[..], &["--lib", &w.lib.genesis, "--registry", &w.lib.registry]].concat());
+    assert!(ok && out.contains("the called mark said"), "{err}\n{out}");
     let dir = folder(&w.h, "c0", &[&pos, &called]);
     let f = format!("{}={}", market, log(&w.h, "c12.jsonl", &[(31_000, "12")]));
     let (ok, out, err) = looped(&mut w, &a, &dir, 31_030, &["--jobs", "keep", "--key", &a, "--feed-log", &f]);
@@ -660,15 +669,15 @@ fn writer_world(tag: &str) -> (World, String, String, String) {
     let rb = w.h.obj(&d0, "either-reserve", 30_100);
     let last = w.last.to_string();
     let (series, market, place) = (w.series.clone(), w.market.clone(), s(&w, "KpfOrderPlace"));
-    let (d1, _) = w.h.build(&b, &["order", "place", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let (d1, _) = w.h.build(&b, &["order", "place", "--lib-unchecked", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
     let short = w.h.obj(&d1, "series-order-behind", 30_100);
     let place2 = w.h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
+    let (d2, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &w.lib.anchors[1].clone(), "--registry", &registry, "--script", &place2]);
     let long = w.h.obj(&d2, "series order", 30_100);
     let (d3, _) = w.h.build(&w.funder.clone(), &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&w, "KpfOrderMatchBehindOption"), "--take-script", &s(&w, "KpfResTakeOption")]);
     let pos = w.h.obj(&d3, "option position", 30_800);
     let rb = w.h.obj(&d3, "either-reserve", 30_800);
-    let (d4, _) = w.h.build(&b, &["order", "place", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
+    let (d4, _) = w.h.build(&b, &["order", "place", "--lib-unchecked", "--series", &series, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &w.lib.anchors[3].clone(), "--registry", &registry, "--script", &place]);
     let second = w.h.obj(&d4, "series-order-behind", 31_000);
     (w, pos, rb, second)
 }
@@ -780,7 +789,7 @@ fn the_loop_ends_a_series_order_at_its_expiry() {
     let place = w.h.obj(&w.lib.dir, "script-KpfOrderPlace", 30_050);
     let last_d = w.last;
     let last = last_d.to_string();
-    let (d, _) = w.h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--units", "2", "--price", "0.4", "--margin", "1", "--expiry", &last, "--anchor", &anchor, "--registry", &registry, "--script", &place]);
+    let (d, _) = w.h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "long", "--units", "2", "--price", "0.4", "--margin", "1", "--expiry", &last, "--anchor", &anchor, "--registry", &registry, "--script", &place]);
     let order = w.h.obj(&d, "series order", 30_100);
     let dir = folder(&w.h, "wa0", &[&order]);
     let (ok, out, err) = looped(&mut w, &a, &dir, last_d - 100, &["--jobs", "days", "--key", &a]);
@@ -980,10 +989,10 @@ fn the_loop_executes_keeps_and_places_tickets_on_an_option_position() {
 
     // The Executor: nothing at 10, the leg out at 9.4.
     let dir = folder(&w.h, "wc0", &[&pos, &ticket]);
-    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fq]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--registry", &reg, "--jobs", "exits", "--feed-log", &fq]);
     assert!(ok && !out.contains("== position exit"), "{err}\n{out}");
     let dir = folder(&w.h, "wc", &[&pos, &ticket]);
-    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--jobs", "exits", "--feed-log", &fx]);
+    let (ok, out, err) = looped(&mut w, &c, &dir, 31_010, &["--registry", &reg, "--jobs", "exits", "--feed-log", &fx]);
     assert!(ok && out.contains("exits: another key's ticket") && out.contains("leg 2 out whole, the other 1 leg(s) going on") && out.contains("a key of neither side"), "{err}\n{out}");
     let OptionObj::Statement { st, said, on } = option_of(&made(&dir, "option statement").expect("the statement")) else { panic!("a statement") };
     let tk = PosWithdraw::read(&said).expect("its words");

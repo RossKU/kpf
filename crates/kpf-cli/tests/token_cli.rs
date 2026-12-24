@@ -43,10 +43,10 @@ const TOKEN_ID: [u8; 32] = [0x7c; 32];
 /// A pair of orders, A long 10 at 10 and B short, 20 KAS each, matched into a position of 183 bytes landed at 30,600.
 fn one_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, k: usize) -> String {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "bilateral-order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d, _) = h.build(funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "30500"]);
@@ -145,7 +145,7 @@ fn a_liquidation_answered_right() {
     assert!(out.contains("side A owes 34.23 KAS beyond its coins (the fee of 0.23 KAS among it, 0 paid in coins)") && out.contains("pays side B 98 units"), "{out}");
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
+    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
     let q = w.h.obj(&d2, "disputed-token-statement", 31_100);
     let ans = w.h.obj(&w.lib.dir, "script-KpfBiAnswerCloseToken", 30_050);
     let (_, out) = w.h.build(&w.funder, &["statement", "answer", "--statement", &q, "--script", &ans]);
@@ -214,7 +214,7 @@ fn a_token_position_withdrawn_from() {
     assert!(out.contains("side B withdraws 35 KAS (the most at 8 KAS: 35 KAS)") && out.contains("never for a coin out"), "{out}");
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d2, _) = w.h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
+    let (d2, _) = w.h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
     let q = w.h.obj(&d2, "disputed-token-statement", 31_100);
     let ans = w.h.obj(&w.lib.dir, "script-KpfBiAnswerWithdrawToken", 30_050);
     let (_, out) = w.h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &ans]);

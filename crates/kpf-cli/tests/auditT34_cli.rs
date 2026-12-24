@@ -31,7 +31,7 @@ fn t34_4_closed_the_committee_line_counts_delta() {
     // A long 10 at 10 against B, `margin` KAS a side.
     let mut position = |h: &mut H, margin: &str| -> String {
         let mut order = |h: &mut H, who: &str, way: &str| -> String {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
             anchor += 1;
             h.obj(&dd, "bilateral-order", 30_100 + 10 * anchor as u64)
         };
@@ -45,7 +45,7 @@ fn t34_4_closed_the_committee_line_counts_delta() {
         h.obj(&dd, "offered-side", 30_710)
     };
     let take = |h: &mut H, pos: &str, note: &str, more: &[&str]| -> Result<(String, String), String> {
-        let mut args = vec!["offer", "take", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take, "--price", "10"];
+        let mut args = vec!["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take, "--price", "10"];
         args.extend_from_slice(more);
         h.try_build(&c, &args)
     };

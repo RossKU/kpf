@@ -619,6 +619,15 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
 
 /// `executor run` as the loop (`is_loop`).
 pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
+    // (What its duties run as commands act on its own folder: `partial::OWN_FOLDER`.)
+    struct Folder;
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            crate::partial::OWN_FOLDER.with(|c| c.set(false));
+        }
+    }
+    crate::partial::OWN_FOLDER.with(|c| c.set(true));
+    let _own = Folder;
     let dir = PathBuf::from(a.need("dir")?);
     if a.has("keys") && a.has("watch-for") {
         return Err("--keys or --watch-for: the participant's own loop, or a delegate's".into());
@@ -4496,6 +4505,26 @@ fn offers(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     Ok(())
 }
 
+/// Whether the loop knows the registry of another key's position whose ticket it would stake a bond on: the one --registry
+/// or --sync-registry begins, each read, or that of a position of its own keys in the folder. Else said once, and the
+/// ticket is left: a registry's genesis writes what its maker likes, a library's its maker's scripts.
+fn registry_known(w: &Watch, all: &[Entry], lib: &[u8; 32], id: &kaspa_consensus_core::Hash, path: &str) -> bool {
+    let read = ["registry", "sync-registry"].iter().filter_map(|f| w.a.get(f)).any(|p| crate::tcmds::tx_file(p).ok().and_then(|t| tb::bilateral_registry_check(&t, lib).ok()) == Some(id.as_bytes()));
+    let own = || {
+        all.iter().any(|en| en.l.lib == *lib && en.l.f.covenant_id == *id && is_watched(w, &en.l.obj))
+            || opt::folder(w).0.iter().any(|en| en.l.lib == *lib && en.l.f.covenant_id == *id && opt::watched(w, &en.l.obj))
+            || token::folder(w).0.iter().any(|en| en.l.lib == *lib && en.l.f.covenant_id == *id && token::watched(w, &en.l.obj))
+    };
+    if read || own() {
+        return true;
+    }
+    let line = format!("exits: another key's ticket {path} is left: its registry is neither --registry's nor that of a position of yours, and nobody read what its genesis wrote (give --registry REGISTRY-tx.json)");
+    if w.rt.merge_held.borrow_mut().insert(line.clone()) {
+        println!("{line}");
+    }
+    false
+}
+
 /// Duty 9: the exit's tickets (docs/DESIGN-EXIT-ONE.md 2.9, 4.3). A ticket whose trigger holds at the market's newest
 /// reading is executed (`exit_cmds::execute_other`: `position exit --execute`, the side's close through the note, the
 /// funder the stater): another key's (an Executor's duty, open to a delegate) at the line, half the tolerance past the
@@ -4593,6 +4622,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             let (s, _) = spread_known(w, l, x.t.g_bps);
             s - band_width_bps(w, l, t0)
         };
+        if !mine(&n.key) && !registry_known(w, all, &pen.l.lib, &pen.l.f.covenant_id, &ten.path) {
+            continue;
+        }
         if !mine(&n.key) {
             // (Another key's: the line, once the reading is past the level by half the tolerance less the spread and
             // a margin; within the round's budget of bonds.)

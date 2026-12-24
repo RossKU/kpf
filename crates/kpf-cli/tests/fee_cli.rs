@@ -24,7 +24,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     let (a, b, c) = (h.key("a"), h.key("b"), h.key("c"));
     // A long that pays 1 bp a day; a short that is paid it; a short that pays 1 bp too.
     let place = |h: &mut H, who: &str, dir: &str, fee: &str, anchor: &str, daa: u64| -> (String, String) {
-        let (d, out) = h.build(who, &["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee]);
+        let (d, out) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee]);
         (h.obj(&d, "bilateral-order", daa), out)
     };
     let (long, out) = place(&mut h, &a, "long", "1", &w.anchors[0], 30_100);
@@ -35,7 +35,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     let (other, _) = place(&mut h, &c, "short", "1", &w.anchors[2], 30_160);
     // One book: any number within 50 bp is placed (no book a market names), and the short that pays crosses the long
     // that pays: the long rests, its 1 bp written.
-    let (_, out) = h.build(&c, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "2"]);
+    let (_, out) = h.build(&c, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "2"]);
     assert!(out.contains("your fee number is 2.00 bp a day"), "{out}");
     let out = h.said_at(&c, 30_200, &["order", "match", "--long", &long, "--short", &other, "--price", "10", "--script", &w.fee_match, "--daa", "30200"]);
     assert!(out.contains("THE FEE: the long rests") && out.contains("the long pays 1.00 bp"), "{out}");
@@ -62,7 +62,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     assert!(out.contains("the holding fee to DAA") && out.contains("0.008 KAS") && out.contains("side A pays"), "{out}");
     let statement = h.obj(&d, "bilateral-statement", t0 as u64 + 10);
     // Disputed at its row and answered by the twin: right.
-    let (d, _) = h.build_at(&c, t0 as u64 + 20, &["statement", "dispute", "--statement", &statement, "--point", "1", "--script", &w.dispute]);
+    let (d, _) = h.build_at(&c, t0 as u64 + 20, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &statement, "--point", "1", "--script", &w.dispute]);
     let pointed = h.obj(&d, "disputed-bilateral-statement", t0 as u64 + 30);
     let (_, out) = h.build_at(&c, t0 as u64 + 40, &["statement", "answer", "--statement", &pointed, "--script", &w.answer_row]);
     assert!(out.contains("answered: the point 1 is RIGHT") && out.contains("KpfBiAnswerRowHoldingFee"), "{out}");
@@ -84,13 +84,13 @@ fn a_buy_meets_a_fee_line_only_within_its_fee_bps() {
     let w = World::new(&mut h);
     let (b, me) = (h.key("b"), h.key("me"));
     // A resting short of the book +1 bp (the long pays): whoever buys it pays 1 bp a day.
-    let (d, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[0], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "-1"]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[0], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "-1"]);
     let order = h.obj(&d, "bilateral-order", 30_100);
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     std::fs::copy(&order, format!("{book}/short.json")).unwrap();
     let buy = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["buy", "--dir", &book, "--market", &w.market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &w.anchors[1], "--registry", &w.registry, "--scripts", &w.lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["buy", "--lib-unchecked", "--dir", &book, "--market", &w.market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &w.anchors[1], "--registry", &w.registry, "--scripts", &w.lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };

@@ -52,7 +52,7 @@ fn two_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str) -
     let mut txs = vec![];
     for (i, (who, way)) in [(a, "long"), (b, "short"), (a, "long"), (b, "short")].into_iter().enumerate() {
         let units = if i < 2 { "10" } else { "9" };
-        let (d, _) = h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
+        let (d, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
         txs.push(tx_in(&d));
         orders.push(h.obj(&d, "bilateral-order", 30_100 + 100 * i as u64));
         place = h.obj(&d, "script-KpfOrderPlace", 30_100 + 100 * i as u64);
@@ -73,7 +73,7 @@ fn facing(h: &mut H, lib: &Lib, market: &str, b: &str, a: &str, funder: &str, he
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", held, "--lib", &lib.genesis, "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
@@ -393,7 +393,7 @@ fn the_indexer_tells_tickets_live_and_dead_beside_offered_sides() {
     let live = step(&mut h, &a, &["position", "exit", "--position", &ps[1], "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
     let dead = step(&mut h, &a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.4", "--take", "11", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
     let offered = step(&mut h, &a, &["offer", "place", "--position", &ps[0], "--price", "3", "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);
-    let (d, _) = h.build(&c, &["offer", "take", "--offer", &offered, "--position", &ps[0], "--committee", &staked, "--script", &h.obj(&lib.dir, "script-KpfOfferTakeBilateral", 30_050), "--price", "10", "--delta", "20"]);
+    let (d, _) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &offered, "--position", &ps[0], "--committee", &staked, "--script", &h.obj(&lib.dir, "script-KpfOfferTakeBilateral", 30_050), "--price", "10", "--delta", "20"]);
     txs.push(tx_in(&d));
     let taken = h.obj(&d, "bilateral-position", 31_020);
     let standing_b = step(&mut h, &b, &["offer", "place", "--position", &ps[1], "--price", "2", "--daa", "31000", "--anchor", &lib.anchors[10], "--registry", &lib.registry], "offered-side", &mut place, &mut txs);

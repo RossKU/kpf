@@ -545,10 +545,10 @@ struct Hold {
 /// at 30,500 (landed 30,600).
 fn p183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, k: usize) -> String {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d1, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+    let (d1, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
     let lo = h.obj(&d1, "bilateral-order", 30_100);
     let place = h.obj(&d1, "script-KpfOrderPlace", 30_100);
-    let (d2, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d2, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k + 1], "--registry", &lib.registry, "--script", &place]);
     let so = h.obj(&d2, "bilateral-order", 30_110);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d3, _) = h.build(funder, &["order", "match", "--long", &lo, "--short", &so, "--script", &mat, "--daa", "30500"]);
@@ -640,7 +640,7 @@ fn lapse_world(tag: &str) -> Lapse {
     let (d, _) = w.h.build_at(&b, 31_000, &["position", "close", "--position", &p1, "--side", "b", "--t0", "31000", "--price", "11", "--force", "--script", &state]);
     let lie = w.h.obj(&d, "bilateral-statement", 31_010);
     let copy = w.h.obj(&lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d, _) = w.h.build_at(&a, 31_020, &["statement", "dispute", "--statement", &lie, "--point", "2", "--script", &copy]);
+    let (d, _) = w.h.build_at(&a, 31_020, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "2", "--script", &copy]);
     let pointed = w.h.obj(&d, "disputed-bilateral-statement", 31_030);
     let p2 = p183(&mut w.h, &lib, &market, &a, &b, &f, 2);
     let (d, _) = w.h.build_at(&a, 31_000, &["position", "close", "--position", &p2, "--side", "a", "--t0", "31000", "--price", "10", "--force", "--script", &state]);

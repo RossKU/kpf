@@ -107,7 +107,7 @@ fn a_holding_fee_from_files() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "1", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "1", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("you pay 1.00 bp"), "{out}");
     let oa = h.obj(&d, "either-order", 20_000);
     let (d, out) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "-1", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
@@ -148,7 +148,7 @@ fn refusals_and_the_book() {
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
     // Another key's reserve: refused before anything is built.
-    let err = h.refused(&b, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let err = h.refused(&b, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(err.contains("REFUSED: --reserve is a reserve of another key"), "{err}");
     // No call is stated on this form: a reserve is called by the note it cannot pay.
     let err = h.refused(&a, &["reserve", "call", "--reserve", ra.as_str()]);
@@ -159,12 +159,12 @@ fn refusals_and_the_book() {
     let (_, out) = h.build(&a, &["reserve", "withdraw", "--reserve", &ra, "--amount", "100", "--script", &s(&h, "KpfResWithdrawBilateral")]);
     assert!(out.contains("the owner takes 100 KAS; the reserve holds 200 KAS"), "{out}");
     // A holding fee is built on this form: each order's own number, any within 50 bp (one book a market).
-    let (_, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "1", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (_, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "1", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("A HOLDING FEE") && out.contains("your reserve keeps, while the leg is open, thirty days of the fee"), "{out}");
-    let (_, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "3", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (_, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "3", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("your fee number is 3.00 bp a day"), "{out}");
     // `buy` with my reserve places an order of my side behind it; the book says its switch.
-    let (d, out) = h.build(&a, &["buy", "--reserve", &ra, "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&a, &["buy", "--lib-unchecked", "--reserve", &ra, "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("your side behind reserve") && out.contains("matches nothing"), "{out}");
     let order = h.obj(&d, "either-order", 30_200);
     let book_dir = h.p("book");
@@ -193,7 +193,7 @@ fn several_legs_merged_netted_and_closed() {
     let mut pos = vec![];
     for (k, (way_a, units, price, margin)) in [("long", "10", "10", "30"), ("short", "8", "12", "30"), ("long", "5", "11", "20")].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
-        let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", way_a, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", way_a, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let oa = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", margin, "--direction", way_b, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
         let ob = h.obj(&d, "either-order", 30_200);
@@ -379,7 +379,7 @@ fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
@@ -388,10 +388,10 @@ fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.obj(&d, "either-reserve", 30_300);
     // An addition by anyone to B's margin; none to A's side, behind.
-    let (d, out) = h.build(&funder, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    let (d, out) = h.build(&funder, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
     assert!(out.contains("side B's margin in the position: 25 KAS, 5 KAS more"), "{out}");
     let pos = h.obj(&d, "either-position", 30_400);
-    let err = h.refused(&funder, &["position", "deposit", "--position", &pos, "--side", "a", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    let err = h.refused(&funder, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
     assert!(err.contains("keeps no margin in the position"), "{err}");
     // A close by both at 11 KAS: B pays A's gain of 10 KAS into A's reserve, and is paid the rest of its margin.
     let err = h.refused(&a, &["position", "close", "--both", "--position", &pos, "--price", "11", "--script", &s(&h, "KpfBiCloseBothBehind")]);
@@ -411,14 +411,14 @@ fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "12", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let resting = h.obj(&d, "either-order", 30_700);
     std::fs::copy(&resting, format!("{book}/{}", PathBuf::from(&resting).file_name().unwrap().to_string_lossy())).unwrap();
-    let (d, out) = h.build(&a, &["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
+    let (d, out) = h.build(&a, &["buy", "--lib-unchecked", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
     assert!(out.contains("at 12 KAS: your order behind reserve") && out.contains("YOUR ORDER RESTS at 12 KAS") && !out.contains("bought 10 unit(s)"), "{out}");
     let mine = h.obj(&d, "either-order", 30_800);
     let (d, out) = h.build(&funder, &["order", "match", "--long", &mine, "--short", &resting, "--reserve", &ra3, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind"), "--daa", "31400"]);
     assert!(out.contains("takeable from DAA 31400"), "{out}");
     assert_eq!(h.objs(&d, "either-position", 31_500).len(), 1, "the position of the match: {out}");
     let fund = h.funding_at(100_000, 0);
-    let out = h.ok(&["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "11", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0], "--funder", &a, "--funding", &fund]);
+    let out = h.ok(&["buy", "--lib-unchecked", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "11", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0], "--funder", &a, "--funding", &fund]);
     assert!(out.contains("no resting order of tag 32 that takes a side behind crosses 11 KAS") && out.contains("10 unit(s) are left"), "{out}");
 }
 
@@ -434,7 +434,7 @@ fn a_part_withdrawn_while_a_leg_is_open() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
@@ -467,7 +467,7 @@ fn an_addition_to_a_called_reserve() {
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "12", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
@@ -515,7 +515,7 @@ fn a_hand_over_and_an_offer_from_files() {
     let ra = h.obj(&d, "either-reserve", 30_100);
     let (d, _) = h.build(&c, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     let rc = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
@@ -535,9 +535,9 @@ fn a_hand_over_and_an_offer_from_files() {
     let (d, out) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra1, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
     assert!(out.contains("its rows are empty"), "{out}");
     let ra1 = h.obj(&d, "either-reserve", 31_200);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra1, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra1, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 31_300);
-    let (d, _) = h.build(&c, &["order", "place", "--reserve", &rc, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&c, &["order", "place", "--lib-unchecked", "--reserve", &rc, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 31_300);
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra1, "--reserve", &rc, "--take", &takes[0], "--take", &takes[1], "--script", &s(&h, "KpfOrderMatchBehind")]);
     let p1 = h.obj(&d, "either-position", 31_400);
@@ -549,13 +549,13 @@ fn a_hand_over_and_an_offer_from_files() {
     let (d, _) = h.build(&c, &["offer", "place", "--position", &p1, "--side", "b", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let coffer = h.obj(&d, "offered-side", 31_500);
     let ts = s(&h, "KpfOfferTakeBehind");
-    let err = h.refused(&b, &["offer", "take", "--offer", coffer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--key", a.as_str(), "--leaver-reserve", rc2.as_str()]);
+    let err = h.refused(&b, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", coffer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--key", a.as_str(), "--leaver-reserve", rc2.as_str()]);
     assert!(err.contains("what its owner's withdrawal keeps"), "{err}");
     // A offers its side for 2 KAS; B takes it in the position with 20 KAS: A is paid into its reserve.
     let (d, out) = h.build(&a, &["offer", "place", "--position", &p1, "--side", "a", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     assert!(out.contains("into your reserve, by its note"), "{out}");
     let offer = h.obj(&d, "offered-side", 31_500);
-    let ta = ["offer", "take", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str()];
+    let ta = ["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str()];
     // A taker behind its reserve is refused, as a hand-over's newcomer is.
     let err = h.refused(&b, &[&ta[..], &["--key", c.as_str(), "--reserve", rc2.as_str(), "--take", takes[1].as_str()]].concat());
     assert!(err.contains("REFUSED: a newcomer behind a reserve does not take a side by hand-over or offer"), "{err}");
@@ -594,7 +594,7 @@ fn a_call_from_files() {
     let mut ra_now = ra.clone();
     let mut pos = vec![];
     for (i, who) in [&b, &c].into_iter().enumerate() {
-        let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra_now, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1 + 2 * i], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra_now, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1 + 2 * i], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let short = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(who, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2 + 2 * i], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
         let long = h.obj(&d, "either-order", 30_200);
@@ -617,7 +617,10 @@ fn a_call_from_files() {
     let shown = h.ok(&["show", "--object", &rc]);
     assert!(shown.contains("CALLED: a note asked more than it held free") && shown.contains("its floors: 5 KAS"), "C's leg's floor kept: {shown}");
     // Anyone closes C's position, A's reserve shown.
-    let (d, out) = h.build(&funder, &["position", "close", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
+    // (A stranger pays here: whose object it is is read first, `origin_cli.rs`.)
+    let err = h.refused(&funder, &["position", "close", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let (d, out) = h.build(&funder, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("anyone's close of side B behind the called reserve") && out.contains("the note asks 30 KAS"), "{out}");
     let st2 = h.obj(&d, "either-statement", 31_310);
     let rc = h.obj(&d, "either-reserve", 31_310);
@@ -654,7 +657,7 @@ fn legs_of_two_markets_from_files() {
     let mut pos = vec![];
     for (k, (market, way_a, units, price, only)) in [(&m1, "long", "10", "10", false), (&m2, "short", "5", "20", false), (&m1, "short", "5", "20", true)].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
-        let mut args = vec!["order", "place", "--reserve", ra.as_str(), "--direction", way_a, "--market", market.as_str(), "--units", units, "--price", price, "--anchor", lib.anchors[1 + 2 * k].as_str(), "--registry", lib.registry.as_str()];
+        let mut args = vec!["order", "place", "--lib-unchecked", "--reserve", ra.as_str(), "--direction", way_a, "--market", market.as_str(), "--units", units, "--price", price, "--anchor", lib.anchors[1 + 2 * k].as_str(), "--registry", lib.registry.as_str()];
         if only {
             args.push("--market-only");
         }
@@ -712,7 +715,7 @@ fn the_tools_corrections_at_the_command_line() {
     let (d, out) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     assert!(out.contains("a note it cannot pay from what it holds free calls it") && !out.contains("nobody calls it"), "review IR1-7's words: {out}");
     let ra = h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let told = out.find("LIMITS, before you sign").expect("the limits told");
     assert!(told < out.find("== order place").expect("the signed transaction"), "told before it is signed: {out}");
     for line in ["KEPT FOR YOU WHATEVER THE RESERVE'S OWNER DOES", "BEYOND YOUR FLOOR NOTHING IS SURE", "open to anyone for a minute before it counted", "prices are checked only where the committee signs", "guarded only by loops that run with the registry's folder", "chooses when its claim is fixed", "lands beyond its max delay loses 0.1 KAS and a quarter of the rest of its side's bond", "two called reserves that owe each other end only thirty days after", "is handed over, or its offer taken, only where its reserve holds what its owner's withdrawal keeps"] {
@@ -746,7 +749,7 @@ fn the_tools_corrections_at_the_command_line() {
     let err = h.refused(&funder, &["statement", "void", "--statement", &in_time, "--script", &s(&h, "KpfStmtVoid")]);
     assert!(err.contains("within its max delay"), "{err}");
     // IR1-2 b: A disputes its row (point 1); answered at the command line: the row is the rule's.
-    let (dd, _) = h.build(&a, &["statement", "dispute", "--statement", &in_time, "--point", "1", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (dd, _) = h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &in_time, "--point", "1", "--script", &s(&h, "KpfStmtDisputePoint")]);
     let pointed = h.obj(&dd, "either-pointed", 31_020);
     let (da, out) = h.build(&funder, &["statement", "answer", "--statement", &pointed, "--at", "1", "--script", &s(&h, "KpfStmtAnswerRow")]);
     assert!(out.contains("the point 1 is RIGHT"), "{out}");

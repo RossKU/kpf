@@ -196,7 +196,7 @@ impl Cm {
         let (place, mat) = (self.script("KpfOrderPlace"), self.script("KpfOrderMatch"));
         let mut orders = vec![];
         for (who, way, i) in [(self.a.clone(), "long", 2 * k), (self.b.clone(), "short", 2 * k + 1)] {
-            let (dd, _) = self.h.build(&who, &["order", "place", "--direction", way, "--market", &self.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &self.lib.anchors[i], "--registry", &self.lib.registry, "--script", &place]);
+            let (dd, _) = self.h.build(&who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &self.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &self.lib.anchors[i], "--registry", &self.lib.registry, "--script", &place]);
             orders.push(self.h.obj(&dd, "bilateral-order", 30_100 + 10 * i as u64));
         }
         let funder = self.funder.clone();
@@ -215,7 +215,7 @@ impl Cm {
     /// The dispute of the point `point` of `statement` by `who`, landed at `daa`: its file.
     fn dispute(&mut self, who: &str, statement: &str, point: &str, daa: u64) -> String {
         let copy = self.script("KpfStmtDisputePoint");
-        let (dd, _) = self.h.build(who, &["statement", "dispute", "--statement", statement, "--point", point, "--script", &copy]);
+        let (dd, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", statement, "--point", point, "--script", &copy]);
         self.h.obj(&dd, "disputed-bilateral-statement", daa)
     }
 
@@ -379,7 +379,7 @@ fn item9_on_the_249_form() {
     let (a, b, funder) = (k.a.clone(), k.b.clone(), k.funder.clone());
     let (d, _) = k.h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &k.market, "--held", "300", "--lib", &k.lib.genesis, "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &s(&k, "KpfResOpenBilateral")]);
     let ra = k.h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = k.h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &s(&k, "KpfOrderPlace")]);
+    let (d, out) = k.h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &s(&k, "KpfOrderPlace")]);
     // (Item 17: told before the entry of this form is signed, once each, beside the limits.)
     assert!(out.contains("the bond rate is 1000 basis points") && out.contains("0.833 at this rate") && out.contains("the funder holds all their bonds at once") && out.contains("lapses it in the round it may lapse"), "{out}");
     assert_eq!(out.matches("prices are checked only where the committee signs").count(), 1, "the price line once: {out}");
@@ -391,7 +391,7 @@ fn item9_on_the_249_form() {
     let pos = k.h.obj(&d, "either-position", 30_300);
     let (d, _) = k.h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--price", "10", "--t0", "33500", "--script", &s(&k, "KpfBiStateBehind")]);
     let stmt = k.h.obj(&d, "either-statement", 33_510);
-    let (d, _) = k.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &s(&k, "KpfStmtDisputePoint")]);
+    let (d, _) = k.h.build(&b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &s(&k, "KpfStmtDisputePoint")]);
     let pointed = k.h.obj(&d, "either-pointed", 33_520);
     let w = k.folder("a-loop");
     std::fs::copy(&pointed, format!("{w}/held-end.json")).unwrap();
@@ -409,11 +409,11 @@ fn item17_the_limits_are_told_before_signing_and_in_the_help() {
     let mut k = cm("item17", 2);
     let place = k.script("KpfOrderPlace");
     let a = k.a.clone();
-    let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &place]);
+    let (_, out) = k.h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &place]);
     for said in ["prices are checked only where the committee signs", "the other side may state again 2601 DAA after its time", "the bond rate is 1000 basis points", "1/(1 + 2r) of the time: 0.833 at this rate", "disputes a price in the stater's favour only beyond 28 basis points", "against the stater only beyond 66", "lapses it in the round it may lapse (its period, 600 DAA", "the funder holds all their bonds at once"] {
         assert!(out.contains(said), "`{said}` told before signing: {out}");
     }
-    let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--bond-bps", "100", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &place]);
+    let (_, out) = k.h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &k.market, "--units", "1", "--price", "10", "--margin", "40", "--bond-bps", "100", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &place]);
     assert!(out.contains("the bond rate is 100 basis points") && out.contains("0.980 at this rate"), "{out}");
     let help = k.h.ok(&["help"]);
     assert!(help.matches("1/(1 + 2r)").count() >= 2 && help.contains("LIMITS, told before every entry of this form is signed") && help.contains("WATCH (docs/DESIGN-IR-CORRECTIONS.md"), "both forms' help: {help}");
@@ -460,7 +460,7 @@ fn the_epoch_bound_refused_at_creation_and_warned_at_the_terms() {
     let place = k.script("KpfOrderPlace");
     let (a, market, anchor, registry) = (k.a.clone(), k.market.clone(), k.lib.anchors[0].clone(), k.lib.registry.clone());
     let order = |k: &mut Cm, period: &str| -> String {
-        let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &anchor, "--registry", &registry, "--script", &place, "--dispute-period", period]);
+        let (_, out) = k.h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &anchor, "--registry", &registry, "--script", &place, "--dispute-period", period]);
         out
     };
     let out = order(&mut k, "1200");

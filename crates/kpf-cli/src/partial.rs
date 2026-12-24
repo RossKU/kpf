@@ -281,6 +281,7 @@ pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut
 /// What `key sign` read of a transaction: the objects it spends and writes, by place, and the scripts whose copies it
 /// runs.
 pub(crate) struct Read<'a> {
+    pub(crate) lib: [u8; 32],
     pub(crate) part: &'a OPartial,
     pub(crate) spent: Vec<(usize, Seen)>,
     pub(crate) written: Vec<(usize, Seen)>,
@@ -332,6 +333,12 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
         println!("your key {}: {} KAS net {}", p2pk_address(k, net), fmt_kas(n.abs()), if n < 0 { "OUT of your coins" } else { "to you" });
         if -n > most {
             return Err(format!("REFUSED: it takes {} KAS out of your own coins ({}){}. {NOTHING}", fmt_kas(-n), p2pk_address(k, net), if a.has("spend") { format!(", above --spend {} KAS", fmt_kas(most)) } else { ": where you mean to pay that, say the most with --spend KAS".into() }));
+        }
+    }
+    // (Whoever pays here, or takes a side, does so on another's object: its registry is read.)
+    if mine.iter().any(|k| r.paid(k) < 0) || written.iter().any(|(_, y)| [y.x.a_key, y.x.b_key].iter().any(|k| keys.has(k) && !spent.iter().any(|(_, x)| x.x.a_key == *k || x.x.b_key == *k))) {
+        for (i, _) in &spent {
+            registry_checked(a, &r.lib, r.part.entries[*i].covenant_id.ok_or("a position under no id")?)?;
         }
     }
     let signs_inside = |names: &[&str]| -> R<()> {
@@ -588,24 +595,64 @@ impl Accepted {
     }
 }
 
-/// The checks a buyer's own tool makes of the position a side is sold in, where the seller is another: its library's
-/// genesis (`--lib`) and its registry's (`--registry`). A position under a registry whose genesis was never read may
-/// have been written by its seller, margins and all; one of a library never read may run the seller's own scripts.
+thread_local! {
+    /// Set while the participant's loop runs: it acts on the objects of its own folder, which it filled itself or read
+    /// from a registry it checked, and holds another key's ticket to a registry it knows (`bwatch::registry_known`).
+    pub(crate) static OWN_FOLDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The checks a person's tool makes before it signs or pays on another's object: its library's genesis (`--lib`) and its
+/// registry's (`--registry`). A library nobody read may run its maker's own scripts on what is paid in. A registry's
+/// genesis writes whatever its maker likes under the registry's id: beside a sound position for sale, a second one that
+/// already names the buyer's key, at any entry, which anyone then merges into the one it bought.
 pub(crate) fn origin_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
-    let l = crate::bilateral_cmds::lib_of(a).map_err(|x| if a.has("lib") { x } else { "REFUSED: the side is another's to sell: give --lib GENESIS-tx.json, the genesis of the library you trust (or its id with --lib-unchecked): a position of a library nobody read may run its seller's own scripts. Nothing is signed".to_string() })?;
-    if l != *lib {
-        return Err("REFUSED: the position is of another library than --lib names. Nothing is signed".into());
+    if a.has("lib") {
+        if crate::bilateral_cmds::lib_of(a)? != *lib {
+            return Err("REFUSED: the object is of another library than --lib names. Nothing is signed".into());
+        }
+    } else if a.has("lib-unchecked") {
+        println!("WARNING: the library {} was NOT checked (--lib-unchecked)", &to_hex(lib)[..16]);
+    } else {
+        return Err("REFUSED: the object is another's: give --lib GENESIS-tx.json, the genesis of the library you trust, which is read (or --lib-unchecked, if you know its library): one nobody read may run its maker's own scripts on what you pay in. Nothing is signed".into());
     }
+    registry_checked(a, lib, registry)
+}
+
+/// The second of `origin_checked`'s two, of an object whose library is checked already.
+pub(crate) fn registry_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
     match a.get("registry") {
         Some(p) => {
-            let id = kpf_protocol::bilateral_build::bilateral_registry_check(&crate::tcmds::tx_file(p)?, lib).map_err(|x| format!("{p}: {x}"))?;
+            let id = kpf_protocol::bilateral_build::bilateral_registry_check(&crate::tcmds::tx_file(p)?, lib).map_err(|x| format!("REFUSED: {p}: {x}"))?;
             if id != registry.as_bytes() {
-                return Err("REFUSED: the position is not of the registry --registry begins. Nothing is signed".into());
+                return Err("REFUSED: the object is not of the registry --registry begins: another registry's genesis may have written it as its maker liked. Nothing is signed".into());
             }
-            println!("the position is of the registry {}, whose genesis wrote anchors of this library and nothing else", &to_hex(&id)[..16]);
+            println!("the object is of the registry {}, whose genesis wrote anchors of this library and nothing else", &to_hex(&id)[..16]);
         }
-        None if a.has("registry-unchecked") => println!("WARNING: the position's registry was NOT checked (--registry-unchecked): its seller may have written it"),
-        None => return Err("REFUSED: the side is another's to sell: give --registry REGISTRY-tx.json, the genesis of the position's registry, which is read (or --registry-unchecked): a position under a registry nobody read may have been written by its seller, its margins and its other side among it. Nothing is signed".into()),
+        None if a.has("registry-unchecked") => println!("WARNING: the object's registry was NOT checked (--registry-unchecked): its maker may have written it, and a second object that names your key beside it"),
+        None => return Err("REFUSED: the object is another's: give --registry REGISTRY-tx.json, the genesis of its registry, which is read (or --registry-unchecked): under a registry nobody read its maker may have written it, and a second object that names your key beside it. Nothing is signed".into()),
     }
     Ok(())
+}
+
+/// `origin_checked` where no key given is one of the object's two sides: whoever posts a bond or adds coins to a
+/// stranger's object. A side's own object is its own to know.
+pub(crate) fn stranger_checked(a: &Args, keys: &KeySet, sides: [[u8; 32]; 2], lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
+    if sides.iter().any(|k| keys.has(k)) || OWN_FOLDER.with(|c| c.get()) {
+        return Ok(());
+    }
+    origin_checked(a, lib, registry)
+}
+
+/// The library of an order placed with no --lib, that of its anchor's file: taken only where --lib-unchecked says so.
+pub(crate) fn lib_or_anchors(a: &Args) -> R<[u8; 32]> {
+    if a.has("lib") {
+        return crate::bilateral_cmds::lib_of(a);
+    }
+    let path = a.get("anchor").ok_or("give --lib GENESIS-tx.json (an anchor of --registry is then found at the node), or --anchor FILE with --lib-unchecked")?;
+    let lib = hex32(crate::files::read_json(path)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`: not an anchor's file"))?).map_err(e)?;
+    if !a.has("lib-unchecked") {
+        return Err("REFUSED: your margin goes into the library the anchor's file names, and nobody read its genesis: one of its maker's own scripts could take it. Give --lib GENESIS-tx.json (or --lib-unchecked, if you know the library). Nothing is signed".into());
+    }
+    println!("WARNING: the library {} of the anchor's file was NOT checked (--lib-unchecked)", &to_hex(&lib)[..16]);
+    Ok(lib)
 }

@@ -27,7 +27,7 @@ use crate::option_cmds::{leg_prices, olive, position_at, sent, word, OLoaded, OM
 use crate::tcmds::{side_of, N};
 
 const FLAGS: &[&str] = &[
-    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "stop-keep", "take-keep", "anchor", "registry", "registry-unchecked", "script", "ticket", "cancel", "execute", "price", "prices", "day-note", "t0", "stater",
+    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "stop-keep", "take-keep", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "ticket", "cancel", "execute", "price", "prices", "day-note", "t0", "stater",
 ];
 
 /// `position exit` of an option position: a ticket placed (`--stop`, `--take`, `--after`, `--anyone`), executed
@@ -163,6 +163,7 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     };
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
+    crate::partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &l.lib, l.f.covenant_id)?;
     let script = script_in(a, &l.lib, "KpfBiStateTicketOption", &mut node, net)?;
     let (b, s) = ob::option_ticket(&l.lib, &olive(&l, p.clone()), &bc::live(&tl, n), &script, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;
     let who = if p.key_of(n.side) == Some(stater) {

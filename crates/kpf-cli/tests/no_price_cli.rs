@@ -83,11 +83,11 @@ fn a_statement_of_no_price_from_the_command_line() {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = script("KpfOrderPlace");
-    let (d, said) = built(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    let (d, said) = built(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
     assert!(said.contains("THE COMMITTEE'S SILENCE") && said.contains("Q (864000 DAA, a day here)") && said.contains("has not yet answered one"), "{said}");
     let long = obj(&d, "series order", 30_100);
     let place = obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     let short = obj(&d, "series order", 30_200);
     let (d, _) = built(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &script("KpfOrderMatchOption")]);
     let pos = obj(&d, "option position", 30_600);
@@ -113,7 +113,7 @@ fn a_statement_of_no_price_from_the_command_line() {
     assert!(shown.contains("side B's statement of no price at t0 31000, naming leg 1; Q 864000 DAA"), "{shown}");
     // No point of it is disputed.
     let f = fund();
-    assert!(h.fail(&["statement", "dispute", "--statement", &np, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint"), "--funder", &funder, "--funding", &f]).contains("has no point to dispute"));
+    assert!(h.fail(&["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &np, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint"), "--funder", &funder, "--funding", &f]).contains("has no point to dispute"));
     // Applied from Q: A 5.2, B 10.
     let (_, said) = built(&funder, &["statement", "apply", "--statement", &np, "--script", &script("KpfStmtApply")]);
     assert!(said.contains("from DAA 895010") && said.contains("5.2 KAS to A's key") && said.contains("its bond of 3 KAS back to the stater"), "{said}");

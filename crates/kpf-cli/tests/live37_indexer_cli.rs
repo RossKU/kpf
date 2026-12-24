@@ -220,7 +220,7 @@ fn the_indexer_rebuilds_what_a_loop_in_its_folder_read_first() {
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     first.push(tx_in(&d));
     let ra = h.obj(&d, "either-reserve", 31_000);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     first.push(tx_in(&d));
     let long = h.obj(&d, "either-order", 31_000);
     let place2 = h.obj(&d, "script-KpfOrderPlace", 31_000);

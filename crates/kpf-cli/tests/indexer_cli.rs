@@ -206,7 +206,7 @@ fn built(h: &mut H) -> Built {
     for k in 0..2 {
         let mut orders = vec![];
         for (j, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k + j], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k + j], "--registry", &lib.registry, "--script", &place]);
             chain.push(tx_in(&dd));
             orders.push(h.obj(&dd, "bilateral-order", 31_000));
             place = h.obj(&dd, "script-KpfOrderPlace", 31_000);
@@ -224,7 +224,7 @@ fn built(h: &mut H) -> Built {
     let (dd, _) = h.build(&a, &["offer", "place", "--position", &positions[0], "--price", "3", "--anchor", &first_anchor, "--registry", &lib.registry, "--script", &offer_place, "--daa", "31000"]);
     chain.push(tx_in(&dd));
     let note = h.obj(&dd, "offered-side", 31_000);
-    let (dd, _) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &positions[0], "--committee", &staked, "--script", &offer_take, "--price", "10", "--delta", "20"]);
+    let (dd, _) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &note, "--position", &positions[0], "--committee", &staked, "--script", &offer_take, "--price", "10", "--delta", "20"]);
     chain.push(tx_in(&dd));
     let taken = h.obj(&dd, "bilateral-position", 31_000);
     // The node before the chain: the library's and the registry's genesis alone.
@@ -384,7 +384,7 @@ fn an_order_the_indexer_read_is_on_the_book_and_met_by_buy() {
     let lib = h.lib(&funder, 4);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let short = |h: &mut H, anchor: &str, script: &str, more: &[&str]| {
-        let mut args: Vec<&str> = vec!["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script];
+        let mut args: Vec<&str> = vec!["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script];
         args.extend_from_slice(more);
         h.build(&a, &args).0
     };
@@ -439,7 +439,7 @@ fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let fee_match = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let order = |h: &mut H, who: &str, way: &str, fee: &str, anchor: &str, script: &str| {
-        h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--fee-bps", fee, "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0
+        h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--fee-bps", fee, "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0
     };
     let dd = order(&mut h, &a, "long", "-1", &lib.anchors[0], &place);
     let (r1, long, place2) = (tx_in(&dd), h.obj(&dd, "bilateral-order", 31_000), h.obj(&dd, "script-KpfOrderPlace", 31_000));
@@ -503,7 +503,7 @@ fn an_object_whose_spender_is_older_than_the_chain_read_goes_to_gone_only_then()
     let market = h.market("1", FEED, &committee, &[]);
     let lib = h.lib(&funder, 4);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let order = |h: &mut H, anchor: &str, script: &str| h.build(&a, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0;
+    let order = |h: &mut H, anchor: &str, script: &str| h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0;
     let dd = order(&mut h, &lib.anchors[0], &place);
     let (r1, f1, place2) = (tx_in(&dd), h.obj(&dd, "bilateral-order", 30_800), h.obj(&dd, "script-KpfOrderPlace", 30_800));
     let dd = order(&mut h, &lib.anchors[1], &place2);
@@ -643,7 +643,7 @@ fn the_indexer_rebuilds_births_of_matches_and_a_merge() {
     for k in 0..2 {
         let mut orders = vec![];
         for (j, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k + j], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k + j], "--registry", &lib.registry, "--script", &place]);
             chain.push(tx_in(&dd));
             orders.push(h.obj(&dd, "bilateral-order", 31_000));
             place = h.obj(&dd, "script-KpfOrderPlace", 31_000);
@@ -719,7 +719,7 @@ fn the_indexer_rebuilds_an_out() {
     for (k2, (long, short, units, margin)) in [(&k, &x, "10", "20"), (&y, &k, "20", "40")].into_iter().enumerate() {
         let mut orders = vec![];
         for (j, (who, way)) in [(long, "long"), (short, "short")].into_iter().enumerate() {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[2 * k2 + j], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[2 * k2 + j], "--registry", &lib.registry, "--script", &place]);
             chain.push(tx_in(&dd));
             orders.push(h.obj(&dd, "bilateral-order", 31_000));
             place = h.obj(&dd, "script-KpfOrderPlace", 31_000);

@@ -39,10 +39,10 @@ fn staked(h: &mut H, funder: &str, genesis: &str, committee: &str) -> String {
 
 fn one_183(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, k: usize) -> String {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(a, &["order", "place", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[2 * k + 1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "bilateral-order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d, _) = h.build(funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "30500"]);
@@ -104,10 +104,10 @@ fn options(tag: &str) -> O {
     let day = read(&series)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &series, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &series, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &series, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "series order", 30_200);
     let m = h.obj(&lib.dir, "script-KpfOrderMatchOption", 30_050);
     let (d, _) = h.build(&funder, &["order", "match", "--series", &series, "--long", &long, "--short", &short, "--script", &m]);
@@ -284,12 +284,37 @@ fn an_option_closed_by_both_people() {
     assert_eq!(paid(&d, &a), 4 * KAS);
 }
 
+/// A stranger adds coins to an option position, disputes a statement on it and executes its ticket only once it read whose
+/// library and registry it is (`origin_cli.rs`).
+#[test]
+fn a_stranger_on_an_option_position() {
+    let mut w = options("h1-option-stranger");
+    let (b, c, reg, gen) = (w.b.clone(), w.c.clone(), w.lib.registry.clone(), w.lib.genesis.clone());
+    let (dep, st, dis, place) = (w.script("KpfBiDeposit"), w.script("KpfBiStateOption"), w.script("KpfStmtDisputePoint"), w.script("KpfOfferPlaceBilateral"));
+    let (d, _) = w.h.build(&b, &["position", "withdraw", "--position", &w.pos, "--side", "b", "--amount", "5", "--price", "9", "--t0", "31000", "--script", &st]);
+    let stated = w.h.obj(&d, "option statement", 31_010);
+    let after = w.day.to_string();
+    let (d, _) = w.h.build(&b, &["position", "exit", "--position", &w.pos, "--side", "b", "--after", &after, "--anchor", &w.lib.anchors[3], "--registry", &reg, "--script", &place]);
+    let ticket = w.h.obj(&d, "offered side", 31_000);
+    for args in [
+        vec!["position", "deposit", "--position", &w.pos, "--side", "b", "--amount", "5", "--script", &dep],
+        vec!["statement", "dispute", "--statement", &stated, "--point", "0", "--script", &dis],
+        vec!["position", "exit", "--execute", "--ticket", &ticket, "--position", &w.pos, "--price", "9", "--t0", &after, "--script", &st],
+    ] {
+        let err = w.h.refused(&c, &args);
+        assert!(err.contains("give --lib GENESIS-tx.json"), "{args:?}: {err}");
+        let err = w.h.refused(&c, &[&args[..], &["--lib", &gen]].concat());
+        assert!(err.contains("give --registry REGISTRY-tx.json"), "{args:?}: {err}");
+        w.h.build(&c, &[&args[..], &["--lib", &gen, "--registry", &reg]].concat());
+    }
+}
+
 #[test]
 fn coins_added_to_an_option() {
     let mut w = options("h1-option-add");
     let s = w.script("KpfBiDeposit");
     let (f, pos) = (w.funder.clone(), w.pos.clone());
-    let (d, out) = w.h.build(&f, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s]);
+    let (d, out) = w.h.build(&f, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s]);
     assert!(out.contains("5 KAS added to side B's margin of the option position: 20 KAS"), "{out}");
     let p = option_of(&w.h.obj(&d, "option position", 30_700));
     assert_eq!((p.x.b_margin, p.base), (20 * KAS as i64, option_of(&pos).base));
@@ -377,7 +402,7 @@ fn a_token_ticket_placed_executed_and_cancelled() {
         tickets.push(w.h.obj(&d, "offered side", 30_900));
     }
     for t in &tickets {
-        let args = |p: &str| -> Vec<String> { ["position", "exit", "--execute", "--ticket", t, "--position", &w.pos, "--price", p, "--token-price", "0.5", "--t0", "31000", "--script", &state].iter().map(|s| s.to_string()).collect() };
+        let args = |p: &str| -> Vec<String> { ["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", t, "--position", &w.pos, "--price", p, "--token-price", "0.5", "--t0", "31000", "--script", &state].iter().map(|s| s.to_string()).collect() };
         let v = args("9");
         let err = w.h.refused(&f, &v.iter().map(String::as_str).collect::<Vec<_>>());
         assert!(err.contains("the exit note's trigger does not hold"), "{err}");

@@ -428,7 +428,7 @@ fn world(tag: &str, price: &str, t0: u64) -> W {
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     fake.block(33_100, vec![tx_in(&d)]);
     let ra = h.obj(&d, "either-reserve", 33_100);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let mut txs = vec![tx_in(&d)];
     let long = h.obj(&d, "either-order", 33_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
@@ -520,7 +520,7 @@ impl W {
     fn disputed(&mut self, who: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -531,7 +531,7 @@ impl W {
     fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let mut t = tx_in(&d);
         t.payload = payload;
         t.finalize();
@@ -882,7 +882,7 @@ fn a_hint_naming_the_wrong_market_is_overridden_by_the_statements_legs() {
     let (t, _) = {
         let copy = w.script("KpfStmtDisputePoint");
         let stmt = w.stmt.clone();
-        let (d, _) = w.h.build(&stranger, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = w.h.build(&stranger, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         (tx_in(&d), d)
     };
     let mut payload = t.payload.clone();

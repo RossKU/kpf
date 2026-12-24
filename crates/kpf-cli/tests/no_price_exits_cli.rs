@@ -60,7 +60,7 @@ fn world(tag: &str) -> W {
     let mut place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mut orders = vec![];
     for (i, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
-        let (d, out) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
+        let (d, out) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place]);
         if i == 0 {
             // (Decision 185: an order offline reads no chain, and says so.)
             assert!(out.contains("has not yet answered one on chain as far as this tool reads (it read no chain here"), "{out}");
@@ -130,7 +130,7 @@ fn the_loop_states_for_an_exit_that_waits() {
     let (funder, a, b, pos, state_s, point) = (w.funder.clone(), w.a.clone(), w.b.clone(), w.pos.clone(), w.s("KpfBiState"), w.s("KpfStmtDisputePoint"));
     let (d, _) = w.h.build(&a, &["position", "close", "--position", &pos, "--side", "a", "--t0", "31000", "--price", "11", "--feed-log", &t11, "--script", &state_s]);
     let stmt = w.h.obj(&d, "bilateral-statement", 31_010);
-    let (d, out) = w.h.build(&b, &["statement", "dispute", "--statement", &stmt, "--price", "13", "--script", &point, "--force"]);
+    let (d, out) = w.h.build(&b, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--price", "13", "--script", &point, "--force"]);
     assert!(out.contains("the point 2 is disputed"), "{out}");
     let pointed = w.h.obj(&d, "disputed-bilateral-statement", 31_020);
     let dir = folder(&w.h, "a-loop", &[&pointed]);

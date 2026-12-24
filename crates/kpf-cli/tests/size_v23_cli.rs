@@ -74,7 +74,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let lib = h.lib(&funder, 8);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let place = s(&h, "KpfOrderPlace");
-    let mut order = |h: &mut H, who: &str, way: &str, k: usize| h.build(who, &["order", "place", "--market", &market, "--direction", way, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+    let mut order = |h: &mut H, who: &str, way: &str, k: usize| h.build(who, &["order", "place", "--lib-unchecked", "--market", &market, "--direction", way, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
     let (d, out) = order(&mut h, &a, "long", 0);
     sizes.insert("both margins: order place".into(), h.measured(&out));
     let long = h.obj(&d, "bilateral-order", 30_100);
@@ -98,7 +98,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let stmt = h.obj(&d, "bilateral-statement", 31_010);
     let (_, out) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
     sizes.insert("both margins: statement apply (the close)".into(), h.measured(&out));
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("both margins: statement dispute".into(), h.measured(&out));
     let pointed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &pointed, "--script", &s(&h, "KpfBiAnswerClose")]);
@@ -107,7 +107,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &note]);
     sizes.insert("both margins: a ticket placed".into(), h.measured(&out));
     let ticket = h.obj(&d, "offered-side", 31_010);
-    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
+    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
     sizes.insert("both margins: a ticket executed (the close)".into(), h.measured(&out));
     let (_, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--cancel", "--ticket", &ticket, "--script", &note]);
     sizes.insert("both margins: a ticket cancelled".into(), h.measured(&out));
@@ -124,7 +124,7 @@ fn futures_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&a, &["reserve", "deposit", "--reserve", &ra, "--amount", "30", "--script", &s(&h, "KpfBackedDeposit")]);
     sizes.insert("futures: reserve deposit".into(), h.measured(&out));
     let ra = h.obj(&d, "either-reserve", 30_150);
-    let (d, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, out) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     sizes.insert("futures: order place, behind".into(), h.measured(&out));
     let long = h.obj(&d, "either-order", 30_200);
     let (d, out) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
@@ -156,10 +156,10 @@ fn option_written_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
-    let (d, out) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, out) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     sizes.insert("option: order place, writer behind".into(), h.measured(&out));
     let short = h.obj(&d, "series-order-behind", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &s(&h, "KpfOrderMatchBehindOption"), "--take-script", &s(&h, "KpfResTakeOption")]);
     sizes.insert("option: order match, beside the take".into(), h.measured(&out));
@@ -198,9 +198,9 @@ fn option_held_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "series-order-behind", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "series order", 30_200);
     let (d, out) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &s(&h, "KpfOrderMatchBehindOption")]);
     sizes.insert("option: order match, holder behind".into(), h.measured(&out));
@@ -209,7 +209,7 @@ fn option_held_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
     sizes.insert("option: position withdraw (the writer's)".into(), h.measured(&out));
     let stmt = h.obj(&d, "option statement", 31_010);
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("option: statement dispute".into(), h.measured(&out));
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);

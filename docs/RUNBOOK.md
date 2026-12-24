@@ -83,6 +83,16 @@ alone spends most of its seconds starting).
    statement, or dead by its side's bytes), and a side's time later than a statement of the present writes as a `LOCK`
    (both kept in `DIR/listing.json`).
 
+**Whose object it is.** Before you pay into, or post a bond on, an object no key of yours is a side of, the tool reads who
+made it: `--lib GENESIS-tx.json` and `--registry REGISTRY-tx.json`, the genesis files you trust. It asks both of `offer
+take`, of a hand-over you buy by, of `position deposit`, `statement dispute`, `statement freeze`, `position exit --execute`
+and anyone's close of a side behind a called reserve, where you are a stranger there; and `key sign` asks `--registry` of
+whoever takes a side or pays. A registry's genesis writes whatever its maker likes: beside a sound position for sale, a
+second one that already names your key at an entry far from the market, which anyone then merges into the one you bought
+(tests/origin_cli.rs). `--lib-unchecked` and `--registry-unchecked` waive them, said each time: only for files you made. An
+order placed with `--anchor FILE` and no `--lib` is refused for the same reason. A loop executes another key's ticket only
+under the registry of `--registry` or `--sync-registry`, or one it holds a position of its own in.
+
 ## 1. A side behind its own reserve
 
 A participant keeps each side's margin in the position (section 3) or behind, in a reserve of its own (section 2). With
@@ -100,7 +110,7 @@ reserve is placed by its owner's key (`KpfResTakeLeg` refuses another's).
 
 **Entering.**
 1. `kpf order place --reserve MY-RESERVE.json --direction long|short --market M.json --units N --price KAS [--positions N]
-   [--coins-only] [--fee-bps N] --registry R-tx.json (--lib GENESIS-tx.json | --anchor FILE)`: my side behind my reserve,
+   [--coins-only] [--fee-bps N] --registry R-tx.json --lib GENESIS-tx.json [--anchor FILE]`: my side behind my reserve,
    whatever the other side chose. It brings no margin, and 1 KAS a position (`--positions`, 1 unless said); `--coins-only`
    faces only a side in the position. THE WAIT: it shows its terms whole and a match may take it only 600 DAA (a minute)
    after it lands, by anyone, at its own limit; a part filled waits again; you cancel it (`order cancel --order FILE
@@ -192,7 +202,7 @@ unverified).
 3. A match by anyone: `kpf order match --long FILE --short FILE [--units N]` (or `--dir DIR`), at the price and fee of the
    order that landed first.
 4. Or the one entrance: `kpf buy | sell --dir DIR --market M.json --units N (--price KAS | --at-market [--slippage 3])
-   --margin KAS --registry R-tx.json (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE] [--fee-bps N] [--rest]` (no
+   --margin KAS --registry R-tx.json --lib GENESIS-tx.json [--anchor FILE] [--committee FILE] [--fee-bps N] [--rest]` (no
    `--reserve`). It takes the folder's offered sides whose effective entry crosses (whole, with `--committee`), then meets
    each resting order that crosses by an order of yours AT THAT ORDER'S PRICE, its least fill all of it, and their match at
    once. Between the two transactions (about 6 s each) anyone may match your order first: at no worse a price for you, but

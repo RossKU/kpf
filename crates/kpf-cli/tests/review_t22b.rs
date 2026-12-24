@@ -94,7 +94,7 @@ fn t22b_b2b_a_part_of_an_offer_taken_is_a_trade() {
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     let outd = h.p("out-part");
-    h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &ps, "--funder", &w.watch, "--funding", &coin_file(&h, "part", 60_000), "--out-dir", &outd]);
+    h.ok(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &ps, "--funder", &w.watch, "--funding", &coin_file(&h, "part", 60_000), "--out-dir", &outd]);
     let seen = h.p("seen");
     std::fs::create_dir_all(&seen).unwrap();
     std::fs::copy(&offered, format!("{seen}/offered.json")).unwrap();
@@ -138,7 +138,7 @@ fn t22b_b1_the_loop_disputes_a_statement_that_stood_again_and_its_own_liquidatio
     // first row and answered right: it stands again, landed at 41,030, its last time to dispute 41,700.
     let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &w.position1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfStmtState")]);
     let wrong = h.obj(&ld, "statement", 41_010);
-    let (d, _) = h.build(&w.watch, &["statement", "dispute", "--statement", &wrong, "--point", "1", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (d, _) = h.build(&w.watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &wrong, "--point", "1", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let (d, out) = h.build(&w.me, &["statement", "answer", "--statement", &h.obj(&d, "disputed statement", 41_020), "--script", &script(&h, "KpfBackedAnswerRow")]);
     assert!(out.contains("is RIGHT"), "{out}");
     let again = h.obj(&d, "statement", 41_030);

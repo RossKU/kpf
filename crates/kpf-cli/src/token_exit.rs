@@ -28,7 +28,7 @@ use crate::tcmds::{side_of, N};
 use crate::token_cmds::{sent, tlive, token_position_at, token_price_of, Made, TLoaded};
 
 const FLAGS: &[&str] = &[
-    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "anchor", "registry", "registry-unchecked", "script", "ticket", "cancel", "execute", "price", "prices", "token-price", "token-feed", "t0", "stater",
+    "position", "side", "stop", "take", "after", "anyone", "fee", "ticket-coins", "leg", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "ticket", "cancel", "execute", "price", "prices", "token-price", "token-feed", "t0", "stater",
 ];
 
 /// `position exit` of a token position: a ticket placed, executed (`--execute --ticket`) or cancelled (`--cancel
@@ -160,6 +160,7 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     let pt = token_price_of(a, &t, t0)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
+    crate::partial::stranger_checked(a, &keys, [t.x.a_key, t.x.b_key], &l.lib, l.f.covenant_id)?;
     let script = script_in(a, &l.lib, "KpfBiStateToken", &mut node, net)?;
     let pos: OLive<TokenPosition> = tlive(&l, t.clone());
     let (b, st, tk, end) = tkb::token_exit(&l.lib, &pos, &bc::live(&tl, n), &script, n.side, &prices, pt, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|w| format!("REFUSED: {w}"))?;

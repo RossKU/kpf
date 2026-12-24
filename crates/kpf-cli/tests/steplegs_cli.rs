@@ -43,7 +43,7 @@ fn two_legs(h: &mut H, lib: &Lib, m1: &str, m2: &str, a: &str, b: &str, funder: 
     let mut pos = vec![];
     for (k, (market, way_a, units, price)) in [(m1, "long", "10", "10"), (m2, "short", "5", "20")].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
-        let (d, _) = h.build(a, &["order", "place", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
+        let (d, _) = h.build(a, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
         let oa = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(b, &["order", "place", "--takes-behind", "--margin", margin, "--direction", way_b, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
         let ob = h.obj(&d, "either-order", 30_200);
@@ -156,7 +156,7 @@ fn a_merge_of_one_market_and_one_direction_is_refused() {
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let mut pos = vec![];
     for (k, (units, price)) in [("10", "10"), ("5", "11")].into_iter().enumerate() {
-        let (d, _) = h.build(&a, &["order", "place", "--reserve", &r, "--direction", "short", "--market", &m1, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &r, "--direction", "short", "--market", &m1, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let oa = h.obj(&d, "either-order", 30_200);
         let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &m1, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
         let ob = h.obj(&d, "either-order", 30_200);

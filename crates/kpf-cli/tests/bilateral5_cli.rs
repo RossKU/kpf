@@ -42,7 +42,7 @@ fn part_b_at_the_command_line() {
     // `long` long `units` at `price` against `short`, 20 KAS a side, in `market`: the position's file.
     let mut position = |h: &mut H, market: &str, long: &str, short: &str, units: &str, price: &str| -> String {
         let mut order = |h: &mut H, who: &str, way: &str| -> String {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", price, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", price, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place]);
             anchor += 1;
             h.obj(&dd, "bilateral-order", 30_100 + 10 * anchor as u64)
         };
@@ -159,7 +159,7 @@ fn part_b_at_the_command_line() {
     // and dispute the price after it: the false price (point 2) is answered WRONG within the shield's dispute by the
     // committee's note, which it says (Z7).
     let dispute = script(&h, "KpfStmtDisputePoint");
-    let (dd, _) = h.build_at(&b, 31_015, &["statement", "dispute", "--statement", &lie, "--point", "0", "--script", &dispute]);
+    let (dd, _) = h.build_at(&b, 31_015, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--point", "0", "--script", &dispute]);
     let shielded = h.obj(&dd, "disputed-bilateral-statement", 31_020);
     let w6 = h.p("watch6");
     std::fs::create_dir_all(&w6).unwrap();
@@ -230,7 +230,7 @@ fn the_showings_before_a_signature() {
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (place, mat, offer_place, offer_take) = (script(&h, "KpfOrderPlace"), script(&h, "KpfOrderMatch"), script(&h, "KpfOfferPlaceBilateral"), script(&h, "KpfOfferTakeBilateral"));
     let order = |h: &mut H, who: &str, way: &str, market: &str, k: usize, more: &[&str]| -> Result<(String, String), String> {
-        let mut args = vec!["order", "place", "--direction", way, "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k % 4], "--registry", &lib.registry, "--script", &place];
+        let mut args = vec!["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[k % 4], "--registry", &lib.registry, "--script", &place];
         args.extend_from_slice(more);
         h.try_build_at(who, 0, &args)
     };
@@ -261,7 +261,7 @@ fn the_showings_before_a_signature() {
     let (dd, out) = h.build(&a, &["offer", "place", "--position", &x, "--price", "3", "--committee", &staked, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &offer_place, "--daa", "30700"]);
     assert!(out.contains("the fewest that make a quorum: 1") && out.contains("WARNING (4.3, 1)") && out.contains("WARNING (4.3, 5)"), "{out}");
     let note = h.obj(&dd, "offered-side", 30_710);
-    let (_, out) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &x, "--committee", &staked, "--script", &offer_take, "--price", "10"]);
+    let (_, out) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &note, "--position", &x, "--committee", &staked, "--script", &offer_take, "--price", "10"]);
     assert!(out.contains("WARNING (4.3, 9): a side near its maintenance") && out.contains("WARNING (4.3, 7)") && out.contains("its judge block"), "{out}");
 }
 
@@ -282,7 +282,7 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (place, mat, state, hold) = (script(&h, "KpfOrderPlace"), script(&h, "KpfOrderMatch"), script(&h, "KpfBiState"), script(&h, "KpfStmtHold"));
     let order = |h: &mut H, who: &str, way: &str, n: usize| -> String {
-        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[n], "--registry", &lib.registry, "--script", &place]);
+        let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[n], "--registry", &lib.registry, "--script", &place]);
         h.obj(&dd, "bilateral-order", 30_100 + 10 * n as u64)
     };
     let (lo, so) = (order(&mut h, &a, "long", 0), order(&mut h, &b, "short", 1));
@@ -298,9 +298,9 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     va["daa"] = json!(31_100);
     write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.again(), said: said.clone() }, &again);
     // By hand: a fresh statement is not frozen; one that stands again is, with F of its bond.
-    let err = h.try_build_at(&c, 31_120, &["statement", "freeze", "--statement", &lie, "--script", &hold]).unwrap_err();
+    let err = h.try_build_at(&c, 31_120, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--script", &hold]).unwrap_err();
     assert!(err.contains("does not stand again"), "{err}");
-    let (dd, out) = h.build_at(&c, 31_120, &["statement", "freeze", "--statement", &again, "--script", &hold]);
+    let (dd, out) = h.build_at(&c, 31_120, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
     assert!(out.contains("frozen: a close alone (kind 4) of DAA 31000") && out.contains("== statement freeze"), "{out}");
     let frozen = h.obj(&dd, "frozen-statement", 31_130);
     let shown = h.ok(&["show", "--object", &frozen]);

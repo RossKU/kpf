@@ -22,24 +22,24 @@ fn a_bilateral_position_at_the_command_line() {
     let order = |end: &str| -> Vec<String> { ["--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--tip", "0.1", "--daa", "30000", "--expiry", end].iter().map(|s| s.to_string()).collect() };
     // S9: no end in the past.
     let place0 = script(&h, "KpfOrderPlace");
-    let mut args = vec!["order", "place", "--direction", "long", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place0];
+    let mut args = vec!["order", "place", "--lib-unchecked", "--direction", "long", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place0];
     let past = order("100");
     args.extend(past.iter().map(|s| s.as_str()));
     let err = h.refused(&a, &args);
     assert!(err.contains("not after the present"), "{err}");
     // An anchor whose registry is not checked is refused (review T1b, F14).
-    let unchecked = vec!["order", "place", "--direction", "long", "--anchor", &lib.anchors[0], "--script", &place0, "--market", &market, "--units", "10", "--price", "10", "--margin", "20"];
+    let unchecked = vec!["order", "place", "--lib-unchecked", "--direction", "long", "--anchor", &lib.anchors[0], "--script", &place0, "--market", &market, "--units", "10", "--price", "10", "--margin", "20"];
     let err = h.refused(&a, &unchecked);
     assert!(err.contains("registry is not checked"), "{err}");
     // A's long, with an end at 40,000; B's short.
-    let mut args = vec!["order", "place", "--direction", "long", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place0];
+    let mut args = vec!["order", "place", "--lib-unchecked", "--direction", "long", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place0];
     let long_args = order("40000");
     args.extend(long_args.iter().map(|s| s.as_str()));
     let (d, out) = h.build(&a, &args);
     assert!(out.contains("no cover"), "{out}");
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let mut args = vec!["order", "place", "--direction", "short", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place];
+    let mut args = vec!["order", "place", "--lib-unchecked", "--direction", "short", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place];
     let short_args = order("90000");
     args.extend(short_args.iter().map(|s| s.as_str()));
     let (d, _) = h.build(&b, &args);
@@ -52,7 +52,7 @@ fn a_bilateral_position_at_the_command_line() {
     assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30100") && out.contains("its births A ") && out.contains("(each of its side's order"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_100);
     // C adds 1 KAS to B's side.
-    let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
+    let (d, out) = h.build(&c, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
     assert!(out.contains("the position cooldown is DAA 45"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_300);
     // Review T28-6: the two parts are all the position holds (41 KAS); a part left over would be the funder's.
@@ -81,7 +81,7 @@ fn ends_folders_and_networks() {
     let place = script(&h, "KpfOrderPlace");
     // (An order of the funder's: 10 units at 10 KAS, 20 KAS of margin and a tip of 1 KAS, a min fill of 2.)
     let order = |way: &'static str, anchor: usize, end: &'static str| -> Vec<String> {
-        let mut v: Vec<String> = ["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--tip", "1", "--min-fill", "2", "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &place].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--tip", "1", "--min-fill", "2", "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &place].iter().map(|s| s.to_string()).collect();
         if !end.is_empty() {
             v.extend(["--daa", "30000", "--expiry", end].map(String::from));
         }

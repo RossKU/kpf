@@ -418,3 +418,7 @@ path = "tests/h1_sides_cli.rs"
 [[test]]
 name = "h2_signers_cli"
 path = "tests/h2_signers_cli.rs"
+
+[[test]]
+name = "origin_cli"
+path = "tests/origin_cli.rs"

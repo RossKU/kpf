@@ -107,7 +107,7 @@ const TAKE: &[&str] = &["offer", "position", "delta", "committee", "dir", "price
 /// `position deposit` of an option position: anyone adds coins to a side's margin (`KpfBiDeposit`; beside a reserve
 /// `KpfBiDepositBehind`, to the side in the position alone).
 pub(crate) fn option_deposit_cmd(a: &Args) -> R<()> {
-    let net = crate::option_cmds::opts(a, &["position", "side", "amount", "script"])?;
+    let net = crate::option_cmds::opts(a, &["position", "side", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -118,6 +118,7 @@ pub(crate) fn option_deposit_cmd(a: &Args) -> R<()> {
     let name = ob::deposit_of(&p);
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &l.lib, l.f.covenant_id)?;
     let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p) };
     let (b, next) = ob::option_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     println!("{} KAS added to side {}'s margin of the option position: {} KAS; its legs and the base of its bonds stay", fmt_kas(amount as i128), word(side), fmt_kas(next.x.margin_of(side) as i128));

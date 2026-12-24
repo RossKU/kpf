@@ -164,7 +164,7 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    Two or three people: --partial FILE, the newcomer first (with --lib and --registry: the side is
                    another's to sell), then the leaver (`key sign --price KAS`, --out NEXT where the side that stays signs
                    after it) and, of a leaver behind, the side that stays (`key sign --least-margin KAS`)
-  offer take --offer O --position P [--delta KAS] [--leaver-reserve R] [--partial FILE]   the side taken by a newcomer in the
+  offer take --offer O --position P --lib GENESIS-tx.json --registry REGISTRY-tx.json [--delta KAS] [--leaver-reserve R] [--partial FILE]   the side taken by a newcomer in the
                    position (KpfOfferTakeBehind): the leaver paid the price, the margin added since and the note's
                    coins less the gift, into its reserve where it is behind, which is shown (--leaver-reserve) and
                    holds what its owner's withdrawal keeps; a fee owed so far is shown, and taken over. A newcomer
@@ -791,7 +791,7 @@ fn cancel(a: &Args) -> R<()> {
 }
 
 fn match_cmd(a: &Args) -> R<()> {
-    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa", "add-max"])?;
+    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa", "add-max", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (mut gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
     let (mut gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
@@ -881,6 +881,10 @@ fn match_cmd(a: &Args) -> R<()> {
     }
     let ms = bc::script_in(a, &lib, mname, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if add_a + add_b > 0 {
+        // (Coins of the funder's go into another's reserve: --add-max.)
+        crate::partial::stranger_checked(a, &keys, [long.owner, short.owner], &lib, gl.f.covenant_id)?;
+    }
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, mb) = match &held_fee {
         Some(_) => {
@@ -990,7 +994,7 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "leg", "market", "take", "feed-log", "no-wait"])?;
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "leg", "market", "take", "feed-log", "no-wait", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
         return Err("--whole is of `position liquidate`".into());
     }
@@ -1133,6 +1137,7 @@ fn state(a: &Args, kind: i64) -> R<()> {
         if kind != KIND_POSITION_CLOSE {
             return Err("REFUSED: anyone states a close of a side behind a called reserve, never a liquidation".into());
         }
+        crate::partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &g.lib, g.f.covenant_id)?;
         let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
         let pos = g.live(p.clone());
         let rt = rate(a)?;
@@ -1874,13 +1879,14 @@ fn apply_mark_both_cmd(a: &Args, net: Network, node: &mut N, g: &Got, st: &State
 }
 
 fn dispute(a: &Args) -> R<()> {
-    let net = net_of(a, &["statement", "point", "script"])?;
+    let net = net_of(a, &["statement", "point", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (g, st, tk, on, q, note) = statement_at(a.need("statement")?, &mut node, net)?;
     if q.is_some() {
         return Err("the statement is disputed already".into());
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [on.x.a_key, on.x.b_key], &g.lib, g.f.covenant_id)?;
     let point = int_or(a, "point", 0)?;
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let s = bc::script_in(a, &g.lib, "KpfStmtDisputeOpen", &mut node, net)?;
@@ -2118,7 +2124,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
 /// `position deposit` of a position of this form: anyone adds to the margin of a side in the position
 /// (`KpfBiDepositBehind`); a side behind keeps none there, its reserve backs it.
 fn deposit(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "side", "amount", "script"])?;
+    let net = net_of(a, &["position", "side", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -2129,6 +2135,7 @@ fn deposit(a: &Args) -> R<()> {
     let delta = price(a, "amount")?;
     let s = bc::script_in(a, &g.lib, "KpfBiDepositBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &g.lib, g.f.covenant_id)?;
     let (b, next) = eb::deposit_behind(&g.lib, &g.live(p.clone()), &s, side, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("side {}'s margin in the position: {} KAS, {} KAS more; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, fmt_kas(next.margin_of(side) as i128), fmt_kas(delta as i128), fmt_kas((g.f.amount as i64 + delta) as i128));
     let sg = b.sign(&keys).map_err(e)?;
@@ -2699,7 +2706,7 @@ pub(crate) fn own_close(a: &Args) -> R<()> {
 /// would raise the bond beyond what the position holds (`--reserve FILE`, or its file beside the position's: review
 /// IR5-3). The note's coins are the close's last entry, paid to the funder when the close is applied.
 pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>) -> R<()> {
-    let net = net_of(a, &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve", "stater"])?;
+    let net = net_of(a, &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve", "stater", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = note.s.side;
@@ -2711,6 +2718,7 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     // (`--stater FILE`: a key that states it, the funder paying; review IR22-3.)
     let stater = crate::exit_cmds::stater_given(a, &mut keys)?.unwrap_or(fk);
+    crate::partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &g.lib, g.f.covenant_id)?;
     let held = g.f.amount as i64;
     // (A part through the ticket where the level fired keeps units of its leg: docs/DESIGN-LAYOUT-W3.md, 4.1. A mark of
     // the side that cuts the leg, its amount the ticket's fee: out of the side's margin in the position, out of its
@@ -2901,8 +2909,8 @@ fn offer_take(a: &Args) -> R<()> {
         if !p.backing_changes(o.side, false) {
             return Err("REFUSED: --partial is of a taking the side that stays signs too (its leaver behind a reserve): this one you sign alone".into());
         }
-        crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
     }
+    crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
     if p.backing_changes(o.side, false) {
         if !keys.has(&p.x.key_of(3 - o.side).ok_or("a side is a or b")?) && !a.has("partial") {
             return Err(plain_form(o.side, "taking of an offered side"));

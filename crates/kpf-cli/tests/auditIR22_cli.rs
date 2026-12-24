@@ -93,7 +93,7 @@ impl Story {
         let place = self.h.obj(&self.lib.dir, "script-KpfOrderPlace", 30_050);
         let mat = self.h.obj(&self.lib.dir, "script-KpfOrderMatch", 30_050);
         let order = |s: &mut Story, who: &str, way: &str| -> String {
-            let (d, _) = s.h.build(who, &["order", "place", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+            let (d, _) = s.h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &s.lib.anchors[s.anchor % 11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
             s.anchor += 1;
             s.h.obj(&d, "bilateral-order", 30_100 + s.anchor as u64)
         };
@@ -284,7 +284,7 @@ fn ir22_7_an_unproven_execution_of_ones_own_ticket_is_not_disputed() {
     let wa = s.h.p("wa");
     let (p, t) = with_ticket(&mut s, &a, &b, &["--stop", "9.6"], &wa);
     let state = s.h.obj(&s.lib.dir, "script-KpfBiState", 30_050);
-    let (d, out) = s.h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &p, "--price", "9.576", "--t0", "31100", "--script", &state]);
+    let (d, out) = s.h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &p, "--price", "9.576", "--t0", "31100", "--script", &state]);
     assert!(out.contains("a key of neither side: it writes no time"), "{out}");
     let st = s.h.obj(&d, "bilateral-statement", 31_110);
     let note = json!({"kind": "price note", "market": market_hex(&p), "t0": 31_100, "least": 957_000_000i64, "most": 958_800_000i64, "price": 957_900_000i64, "spreadBps": 10});

@@ -334,7 +334,7 @@ fn made_n(tag: &str, n: usize) -> Made {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let order = |h: &mut H, who: &str, way: &str, k: usize| -> String {
-        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+        let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
         h.obj(&dd, "bilateral-order", 30_100 + 10 * k as u64)
     };
     let w = h.p("watch");
@@ -437,7 +437,7 @@ fn ir3_1_a_loop_without_the_registrys_folder_reads_a_lie_on_the_249_form_refused
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     chain.push(tx_in(&d));
     let ra = h.obj(&d, "either-reserve", 31_000);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     chain.push(tx_in(&d));
     let long = h.obj(&d, "either-order", 31_000);
     let place2 = h.obj(&d, "script-KpfOrderPlace", 31_000);
@@ -653,12 +653,12 @@ fn ir4_6_a_dispute_eleven_bp_in_the_staters_favour_is_built() {
     let stated = m.h.obj(&dd, "bilateral-statement", 31_010);
     let copy = m.h.obj(&m.lib, "script-KpfStmtDisputePoint", 30_050);
     let fund = m.h.funding_at(1_000, 31_000);
-    let (ok, out, err) = m.h.run(&["statement", "dispute", "--statement", &stated, "--price", "10", "--force", "--script", &copy, "--funder", &m.c, "--funding", &fund]);
+    let (ok, out, err) = m.h.run(&["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price", "10", "--force", "--script", &copy, "--funder", &m.c, "--funding", &fund]);
     assert!(!ok && err.contains("within 12 basis points in its favour"), "at the most a citation carries: refused: {out}{err}");
     let note = m.h.p("note.json");
     let market_id = read(&m.market)["id"].as_str().unwrap().to_string();
     std::fs::write(&note, serde_json::to_string(&json!({"kind": "price note", "market": market_id, "t0": 31000, "price": 1_000_000_000u64, "spreadBps": 10, "least": 1_000_000_000u64, "most": 1_000_000_000u64})).unwrap()).unwrap();
-    let (dd, out) = m.h.build(&m.c, &["statement", "dispute", "--statement", &stated, "--price-note", &note, "--script", &copy]);
+    let (dd, out) = m.h.build(&m.c, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stated, "--price-note", &note, "--script", &copy]);
     assert!(out.contains("the point 2 is disputed"), "at the committee's own spread: built: {out}");
     assert_eq!(files(&dd, "-disputed-bilateral-statement.json").len(), 1);
 }
