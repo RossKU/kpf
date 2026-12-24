@@ -216,7 +216,7 @@ fn a24f_7_coins_added_to_ones_own_position_ask_who_made_it() {
 }
 
 /// The reserve of the file `like` as `f` makes it, in the file `name`: of the same registry and library.
-fn reserve_as(w: &W, like: &str, name: &str, f: impl Fn(&mut kpf_protocol::reserve::Reserve)) -> String {
+pub(super) fn reserve_as(w: &W, like: &str, name: &str, f: impl Fn(&mut kpf_protocol::reserve::Reserve)) -> String {
     use kpf_protocol::either::EitherObj;
     let mut v = read(like);
     let BilateralObj::Either(EitherObj::Reserve { mut r, seed }) = obj(like) else { panic!("a reserve") };

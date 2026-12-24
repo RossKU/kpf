@@ -655,3 +655,8 @@ const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: 
 
 /// Review A24F, on this file's world.
 mod a24f;
+
+/// The test tool of live run 62 (`examples/liar.rs`), on this file's world.
+#[path = "../examples/liar.rs"]
+mod liar_tool;
+mod liar;
