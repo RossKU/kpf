@@ -113,10 +113,10 @@ fn world(tag: &str) -> World {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = script("KpfOrderPlace");
-    let d = built(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    let d = built(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
     let long = obj(&d, "series order", 30_100);
     let place = obj(&d, "script-KpfOrderPlace", 30_100);
-    let d = built(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let d = built(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     let short = obj(&d, "series order", 30_200);
     let d = built(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &script("KpfOrderMatchOption")]);
     let pos = obj(&d, "option position", 30_600);

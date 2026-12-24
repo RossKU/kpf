@@ -759,56 +759,67 @@ fn arg_of(args: &[(String, Vec<u8>)], k: &str) -> Option<Vec<u8>> {
     args.iter().find(|(n, _)| n == k).map(|(_, b)| b.clone())
 }
 
-/// The statement of no price a transaction states, read from the signature script of the copy of a state script it
-/// spends (decision 134's reading, as a member reads a dispute): the script, its `t0` and what it says.
-pub fn stated_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(&'static str, i64, Vec<u8>)> {
-    for i in &tx.inputs {
-        let Some((name, args)) = entry_args(i, &STATE_SCRIPTS) else { continue };
-        let (Some(t0), Some(said)) = (arg_of(&args, "t0").and_then(|b| crate::thin_read::num(&b)), arg_of(&args, "said")) else { continue };
-        if said.len() == SAID_LEN {
-            return Some((name, t0, said));
-        }
-    }
-    None
+/// A statement of no price as its own transaction says it (decision 134's reading, as a member reads a dispute).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stated {
+    pub script: &'static str,
+    pub t0: i64,
+    pub said: Vec<u8>,
+    /// The position it is stated on, as its state script is shown it (decision 187): the moving part, the family, the
+    /// base, the terms and the legs by the mask, the token leg the last of 144 bytes. None where its legs do not read so.
+    pub on: Option<Silent>,
+    /// The output of the position it spent, its input, and the library.
+    pub position: kaspa_consensus_core::tx::TransactionOutpoint,
+    pub input: usize,
+    pub lib: [u8; 32],
+    /// The output that holds the statement: the one that goes on from the position's input.
+    pub output: Option<usize>,
 }
 
-/// The position a transaction's statement of no price is stated on, as its state script is shown it (decision 187):
-/// what `Silent` holds, read back from the copy's arguments (the moving part, the family, the base, the terms and the
-/// legs by the mask, the token leg the last of 144 bytes), with its `t0` and what it says. None where it states none, or
-/// its legs do not read by the mask.
-pub fn shown_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(Silent, i64, Vec<u8>)> {
-    for i in &tx.inputs {
-        let Some((name, args)) = entry_args(i, &STATE_SCRIPTS) else { continue };
-        let num = |k: &str| arg_of(&args, k).and_then(|b| crate::thin_read::num(&b));
-        let (Some(moving), Some(terms), Some(t0), Some(said)) = (arg_of(&args, "moving"), arg_of(&args, "terms"), num("t0"), arg_of(&args, "said")) else { continue };
-        let (fam, base) = match name {
-            "KpfBiStateNoPrice" => (num("fam")?, num("base")?),
-            "KpfBiStateNoPriceBehind" => (num("fam")?, 0),
-            _ => (FAM_OPTIONS, num("base")?),
-        };
-        let legs = match arg_of(&args, "leg") {
-            Some(l) => vec![l],
-            None => {
-                let (all, mask) = (arg_of(&args, "legs")?, num("mask")?);
-                let n = (at8(&moving, 157) % MARK).max(0) as usize;
-                let mut v = vec![];
-                let mut at = 0;
-                for k in 0..n {
-                    let len = if fam == FAM_TOKEN && k + 1 == n { 144 } else if mask >> k & 1 == 1 { if fam == FAM_OPTIONS { 138 } else { 129 } } else { 111 };
-                    v.push(all.get(at..at + len)?.to_vec());
-                    at += len;
-                }
-                if at != all.len() {
-                    continue;
-                }
-                v
-            }
-        };
-        if said.len() == SAID_LEN {
-            return Some((Silent { fam, base, terms, legs, moving }, t0, said));
+/// Every statement of no price a transaction states: one a copy of a state script it spends, each with the position its
+/// own `who` names (review A24D-2: a statement put behind another was read by nobody).
+pub fn stated_in(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<Stated> {
+    let read = |copy: usize| {
+        let (script, args) = entry_args(&tx.inputs[copy], &STATE_SCRIPTS)?;
+        let (t0, said) = (crate::thin_read::num(&arg_of(&args, "t0")?)?, arg_of(&args, "said")?);
+        if said.len() != SAID_LEN {
+            return None;
         }
-    }
-    None
+        let (input, lib, _) = crate::thin_read::object_named(tx, copy)?;
+        let output = (0..tx.outputs.len()).find(|k| crate::thin_read::authorized_by(tx, *k) == Some(input));
+        Some(Stated { script, t0, said, on: silent_in(script, &args), position: tx.inputs[input].previous_outpoint, input, lib, output })
+    };
+    (0..tx.inputs.len()).filter_map(read).collect()
+}
+
+/// The position a state script of a statement of no price was shown, read back from its arguments (`Stated::on`).
+fn silent_in(script: &str, args: &[(String, Vec<u8>)]) -> Option<Silent> {
+    let num = |k: &str| arg_of(args, k).and_then(|b| crate::thin_read::num(&b));
+    let (moving, terms) = (arg_of(args, "moving")?, arg_of(args, "terms")?);
+    let (fam, base) = match script {
+        "KpfBiStateNoPrice" => (num("fam")?, num("base")?),
+        "KpfBiStateNoPriceBehind" => (num("fam")?, 0),
+        _ => (FAM_OPTIONS, num("base")?),
+    };
+    let legs = match arg_of(args, "leg") {
+        Some(l) => vec![l],
+        None => {
+            let (all, mask) = (arg_of(args, "legs")?, num("mask")?);
+            let n = (at8(&moving, 157) % MARK).max(0) as usize;
+            let mut v = vec![];
+            let mut at = 0;
+            for k in 0..n {
+                let len = if fam == FAM_TOKEN && k + 1 == n { 144 } else if mask >> k & 1 == 1 { if fam == FAM_OPTIONS { 138 } else { 129 } } else { 111 };
+                v.push(all.get(at..at + len)?.to_vec());
+                at += len;
+            }
+            if at != all.len() {
+                return None;
+            }
+            v
+        }
+    };
+    Some(Silent { fam, base, terms, legs, moving })
 }
 
 /// The token position `s` shows, where it is one (decision 187: the registry, which keeps no token position's file,
@@ -823,38 +834,69 @@ pub fn token_of(s: &Silent) -> Option<crate::token::TokenPosition> {
     (Silent::of_token(&t) == *s).then_some(t)
 }
 
-/// The answer of a statement of no price a transaction sends (`KpfBiAnswerNoPrice.answer`), read from the signature
-/// script of the copy it spends: the statement's `t0`, what it says (its leg's committee and market among it) and the
-/// day of the day note it is answered by (0 where a citation answers it). Wherever one stands, the committee of that
-/// leg signed a price of that market at or after `t0` (decision 185: the count docs/DESIGN-SILENCE.md 5.3 says).
-pub fn answered_in(tx: &kaspa_consensus_core::tx::Transaction) -> Option<(i64, Vec<u8>, i64)> {
-    for i in &tx.inputs {
-        let Some((_, args)) = entry_args(i, &["KpfBiAnswerNoPrice"]) else { continue };
-        let num = |k: &str| arg_of(&args, k).and_then(|b| crate::thin_read::num(&b));
-        let (Some(t0), Some(said), Some(day)) = (num("t0"), arg_of(&args, "said"), num("dday")) else { continue };
-        if said.len() == SAID_LEN {
-            return Some((t0, said, day));
-        }
-    }
-    None
+/// An answer of a statement of no price as its own transaction says it: the statement's `t0`, what it says (its leg's
+/// committee and market among it), the day of the day note it is answered by (0 where a citation answers it), the
+/// statement's output and the library.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub t0: i64,
+    pub said: Vec<u8>,
+    pub day: i64,
+    pub statement: kaspa_consensus_core::tx::TransactionOutpoint,
+    pub lib: [u8; 32],
 }
 
+/// Every answer of a statement of no price a transaction sends (`KpfBiAnswerNoPrice.answer`), each read from the signature
+/// script of its own copy. Wherever one stands, the committee of that leg signed a price of that market at or after `t0`
+/// (decision 185: the count docs/DESIGN-SILENCE.md 5.3 says).
+pub fn answered_in(tx: &kaspa_consensus_core::tx::Transaction) -> Vec<Answer> {
+    let read = |copy: usize| {
+        let (_, args) = entry_args(&tx.inputs[copy], &["KpfBiAnswerNoPrice"])?;
+        let num = |k: &str| arg_of(&args, k).and_then(|b| crate::thin_read::num(&b));
+        let (t0, said, day) = (num("t0")?, arg_of(&args, "said")?, num("dday")?);
+        let (input, lib, _) = crate::thin_read::object_named(tx, copy)?;
+        (said.len() == SAID_LEN).then(|| Answer { t0, said, day, statement: tx.inputs[input].previous_outpoint, lib })
+    };
+    (0..tx.inputs.len()).filter_map(read).collect()
+}
+
+/// How far apart the times are that the members post for a statement of no price past its `P_PRICE`: every member takes
+/// the same multiple of it, so their posts of one time meet and make a quorum (review A24D-4, decision 443).
+pub const LATE_STEP: i64 = P_PRICE;
+/// The same once an hour of the statement passed with no quorum: fifteen minutes, so that a committee that is silent
+/// pays its few speaking members' posts a hundred times a day at the most.
+pub const LATE_STEP_AFTER: i64 = 9_000;
+/// An hour of DAA.
+const HOUR: i64 = 36_000;
+
 /// The time whose kept signature a member posts for a statement of no price at `t0` that asks `asked` (a day, or
-/// nothing), read at `now` (review S1, decision 158): D where it asks D; t0 where t0 is within `P_PRICE` of now; else
-/// the newest grid time it keeps (`kept`), at or after t0. None where it keeps none.
-pub fn post_time(t0: i64, asked: i64, now: i64, kept: &dyn Fn(i64) -> bool) -> Option<i64> {
+/// nothing), read at `now` (review S1, decision 158; review A24D-4, decision 443): D where it asks D; t0 where t0 is
+/// within `P_PRICE` of now; else the newest multiple of `LATE_STEP` (of `LATE_STEP_AFTER` past an hour) at or after t0
+/// it keeps, which is the other members' too; else the newest grid time it keeps from t0 on. With `sparing` (much of the
+/// day's purse is spent) a multiple of `LATE_STEP` within `P_PRICE` too, the first from t0 on: one post then answers
+/// every statement of those three minutes. None where it keeps none.
+pub fn post_time(t0: i64, asked: i64, now: i64, sparing: bool, kept: &dyn Fn(i64) -> bool) -> Option<i64> {
     if asked > 0 {
         return kept(asked).then_some(asked);
     }
-    if now - t0 <= P_PRICE && kept(t0) {
-        return Some(t0);
-    }
-    let mut t = now.div_euclid(GRID) * GRID;
-    while t >= t0 {
+    if now - t0 <= P_PRICE {
+        let t = if sparing { (t0 + LATE_STEP - 1).div_euclid(LATE_STEP) * LATE_STEP } else { t0 };
         if kept(t) {
             return Some(t);
         }
-        t -= GRID;
+        if sparing {
+            return None;
+        }
+    }
+    let step = if now - t0 <= HOUR { LATE_STEP } else { LATE_STEP_AFTER };
+    for step in [step, GRID] {
+        let mut t = now.div_euclid(step) * step;
+        while t >= t0 {
+            if kept(t) {
+                return Some(t);
+            }
+            t -= step;
+        }
     }
     None
 }

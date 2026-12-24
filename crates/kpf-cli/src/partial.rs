@@ -609,3 +609,17 @@ pub(crate) fn origin_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consensus
     }
     Ok(())
 }
+
+/// The library of an order placed with no --lib, that of its anchor's file: taken only where --lib-unchecked says so.
+pub(crate) fn lib_or_anchors(a: &Args) -> R<[u8; 32]> {
+    if a.has("lib") {
+        return crate::bilateral_cmds::lib_of(a);
+    }
+    let path = a.get("anchor").ok_or("give --lib GENESIS-tx.json (an anchor of --registry is then found at the node), or --anchor FILE with --lib-unchecked")?;
+    let lib = hex32(crate::files::read_json(path)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`: not an anchor's file"))?).map_err(e)?;
+    if !a.has("lib-unchecked") {
+        return Err("REFUSED: your margin goes into the library the anchor's file names, and nobody read its genesis: one of its maker's own scripts could take it. Give --lib GENESIS-tx.json (or --lib-unchecked, if you know the library). Nothing is signed".into());
+    }
+    println!("WARNING: the library {} of the anchor's file was NOT checked (--lib-unchecked)", &to_hex(&lib)[..16]);
+    Ok(lib)
+}

@@ -41,7 +41,7 @@ fn the_offered_side_at_the_command_line() {
     // A long 10 at 10 against B, 20 KAS a side, in `market`: the position's file.
     let mut position = |h: &mut H, market: &str| -> String {
         let mut order = |h: &mut H, who: &str, way: &str| -> String {
-            let mut args = vec!["order", "place", "--direction", way, "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
+            let mut args = vec!["order", "place", "--lib-unchecked", "--direction", way, "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
             // (Part B: an order of a max delay below 50 DAA is refused unless --force: docs/DESIGN-STEP3-OFFERED.md 4.2.)
             if market.ends_with("market40.json") {
                 let err = h.refused(who, &args);

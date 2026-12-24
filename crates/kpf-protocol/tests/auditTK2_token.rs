@@ -697,7 +697,7 @@ fn price_points_249() {
         assert!(right, "the futures row RIGHT");
         w.ok("the futures row answered by KpfStmtAnswerRow", &b);
         // What a member reads: the statement's own transaction, its legs held, the token row's market the token's.
-        let shown = post::state_shown(&sg.tx).expect("the statement's own transaction is read");
+        let shown = post::states_shown(&sg.tx).pop().expect("the statement's own transaction is read");
         assert_eq!((shown.script, shown.fixed, shown.root), ("KpfBiStateTokenBehind", pos.s.fixed_hash(), pos.s.legs_root()));
         let legs = post::legs_in(&sg.tx.payload).expect("the statement carries the legs");
         assert!(shown.holds(&legs) && legs.market_of(1) == Some((pos.s.tl.committee, tm)), "the token row's market");

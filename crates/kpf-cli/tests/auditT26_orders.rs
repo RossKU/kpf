@@ -169,7 +169,7 @@ fn t26_2_a_closing_order_at_the_market_is_held_to_its_slippage() {
     std::fs::create_dir_all(&book).unwrap();
     std::fs::copy(&best, format!("{book}/best.json")).unwrap();
     std::fs::copy(&worse, format!("{book}/worse.json")).unwrap();
-    let (ok, out, err) = h.run(&["sell", "--dir", &book, "--reserve", &w.reserve1, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--at-market", "--slippage", "3", "--script", &fs, "--funding", &coins(&h, "sell", &[60_000]), "--out-dir", &h.p("out-sell"), "--funder", &w.me, "--position", &w.position1]);
+    let (ok, out, err) = h.run(&["sell", "--lib-unchecked", "--dir", &book, "--reserve", &w.reserve1, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--at-market", "--slippage", "3", "--script", &fs, "--funding", &coins(&h, "sell", &[60_000]), "--out-dir", &h.p("out-sell"), "--funder", &w.me, "--position", &w.position1]);
     assert!(ok, "{out}{err}");
     assert!(out.contains("the bid at 12 KAS a unit is passed over"), "the best bid takes nothing: {out}");
     assert!(!out.contains("sold 10 unit(s) at 9 KAS a unit"), "a bid 25 % under the best one took the position at the market, with a slippage of 3 %:\n{out}");

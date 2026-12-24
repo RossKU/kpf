@@ -566,6 +566,8 @@ pub(crate) struct DayNotesFound {
     pub notes: Vec<OLive<DayNote>>,
     /// Why none is found, or why the reading stopped before the day table's first writing: said where it did.
     pub said: Option<String>,
+    /// The writings of the day table read back, of any market's note.
+    pub writings: usize,
     /// Every writing of the day table was read back, to the table its roll wrote: no note of the market is missed.
     pub whole: bool,
 }
@@ -577,26 +579,27 @@ pub(crate) struct DayNotesFound {
 /// The writings are read back along those spends, the newest by the DAA score the node lists it with, each earlier one
 /// by the landing the input that spent it shows (`posts::tx_at`; what the node no longer keeps is not read),
 /// `DAY_NOTES_BACK` at the most; each note's fields rebuilt from its attest and held to its script
-/// (`committee_build::day_note_written`), those of `market` kept, and each found where it stands now at its address
+/// (`committee_build::day_notes_written`: of every attest the transaction runs, the one that wrote the table where it stands), those of `market` kept, and each found where it stands now at its address
 /// under the committee's id (`day_note_standing`: every answer that reads a note writes it again). A note's writing
 /// that waits at the node writes none yet. Nothing is written or spent here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, tables: &[OLive<EpochTable>], committee: &[u8; 32], market: &[u8; 32], d: i64, net: Network) -> R<DayNotesFound> {
-    let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said), whole: false });
+    let none = |said: String| Ok(DayNotesFound { notes: vec![], said: Some(said), writings: 0, whole: false });
     if !tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(*committee)) {
         return none(format!("the loop holds no epoch table of the committee {} (--epoch-table FILE, or --committee FILE followed on chain): a day table is found by the members and the roller of a table", &to_hex(committee)[..16]));
     }
     let Some(table) = day_table_found(n, tables, committee, d, net)? else {
         return none(format!("no day table of DAA {d} stands at the node for the members and the roller of the epoch tables known: no roll wrote it (the committee was not rolled in that time's epoch, or by other members or another roller than the tables known), or it was retired"));
     };
-    if table.op.index != 0 {
-        return none(format!("the day table of DAA {d} stands where its roll wrote it: no note of its day is written yet (the members' posts of the day reach no quorum yet, or nobody wrote it)"));
-    }
     let mut at = table.op;
     let mut landing = Some(table.daa);
     let mut notes: Vec<DayNote> = vec![];
     let mut said = None;
     let mut whole = false;
+    let mut writings = 0;
+    // (The table is written again at the place of its input, whatever that is: a writing behind another operation of its
+    // transaction leaves it at another output than the first, where a roll might have written it. So each transaction is
+    // read, and the walk ends at one that is no writing of the table: its roll. The pattern of review A24D-2.)
     for k in 0..DAY_NOTES_BACK {
         let id = at.transaction_id.to_string();
         let got = match landing {
@@ -604,6 +607,11 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, tables
             None => None,
         };
         let Some((tx, _, landed)) = got else {
+            // (Not at the first output, and not given: a roll's, older than the node keeps.)
+            if at.index != 0 {
+                whole = k > 0;
+                break;
+            }
             said = Some(if k == 0 {
                 format!("the newest writing {} of a note of DAA {d} is not read at the chain block of its DAA score {}", &id[..16], table.daa)
             } else {
@@ -611,18 +619,18 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, tables
             });
             break;
         };
-        let Some(wr) = day_note_written(&tx).filter(|wr| wr.table == table.s && wr.note.committee == *committee) else {
+        let Some(wr) = day_notes_written(&tx).into_iter().find(|wr| wr.table == table.s && wr.note.committee == *committee && wr.at == at.index as usize) else {
+            if at.index != 0 {
+                whole = true;
+                break;
+            }
             said = Some(format!("the transaction {} that wrote the day table of DAA {d} at its first output is not read as a note's writing", &id[..16]));
             break;
         };
         if wr.note.market == *market && !notes.contains(&wr.note) {
             notes.push(wr.note);
         }
-        // (The table the first writing spent stands where its roll wrote it.)
-        if wr.spent.index != 0 {
-            whole = true;
-            break;
-        }
+        writings += 1;
         at = wr.spent;
         landing = tx.inputs.iter().position(|i| i.previous_outpoint == wr.spent).and_then(|j| landed.get(j).copied().flatten());
         if k + 1 == DAY_NOTES_BACK {
@@ -636,10 +644,13 @@ pub(crate) fn day_notes_found<T: crate::node::Transport>(n: &mut Node<T>, tables
             None => said = Some(format!("a note of DAA {d} was written (its price {} KAS) and stands at no output under the committee's id at the node", fmt_kas(note.price as i128))),
         }
     }
+    if writings == 0 && said.is_none() {
+        said = Some(format!("the day table of DAA {d} stands where its roll wrote it: no note of its day is written yet (the members' posts of the day reach no quorum yet, or nobody wrote it)"));
+    }
     if out.is_empty() && said.is_none() {
         said = Some(format!("the notes of DAA {d} read back are of other markets of its hour"));
     }
-    Ok(DayNotesFound { notes: out, said, whole })
+    Ok(DayNotesFound { notes: out, said, writings, whole })
 }
 
 /// The output the day note `note` stands at under its committee's id at the node, one no waiting transaction spends
@@ -1451,6 +1462,8 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                 }
                 // (No later than the epoch's end: it is rolled at the boundary, decision 351 of docs/DESIGN-STAKE-CAP.md.)
                 let wait = mb.epoch_ends.get().map(|t| t.saturating_duration_since(std::time::Instant::now()).max(std::time::Duration::from_millis(200))).unwrap_or(std::time::Duration::from_secs(5)).min(std::time::Duration::from_secs(5));
+                // (Behind in what it reads: on at once.)
+                let wait = if mb.behind.get() { std::time::Duration::from_millis(200) } else { wait };
                 if ears.is_none() {
                     ears = own_connection(a).unwrap_or(None);
                     listened = dispute_listen(true, &mut ears, answer_net);
@@ -1628,7 +1641,7 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     } else {
         None
     };
-    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes"), defender, epoch_ends: std::cell::Cell::new(None) })
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes"), defender, epoch_ends: std::cell::Cell::new(None), behind: Default::default() })
 }
 
 const KAS_ONE: i64 = 100_000_000;

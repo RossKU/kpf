@@ -33,7 +33,7 @@ fn a_bilateral_buy_meets_each_resting_level_at_its_price() {
     let w = World::new(&mut h, None);
     let a = h.key("a");
     let args = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["buy", "--dir", &w.orders, "--market", &w.market, "--units", "10", "--price", "11", "--margin", "40", "--anchor", &w.bi_anchor, "--registry", &w.bi_registry, "--scripts", &w.bi_lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["buy", "--lib-unchecked", "--dir", &w.orders, "--market", &w.market, "--units", "10", "--price", "11", "--margin", "40", "--anchor", &w.bi_anchor, "--registry", &w.bi_registry, "--scripts", &w.bi_lib, "--daa", "30500"].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
@@ -100,7 +100,7 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
     }
     let script = |name: &str| kpf_protocol::split::PARTS.iter().filter(|p| p.source == name).map(|p| p.name.to_string()).chain((!kpf_protocol::split::is_source(name)).then(|| name.to_string())).map(|n| files(&lib, &format!("-script-{n}.json"))[0].clone()).collect::<Vec<_>>().join(",");
     let order = |h: &mut H, who: &str, way: &str, price: &str, units: &str, anchor: usize, daa: u64| -> String {
-        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", price, "--margin", "20", "--anchor", &anchors[anchor], "--registry", &registry, "--script", &script("KpfOrderPlace")]);
+        let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", units, "--price", price, "--margin", "20", "--anchor", &anchors[anchor], "--registry", &registry, "--script", &script("KpfOrderPlace")]);
         h.obj(&dd, "bilateral-order", daa)
     };
     let (lo, so) = (order(&mut h, &a, "long", "10", "10", 0, 30_110), order(&mut h, &b, "short", "10", "10", 1, 30_120));
@@ -118,16 +118,16 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     let feed_log = h.p("feed.log");
     std::fs::write(&feed_log, format!("{{\"tick\": 30700, \"t\": {ms}, \"p\": 9}}\n")).unwrap();
-    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--feed-log", &feed_log, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
+    let (_, out) = h.build_at(&c, 30_700, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--feed-log", &feed_log, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
     let first = out.find("bought 10 unit(s) at 8.2 KAS a unit: the offered long for 3 KAS (the gift 1 KAS) is taken").unwrap_or_else(|| panic!("{out}"));
     let second = out.find("bought 5 unit(s) at 8.5 KAS a unit: a bilateral position").unwrap_or_else(|| panic!("{out}"));
     assert!(first < second && out.contains("the order: 15 of 15 unit(s) bought"), "{out}");
     // Without --committee the side is passed over, said so, and the order's level alone is met.
-    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
+    let (_, out) = h.build_at(&c, 30_700, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
     assert!(out.contains("passed over: an offered long at 8.2 KAS a unit (effective entry) for 10 unit(s): not taken without --committee FILE") && out.contains("bought 5 unit(s) at 8.5 KAS a unit"), "{out}");
     // Review T37-9: without --feed-log the side is passed over, said so; it was judged at the limit (9 KAS), which
     // flatters a long bought there.
-    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
+    let (_, out) = h.build_at(&c, 30_700, &["buy", "--lib-unchecked", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
     assert!(out.contains("an offered side is taken only where its maintenance is judged at the feed's reading (--feed-log FILE)") && out.contains("bought 5 unit(s) at 8.5 KAS a unit") && !out.contains("the offered long for 3 KAS (the gift 1 KAS) is taken"), "{out}");
 }
 
@@ -140,7 +140,7 @@ fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     let w = World::new(&mut h, None);
     let watch = h.key("watch");
     let buy = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["buy", "--dir", &w.book, "--reserve", &w.reserve, "--market", &w.market, "--registry", &w.registry, "--units", "4", "--price", "13", "--scripts", &w.lib, "--now", NOW].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["buy", "--lib-unchecked", "--dir", &w.book, "--reserve", &w.reserve, "--market", &w.market, "--registry", &w.registry, "--units", "4", "--price", "13", "--scripts", &w.lib, "--now", NOW].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
@@ -178,7 +178,7 @@ fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays
     let w = World::new(&mut h, Some("25"));
     let watch = h.key("watch");
     let buy = |more: &[&str]| -> Vec<String> {
-        let mut v: Vec<String> = ["buy", "--dir", &w.book, "--reserve", &w.reserve, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--price", "13", "--scripts", &w.lib, "--now", NOW].iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = ["buy", "--lib-unchecked", "--dir", &w.book, "--reserve", &w.reserve, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--price", "13", "--scripts", &w.lib, "--now", NOW].iter().map(|s| s.to_string()).collect();
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
@@ -287,7 +287,7 @@ impl World {
         std::fs::create_dir_all(&orders).unwrap();
         let mut order_at_10 = String::new();
         for (i, (who, price)) in [(&b, "10"), (&c, "10.5"), (&d, "12")].into_iter().enumerate() {
-            let (dd, _) = h.build(who, &["order", "place", "--direction", "short", "--market", &market, "--units", "5", "--price", price, "--margin", "20", "--anchor", &bi_anchors[i], "--registry", &bi_registry, "--script", &place]);
+            let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "5", "--price", price, "--margin", "20", "--anchor", &bi_anchors[i], "--registry", &bi_registry, "--script", &place]);
             let f = h.obj(&dd, "bilateral-order", 30_100 + 10 * i as u64);
             let to = format!("{orders}/order-{i}.json");
             std::fs::copy(&f, &to).unwrap();

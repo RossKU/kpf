@@ -55,15 +55,15 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
     // A writer's order naming another's reserve: refused (step O3b). A holder's whose margin lacks the least: refused.
-    let said = h.refused(&b, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let said = h.refused(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("is not the order owner's reserve"), "{said}");
-    let said = h.refused(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.5", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let said = h.refused(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.5", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("a least of 1 KAS a match") && said.contains("--margin 6 or more"), "{said}");
     // A's order behind its reserve, and B's in the position.
-    let (d, said) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, said) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("the holder's order behind its reserve") && said.contains("the reserve is not spent"), "{said}");
     let long = h.obj(&d, "series-order-behind", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
     let short = h.obj(&d, "series order", 30_200);
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
@@ -105,14 +105,14 @@ fn an_option_with_the_holder_behind_its_reserve() {
     assert!(said.contains("the reserve pays 0 KAS") && said.contains("takes in 10.8 KAS"), "{said}");
     // A holder's order that holds more than its premium and its least: the rest goes back to its owner at output 0, and
     // the position's file names the output that holds it (docs/LIVE-61.md, finding 1: it named output 0).
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "8", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "8", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let more = h.obj(&d, "series-order-behind", 30_100);
     let (d, _) = h.build(&funder, &["order", "match", "--series", &sf, "--long", &more, "--short", &short, "--script", &s(&h, "KpfOrderMatchBehindOption")]);
     let pos = read(&h.obj(&d, "option position", 30_600));
     assert_eq!(pos["outpoint"]["index"].as_u64(), Some(1), "{pos}");
     assert_eq!(pos["amount"].as_u64(), Some(16 * KAS), "B's 15 and A's least, 2 KAS back to A");
     // A holder's order naming its reserve ended by its owner at any time, and by anyone at its expiry.
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &ra, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "6", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let other = h.obj(&d, "series-order-behind", 30_700);
     let end = ["KpfOrderMatchBehindOption", "KpfOrderEndHeldOption", "KpfOrderEndFirmOption"].map(|n| s(&h, n)).join(",");
     let (_, said) = h.build(&a, &["order", "cancel", "--order", &other, "--script", &end]);
@@ -148,10 +148,10 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
     // B's order behind its reserve, and A's facing a reserve.
-    let (d, said) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, said) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("the writer's order behind its reserve") && said.contains("its reserve takes the call as it stands"), "{said}");
     let short = h.obj(&d, "series-order-behind", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     assert_eq!(read(&long)["state"].as_str().map(|x| x.contains("direction: 31")), Some(true), "the holder's order faces a reserve, marked");
     let book = h.p("book");
@@ -192,7 +192,7 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let (_, said) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &rb, "--script", &s(&h, "KpfResApplyLeftOptionBilateral")]);
     assert!(said.contains("10 KAS paid to the holder's key") && said.contains("its floors 0 KAS"), "{said}");
     // A writer's order naming its reserve ends firm: its reserve shown and a copy of the take beside.
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let other = h.obj(&d, "series-order-behind", 32_000);
     let end = ["KpfOrderMatchBehindOption", "KpfOrderEndHeldOption", "KpfOrderEndFirmOption"].map(|n| s(&h, n)).join(",");
     let said = h.refused(&b, &["order", "cancel", "--order", &other, "--script", &end]);
@@ -230,7 +230,7 @@ fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
-    let (d, _) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "1", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     let short = h.obj(&d, "series-order-behind", 30_100);
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
@@ -248,7 +248,7 @@ fn a_buy_takes_a_writers_order_behind_its_reserve_below_its_value() {
     let (f10, f106) = (feed_at(&h, "m10.jsonl", "10"), feed_at(&h, "m106.jsonl", "10.6"));
     let take = s(&h, "KpfResTakeOption");
     let buy = |h: &mut H, daa: &str, feed: &str, vol: Option<&str>| -> (String, String) {
-        let mut args = vec!["buy", "--series", &sf, "--market", &market, "--dir", &book, "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place, "--feed-log", feed, "--daa", daa, "--take-script", &take];
+        let mut args = vec!["buy", "--lib-unchecked", "--series", &sf, "--market", &market, "--dir", &book, "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place, "--feed-log", feed, "--daa", daa, "--take-script", &take];
         if let Some(v) = vol {
             args.extend(["--vol-log", v]);
         }
@@ -305,10 +305,10 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = s(&h, "KpfOrderPlace");
-    let (d, said) = h.build(&b, &["order", "place", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, said) = h.build(&b, &["order", "place", "--lib-unchecked", "--series", &sf, "--reserve", &rb, "--market", &market, "--direction", "short", "--units", "12", "--price", "0.5", "--margin", "2", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     assert!(said.contains("WARNING: its reserve does not take the whole order as it stands") && said.contains("coins added to the reserve"), "{said}");
     let short = h.obj(&d, "series-order-behind", 30_100);
-    let (d, _) = h.build(&a, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--takes-behind", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
     let long = h.obj(&d, "series order", 30_100);
     let (mscript, take) = (s(&h, "KpfOrderMatchBehindOption"), s(&h, "KpfResTakeOption"));
     let said = h.refused(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--reserve", &rb, "--script", &mscript, "--take-script", &take]);

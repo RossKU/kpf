@@ -25,8 +25,9 @@ use crate::oracle_build::OObj;
 /// One step of a committee's lineage, as the transaction that took it shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
-    /// The committee the transaction spent.
+    /// The committee the transaction spent, and its input.
     pub before: Committee,
+    pub input: usize,
     /// The entry it ran.
     pub entry: String,
     /// The committee it wrote, held to the script of output `index`.
@@ -143,7 +144,9 @@ pub fn exit_step(tx: &Transaction, id: &[u8; 32]) -> Option<ExitStep> {
         let mut record = None;
         let mut charge = None;
         let after = match entry.as_str() {
-            "withdraw" => None,
+            // (A withdrawal writes no output under the id: beside another step of the id it is of another committee, and it
+            // is passed over, never read in place of the step behind it.)
+            "withdraw" if ours.is_empty() => None,
             "forfeit" => Some(before.forfeit_rest().ok()??),
             "charge" => {
                 let (_, e) = pinned::struck_exit_base().contracts.values().next()?.entries.iter().find(|(n, _)| n.as_str() == "charge")?;
@@ -266,7 +269,7 @@ pub fn step(tx: &Transaction, id: &[u8; 32], landed: &[Option<u64>]) -> Option<S
         });
         let exit = exit.and_then(|x| at(tx, &ours, &CObj::Exit(x)).map(|k| (x, k)));
         let record = record.and_then(|r| at(tx, &ours, &CObj::Struck(r)).map(|k| (r, k)));
-        Some(Step { before, entry, after, index, value: tx.outputs[index as usize].value, table, exit, record, days, filed: charge })
+        Some(Step { before, input: n, entry, after, index, value: tx.outputs[index as usize].value, table, exit, record, days, filed: charge })
     })
 }
 

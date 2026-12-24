@@ -71,16 +71,16 @@ fn a_covered_call_merged_and_withdrawn() {
     let day = read(&sf)["day"].as_i64().unwrap();
     let last = (day - 2_500).to_string();
     let place = script("KpfOrderPlace");
-    let (d, _) = built(&q, &["order", "place", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&q, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "long", "--units", "10", "--price", "0.5", "--margin", "5.2", "--expiry", &last, "--anchor", &anchors[0], "--registry", &registry, "--script", &place]);
     let long = obj(&d, "series order", 30_100);
-    let (d, _) = built(&p, &["order", "place", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&p, &["order", "place", "--lib-unchecked", "--series", &sf, "--market", &market, "--direction", "short", "--units", "10", "--price", "0.5", "--margin", "10", "--expiry", &last, "--anchor", &anchors[1], "--registry", &registry, "--script", &place]);
     let short = obj(&d, "series order", 30_110);
     let (d, _) = built(&funder, &["order", "match", "--series", &sf, "--long", &long, "--short", &short, "--script", &script("KpfOrderMatchOption")]);
     let opt = obj(&d, "option position", 30_200);
     // The futures: P long 10 at 10 against Q, 10 KAS each.
-    let (d, _) = built(&p, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&p, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[2], "--registry", &registry, "--script", &place]);
     let flong = obj(&d, "bilateral-order", 30_300);
-    let (d, _) = built(&q, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&q, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[3], "--registry", &registry, "--script", &place]);
     let fshort = obj(&d, "bilateral-order", 30_310);
     let (d, _) = built(&funder, &["order", "match", "--long", &flong, "--short", &fshort, "--script", &script("KpfOrderMatch"), "--daa", "30350"]);
     let fut = obj(&d, "bilateral-position", 30_400);
@@ -149,9 +149,9 @@ fn a_covered_call_merged_and_withdrawn() {
     built(&funder, &["committee", "create", "--daa", "30000", "--out", &og]);
     let old = h.p("old.market.json");
     h.ok(&["market", "create", "--committee", &og, "--feed", &feed, "--out", &old]);
-    let (d, _) = built(&p, &["order", "place", "--direction", "long", "--market", &old, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[4], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&p, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &old, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[4], "--registry", &registry, "--script", &place]);
     let olong = obj(&d, "bilateral-order", 30_500);
-    let (d, _) = built(&q, &["order", "place", "--direction", "short", "--market", &old, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[5], "--registry", &registry, "--script", &place]);
+    let (d, _) = built(&q, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &old, "--units", "10", "--price", "10", "--margin", "10", "--dispute-period", "600", "--anchor", &anchors[5], "--registry", &registry, "--script", &place]);
     let oshort = obj(&d, "bilateral-order", 30_510);
     let (d, _) = built(&funder, &["order", "match", "--long", &olong, "--short", &oshort, "--script", &script("KpfOrderMatch"), "--daa", "30550"]);
     let ofut = obj(&d, "bilateral-position", 30_600);

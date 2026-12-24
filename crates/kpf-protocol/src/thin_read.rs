@@ -47,6 +47,32 @@ pub fn spender_args(tx: &Transaction, op: &kaspa_consensus_core::tx::Transaction
     })
 }
 
+/// The three places a copy's signature script names (`who`, its first push of 24 bytes), each an input of its
+/// transaction. `None`: not a copy's.
+pub fn places(sig_script: &[u8]) -> Option<[i64; 3]> {
+    if sig_script.first() != Some(&0x18) {
+        return None;
+    }
+    let at = |k: usize| sig_script.get(1 + 8 * k..9 + 8 * k).map(crate::state::int8);
+    Some([at(0)?, at(1)?, at(2)?])
+}
+
+/// The object the copy at the input `copy` of `tx` acts on: the input its first place names, where that spends an object
+/// of a library, with the library's id and the object's state (review A24D-2, A24D-3: a transaction may hold several
+/// copies, each with an object of its own; none is read by the first object of the transaction).
+pub fn object_named(tx: &Transaction, copy: usize) -> Option<(usize, [u8; 32], [u8; 32])> {
+    let j = usize::try_from(places(&tx.inputs.get(copy)?.signature_script)?[0]).ok()?;
+    let (lib, state) = slot_of(&tx.inputs.get(j)?.signature_script)?;
+    Some((j, lib, state))
+}
+
+/// The input whose object an output of `tx` under a covenant id goes on from: the one the output's covenant binding
+/// names. Every script that writes a statement asks one object of its id in (beside a note or a reserve its other places
+/// name) and one out, so of several operations in one transaction this tells which wrote the output.
+pub fn authorized_by(tx: &Transaction, output: usize) -> Option<usize> {
+    tx.outputs.get(output)?.covenant.map(|c| c.authorizing_input as usize)
+}
+
 /// The pushes of a script that is nothing but pushes (a signature script), each as the bytes it leaves on the stack.
 pub fn pushes(s: &[u8]) -> Option<Vec<Vec<u8>>> {
     let (mut at, mut out) = (0usize, vec![]);

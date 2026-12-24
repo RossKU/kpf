@@ -334,7 +334,7 @@ fn made(tag: &str) -> Made {
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let order = |h: &mut H, who: &str, way: &str, k: usize| -> String {
-        let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
+        let (dd, _) = h.build(who, &["order", "place", "--lib-unchecked", "--direction", way, "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &lib.anchors[k], "--registry", &lib.registry, "--script", &place]);
         h.obj(&dd, "bilateral-order", 30_100 + 10 * k as u64)
     };
     let lo = order(&mut h, &a, "long", 0);
@@ -994,10 +994,10 @@ fn token_made(tag: &str) -> (Made, String, String) {
     let market = h.market("1", FEED, &genesis, &[]);
     let lib = h.lib(&funder, 4);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let (d, _) = h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let long = h.obj(&d, "bilateral-order", 30_100);
     let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
-    let (d, _) = h.build(&b, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place]);
     let short = h.obj(&d, "bilateral-order", 30_200);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &mat, "--daa", "30500"]);
@@ -1114,11 +1114,11 @@ fn crossing(tag: &str) -> Crossing {
     let lib = h.lib(&funder, 4);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
     let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
-    let (dd, _) = h.build(&a, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let (dd, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
     let resting = tx_in(&dd);
     let rest_file = h.obj(&dd, "bilateral-order", 31_010);
     let place2 = h.obj(&dd, "script-KpfOrderPlace", 31_010);
-    let (dd, _) = h.build(&b, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
+    let (dd, _) = h.build(&b, &["order", "place", "--lib-unchecked", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
     let crossing = tx_in(&dd);
     let cross_file = h.obj(&dd, "bilateral-order", 31_050);
     let (dd, _) = h.build(&funder, &["order", "match", "--long", &cross_file, "--short", &rest_file, "--script", &mat, "--price", "10", "--daa", "30500"]);
