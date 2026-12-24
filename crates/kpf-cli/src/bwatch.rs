@@ -41,8 +41,8 @@
 //! by the statement that stands again and stops nothing (decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57: the
 //! position's id stopped every new position of the same keys and terms, and a lie on it stood undisputed): it alarms
 //! until that statement leaves the folder, a verdict of its lie, or a day, and the loop disputes every later statement
-//! it judges wrong; a statement that stands again with no price answered is disputed once more, at its first price
-//! (decision 354), and no other (decision 215). A wrong statement disputed by anyone at any point is answered WRONG where
+//! it judges wrong; a statement that stands again is disputed at each of its prices once (decision 364), and no
+//! other way. A wrong statement disputed by anyone at any point is answered WRONG where
 //! it is wrong (decision 357), and an answer RIGHT is sent 1,200 DAA after its dispute (352). A price point's bond above
 //! `--bond-max` (by default the largest a statement on what the loop watches can carry) is not posted and alarms every
 //! round.
@@ -436,10 +436,11 @@ fn notes_ready(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32],
     }
 }
 
-/// Why a statement judged wrong is not disputed where it stands again (decisions 215 and 354 of
-/// docs/DESIGN-STAKE-CAP.md: its remedy is the hold's freeze), or `None`: a fresh one, or one whose price is open.
-pub(crate) fn stands_again_said(st: &Statement) -> Option<String> {
-    (st.stands_again() && !st.price_open()).then(|| "it stands again, its dispute answered right, and a statement that stands again is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md): the job freeze holds it where the loop judges it a lie".to_string())
+/// Why a statement of `n` rows judged wrong at the point `pt` is not disputed where it stands again (decision 364 of
+/// docs/DESIGN-STAKE-CAP.md: its remedy is the hold's freeze), or `None`: a fresh one, or one with a price that may be
+/// disputed for it (`Statement::named`).
+pub(crate) fn stands_again_said(st: &Statement, pt: i64, n: usize) -> Option<String> {
+    st.named(pt, n as i64).is_none().then(|| "it stands again, and each price is disputed once: the one it is wrong at was, or none is left (decision 364 of docs/DESIGN-STAKE-CAP.md): the job freeze holds it where the loop judges it a lie".to_string())
 }
 
 /// The market, in hex, of the leg of the price point `k` (2i: row i's price) of a position of `legs`; none of an end or
@@ -1496,7 +1497,7 @@ pub(crate) fn hint_249(on: &kpf_protocol::either::Either, st: &Statement, pt: i6
 /// which outbids a hold at the relay floor. What is refused after that is an error: the round goes on to its next duty,
 /// and the dispute is tried again in a round soon.
 #[allow(clippy::too_many_arguments)]
-fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, pt: i64, hint: Vec<u8>, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
+fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, said: &[u8], pt: i64, hint: Vec<u8>, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
     let st = obj.s;
     let by = st.dispute_by(obj.daa as i64);
     let mut replace = false;
@@ -1507,7 +1508,7 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
         if tries > 4 {
             return Err("the copies of KpfStmtDisputePoint are held by waiting transactions, and its replacement was not taken: tried again in a round soon".into());
         }
-        let (b, q) = tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e)?;
+        let (b, q) = tb::bilateral_point_asking(lib, obj, said, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e)?;
         println!("dispute: the point {pt}, a bond of {} KAS, by DAA {}{}", fmt_kas(st.bond as i128), by, if replace { ", as a replacement of the waiting transaction that holds the copy" } else { "" });
         match send_with(w, node, "statement dispute", b, Some(Bound::Land(by)), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], replace) {
             Ok(sg) => return Ok((sg, q)),
@@ -1523,7 +1524,7 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
                     println!("the copy of KpfStmtDisputePoint is taken by a transaction waiting at the node ({}): the dispute goes on another copy, {}:{}", &id[..id.len().min(16)], c.op.transaction_id, c.op.index);
                     s = c;
                     // (Another copy taken too: the last try is a replacement.)
-                    match tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e).and_then(|(b, q)| send_with(w, node, "statement dispute", b, Some(Bound::Land(by)), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], false).map(|sg| (sg, q))) {
+                    match tb::bilateral_point_asking(lib, obj, said, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e).and_then(|(b, q)| send_with(w, node, "statement dispute", b, Some(Bound::Land(by)), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], false).map(|sg| (sg, q))) {
                         Ok(v) => return Ok(v),
                         Err(y) if y.contains("already spent by transaction") => {}
                         Err(y) => return Err(y),
@@ -2554,7 +2555,7 @@ fn price_answer_183(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry
     if right && !due() {
         return Ok(format!("the committee's price note of DAA {} proves the price of {} RIGHT", st.t0, en.path));
     }
-    let made = if right { BilateralObj::Statement { on: on.clone(), st: q.stood(true), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
+    let made = if right { BilateralObj::Statement { on: on.clone(), st: q.stood(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
     send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the position again; half the stater's bond to the funder" }))
 }
@@ -3000,10 +3001,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             println!("WRONG: {} by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
             let judged = format!("{why} (point {pt})");
             let key = to_hex(&st.hash());
-            // (Decisions 215 and 354: a statement that stands again with its price answered, or thawed, is not disputed
-            // again; the job freeze holds it where the loop
-            // judges it a lie. Decision 246: nothing else is held back by an answer right.)
-            if let Some(why) = stands_again_said(st) {
+            // (Decision 364: a statement that stands again is disputed at each price of it once, and a thawed one at none;
+            // the job freeze holds it where the loop judges it a lie. Decision 246: nothing else is held back by an answer right.)
+            if let Some(why) = stands_again_said(st, pt, tk.rows.len()) {
                 println!("{}: {why}", en.path);
                 wrong.insert(key, (judged, format!("not disputed: {why}")));
                 continue;
@@ -3807,8 +3807,8 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
     // (Review IR3-4: the copy taken by a waiting transaction is met at once, never waited for inside the round:
     // `point_sent`.)
     let made = |q: Pointed| BilateralObj::Pointed { on: on.clone(), q, said: said.clone() };
-    let named = st.named(pt);
-    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, named, hint_183(on, st, named), &coin, &made)?;
+    let named = st.named(pt, tk.rows.len() as i64).ok_or("the statement stands again, and is disputed no more for this point (decision 364 of docs/DESIGN-STAKE-CAP.md)")?;
+    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, &said, named, hint_183(on, st, named), &coin, &made)?;
     kept_dispute(w, node, state, &sg, &lib, &q, (l.f.redeem.as_slice(), l.f.op), &coin, st.dispute_by(landed as i64));
     state.disputed.push((dispute_key(st), position_id(on), named));
     state.pending.push((to_hex(&q.hash()), now));
@@ -3841,7 +3841,8 @@ fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Bilateral, st: &Statem
     }
     let lib = l.lib;
     let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
-    let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, st.named(pt), &hint_183(on, st, st.named(pt)), payer(w, coin)).map_err(e)?;
+    let named = st.named(pt, tk.rows.len() as i64).unwrap_or(pt);
+    let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &tk.said(), &s, w.funder, named, &hint_183(on, st, named), payer(w, coin)).map_err(e)?;
     let o = &b.tx.outputs[0];
     let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
     // (Review IR26-5: and within a node's standard masses once signed: a statement padded near them has an end whose
@@ -3880,7 +3881,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
     let lib = l.lib;
     let (b, right, name) = answer_built(w, node, l, &obj, on, tk, at, &coin)?;
     println!("answer{}: the point {at} is {}", if chained.is_some() { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
-    let made = if right { BilateralObj::Statement { on: on.clone(), st: obj.s.stood(false), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
+    let made = if right { BilateralObj::Statement { on: on.clone(), st: obj.s.stood(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
     // (A dispute period after the dispute landed a lapse may come first; chained, the dispute has not landed yet.)
     send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name)]).map(|_| ())
 }
@@ -3978,11 +3979,11 @@ fn replace_stuck(w: &Watch, node: &mut N, u: &crate::ocmds::Unwaited, now: i64) 
     let landed = en.l.f.daa.ok_or("the statement's landing")?;
     let (b, made, st) = match &en.l.obj {
         BilateralObj::Statement { on: x, st, said } => {
-            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, &hint_183(x, st, pt), payer(w, &u.coin)).map_err(e)?;
+            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, said, &copy, w.funder, pt, &hint_183(x, st, pt), payer(w, &u.coin)).map_err(e)?;
             (b, BilateralObj::Pointed { on: x.clone(), q, said: said.clone() }, *st)
         }
         BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on: x, st, said, note }) => {
-            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, &hint_249(x, st, pt), payer(w, &u.coin)).map_err(e)?;
+            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, said, &copy, w.funder, pt, &hint_249(x, st, pt), payer(w, &u.coin)).map_err(e)?;
             (b, BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { on: x.clone(), q, said: said.clone(), note: *note }), *st)
         }
         _ => return Err("the disputed file is not a statement".into()),
@@ -4026,7 +4027,7 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute landed after the last time to dispute");
         // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
-        send(w, node, "statement dismiss", b, None, &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.0, st: q.st.marked(2), said: on.1 }, None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+        send(w, node, "statement dismiss", b, None, &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.0, st: q.dismissed(), said: on.1 }, None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
         let s = script(w, &lib, "KpfStmtDisputeLapse", node)?;
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
@@ -5738,7 +5739,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
         BilateralObj::Pointed { on, q, said } => {
             cands.push(BilateralObj::Position(on.clone()));
             // (One mark, a point no price note answered; two, a price's answer or a late dispute dismissed.)
-            cands.extend([1, 2].map(|n| BilateralObj::Statement { on: on.clone(), st: q.st.marked(n), said: said.clone() }));
+            cands.extend([q.stood(), q.dismissed()].map(|st| BilateralObj::Statement { on: on.clone(), st, said: said.clone() }));
         }
         _ => {}
     }
@@ -7378,7 +7379,7 @@ mod tests {
         assert_eq!(answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 3, 6_520, true, &c), Ok(0), "of an end no verdict answers, point 0 instead");
         // The dispute of point 0 and its answer as the loop chains it, each taken by the engine.
         let s = kpf_protocol::split::any(&scripts, "KpfStmtDisputePoint").expect("a copy");
-        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &s, w.funder, 0, &hint_183(&on, &st, 0), payer(&w, &c)).expect("the dispute");
+        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &[], &s, w.funder, 0, &hint_183(&on, &st, 0), payer(&w, &c)).expect("the dispute");
         let ds = db.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of point 0 taken");
         let o = &ds.tx.outputs[0];
@@ -7412,7 +7413,7 @@ mod tests {
         let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_CLOSE, kpf_protocol::cross::SIDE_B, T0, &xk(&b));
         let o = &ss.tx.outputs[0];
         let l = Loaded { f: crate::files::ObjFile { op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, amount: o.value, daa: Some(6_510), covenant_id: Hash::from_bytes([0x81; 32]), redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &st.hash()) }, lib, obj: BilateralObj::Statement { on: on.clone(), st, said: tk.said() }, v: json!({}) };
-        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &script("KpfStmtDisputePoint"), xk(&b), 3, &hint_183(&on, &st, 3), Payer { funds: &[coin(xk(&b), 4)], change_to: xk(&b), rate: MIN_FEE_RATE }).expect("B's own dispute");
+        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &[], &script("KpfStmtDisputePoint"), xk(&b), 3, &hint_183(&on, &st, 3), Payer { funds: &[coin(xk(&b), 4)], change_to: xk(&b), rate: MIN_FEE_RATE }).expect("B's own dispute");
         let ds = db.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute taken");
         let made = unpanicked(|| made_of(&ds.tx, &l, &[], &[])).expect("read without a panic").expect("rebuilt");

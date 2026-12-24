@@ -39,8 +39,8 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
     int constant CHANGE_TAG = 10;
     // The tag of a hold's state.
     int constant HOLD_TAG = 41;
-    // A max delay of this or more marks a statement that stands again. Two
-    // marks are of one that nobody disputes again, and a thaw adds four.
+    // A max delay of this or more marks a statement that was disputed. The
+    // marks of KpfStmtDisputePoint are below 128, and a thaw adds 128.
     int constant LATE_AGAIN = 499999999999;
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
@@ -126,21 +126,22 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
 
     entry freeze(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] back, int f) {
         require(version == 1);
-        require(int(ageb) >= 0);
 
         // One object. The three places name the same input.
         byte[] wh = who.slice(0, 8);
         int j = int(byte[8](wh));
         require(byte[](who) == wh + wh + wh);
 
-        // The statement. It stands again and is disputed no more, so that no
-        // freeze stands in place of a dispute. It thawed from no hold, so a
-        // statement is frozen once.
+        // The statement. It stands again, and it stood for half a dispute
+        // period, so that a price of it that is still open is disputed before
+        // a freeze closes it. It thawed from no hold, so a statement is frozen
+        // once.
         byte[] rs = slotOf(j, slotLen);
         byte[32] c0 = changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held);
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        require(maxDelay >= 2 * LATE_AGAIN);
-        require(maxDelay < 4 * LATE_AGAIN);
+        require(maxDelay >= LATE_AGAIN);
+        require(maxDelay < 128 * LATE_AGAIN);
+        require(int(ageb) >= disputePeriod / 2);
 
         // The hold. F is at least the statement's bond, and the object holds
         // it more under the hash of the hold.
@@ -252,7 +253,7 @@ contract KpfStmtHold(byte[1] STRUCK_PRE, byte[173] STRUCK_SUF, int init_version)
         int v = tx.inputs[j].value;
         require(f > 0);
         require(v >= f);
-        becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay + 4 * LATE_AGAIN, held), v - f);
+        becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay + 128 * LATE_AGAIN, held), v - f);
         int m = tx.outputs.length - 1 - 4 * j;
         alone(OpInputCovenantId(j), 0);
         require(m >= tx.inputs.length);

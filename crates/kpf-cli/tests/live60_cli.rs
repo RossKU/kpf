@@ -579,16 +579,16 @@ fn option_lie(w: &mut Opt, behind: bool) -> String {
 /// committee and market marked); voided beside a record of the option leg's committee and market at 36,000 (the option
 /// position again); thawed `W_MAX` after its freeze (the statement again). The frozen statement is returned.
 fn option_hold(w: &mut Opt, again: &str, tag: &str) -> String {
-    let fm = format!("{}={}", w.market, log(&w.h, &format!("m-{tag}.jsonl"), &[(31_000, "9"), (31_100, "9")]));
+    let fm = format!("{}={}", w.market, log(&w.h, &format!("m-{tag}.jsonl"), &[(31_000, "9"), (31_400, "9")]));
     let (a, f) = (w.a.clone(), w.funder.clone());
     let lib = Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() };
     let dir = folder(&w.h, &format!("wa-{tag}"), &[again]);
-    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_150, &["--jobs", "freeze", "--feed-log", &fm]);
+    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_450, &["--jobs", "freeze", "--feed-log", &fm]);
     assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("of an option position") && out.contains("== statement freeze"), "THE CORRECTION: frozen by the loop: {out}");
     size_of(&format!("the freeze of an option ({tag})"), &out, "statement freeze");
     assert!(std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("lie-seen-")), "the lie marked");
     let frozen = made(&dir, "frozen option statement").expect("the frozen statement's file");
-    landed(&frozen, 31_160);
+    landed(&frozen, 31_460);
     let OptionObj::Frozen { of, f: fv, .. } = option_of(&frozen) else { panic!("a frozen option statement") };
     let OptionObj::Statement { on, st, .. } = *of else { panic!("of a statement") };
     assert!(st.stands_again() && fv == st.bond, "F of its bond");
@@ -603,7 +603,7 @@ fn option_hold(w: &mut Opt, again: &str, tag: &str) -> String {
     assert_eq!(p.hash(), on.hash(), "the option position as the statement binds it");
     // The thaw, thirty days after the freeze.
     let dir = folder(&w.h, &format!("wt-{tag}"), &[&frozen]);
-    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_160 + W_MAX, &["--jobs", "thaw"]);
+    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_460 + W_MAX, &["--jobs", "thaw"]);
     assert!(out.contains("thaw: ") && out.contains("== statement thaw"), "THE CORRECTION: thawed by the loop: {out}");
     size_of(&format!("the thaw of an option ({tag})"), &out, "statement thaw");
     let OptionObj::Statement { st: back, .. } = option_of(&made(&dir, "option statement").expect("the statement again")) else { panic!("a statement") };
@@ -623,12 +623,12 @@ fn an_option_statement_is_frozen_voided_and_thawed() {
     // By hand: `statement freeze` of the option file.
     let hold = w.h.obj(&w.lib.dir, "script-KpfStmtHold", 30_050);
     let c = w.c.clone();
-    let (d, out) = w.h.build_at(&c, 31_120, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
+    let (d, out) = w.h.build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
     assert!(out.contains("frozen: a withdrawal") && out.contains("== statement freeze"), "THE CORRECTION: an option file frozen by hand: {out}");
     // `registry read-tx`: the freeze read into a folder that holds the statement.
     let dir = folder(&w.h, "wr", &[&again]);
-    let out = w.h.ok(&["registry", "read-tx", "--dir", &dir, "--tx", &tx_file(&d), "--daa", "31130"]);
-    assert!(out.contains("(KpfStmtHold, landed at DAA 31130): 1 object(s) made"), "the freeze read: {out}");
+    let out = w.h.ok(&["registry", "read-tx", "--dir", &dir, "--tx", &tx_file(&d), "--daa", "31430"]);
+    assert!(out.contains("(KpfStmtHold, landed at DAA 31430): 1 object(s) made"), "the freeze read: {out}");
     assert!(std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with("-frozen-option-statement.json")), "the frozen statement written: {out}");
     // The void, by hand beside a record, read the same.
     let OptionObj::Frozen { of, .. } = option_of(&frozen) else { panic!("frozen") };
@@ -738,15 +738,15 @@ fn token_hold(w: &mut Tok, behind: bool, on_token: bool, tag: &str) {
     let lie = w.h.obj(&d, "token-statement", 31_050);
     let TokenObj::Statement { on, st, said, u } = token_of(&lie) else { panic!("a statement") };
     let again = write_token(&lie, &TokenObj::Statement { on: on.clone(), st: st.marked(2), said, u }, st.held + 2 * st.bond - ANSWER_PAY, 31_100, &w.h.p(&format!("again-token-{tag}.json")));
-    let fm = format!("{}={}", w.market, log(&w.h, &format!("m-{tag}.jsonl"), &[(31_000, "6"), (31_100, "6")]));
-    let ft = format!("{}={}", w.tm, log(&w.h, &format!("t-{tag}.jsonl"), &[(31_000, "0.5"), (31_100, "0.5")]));
+    let fm = format!("{}={}", w.market, log(&w.h, &format!("m-{tag}.jsonl"), &[(31_000, "6"), (31_400, "6")]));
+    let ft = format!("{}={}", w.tm, log(&w.h, &format!("t-{tag}.jsonl"), &[(31_000, "0.5"), (31_400, "0.5")]));
     let lib = Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() };
     let dir = folder(&w.h, &format!("wa-{tag}"), &[&again]);
-    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_150, &["--jobs", "freeze", "--feed-log", &fm, "--feed-log", &ft]);
+    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_450, &["--jobs", "freeze", "--feed-log", &fm, "--feed-log", &ft]);
     assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("of a token position") && out.contains("== statement freeze"), "THE CORRECTION: frozen by the loop: {out}");
     size_of(&format!("the freeze of a token ({tag})"), &out, "statement freeze");
     let frozen = made(&dir, "frozen token statement").expect("the frozen statement's file");
-    landed(&frozen, 31_160);
+    landed(&frozen, 31_460);
     assert!(matches!(token_of(&frozen), TokenObj::Frozen { .. }));
     let (committee, market) = if on_token { (on.tl.committee, on.tl.market) } else { (on.x.legs[0].committee, on.x.legs[0].market) };
     let rec = record(&w.h, &format!("rec-{tag}-struck-record.json"), committee, market);
@@ -757,7 +757,7 @@ fn token_hold(w: &mut Tok, behind: bool, on_token: bool, tag: &str) {
     let TokenObj::Position(p) = token_of(&made(&dir, "token position").expect("the token position again")) else { panic!("a position") };
     assert_eq!(p.hash(), on.hash(), "the token position as the end binds it, its token leg kept");
     let dir = folder(&w.h, &format!("wt-{tag}"), &[&frozen]);
-    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_160 + W_MAX, &["--jobs", "thaw"]);
+    let out = looped(&mut w.h, &lib, &f, &a, &dir, 31_460 + W_MAX, &["--jobs", "thaw"]);
     assert!(out.contains("thaw: ") && out.contains("== statement thaw"), "THE CORRECTION: thawed by the loop: {out}");
     size_of(&format!("the thaw of a token ({tag})"), &out, "statement thaw");
     assert!(made(&dir, "token statement").is_some(), "the end again");

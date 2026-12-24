@@ -46,11 +46,12 @@ contract KpfStmtDisputePoint(int init_version) {
     // bond of the statement that writes the note
     // (docs/ARCHITECTURE.md, 15.21).
     int constant NOTE_BACK = 500000000;
-    // A max delay of this or more marks a statement that stands again after a
-    // point of it was answered right. It was held to its time when it was
-    // disputed, and it is not held to it again. One mark is of a point that no
-    // price note answered, two are of a price, and KpfStmtHold adds four.
+    // A max delay of this or more marks a statement that was disputed. It was
+    // held to its time then, and it is not held to it again. The marks are
+    // bits, and each dispute adds one: 2 to 64 of the price of rows 1 to 6, 1
+    // of any other point. KpfStmtHold adds 128 at a thaw.
     int constant LATE_AGAIN = 499999999999;
+    byte[7] constant MARKS = byte[7](0x01020408102040);
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
     // The least age at which a disputed point lapses, whichever it is. An
@@ -102,6 +103,13 @@ contract KpfStmtDisputePoint(int init_version) {
         return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held));
     }
 
+    // The mark a dispute of the point leaves beside the max delay.
+    function markOf(int kind, int point) : int {
+        int i = 0;
+        if (kind <= 4 && point <= 12 && point % 2 == 0) { i = point / 2; }
+        return LATE_AGAIN * int(byte[1](byte[](MARKS).slice(i, i + 1)));
+    }
+
     // The object's id has one input and one output. The output has the
     // object's own script with the state hash h, and holds at least v.
     function becomes(int j, byte[] rs, int slotLen, byte[32] h, int v) {
@@ -124,7 +132,7 @@ contract KpfStmtDisputePoint(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry dispute(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point) {
+    entry dispute(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point) {
         require(version == 1);
 
         // One object. The three places name the same input.
@@ -132,10 +140,19 @@ contract KpfStmtDisputePoint(int init_version) {
         int j = int(byte[8](wh));
         require(byte[](who) == wh + wh + wh);
 
+        // The words. `arg` is their hash, or the words themselves, whose length
+        // tells the rows of kinds 2 to 4.
+        byte[] ah = arg;
+        int n = 0;
+        if (ah.length != 32) {
+            n = (arg.length - 116) / 112;
+            ah = byte[](blake2b(arg));
+        }
+
         // The statement. The object holds the statement that the arguments
         // name.
         byte[] rs = slotOf(j, slotLen);
-        byte[32] c0 = changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held);
+        byte[32] c0 = changeHash(position, kind, t0, byte[32](ah), outs, bond, stater, disputePeriod, maxDelay, held);
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // The kind. A point is disputed of a kind from 2 to 15, and kind 6 is
@@ -145,13 +162,17 @@ contract KpfStmtDisputePoint(int init_version) {
         require(kind != 6);
         require(point >= 0);
 
-        // Once, and a price once more. A statement that stands again with one
-        // mark had no price answered. It is disputed again at the price of its
-        // first row alone, and with two marks or more it is not.
+        // Once, and each price once. A statement that stands again is disputed
+        // at a price of it that was not disputed yet, and at nothing else, so
+        // that no right point keeps a price nobody has spoken of from its
+        // dispute. Its words are shown, and the price is of a row of them. One
+        // that thawed is not disputed.
+        int mark = markOf(kind, point);
         if (maxDelay >= LATE_AGAIN) {
-            require(maxDelay < LATE_AGAIN + LATE_AGAIN);
-            require(kind <= 4);
-            require(point == 2);
+            require(mark > LATE_AGAIN);
+            require(point <= 2 * n);
+            require(maxDelay / mark % 2 == 0);
+            require(maxDelay < 128 * LATE_AGAIN);
         }
 
         // In time. The statement landed at its time t0 or later, and within the
@@ -166,10 +187,10 @@ contract KpfStmtDisputePoint(int init_version) {
         // and a dispute period. The marks hold nothing to it.
         require(landed < t0 + maxDelay + disputePeriod);
 
-        // The dispute. The object goes on under the hash of the point disputed
-        // by dkey, and it holds the bond more.
+        // The dispute. The object goes on under the hash of the change with the
+        // mark more and its point disputed by dkey, and it holds the bond more.
         require(bond > 0);
-        becomes(j, rs, slotLen, blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)), tx.inputs[j].value + bond);
+        becomes(j, rs, slotLen, blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, byte[32](ah), outs, bond, stater, disputePeriod, maxDelay + mark, held)) + p33(dkey) + i9(point)), tx.inputs[j].value + bond);
         require(int(ageb) >= 0);
         goesOn(0);
     }
@@ -194,9 +215,10 @@ contract KpfStmtDisputePoint(int init_version) {
         require(int(ageb) >= P_PRICE);
 
         // In time. A dispute that landed after the last time to dispute is no
-        // dispute. It is dismissed, and it lapses nothing. The marks hold
-        // nothing to that time.
-        require(OpTxInputDaaScore(j) <= t0 + maxDelay + disputePeriod);
+        // dispute. It is dismissed, and it lapses nothing. The time is counted
+        // without this dispute's own mark, and an earlier one holds nothing to
+        // it.
+        require(OpTxInputDaaScore(j) <= t0 + maxDelay - markOf(kind, point) + disputePeriod);
 
         // The position again. The object is the position, holding what it held.
         // What an earlier answer kept of a bond is the copy's.
@@ -265,15 +287,18 @@ contract KpfStmtDisputePoint(int init_version) {
         // Too late. The dispute landed after the last time to dispute, which is
         // the statement's time t0 plus its max delay and a dispute period. A
         // script cannot hold a transaction to no later than, so the landing is
-        // read here. The marks hold nothing to that time.
-        require(OpTxInputDaaScore(j) > t0 + maxDelay + disputePeriod);
+        // read here. The time is counted without this dispute's own mark, and
+        // an earlier one holds nothing to it.
+        int late = maxDelay - markOf(kind, point);
+        require(OpTxInputDaaScore(j) > t0 + late + disputePeriod);
 
-        // The statement stands again. The object goes on as the change with two
-        // marks, which nobody disputes, and it holds the disputer's bond less.
+        // The statement stands again. The object goes on as the change with
+        // every mark of a dispute, which nobody disputes, and it holds the
+        // disputer's bond less.
         int v = tx.inputs[j].value;
         require(bond > 0);
         require(v >= bond + bond);
-        becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay + LATE_AGAIN + LATE_AGAIN, held), v - bond);
+        becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, late + 127 * LATE_AGAIN, held), v - bond);
 
         // The lost bond. A quarter is paid to the stater at the last output and
         // a quarter to whoever dismissed it at the one two before. A quarter

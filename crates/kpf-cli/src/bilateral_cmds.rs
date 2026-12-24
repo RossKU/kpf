@@ -2774,7 +2774,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
-    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &said, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (P_PRICE, whatever the point)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
@@ -2860,7 +2860,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond");
-        BilateralObj::Statement { on, st: q.stood(cited), said }
+        BilateralObj::Statement { on, st: q.stood(), said }
     } else {
         println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
@@ -2986,7 +2986,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         let script = script_in(a, &l.lib, "KpfStmtDisputeDismiss", &mut node, net)?;
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
-        (b, BilateralObj::Statement { on, st: st.marked(2), said }, "statement dismiss")
+        (b, BilateralObj::Statement { on, st: obj.s.dismissed(), said }, "statement dismiss")
     } else {
         let script = script_in(a, &l.lib, "KpfStmtDisputeLapse", &mut node, net)?;
         let b = tb::bilateral_lapse(&l.lib, &obj, &script, p).map_err(e)?;
@@ -3282,9 +3282,11 @@ pub fn run_cmd(a: &Args) -> R<()> {
         None => match wrong {
             Some(pt) if st.stater_key != me => {
                 println!("WRONG at {} KAS: its point {pt} (0 the end, 2i - 1 a row, 2i a price)", fmt_kas(p as i128));
-                let (by, pt) = (st.dispute_by(landed as i64), st.named(pt));
-                if (st.stands_again() && !st.price_open()) || (landed as i64) >= by || now > by {
-                    println!("but it is disputed no more (its last time to dispute, DAA {by}, is past, or it stands again with its price answered)");
+                let by = st.dispute_by(landed as i64);
+                let open = st.named(pt, tk.rows.len() as i64).filter(|_| (landed as i64) < by && now <= by);
+                let pt = open.unwrap_or(pt);
+                if open.is_none() {
+                    println!("but it is disputed no more (its last time to dispute, DAA {by}, is past, or it stands again and each price is disputed once: decision 364 of docs/DESIGN-STAKE-CAP.md)");
                 } else if wants.contains(&"dispute") {
                     next.set("point", &pt.to_string());
                     return dispute_cmd(&next);

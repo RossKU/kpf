@@ -357,7 +357,7 @@ fn point_ends_with(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script:
         // 352: no sooner than RIGHT_AGE. The price's answer, by a citation or a day note, writes two marks.)
         let pay = crate::thin_build::answer_pay(c.bond);
         d.held_to(crate::thin::RIGHT_AGE);
-        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(script.s == "KpfBiAnswerPriceOption").hash()), Some((0, id)), "option statement", None);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood().hash()), Some((0, id)), "option statement", None);
         keep_with(d, script, lid, 0)?;
         extra(d)?;
         crate::thin_build::right_pay(d, pay, &rkey, &p);

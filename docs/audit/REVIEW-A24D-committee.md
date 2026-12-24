@@ -230,6 +230,10 @@ library is that of a position the loop holds.
   (`KpfDayNote.copy`, 1 KAS). It adds 15 bytes, 949 to 964 (compiled as the library is, not pinned);
   without the minute 11. Not built: it is a new library, and the loss is low.
 
+  **Built since** (decision 367 of `docs/DESIGN-STAKE-CAP.md`), against `t0` and not the statement's landing: held up on
+  its way, an honest statement would have lost half its bond to a note written meanwhile. And an older copy kept does not
+  make it safe against a liar who tries: `read` is anyone's, so it makes every copy young first, for a fee each.
+
 ## What was done, beside the findings
 
 **The same pattern, "the first one found", in other readers** (each read; "right" where it already took every one):

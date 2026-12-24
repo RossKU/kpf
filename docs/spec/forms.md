@@ -1055,8 +1055,9 @@ holder, `I` its worth exercised at its entry):
 **The answer** (`KpfBiAnswerNoPrice`, place 1 of `who` the citation or the day note): a citation of a note of the leg's
 committee and market (its head's 33..99) at a time (99..108) at or after t0; or a day note under the committee's id of
 a day at or after t0, of D alone where it asks D. The position again as bound, holding the bond less; a time within
-1,800 DAA of t0: half the bond (rounded down) to `rkey` at the last output, the rest to the other side's key before it;
-later, or D's note: 0.1 KAS to `rkey`, the rest to the stater.
+1,800 DAA of t0, or D's note where its output landed 600 DAA or more before t0 (decision 367 of
+`docs/DESIGN-STAKE-CAP.md`): half the bond (rounded down) to `rkey` at the last output, the rest to the other side's key
+before it; later, or a younger note of D: 0.1 KAS to `rkey`, the rest to the stater.
 
 **Its file** (`BilateralObj::NoPrice`, kind 40 in a file's `bilateral` field): the position as the scripts are shown it,
 the statement, `said`, and the position its family's file keeps (a field number, 0 `bilateral`, 1 `option`, 2 `token`,
@@ -1082,12 +1083,13 @@ Design: `docs/DESIGN-STAKE-CAP.md` (5 and "As built"). `KpfStmtHold`, the librar
 `contracts/artifacts/hold/` beside the record's script.
 
 **A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries marks of `LATE_AGAIN`
-(499,999,999,999) each: one where a point no price note answered was answered RIGHT, two more by a price note, two by a
-dismiss, four more by a thaw. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
+(499,999,999,999) each, bits set by its disputes (decision 364): 2 to 64 for the prices of rows 1 to 6 (points 2 to 12), 1
+for any other point, all of them (127) by a dismiss, and 128 more by a thaw. A disputed statement carries its dispute's bit
+already, and an answer RIGHT gives it back as it is. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
 0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
 it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
-to its copy. `KpfStmtDisputePoint.dispute` takes one of one mark, at point 2 alone, and `KpfStmtHold.freeze` one of two
-or three (decisions 354 to 356).
+to its copy. `KpfStmtDisputePoint.dispute`, shown its words, takes one at the price of a row whose bit is not set, and at nothing else, and
+`KpfStmtHold.freeze` one that did not thaw, half a dispute period after it stood again (decision 365).
 
 **A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change
 held and F more, F at least the statement's bond. Its `void` is shown the position as the change binds it (the push of

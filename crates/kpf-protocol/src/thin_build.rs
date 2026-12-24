@@ -2317,17 +2317,25 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript,
 /// committee, the market and the time whose price the dispute asks, and the position's legs; no script reads it, and a
 /// member holds the legs to the statement's own transaction before it believes them).
 pub fn point_dispute_with(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
-    if obj.s.price_open() && point != crate::thin::AGAIN_POINT {
-        return invalid("the statement stands again with no price answered: it is disputed once more, at point 2 alone, its first price (decision 354 of docs/DESIGN-STAKE-CAP.md)");
-    }
-    if obj.s.stands_again() && !obj.s.price_open() {
-        return invalid("the statement stands again: it is not disputed again (decisions 215 and 354 of docs/DESIGN-STAKE-CAP.md); freeze it where its price is a lie (`statement freeze`)");
-    }
-    point_dispute_as(lib, obj, script, disputer, point, hint, p)
+    point_dispute_said(lib, obj, None, script, disputer, point, hint, p)
 }
 
-/// `point_dispute_with` of a statement that stands again too (a test's forgery: decision 215 at the engine).
-pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+/// `point_dispute_with`, the statement's words `said` shown where it stands again (decision 366: the script counts its
+/// rows by them, and takes a dispute of a price of one).
+#[allow(clippy::too_many_arguments)]
+pub fn point_dispute_said(lib: &[u8; 32], obj: &OLive<Statement>, said: Option<&[u8]>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+    if obj.s.stands_again() && said.is_none_or(|w| point > 2 * crate::thin::rows_said(w)) {
+        return invalid("the statement stands again: its words are shown, and the point is the price of a row of them (decision 366 of docs/DESIGN-STAKE-CAP.md)");
+    }
+    if !obj.s.takes_dispute(point) {
+        return invalid("the statement stands again: it is disputed at a price of it (2i) that was not disputed yet, and at nothing else (decision 364 of docs/DESIGN-STAKE-CAP.md); freeze it where a price answered is a lie (`statement freeze`)");
+    }
+    point_dispute_as(lib, obj, said.filter(|_| obj.s.stands_again()), script, disputer, point, hint, p)
+}
+
+/// `point_dispute_said` with neither rule of a statement that stands again checked (a test's forgery).
+#[allow(clippy::too_many_arguments)]
+pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, said: Option<&[u8]>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
     let c = &obj.s;
     if !c.in_time(obj.daa) || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::backed::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
         return invalid("the statement is not one on a position that landed in time, or the point is below zero");
@@ -2338,6 +2346,9 @@ pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScri
     let next = Pointed { st: *c, disputer, point };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
+    if let Some(w) = said {
+        args[6] = bv(w.to_vec());
+    }
     args.extend([bv(disputer.to_vec()), iv(point)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfStmtDisputePoint", "dispute", args, 0)?;
     d.out(obj.value + c.bond as u64, hash_spk(lib, &next.hash()), Some((0, id)), "disputed point", None);
@@ -2360,10 +2371,10 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     let (half, quarter) = (c.bond / 2, c.bond / 4);
     let split = quarter >= ANSWER_PAY_MIN;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = stated_head(0, c, false);
+    let mut args = stated_head(0, &q.bound(), false);
     args.extend([bv(q.disputer.to_vec()), iv(q.point), bv(rkey.to_vec())]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "dismiss", args, 0)?;
-    d.out(obj.value - c.bond as u64, hash_spk(lib, &c.marked(2).hash()), Some((0, id)), "statement", None);
+    d.out(obj.value - c.bond as u64, hash_spk(lib, &q.dismissed().hash()), Some((0, id)), "statement", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if split {
@@ -2389,7 +2400,7 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
     }
     let age = q.lapse_age() as u64;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = stated_head(age, c, false);
+    let mut args = stated_head(age, &q.bound(), false);
     args.extend([bv(q.disputer.to_vec()), iv(q.point)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "lapse", args, age)?;
     let more = obj.value as i64 - 2 * c.bond - c.held;
@@ -2493,7 +2504,7 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
         // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object.)
         let pay = answer_pay(c.bond);
         d.held_to(crate::thin::RIGHT_AGE);
-        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(cite.is_some()).hash()), Some((0, id)), "statement", None);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood().hash()), Some((0, id)), "statement", None);
         keep_with(d, script, lid, 0)?;
         if let Some((copy, at)) = cite {
             cite_out(d, copy, at, lid)?;
@@ -2502,7 +2513,7 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
         return Ok(());
     }
     if right {
-        d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "statement", None);
+        d.out(obj.value - c.bond as u64, hash_spk(lib, &q.stood().hash()), Some((0, id)), "statement", None);
     } else {
         d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "position", None);
     }
@@ -2531,7 +2542,7 @@ fn point_args(q: &Pointed, tk: &PosWithdraw, at: i64, rkey: [u8; 32], verdict: b
 }
 
 fn point_args_said(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
-    let c = &q.st;
+    let c = &q.bound();
     vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.dispute_period), iv(c.max_delay), iv(c.held)]
         .into_iter()
         .chain([bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)])
@@ -4418,6 +4429,11 @@ pub fn after_call(st: &Statement, disputed: bool, landed: u64, call_time: i64) -
     st.t0 >= call_time || (!disputed && st.max_delay < crate::thin::LATE_AGAIN && landed as i64 >= call_time)
 }
 
+/// The max delay a statement's object binds, standing or with a point disputed (`Pointed::bound`).
+fn delay_of(st: &Statement, pointed: Option<([u8; 32], i64)>) -> i64 {
+    pointed.map_or(st.max_delay, |(disputer, point)| Pointed { st: *st, disputer, point }.bound().max_delay)
+}
+
 /// What a statement on an object is shown as, standing or disputed: (the form, the hash of the object's state, the
 /// bonds it holds, the disputer's key, the point).
 fn stood_of(st: &Statement, pointed: Option<([u8; 32], i64)>) -> (i64, [u8; 32], i64, [u8; 32], i64) {
@@ -4462,7 +4478,7 @@ pub fn call_close_as<T>(lib: &[u8; 32], obj: &OLive<T>, position: &Position, sto
         bv(step.at.iter().flat_map(|r| sm8(*r as i64)).collect()), bv(position.moving()), iv(call.s.time), bv(call.s.body()), iv(form),
     ];
     match stood {
-        Some((st, _)) => args.extend([iv(st.kind), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(st.max_delay), iv(st.held)]),
+        Some((st, pointed)) => args.extend([iv(st.kind), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(delay_of(st, pointed)), iv(st.held)]),
         None => args.extend([iv(0), iv(0), bv(vec![0; 32]), bv(vec![0; 32]), iv(0), bv(vec![0; 32]), iv(0), iv(0), iv(0)]),
     }
     args.extend([bv(dkey.to_vec()), iv(point)]);
@@ -4592,7 +4608,7 @@ pub fn call_void_open_leg<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, poi
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(marked.0.fixed_hash().to_vec()), bv(marked.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(st.max_delay), iv(st.held), iv(form), bv(dkey.to_vec()), iv(point), iv(call.s.time), bv(crate::committee::blake2b(&call.s.body()).to_vec()),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(delay_of(st, pointed)), iv(st.held), iv(form), bv(dkey.to_vec()), iv(point), iv(call.s.time), bv(crate::committee::blake2b(&call.s.body()).to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated leg opening", script, "KpfResCallVoidOpenLeg", "void", args, 0)?;
     d.contract(call, OWhich::T(SLOT), pinned::kit().object(lib, &call.s.hash()), "go", vec![iv(1), iv(1)], "call", 0);
@@ -4900,7 +4916,7 @@ pub fn void_withdraw_by_open_leg<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stateme
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(st.max_delay), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(delay_of(st, pointed)), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
         iv(form), bv(eterms), bv(eroot.to_vec()), bv(emoving), bv(eleg), bv(ekey.to_vec()), bv(rkey.to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated withdrawal", script, "KpfResVoidWithdrawByOpenLeg", "void", args, 0)?;
@@ -4940,7 +4956,7 @@ fn draw_note_of<T, N>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: O
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(st.max_delay), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.dispute_period), iv(delay_of(st, pointed)), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
         iv(shown.0), bv(shown.1), bv(shown.2.to_vec()), iv(shown.3), bv(rkey.to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated withdrawal", script, "KpfResVoidWithdrawByNote", "void", args, 0)?;

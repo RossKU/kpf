@@ -95,9 +95,10 @@ pub struct Silent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ending {
     /// A price of a time from t0 to t0 + `P_PRICE`: the statement was false, half its bond (rounded down) to whoever
-    /// answers and the rest to the other side.
+    /// answers and the rest to the other side. Or the day note of the day asked, this writing of it landed [`SEEN`] or
+    /// more before t0 (decision 367 of docs/DESIGN-STAKE-CAP.md).
     False,
-    /// A later price, or the day note of the day asked: the silence ended, `ENDER_PAY` to whoever answers and the rest
+    /// A later price, or a younger day note of the day asked: the silence ended, `ENDER_PAY` to whoever answers and the rest
     /// of the bond back to its stater.
     Ended,
 }
@@ -469,11 +470,16 @@ impl Silent {
     }
 }
 
+/// How long a day note stood before t0 for the stater of "no day note of D" to have seen it (`KpfBiAnswerNoPrice.SEEN`):
+/// a minute.
+pub const SEEN: i64 = 600;
+
 /// How a statement of no price at `t0` that asks `asked` (a day, or nothing) is answered by a price of the time `tc` (a
-/// citation's time, or a day note's day; `by_day` where it is a day note): refused (None), or how it ends (review S1).
-pub fn ending(t0: i64, asked: i64, tc: i64, by_day: bool) -> Option<Ending> {
+/// citation's time, or a day note's day; `noted` where it is a day note: its output's landing): refused (None), or how it
+/// ends (review S1; decision 367 of docs/DESIGN-STAKE-CAP.md).
+pub fn ending(t0: i64, asked: i64, tc: i64, noted: Option<u64>) -> Option<Ending> {
     if asked > 0 {
-        return (by_day && tc == asked).then_some(Ending::Ended);
+        return noted.filter(|_| tc == asked).map(|landed| if landed as i64 + SEEN <= t0 { Ending::False } else { Ending::Ended });
     }
     if tc < t0 {
         return None;
@@ -558,8 +564,12 @@ pub fn answer_refusal(c: &Statement, said: &[u8], source: &NoPriceSource) -> Res
             }
         }
     }
-    let (tc, by_day) = source.time();
-    ending(c.t0, asked, tc, by_day).ok_or_else(|| {
+    let (tc, _) = source.time();
+    let noted = match source {
+        NoPriceSource::Cite(..) => None,
+        NoPriceSource::Day(note) => Some(note.daa),
+    };
+    ending(c.t0, asked, tc, noted).ok_or_else(|| {
         Error::Invalid(if asked > 0 { format!("the statement asks the day note of D {asked}: that day note alone answers it") } else { format!("the price is of DAA {tc}, before the statement's time {}: it answers only a time at or after it", c.t0) })
     })
 }
@@ -567,7 +577,7 @@ pub fn answer_refusal(c: &Statement, said: &[u8], source: &NoPriceSource) -> Res
 /// `KpfBiAnswerNoPrice.answer`: anyone ends the statement of no price `obj` (what it says: `said`) by a price; `rkey` is
 /// paid for the answer. Input 0 the statement, 1 the copy, 2 the citation or the day note. Outputs 0 the position as the
 /// statement binds it (holding the bond less), 1 the copy, 2 the citing copy or the day note again, then the funder's
-/// change, then the bond's two payments: false (a price of a time from t0 to t0 + `P_PRICE`), the rest of the bond to the
+/// change, then the bond's two payments: false (a price of a time from t0 to t0 + `P_PRICE`, or a day note [`SEEN`] older than t0), the rest of the bond to the
 /// other side's key and half of it (rounded down) to `rkey`, last; ended, the rest to the stater and `ENDER_PAY` to
 /// `rkey`, last. Refused where the price does not answer it.
 pub fn no_price_answer(lib: &[u8; 32], obj: &OLive<Statement>, said: &[u8], script: &LibScript, source: NoPriceSource, rkey: [u8; 32], p: Payer) -> Result<(OBuilt, Ending)> {

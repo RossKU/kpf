@@ -201,7 +201,7 @@ fn answered(w: &Watch, node: &mut N, state: &mut State, lib: &[u8; 32], b: OBuil
     }
     send(w, node, "statement answer (a statement of no price)", b, None, lib, &made)?;
     alarms.push(match how {
-        Ending::False => format!("a statement of no price at t0 {} answered by a price of its time: false, half its bond ({} KAS) to the loop's funder, the rest to the other side", o.st.t0, fmt_kas((o.st.bond / 2) as i128)),
+        Ending::False => format!("a statement of no price at t0 {} answered by a price of its time, or a day note that stood a minute before it: false, half its bond ({} KAS) to the loop's funder, the rest to the other side", o.st.t0, fmt_kas((o.st.bond / 2) as i128)),
         Ending::Ended => format!("a statement of no price at t0 {} answered by a later price: the silence ended, its bond back to its stater less 0.1 KAS", o.st.t0),
     });
     let own = w.me.contains(&o.st.stater_key) || super::loop_key(w, &o.st.stater_key);

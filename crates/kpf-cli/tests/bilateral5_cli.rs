@@ -122,9 +122,9 @@ fn part_b_at_the_command_line() {
     v["by"] = json!(["KpfBiAnswerPrice", "KpfPriceCite"]);
     write_obj(&v, &again, &format!("{w}/again.json"));
     // (Decision 246 of docs/DESIGN-STAKE-CAP.md, live run 57: the answer is marked by the statement that stands again and
-    // stops nothing; that statement is not disputed again, decision 215.)
+    // stops nothing; that statement is not disputed at that price again, decision 364.)
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a]);
-    assert!(ok && out.contains("ALARM: your dispute of point 2 was answered right") && out.contains("Nothing is stopped") && out.contains("is not disputed again"), "{out}");
+    assert!(ok && out.contains("ALARM: your dispute of point 2 was answered right") && out.contains("Nothing is stopped") && out.contains("each price is disputed once"), "{out}");
     assert!(!out.contains("== statement dispute") && !out.contains("the position is stopped"), "{out}");
     // --resume of the position: nothing is stopped; the answer is said no more.
     let (ok, out, _) = looped(&h, &w, &["--watch-for", &a, "--resume", &x, "--margin-bps", "20"]);
@@ -298,17 +298,17 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     va["daa"] = json!(31_100);
     write_obj(&va, &BilateralObj::Statement { on: on.clone(), st: st.marked(2), said: said.clone() }, &again);
     // By hand: a fresh statement is not frozen; one that stands again is, with F of its bond.
-    let err = h.try_build_at(&c, 31_120, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--script", &hold]).unwrap_err();
+    let err = h.try_build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &lie, "--script", &hold]).unwrap_err();
     assert!(err.contains("does not stand again"), "{err}");
-    let (dd, out) = h.build_at(&c, 31_120, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
+    let (dd, out) = h.build_at(&c, 31_420, &["statement", "freeze", "--lib-unchecked", "--registry-unchecked", "--statement", &again, "--script", &hold]);
     assert!(out.contains("frozen: a close alone (kind 4) of DAA 31000") && out.contains("== statement freeze"), "{out}");
-    let frozen = h.obj(&dd, "frozen-statement", 31_130);
+    let frozen = h.obj(&dd, "frozen-statement", 31_430);
     let shown = h.ok(&["show", "--object", &frozen]);
-    assert!(shown.contains("FROZEN") && shown.contains("it thaws from DAA 25951130"), "{shown}");
+    assert!(shown.contains("FROZEN") && shown.contains("it thaws from DAA 25951430"), "{shown}");
     // Its thaw: refused before W_MAX, built at it.
-    let err = h.try_build_at(&c, 31_200, &["statement", "thaw", "--statement", &frozen, "--daa", "31200", "--script", &hold]).unwrap_err();
-    assert!(err.contains("thaws from DAA 25951130"), "{err}");
-    let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951130", "--script", &hold]);
+    let err = h.try_build_at(&c, 31_500, &["statement", "thaw", "--statement", &frozen, "--daa", "31500", "--script", &hold]).unwrap_err();
+    assert!(err.contains("thaws from DAA 25951430"), "{err}");
+    let (_, out) = h.build_at(&c, 25_951_130, &["statement", "thaw", "--statement", &frozen, "--daa", "25951430", "--script", &hold]);
     assert!(out.contains("thawed: the statement stands again, F 4 KAS burned") && out.contains("== statement thaw"), "{out}");
     // A record of an emptied member under the committee's id, of the market and a window holding DAA 31,000: the
     // void; one of another market refused.
@@ -331,13 +331,13 @@ fn the_hold_at_the_command_line_and_in_the_loop() {
     // marked.
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     let feed = h.p("feed.log");
-    std::fs::write(&feed, format!("{}\n{}\n", json!({"tick": 31000, "t": now_ms, "p": 10}), json!({"tick": 31100, "t": now_ms, "p": 10}))).unwrap();
+    std::fs::write(&feed, format!("{}\n{}\n", json!({"tick": 31000, "t": now_ms, "p": 10}), json!({"tick": 31400, "t": now_ms, "p": 10}))).unwrap();
     let feed_m1 = format!("{m1}={feed}");
     let coins = h.funding_at(1_000, 31_000);
     let w = h.p("watch");
     std::fs::create_dir_all(&w).unwrap();
     std::fs::copy(&again, format!("{w}/again.json")).unwrap();
-    let (ok, out, err) = h.run(&["executor", "run", "--dir", &w, "--feed-log", &feed_m1, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31150", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--watch-for", &a]);
+    let (ok, out, err) = h.run(&["executor", "run", "--dir", &w, "--feed-log", &feed_m1, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31450", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--watch-for", &a]);
     assert!(ok, "{err}\n{out}");
     assert!(out.contains("LIE SEEN") && out.contains("freeze: ") && out.contains("== statement freeze"), "{out}");
     assert!(std::fs::read_dir(&w).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("lie-seen-")), "the lie marked");

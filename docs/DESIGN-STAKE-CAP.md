@@ -1615,8 +1615,8 @@ testnet-10.**
      again as its lapse lands and the other side never has its turn. 1,800 gives `t0 + 2,500`; it is also what the life of
      a statement in an option's line counts (`KpfBiRiskOption`) and what a committee's epoch is held above. An answer RIGHT
      has the 600 DAA between the two, the time a watch is given for a dispute everywhere else.
-354. **A statement that stands again with no price answered is disputed once more, at the price of its first row (point 2)
-     alone.** The mark beside the max delay counts: an answer by a price note writes two, any other answer one (a token's
+354. (Its rule is now 364's: each price once.) **A statement that stands again with no price answered is disputed once more,
+     at the price of its first row (point 2) alone.** The mark beside the max delay counts: an answer by a price note writes two, any other answer one (a token's
      row and its price of nothing among them), a dismiss two; `dispute` takes one mark at point 2 and refuses more. Within that
      dispute any point is answered WRONG. Why the age of 352 alone is not enough: **it asks the committee to speak within
      120 s.** A stater's own tool can leave the position's legs out of its statement, and then no member knows which market
@@ -1625,7 +1625,8 @@ testnet-10.**
      first dispute goes to the copy at the lapse, not to the pot (R7's reason for 215).
 355. **A thaw burns F.** Whoever freezes loses F where no record comes, as before; what changes is that no stater has it
      back. The stater a griefer freezes is no longer paid F for its thirty days; it has a quarter of a bond for each dispute.
-356. **A statement is frozen once, and not while its price is open.** The thaw adds four marks, which `freeze` refuses. The
+356. **A statement is frozen once, and not while its price is open** (now: not before half a dispute period, 365). The thaw
+     adds four marks, which `freeze` refuses. The
      thaw then leaves one thing to do, the apply, a dispute period later; a void is before it alone. While the price is
      open its dispute is the remedy: a freeze there would take a true statement's price past the thirty days in which a note
      of its time can be cited, and a lie's past its judge. So a frozen or thawed statement always ends: a void, or the
@@ -1742,12 +1743,105 @@ By reading, but for the dismiss, the lapse and the freeze, which the tests above
 
 ### What stays open
 
-- **Legs of several markets.** Where the committee spoke of one leg's market at `t0` and not of another's, a stater lies on
-  the silent one, disputes the other's right price and answers it: two marks, and nobody can answer the lie WRONG. It needs a
-  position whose prices come from two places (two markets; a token leg, whose market is always another; an ended option,
-  priced by its day, beside a live leg) and a time at which exactly one is silent. A mark for each price would close it
-  (some 24 bytes an answer, by estimate, and a dispute a price to stall with); `--market-only` avoids it for futures.
+- **Six legs of one market** give a griefer seven disputes where one would do (366): a dispute script sees no leg.
 - The three shared answers no live library holds (`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) and
   `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
 
-Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826.
+Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826; with
+each price disputed once 336,518, and with 367 336,533.
+
+## One price spoken of, one silent: each price disputed once (24 December 2026)
+
+What decision 354 left open. A statement of two prices whose committee spoke of one market at `t0` and not of the other:
+the stater lies on the silent one, disputes the right one itself and answers it RIGHT by its note. The statement carried two
+marks and was disputed no more. A token position always has two sources (its futures' market and its token's); so have
+futures of two markets and an ended option (priced by its day's note) beside a live leg.
+
+### The ways compared, on paper
+
+A lie on a silent price can be answered by nobody: only a lapse ends it. So **each price needs a dispute of its own that can
+lapse, whatever was disputed before**. The ways differ in where that is kept.
+
+| | What | Bytes | An honest closer's time | A staller |
+|---|---|---|---|---|
+| A | each answer by a price note writes the mark of its price | about 20 more in each of 7 price answers, 25 in the dispute, by estimate; and a point beyond the trace, answered by the row's answer, must write none, or it carries into a price's mark | as D | as D |
+| B | once a price is disputed the statement falls at the lapse unless every price was shown | an entry more in each price answer that writes a dispute again, 60 to 90 each by estimate | every price's note and an answer each, in one transaction after another, inside one lapse of 1,800 DAA, of which 1,200 are the wait: with six legs it does not fit | **one bond undoes a true statement whenever one source is silent, and forces n notes always** |
+| C | the prices disputed in order: after the k-th, the next | about 60, by estimate | as D | as D; but whoever disputes a silent third price first loses a bond on each right one before it, to the liar's profit |
+| **D** | **the dispute itself writes the mark of its point, and no answer writes any** | **308 fewer** (28 scripts: 24 answers -21 to -38 each, the dispute +178, 38 of them for 366, the lapse +52, the dismiss +49, the hold -1; measured) | nothing where nobody disputes; 1,800 DAA a dispute, as today | a bond a dispute, each price once |
+
+D is taken. No transaction is added; a second dispute is longer by the statement's words (some 230 bytes of one leg, 112 a
+leg more), an answer shorter.
+
+### Decisions 364 to 366
+
+364. **A dispute marks its point; a statement that stands again is disputed at each price not marked, once.**
+     `KpfStmtDisputePoint` writes the disputed statement with one bit more beside its max delay: 2 to 64 for the prices of
+     rows 1 to 6 (points 2 to 12), 1 for any other point. An answer RIGHT gives back the statement it was shown, so the 24
+     answers write no mark, whatever proved the point: a note, a day's note, a token at nothing. One that stands again takes a
+     dispute of a price whose bit is not set, and of nothing else; within it any point is answered WRONG, as before. So no
+     order of a liar's own disputes closes a silent price: each spends a right one, and when none is left the silent one is
+     still open for a dispute period. This replaces 354's "point 2 alone" and its counts of marks. A late dispute dismissed
+     leaves every bit of a dispute (127), a thaw adds 128: neither is disputed.
+365. **A freeze waits half a dispute period from the standing again (300 DAA).** 356 asked that the price be answered, which
+     no script can tell of several prices without the statement's words. Were a freeze taken at once, a liar would close its
+     silent price with it, for F. The other side has the first half to dispute, and a side that wants to freeze a lying
+     committee's answer the second, before the apply. Asking instead that every price be answered first would have cost that
+     side a bond for each other price. Thirty seconds is less than the sixty a watch has elsewhere, and is enough because
+     nothing in it comes as a surprise: the answer RIGHT cannot land before 1,200 DAA of its dispute, whose point is on chain. The loop wakes
+     at each time.
+366. **A second dispute shows the statement's words, and names the price of a row of them.** The script counts the rows by
+     their length; a first dispute shows their hash, as before. Without it a griefer could dispute the prices of rows that
+     are not there, five times more, on a statement of one price too: found by review PP's test of a griefer on a right
+     liquidation, and never kept. **What a griefer buys** is so 1,800 DAA (three minutes) a dispute for a bond, as before:
+     one for a row or the end, and one for each price. On a position of one price that is two, as it was (354). On one of
+     two prices, a token position's among them, it is three, and on six legs seven: 21 minutes for seven bonds. It cannot be
+     fewer than the prices, for each must be able to lapse. Where a price's source is silent one dispute of it undoes the
+     statement and both bonds go back: as before.
+
+### By kind of position
+
+| Position | Two sources | Where | Test, at the engine (`a24a_1_one_price_silent_*`) |
+|---|---|---|---|
+| futures of several markets, both margins in | yes | 183 | `..._of_both_margins`: either silent, and one of three |
+| a leg with a holding fee | as its market | 183 and 249, their own price answers | the same two tests, the fee leg silent and spoken of |
+| futures of several markets, a side behind | yes | 249 | `..._behind_a_reserve` |
+| a token position | always | 183 and 249 | `..._of_a_token_position`: the futures silent, the token silent |
+| an ended option beside a live leg | yes | 183 | `..._beside_an_ended_option` (`auditO2_merge.rs`) |
+| an option facing a reserve | no: one leg | 249 | |
+
+Each states the lie, spends every right price, is refused a second dispute of any, a row, the end and a freeze a DAA early,
+and has the silent price disputed and lapsed: the position holding what it held, both bonds back. On the library before,
+the last step is refused by the script on each of them, and the lie stands with one right answer. `a24a_1_each_price_is_disputed_once` runs a griefer to its end on two prices: three
+disputes, no point beyond, then the apply.
+
+### Decision 367: a false "no day note of D"
+
+`docs/audit/REVIEW-A24D-committee.md` (low): a side that says "no day note of D" where it stands holds the position until
+somebody shows the note, for 0.1 KAS, where any other false statement costs half its bond.
+
+367. **`KpfBiAnswerNoPrice` takes the day note for proof that the statement was false where its output landed 600 DAA or
+     more before t0.** The review proposed the statement's own landing. That is not safe for an honest stater: a
+     statement held up for more than a minute, and a note written while it waited, would cost it half its bond for a note it
+     could not have seen. Against `t0`, the time the stater names, every note that counts stood a minute before it, and
+     a later landing changes nothing. The tool names a time of the present; one who signs ahead of
+     `t0` by more than a minute looks again before it sends. A stater who names an older `t0` to escape lands
+     late, and anyone voids it.
+
+     **What it does not do: it stops nobody who tries.** `KpfDayNote.read` is anyone's, alone, and writes the note again
+     with a new landing. A liar who reads every standing copy just before it states pays a fee a copy, and the note is then
+     younger than a minute. Older copies kept by others are read the same way, for they are all on chain. So the cost
+     falls on a careless loop or a stater that did not look. What bounds the loss stays the answer itself, which each side's loop now sends at
+     once (decisions 440 to 447). To close it the note would carry the time it was first written, in the day table's attest
+     and in every script that rebuilds the note: a new committee family, not worth it for a hold of one answer's time.
+
+     949 to 964 bytes. Test: `auditS1_no_price.rs` `answer_by_day_note`, a DAA before and at the minute, and a statement
+     that landed late.
+
+### Beside the fixes of audits B and C (the same day)
+
+- **A24C-F5** (a script that pays counted from the last takes no input it does not know) is asked by the 24 answers, the
+  lapse, the dismiss, the void and the thaw. The dispute and the freeze pay nothing so counted and ask nothing. An answer needs
+  its object, the copies, a price's citation or a day note, and coins: all taken. So no point became one that nobody can
+  answer: `a24a_3_whatever_is_stated_is_answered` was run on both together, and every transaction of
+  `auditA24A_statements.rs` that pays, a second dispute's lapse among them, refuses a stranger's input.
+- **Sizes together**: the library is 340,618 bytes, from 340,910 with the fixes of B and C alone.
