@@ -4477,7 +4477,7 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
     println!("dismissed: the dispute landed after the last time to dispute; the statement stands again (signed at the relay floor or --fee-rate: a dismiss loses nothing where it lands late)");
-    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.marked(2), said }], &["KpfStmtDisputeDismiss"])
+    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: Pointed { st, disputer, point }.dismissed(), said }], &["KpfStmtDisputeDismiss"])
 }
 
 /// `statement void`: anyone (the funder) ends the statement `--statement`, which landed outside the max delay of its time
@@ -4696,7 +4696,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     };
     let objs = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has the disputer's bond");
-        vec![PosObj::Statement { on, st: st.again(), said }]
+        vec![PosObj::Statement { on, st: Pointed { st, disputer, point }.stood(), said }]
     } else {
         println!("answered: the point {at} is WRONG: the object again; half of the stater's bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         vec![host_obj(&on)]

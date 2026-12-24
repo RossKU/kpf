@@ -373,8 +373,8 @@ YOUR-DIR` and no key of yours. A dispute of the loop's answered right stops noth
 246): the loop alarms it once a statement that stands again, then says it in a short plain line every 20 rounds
 (decision 264), until that statement leaves the folder, a verdict of its lie, or a day, and disputes
 every later statement it judges wrong, on that position and on any new one of the same keys and terms; the statement
-that stands again is disputed once more, at its first price, where no price of it was answered, and else not (the job
-`freeze` holds it where the loop judges it a lie: once, F burned where no record comes in thirty days). Where the answers
+that stands again is disputed at each of its prices once (decision 364), and else not (the job `freeze` holds it where the
+loop judges it a lie, from half a dispute period after it stood again: once, F burned where no record comes in thirty days). Where the answers
 right are your feed parting from an honest committee, each costs a bond: mend the feed, or raise `--margin-bps`.
 `--resume FILE` is no longer needed; it ends what is said of that position.
 

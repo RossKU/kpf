@@ -2845,7 +2845,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond");
-        BilateralObj::Statement { on, st: q.stood(cited), said }
+        BilateralObj::Statement { on, st: q.stood(), said }
     } else {
         println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
@@ -2971,7 +2971,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         let script = script_in(a, &l.lib, "KpfStmtDisputeDismiss", &mut node, net)?;
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
-        (b, BilateralObj::Statement { on, st: st.marked(2), said }, "statement dismiss")
+        (b, BilateralObj::Statement { on, st: obj.s.dismissed(), said }, "statement dismiss")
     } else {
         let script = script_in(a, &l.lib, "KpfStmtDisputeLapse", &mut node, net)?;
         let b = tb::bilateral_lapse(&l.lib, &obj, &script, p).map_err(e)?;
@@ -3263,9 +3263,11 @@ pub fn run_cmd(a: &Args) -> R<()> {
         None => match wrong {
             Some(pt) if st.stater_key != me => {
                 println!("WRONG at {} KAS: its point {pt} (0 the end, 2i - 1 a row, 2i a price)", fmt_kas(p as i128));
-                let (by, pt) = (st.dispute_by(landed as i64), st.named(pt));
-                if (st.stands_again() && !st.price_open()) || (landed as i64) >= by || now > by {
-                    println!("but it is disputed no more (its last time to dispute, DAA {by}, is past, or it stands again with its price answered)");
+                let by = st.dispute_by(landed as i64);
+                let open = st.named(pt, tk.rows.len() as i64).filter(|_| (landed as i64) < by && now <= by);
+                let pt = open.unwrap_or(pt);
+                if open.is_none() {
+                    println!("but it is disputed no more (its last time to dispute, DAA {by}, is past, or it stands again and each price is disputed once: decision 364 of docs/DESIGN-STAKE-CAP.md)");
                 } else if wants.contains(&"dispute") {
                     next.set("point", &pt.to_string());
                     return dispute_cmd(&next);

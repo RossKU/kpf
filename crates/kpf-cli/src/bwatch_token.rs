@@ -462,6 +462,9 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry],
             }
             let Some(tk) = PosWithdraw::read(said) else { continue };
             let Ok(Some((pt, why))) = super::feed_alone(st, || judged(w, on, st, &tk)) else { continue };
+            if super::hold::disputable(w, st, pt, &tk) {
+                continue;
+            }
             let why = format!("{why} (point {pt}, of a token position)");
             let mut legs: Vec<([u8; 32], [u8; 32])> = on.x.legs.iter().map(|l| (l.committee, l.market)).collect();
             legs.push((on.tl.committee, on.tl.market));
@@ -469,7 +472,7 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry],
                 let (b, made) = crate::hold_cmds::token_freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
                 send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtHold")]).map(|_| ())
             };
-            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, &freeze);
+            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, retry, &freeze);
         }
     }
     let held: Vec<super::hold::Held> = all
@@ -513,7 +516,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let dead = on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none();
     let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let pt = answer_first(w, node, en, on, st, tk, &obj, &s, pt, now, dead, &coin)?;
-    let (named, by) = (st.named(pt), st.dispute_by(landed as i64));
+    let named = st.named(pt, tk.rows.len() as i64).ok_or("the statement stands again, and is disputed no more for this point (decision 364 of docs/DESIGN-STAKE-CAP.md)")?;
+    let by = st.dispute_by(landed as i64);
     let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {named} of the token statement, a bond of {} KAS, by DAA {by}", fmt_kas(st.bond as i128));
     let made = TokenObj::Pointed { on: on.clone(), q, said: said.to_vec(), u };
@@ -584,7 +588,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let q = obj.s;
     let (b, right, name) = answer_built_at(w, node, lib, &obj, on, tk, at, &coin)?;
     println!("answer{}: the point {at} of the token statement is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" });
-    let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(false), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
+    let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
     send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &[TMade::Obj(0, made), TMade::Script(1, name)]).map(|_| ())
 }
 
@@ -624,7 +628,8 @@ fn answer_first(w: &Watch, node: &mut N, en: &TEntry, on: &TokenPosition, st: &S
     }
     let lib = en.l.lib;
     let asked = |p: i64| -> R<OLive<Pointed>> {
-        let (b, q) = tb::bilateral_point_asking(&lib, obj, s, w.funder, st.named(p), &hint(on, st, st.named(p)), payer(w, coin)).map_err(e)?;
+        let named = st.named(p, tk.rows.len() as i64).unwrap_or(p);
+        let (b, q) = tb::bilateral_point_asking(&lib, obj, s, w.funder, named, &hint(on, st, named), payer(w, coin)).map_err(e)?;
         let o = &b.tx.outputs[0];
         Ok(OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 })
     };
@@ -676,7 +681,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, o
     if right && !due() {
         return Ok(format!("the committee's price note of DAA {} proves the price of {} RIGHT", st.t0, en.path));
     }
-    let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(true), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
+    let made = if right { TokenObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
     send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfBiAnswerPriceToken"), TMade::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the {} of {} (point {}) by the committee's price note of DAA {}: {}", if i == on.x.legs.len() + 1 { "token's price" } else { "price" }, en.path, at, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" }))
 }
@@ -692,7 +697,7 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntr
         let s = script(w, &lib, "KpfStmtDisputeDismiss", node)?;
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute of the token statement landed after the last time to dispute");
-        send(w, node, "statement dismiss", b, None, &lib, &[TMade::Obj(0, TokenObj::Statement { on: on.clone(), st: q.st.marked(2), said: said.to_vec(), u }), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+        send(w, node, "statement dismiss", b, None, &lib, &[TMade::Obj(0, TokenObj::Statement { on: on.clone(), st: q.dismissed(), said: said.to_vec(), u }), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
         let s = script(w, &lib, "KpfStmtDisputeLapse", node)?;
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
@@ -862,7 +867,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let judged = format!("{why} (point {pt})");
             let key = to_hex(&st.hash());
             // (Decision 215: not disputed again where it stands again; decision 246: nothing else held back.)
-            if let Some(why) = super::stands_again_said(st) {
+            if let Some(why) = super::stands_again_said(st, pt, tk.rows.len()) {
                 println!("{}: {why}", en.path);
                 wrong.insert(key, (judged, format!("not disputed: {why}")));
                 continue;
@@ -1504,7 +1509,7 @@ pub(crate) fn made_by(tx: &Transaction, l: &TLoaded) -> Result<Vec<(usize, Token
         }
         TokenObj::Pointed { on, q, said, u } => {
             cands.push(TokenObj::Position(on.clone()));
-            cands.extend([1, 2].map(|n| TokenObj::Statement { on: on.clone(), st: q.st.marked(n), said: said.clone(), u: *u }));
+            cands.extend([q.stood(), q.dismissed()].map(|st| TokenObj::Statement { on: on.clone(), st, said: said.clone(), u: *u }));
         }
         TokenObj::Vault(_) | TokenObj::Note(_) => {}
     }

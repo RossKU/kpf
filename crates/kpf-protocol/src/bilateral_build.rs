@@ -740,7 +740,7 @@ pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, s
         // 352: no sooner than RIGHT_AGE.)
         let pay = crate::thin_build::answer_pay(c.bond);
         d.held_to(crate::thin::RIGHT_AGE);
-        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(cite.is_some()).hash()), Some((0, id)), "bilateral statement", None);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood().hash()), Some((0, id)), "bilateral statement", None);
         keep_with(d, script, lid, 0)?;
         if let Some((copy, at)) = cite {
             crate::thin_build::cite_out(d, copy, at, lid)?;
@@ -762,7 +762,7 @@ pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, s
 /// The arguments the answers of a point share after the position: the statement, the dispute, the point answered,
 /// who answers and the verdict.
 pub(crate) fn point_args(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
-    let c = &q.st;
+    let c = &q.bound();
     vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.dispute_period), iv(c.max_delay), iv(c.held), bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)]
 }
 

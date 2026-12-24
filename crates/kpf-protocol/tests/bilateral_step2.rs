@@ -1004,7 +1004,7 @@ fn two2_lapse_late_dismiss() {
     // A dispute that landed after T0 + 100 + 50: dismissed, the statement standing again.
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
     let sg = ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfStmtDisputePoint"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 63))).expect("dismissed"), &w.keys);
-    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.marked(2).hash()));
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.marked(kpf_protocol::thin::MARKS_ALL).hash()));
 }
 
 /// A bilateral position at the testnet's terms (a max delay of 100, a dispute period of 600): A long 10 units at 10 KAS

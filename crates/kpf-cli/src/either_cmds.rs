@@ -1946,7 +1946,7 @@ fn answer(a: &Args) -> R<()> {
     println!("the point {at} is {}", if right { "RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond" } else { "WRONG: the position again; the disputer's bond back, half of the stater's to the funder" });
     // (A dispute period after the dispute landed a lapse may come first.)
     let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
-    let made = if right { vec![Made::Statement(0, q.stood(cited), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
+    let made = if right { vec![Made::Statement(0, q.stood(), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
     let mut scripts = vec![Made2::Script(1, name)];
     if cited {
         scripts.push(Made2::Script(2, "KpfPriceCite"));

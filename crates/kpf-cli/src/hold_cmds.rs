@@ -337,9 +337,6 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     if !st.stands_again() {
         return Err("REFUSED: the statement does not stand again: a fresh statement is disputed, not frozen (decision 202 of docs/DESIGN-STAKE-CAP.md)".into());
     }
-    if st.price_open() {
-        return Err("REFUSED: the statement stands again with no price answered: its price is disputed once more (`statement dispute --point 2`), not frozen (decision 354 of docs/DESIGN-STAKE-CAP.md)".into());
-    }
     if !st.may_freeze() {
         return Err("REFUSED: the statement thawed from a hold: it is frozen once (decision 356 of docs/DESIGN-STAKE-CAP.md)".into());
     }
@@ -352,6 +349,7 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     };
     let f = if a.has("f") { crate::args::kas(a.need("f")?)? } else { st.bond };
     let daa = l.f().known_daa()?;
+    println!("a freeze lands from DAA {}, half a dispute period after the statement stood again: until then a price of it is disputed (decision 365 of docs/DESIGN-STAKE-CAP.md)", daa as i64 + st.freeze_age());
     let (b, made) = l.freeze(&script, back, f, daa, Payer { funds: &fu, change_to: fk, rate: rate(a)? })?;
     println!("frozen: {} of DAA {} by {}, with F {} KAS back to {} at a void; a record of a refuted price of its leg's committee and market whose window holds its time voids it (the position back, the stater's bond to the stater, the kept bond to the side it was against, F back), else anyone thaws it {W_MAX} DAA (thirty days) after the freeze, F burned (docs/DESIGN-STAKE-CAP.md 5.2 to 5.5)", kind_word(st.kind), st.t0, p2pk_address(&st.stater_key, net), fmt_kas(f as i128), p2pk_address(&back, net));
     let sg = b.sign(&keys).map_err(e)?;

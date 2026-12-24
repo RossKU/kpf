@@ -3,31 +3,31 @@
   "contracts": {
     "KpfBiAnswerCloseToken": {
       "artifact": "KpfBiAnswerCloseToken.json",
-      "artifact_sha256": "5819d1e4a9b2469f4944c52e2955979e956e92bb7b0420ee1972d03713c4d78f",
-      "script_len": 2408,
+      "artifact_sha256": "d88a7813ee0070b4c0c24bf2c587ca58b1cec96e7818c42c55ac67f11d48eb8a",
+      "script_len": 2386,
       "source": "contracts/KpfBiAnswerCloseToken.sil",
-      "source_sha256": "f86dd873844583e439f68473e2fbb1ba9ef82ae6282596dcebb9a500915d87c7"
+      "source_sha256": "7bcc7b5dcf9465f6c69b7e36a2effb5aaa328f5232ebcade549c2e2d1ad48b2d"
     },
     "KpfBiAnswerCloseTokenBehind": {
       "artifact": "KpfBiAnswerCloseTokenBehind.json",
-      "artifact_sha256": "0c8173377d8146e51bf109f1ee609666a1668954402b440f04378012d471a65b",
-      "script_len": 2158,
+      "artifact_sha256": "90a7333e6018318f5f1971959b4c11ea0dc1d198afbf25dfb2a9d50590be716f",
+      "script_len": 2136,
       "source": "contracts/KpfBiAnswerCloseTokenBehind.sil",
-      "source_sha256": "521b2af50b5620e7b3fe9942df844db3ed810eea3b86455abc7cc02095f7df8a"
+      "source_sha256": "f9f8731b969dc345bd9f53c0d78774c14dc5e2cf7a25b28a004779c4b9bf4c50"
     },
     "KpfBiAnswerPriceToken": {
       "artifact": "KpfBiAnswerPriceToken.json",
-      "artifact_sha256": "b8123530725dff233c41656b4b67d68f5f61a0f18d5225555dffbe28b1c893fa",
-      "script_len": 1492,
+      "artifact_sha256": "ae3943fcea63916ee51a463c685ff9a3fa714221ea1594a40df99f3068126fc7",
+      "script_len": 1454,
       "source": "contracts/KpfBiAnswerPriceToken.sil",
-      "source_sha256": "4ebe994ac18a5e614c2ccf6d2c99035840041f560a0fabeaeb24b7b570192d04"
+      "source_sha256": "41725e91218abb50f4a840caf126198bb2ddf53797c99c01cf43fcd586c6d2b4"
     },
     "KpfBiAnswerWithdrawToken": {
       "artifact": "KpfBiAnswerWithdrawToken.json",
-      "artifact_sha256": "f519d4977fec8c73114a6334cc5b4ec65f118948d2861beae98470fa82ce2624",
-      "script_len": 1804,
+      "artifact_sha256": "8d7c74773f8d87fb0fe67ece85f8080c0119ccedb73bd3154d5e18b204bd8196",
+      "script_len": 1777,
       "source": "contracts/KpfBiAnswerWithdrawToken.sil",
-      "source_sha256": "cbc179bc640d15d65b0154984ce9eee02bdd3617d550c3bb86d0e8fb222fe07d"
+      "source_sha256": "bf223b1ae9b7ea9a43b763ea07c3d5e5ba9c9aa09fcf79c900479f7ab0763263"
     },
     "KpfBiDepositToken": {
       "artifact": "KpfBiDepositToken.json",

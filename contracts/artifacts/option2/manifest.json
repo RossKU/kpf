@@ -3,17 +3,17 @@
   "contracts": {
     "KpfBiAnswerCloseOptionLegs": {
       "artifact": "KpfBiAnswerCloseOptionLegs.json",
-      "artifact_sha256": "b4e822feb53393b48d2ca698b515f6536f5893a60942c97ab463845bffb7147e",
-      "script_len": 1898,
+      "artifact_sha256": "7be2981a9fe1e38f46e1afea310faece3d45a96399e6c497533f7f8fea489b1a",
+      "script_len": 1876,
       "source": "contracts/KpfBiAnswerCloseOptionLegs.sil",
-      "source_sha256": "98c2a80bb586c53eb912a52d97e8e36d67617aa89e5784ae8c7dae08065094c2"
+      "source_sha256": "e29b3d55f87dd18e5ee1f8aa27521899ebad00a4b62d37dfcc679efd7f34af44"
     },
     "KpfBiAnswerWithdrawOptionLegs": {
       "artifact": "KpfBiAnswerWithdrawOptionLegs.json",
-      "artifact_sha256": "aa1b7a5d5706b6213e2c523a572fc868ecaa65d76150a704bac2354139495333",
-      "script_len": 2583,
+      "artifact_sha256": "d38a17de62041bc1c4b24ca3cdd1fbca2290f7d9f186cebb98022444d49689b7",
+      "script_len": 2561,
       "source": "contracts/KpfBiAnswerWithdrawOption.sil",
-      "source_sha256": "07f08ea1060ffffe2bf8bb4393ed8711369c9440a06cc2cbbfe5b8c7f051514b"
+      "source_sha256": "5454d16c2bc346c5524bf451d82e8180996b5ad6102ab8922c6daf60c0fbd858"
     }
   },
   "format": "kpf-artifacts/option2-1",

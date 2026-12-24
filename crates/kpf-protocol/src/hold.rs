@@ -184,9 +184,6 @@ pub fn freeze_tx(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, bac
     if !c.stands_again() {
         return invalid("the statement does not stand again: a fresh statement is disputed, not frozen (decision 202 of docs/DESIGN-STAKE-CAP.md)");
     }
-    if c.price_open() {
-        return invalid("the statement stands again with no price answered: its price is disputed once more, not frozen (decision 354 of docs/DESIGN-STAKE-CAP.md)");
-    }
     if !c.may_freeze() {
         return invalid("the statement thawed from a hold: it is frozen once (decision 356 of docs/DESIGN-STAKE-CAP.md)");
     }
@@ -198,11 +195,17 @@ pub fn freeze_tx(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, bac
 
 /// The same with nothing checked (a test's forgeries).
 pub fn freeze_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, back: [u8; 32], f: i64, p: Payer) -> Result<(OBuilt, Frozen)> {
+    freeze_at(lib, obj, script, back, f, obj.s.freeze_age(), p)
+}
+
+/// The same held to the age `age` (a test's: below `Statement::freeze_age`).
+pub fn freeze_at(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, back: [u8; 32], f: i64, age: i64, p: Payer) -> Result<(OBuilt, Frozen)> {
     let c = &obj.s;
     let fr = Frozen { st: *c, back, f };
+    let age = age.max(0) as u64;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "statement", 0)?;
-    let mut args = stated_head(0, c, false);
+    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "statement", age)?;
+    let mut args = stated_head(age, c, false);
     args.extend([bv(back.to_vec()), iv(f)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfStmtHold", "freeze", args)?;
     d.out(obj.value + f as u64, hash_spk(lib, &fr.hash()), Some((0, id)), "frozen statement", None);

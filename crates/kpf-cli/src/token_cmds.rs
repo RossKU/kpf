@@ -782,7 +782,7 @@ fn answer_cmd(a: &Args) -> R<()> {
     }
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again");
-        TokenObj::Statement { on, st: q.stood(cited_copy), said, u }
+        TokenObj::Statement { on, st: q.stood(), said, u }
     } else {
         println!("answered: the point {at} is WRONG: the token position again (its stater's time written); the disputer's bond back");
         TokenObj::Position(on)

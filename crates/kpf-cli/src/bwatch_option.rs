@@ -980,7 +980,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let dead = exact(on, st, tk, 0).is_none();
     let s = script(w, &lib, "KpfStmtDisputeOpen", node)?;
     let pt = answer_first(w, node, en, on, st, tk, &obj, &s, pt, now, dead, &coin)?;
-    let (named, by) = (st.named(pt), st.dispute_by(landed as i64));
+    let named = st.named(pt, tk.rows.len() as i64).ok_or("the statement stands again, and is disputed no more for this point (decision 364 of docs/DESIGN-STAKE-CAP.md)")?;
+    let by = st.dispute_by(landed as i64);
     let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, named, &hint(on, st, named), payer(w, &coin)).map_err(e)?;
     println!("dispute: the point {named} of the option statement, a bond of {} KAS, by DAA {by}", fmt_kas(st.bond as i128));
     let made = OptionObj::Pointed { on: on.clone(), q, said: said.to_vec() };
@@ -1040,7 +1041,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let q = obj.s;
     let (b, right, scripts) = answer_built_at(w, node, lib, &obj, on, tk, at, &coin)?;
     println!("answer{}: the point {at} of the option statement is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the option position again; half the stater's bond to the funder" });
-    let made = if right { OptionObj::Statement { on: on.clone(), st: q.stood(false), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
+    let made = if right { OptionObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
     let mut m = vec![OMade::Obj(0, made)];
     m.extend(scripts);
     send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &m).map(|_| ())
@@ -1060,7 +1061,8 @@ fn answer_first(w: &Watch, node: &mut N, en: &OEntry, on: &OptionBilateral, st: 
     }
     let lib = en.l.lib;
     let asked = |p: i64| -> R<OLive<Pointed>> {
-        let (b, q) = tb::bilateral_point_asking(&lib, obj, s, w.funder, st.named(p), &hint(on, st, st.named(p)), payer(w, coin)).map_err(e)?;
+        let named = st.named(p, tk.rows.len() as i64).unwrap_or(p);
+        let (b, q) = tb::bilateral_point_asking(&lib, obj, s, w.funder, named, &hint(on, st, named), payer(w, coin)).map_err(e)?;
         let o = &b.tx.outputs[0];
         Ok(OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 })
     };
@@ -1147,7 +1149,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntry, o
     let lib = en.l.lib;
     let obj = olive(&en.l, *q);
     let verdict = |right: bool| if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the option position again; half the stater's bond to the funder" };
-    let made = |right: bool| if right { OptionObj::Statement { on: on.clone(), st: q.stood(true), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
+    let made = |right: bool| if right { OptionObj::Statement { on: on.clone(), st: q.stood(), said: said.to_vec() } } else { OptionObj::Position(on.clone()) };
     let by = Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age()));
     if os::priced_by_day(on, i - 1, st.t0) {
         let (path, note) = day_notes(w, &l).into_iter().find(|(_, n)| os::price_verdict(on, tk, &st.stater_key, i - 1, n.s.lo, n.s.hi, n.s.spread) == Some(want.right)).ok_or_else(|| format!("no day note of DAA {} in the folder proves it {}", l.day, if want.right { "RIGHT" } else { "WRONG" }))?;
@@ -1196,7 +1198,7 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &OEntr
         let s = script(w, &lib, "KpfStmtDisputeDismiss", node)?;
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute of the option statement landed after the last time to dispute");
-        send(w, node, "statement dismiss", b, None, &lib, &[OMade::Obj(0, OptionObj::Statement { on: on.clone(), st: q.st.marked(2), said: said.to_vec() }), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+        send(w, node, "statement dismiss", b, None, &lib, &[OMade::Obj(0, OptionObj::Statement { on: on.clone(), st: q.dismissed(), said: said.to_vec() }), OMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
         let s = script(w, &lib, "KpfStmtDisputeLapse", node)?;
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
@@ -1368,7 +1370,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let judged = format!("{why} (point {pt})");
             let key = to_hex(&st.hash());
             // (Decision 215: not disputed again where it stands again; decision 246: nothing else held back.)
-            if let Some(why) = super::stands_again_said(st) {
+            if let Some(why) = super::stands_again_said(st, pt, tk.rows.len()) {
                 println!("{}: {why}", en.path);
                 wrong.insert(key, (judged, format!("not disputed: {why}")));
                 continue;
@@ -1590,13 +1592,16 @@ fn hold_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[OEntry],
             }
             let Some(tk) = PosWithdraw::read(said) else { continue };
             let Ok(Some((pt, why))) = super::feed_alone(st, || judged(w, on, st, &tk)) else { continue };
+            if super::hold::disputable(w, st, pt, &tk) {
+                continue;
+            }
             let why = format!("{why} (point {pt}, of an option position)");
             let legs: Vec<([u8; 32], [u8; 32])> = on.legs.iter().map(|l| (l.committee, l.market)).collect();
             let freeze = |node: &mut N, s: &LibScript, landed: u64, coin: &KeyUtxo| -> R<()> {
                 let (b, made) = crate::hold_cmds::option_freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
                 send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[OMade::Obj(0, made), OMade::Script(1, "KpfStmtHold")]).map(|_| ())
             };
-            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, &freeze);
+            super::hold::freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, st, &why, &legs, on.x.t.g_bps, now, alarms, unfinished, retry, &freeze);
         }
     }
     let held: Vec<super::hold::Held> = all
@@ -3053,7 +3058,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
         }
         OptionObj::Pointed { on, q, said } => {
             cands.push(OptionObj::Position(on.clone()));
-            cands.extend([1, 2].map(|n| OptionObj::Statement { on: on.clone(), st: q.st.marked(n), said: said.clone() }));
+            cands.extend([q.stood(), q.dismissed()].map(|st| OptionObj::Statement { on: on.clone(), st, said: said.clone() }));
         }
     }
     Ok((name, cands))

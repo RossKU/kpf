@@ -337,6 +337,36 @@ fn merge_covered_call() {
     w.ok("P's close at the day: the futures row RIGHT", &b);
 }
 
+/// Decision 364 of docs/DESIGN-STAKE-CAP.md on a covered call at its day: P lies at its futures leg's price, whose market
+/// nobody priced at that time, disputes the ended call's price itself and answers it RIGHT by the day's note. Before, the
+/// statement was then final; now the futures' price is disputed after it, and lapses. The same with the call's price the
+/// lie and no day note.
+#[test]
+fn a24a_1_one_price_silent_beside_an_ended_option() {
+    use kpf_protocol::thin_build as thb;
+    let w = world();
+    let pos = covered_call(&w, 10 * KAS);
+    let d = w.day();
+    let p12 = 12 * KAS;
+    let s = pos.s.close(1, &[p12 + KAS, p12], d, pos.value as i64).expect("P's close at the lie");
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, d, &xk(&w.p));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.p, 4, "P disputes its own right price");
+    let note = OLive { s: DayNote { committee: CID, market: w.market.id(), day: d, price: p12, spread: 10, lo: p12, hi: p12 }, value: KAS as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: d as u64 };
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_price(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerPriceOption"), OptionPriceSource::Day(&note), xk(&w.p), w.payer(&f), None).expect("the price");
+    assert!(v);
+    let again = nth(&w.ok("the call's price RIGHT", &b), 0, q.s.stood(), q.daa + 1_200);
+    let f = w.coin(d as u64);
+    let (b, _) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 4, &[], w.payer(&f)).expect("the dispute");
+    w.refused("the call's price disputed twice", &b);
+    let f = w.coin(d as u64);
+    let (b, q2) = thb::point_dispute_as(&w.lib, &again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 2, &[], w.payer(&f)).expect("the dispute");
+    let q2 = nth(&w.ok("the futures' price disputed after it", &b), 0, q2, again.daa + 100);
+    let f = w.coin(d as u64);
+    let sg = w.ok("and lapsed", &thb::point_lapse(&w.lib, &q2, &w.script("KpfStmtDisputePoint"), w.payer(&f)).expect("the lapse"));
+    assert_eq!((sg.tx.outputs[0].script_public_key.clone(), sg.tx.outputs[0].value as i64), (thb::hash_spk(&w.lib, &s.st.position), s.st.held), "the position again");
+}
+
 /// 8.1, 5 (decision 59): the covered call at its day, its call settled by P's withdrawal of no amount at the day note's
 /// price 10.4 (the call entered again at it, the futures' gain in the margins; RIGHT beside the companion of several legs), then
 /// dropped by anyone beside its day note (`KpfBiMergeOption.drop`): the futures leg alone goes on, and P's withdrawal of

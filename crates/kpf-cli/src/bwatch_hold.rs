@@ -124,6 +124,11 @@ pub(super) fn lie_points(w: &Watch, now: i64) -> Vec<(i64, kpf_protocol::cross::
     lies(w, now).into_iter().map(|l| (l.t0, kpf_protocol::cross::XLeg { market: l.market, committee: l.committee, ..kpf_protocol::cross::XLeg::none() })).collect()
 }
 
+/// Whether the loop's job watch disputes `st`, which stands again, for its wrong point `pt` (`Statement::named`).
+pub(super) fn disputable(w: &Watch, st: &Statement, pt: i64, tk: &PosWithdraw) -> bool {
+    w.jobs.contains(&"watch") && st.named(pt, tk.rows.len() as i64).is_some()
+}
+
 /// The statement of an entry that stands again on a position of either form: the position's legs and keys, the
 /// statement, its words, and whether the loop judges it WRONG (with why).
 fn stood_wrong(w: &Watch, obj: &BilateralObj) -> Option<(Bilateral, Statement, String)> {
@@ -141,14 +146,15 @@ fn stood_wrong(w: &Watch, obj: &BilateralObj) -> Option<(Bilateral, Statement, S
         BilateralObj::Either(EitherObj::Statement { on, .. }) => either::judged(w, on, &st, &tk).ok()?,
         _ => None,
     };
-    verdict.map(|(pt, why)| (x, st, format!("{why} (point {pt})")))
+    // (Decision 364: a price of it that may still be disputed is, by the job watch, and not frozen.)
+    verdict.filter(|(pt, _)| !disputable(w, &st, *pt, &tk)).map(|(pt, why)| (x, st, format!("{why} (point {pt})")))
 }
 
 /// The duties of the hold, each round.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
     if w.jobs.contains(&"freeze") {
-        freezes(w, node, pool, all, now, alarms, unfinished);
+        freezes(w, node, pool, all, now, alarms, unfinished, retry);
     }
     if w.jobs.contains(&"void") || w.jobs.contains(&"thaw") {
         voids_and_thaws(w, node, pool, all, now, alarms, unfinished, retry);
@@ -251,7 +257,8 @@ fn listed<T>(w: &Watch, node: &mut N, files: Vec<(String, crate::files::ObjFile,
         .collect()
 }
 
-fn freezes(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
+#[allow(clippy::too_many_arguments)]
+fn freezes(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
     for en in all {
         let Some((x, st, why)) = stood_wrong(w, &en.l.obj) else { continue };
         // (The other side's: the loop's own keys' statements are not frozen by it; a position the loop holds.)
@@ -263,7 +270,7 @@ fn freezes(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now:
             let (b, made) = crate::hold_cmds::freeze_built(&en.l, s, w.funder, st.bond, landed, payer(w, coin))?;
             send(w, node, "statement freeze", b, Some(Bound::Before(st.applies_from(landed as i64))), &en.l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtHold")]).map(|_| ())
         };
-        freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, &st, &why, &legs, x.t.g_bps, now, alarms, unfinished, &freeze);
+        freeze_one(w, node, pool, &en.path, &en.l.f, en.l.lib, &st, &why, &legs, x.t.g_bps, now, alarms, unfinished, retry, &freeze);
     }
 }
 
@@ -472,7 +479,7 @@ pub(super) fn object_path(w: &Watch, op: &TransactionOutpoint, o: &OObj) -> Path
 /// its bond back to the funder, its legs' committees and markets (`legs`) marked "lie seen" with the tolerance `g_bps`;
 /// `freeze` builds and sends it on the copy and the coin given. Too late is said.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path: &str, f: &crate::files::ObjFile, lib: [u8; 32], st: &Statement, why: &str, legs: &[([u8; 32], [u8; 32])], g_bps: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, freeze: &dyn Fn(&mut N, &LibScript, u64, &KeyUtxo) -> R<()>) {
+pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path: &str, f: &crate::files::ObjFile, lib: [u8; 32], st: &Statement, why: &str, legs: &[([u8; 32], [u8; 32])], g_bps: i64, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, freeze: &dyn Fn(&mut N, &LibScript, u64, &KeyUtxo) -> R<()>) {
     let Some(landed) = f.daa else { return };
     let from = st.applies_from(landed as i64);
     if now >= from {
@@ -481,6 +488,13 @@ pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path:
     }
     for (committee, market) in legs {
         mark_lie_at(w, committee, market, st.t0, g_bps, now, why);
+    }
+    // (Decision 365: no freeze before half a dispute period of its standing again.)
+    let due = landed as i64 + st.freeze_age();
+    if now < due {
+        println!("freeze: {path} stood again WRONG ({why}): it may be frozen from DAA {due}, and is then");
+        retry.push(due as u64);
+        return;
     }
     // (Decision 253: a freeze of the loop's, or another's, waiting at the node holds it: left to it, said.)
     if let Some(who) = waits_on(w, node, f) {

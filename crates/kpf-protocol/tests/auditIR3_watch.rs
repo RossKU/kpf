@@ -207,8 +207,8 @@ fn ir3_3_a_dismissal_writes_what_a_right_answer_writes_and_nothing_disputes_it_a
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
     let fa = coin(&w.a, 32);
     let dm = ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfStmtDisputePoint"), xk(&w.a), w.payer(&w.a, &fa)).expect("a dismiss"), &w.keys);
-    let again = st.marked(2);
-    assert_eq!(dm.tx.outputs[0].script_public_key, hash_spk(&w.lib, &again.hash()), "the statement stands again with two marks");
+    let again = st.marked(kpf_protocol::thin::MARKS_ALL);
+    assert_eq!(dm.tx.outputs[0].script_public_key, hash_spk(&w.lib, &again.hash()), "the statement stands again with every mark of a dispute");
     // An end answered right writes another: one mark, its price open.
     let (_, q0) = w.pointed(&s, 0, &w.w, 33);
     let on = x.bound(st.kind, tk.side, st.t0);
@@ -217,7 +217,7 @@ fn ir3_3_a_dismissal_writes_what_a_right_answer_writes_and_nothing_disputes_it_a
     assert!(right, "A's end is the rule's at its own price");
     let an = ok("answered right", &b, &w.keys);
     assert_eq!(an.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.marked(1).hash()), "one mark");
-    assert_eq!(q.s.stood(true), again, "a price answered right by a note writes what the dismissal does");
+    assert_eq!(q.s.stood().marks(), 2, "a price answered right leaves the mark of its own dispute (decision 364)");
     // Nobody disputes the statement that stands again: built as if in time, shown as landed at the dismissal's DAA.
     let dismissed_at = (st.last_dispute() + 5) as u64;
     let stood = OLive { s: again, value: dm.tx.outputs[0].value, id: dm.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: dm.tx.id(), index: 0 }, daa: dismissed_at };

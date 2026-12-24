@@ -1080,12 +1080,13 @@ Design: `docs/DESIGN-STAKE-CAP.md` (5 and "As built"). `KpfStmtHold`, the librar
 `contracts/artifacts/hold/` beside the record's script.
 
 **A statement that stands again** is a change (`KpfStmtState`'s hash) whose max delay carries marks of `LATE_AGAIN`
-(499,999,999,999) each: one where a point no price note answered was answered RIGHT, two more by a price note, two by a
-dismiss, four more by a thaw. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
+(499,999,999,999) each, bits set by its disputes (decision 364): 2 to 64 for the prices of rows 1 to 6 (points 2 to 12), 1
+for any other point, all of them (127) by a dismiss, and 128 more by a thaw. A disputed statement carries its dispute's bit
+already, and an answer RIGHT gives it back as it is. An answer RIGHT wrote it holding `v - ANSWER_PAY` (the stater's bond, `held`, and the disputer's bond less
 0.1 KAS), a dismiss holding `v - bond`. It is applied a dispute period after it stood again, the object's age; of what
 it holds above `held` and the bond, the apply pays a quarter of the bond to the stater in its bond's output and the rest
-to its copy. `KpfStmtDisputePoint.dispute` takes one of one mark, at point 2 alone, and `KpfStmtHold.freeze` one of two
-or three (decisions 354 to 356).
+to its copy. `KpfStmtDisputePoint.dispute` takes one at a price whose bit is not set, and at nothing else, and
+`KpfStmtHold.freeze` one that did not thaw, half a dispute period after it stood again (decision 365).
 
 **A hold** (`KpfStmtHold.freeze`): `blake2b(push8(41) + push(change) + push(back) + push8(F))`, holding what the change
 held and F more, F at least the statement's bond. Its `void` is shown the position as the change binds it (the push of

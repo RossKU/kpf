@@ -54,9 +54,6 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] PLAIN_SPK, byte[37] SEARCH_SPK, b
     int constant POINT_TAG = 11;
     // The least a payment of a statement pays.
     int constant PAY_MIN = 10000000;
-    // A max delay of this or more marks a statement that stands again after a
-    // point of it was answered right.
-    int constant LATE_AGAIN = 499999999999;
     // The least age of a dispute that is answered right. Until then anyone may
     // answer any point of the statement wrong.
     int constant RIGHT_AGE = 1200;
@@ -188,12 +185,11 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] PLAIN_SPK, byte[37] SEARCH_SPK, b
             cuts = 1;
         }
 
-        // The change. c0 is the change as it stands, and c1 as it stands again.
+        // The change. c0 is the change as it is disputed, with the mark of the
+        // point beside its max delay. It stands again as it is.
         require(blake2b(ob) == outs);
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
-        int again = maxDelay + LATE_AGAIN;
-        byte[32] c1 = blake2b(pre + i9(again) + i9(held));
 
         // The point. The object holds the change with a point disputed by dkey.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
@@ -322,7 +318,7 @@ contract KpfBiAnswerCloseOptionBehind(byte[37] PLAIN_SPK, byte[37] SEARCH_SPK, b
 
         // The answer. The verdict stated is the one found above.
         require(ok == verdict);
-        ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);
+        ends(j, rs, slotLen, verdict, c0, position, bond, stater, dkey, rkey);
     }
 
     // The copy lets go of what gathered in it, as every script of the library.
