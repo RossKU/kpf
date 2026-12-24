@@ -131,8 +131,8 @@ Test, as found: `a24d_4_an_ended_statement_of_no_price_spends_every_members_budg
 
 **Done** (decisions 441 to 443). A member posts while the statement stands, once; again only where the quorum's posts did
 not come, at a time every member takes. A quarter of `--post-max` is the silence's and three quarters the disputes' and
-the days'. What it costs to use them up (c; a statement of no price pays 0.0083 KAS, a close 0.0095, a dispute 0.0055, a
-lapse about 0.005, each with the copy's 0.002; bonds and margins come back):
+the days'. What it costs to use them up (c; a statement of no price pays 0.0083 KAS, a close 0.0076, a dispute 0.0055, a
+lapse 0.0065, each with the copy's 0.002; bonds and margins come back):
 
 - **With statements of no price, the disputes' share cannot be touched** at any cost. Their own share, 0.25 KAS, is 137
   posts, and a post is asked only by a statement no quorum's posts answer yet: 69 of them, one a grid time, then 68 more,
