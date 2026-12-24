@@ -336,9 +336,9 @@ fn another_keys_ticket_is_executed_by_an_executors_loop_and_paid_at_the_apply() 
     let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
     let t = into(&w, &h.obj(&d, "offered-side", 31_010), 31_010);
     // By hand: a price short of the line (9.58 above 9.576) refused; at the line taken, by B, writing B's own time.
-    let err = h.refused(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.58", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let err = h.refused(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &p0, "--price", "9.58", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     assert!(err.contains("the ticket's trigger does not hold") && err.contains("9.576"), "{err}");
-    let (d, out) = h.build(&b, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let (d, out) = h.build(&b, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &p0, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     assert!(out.contains("the counterparty's key: it writes its own time") && out.contains("== position exit --execute"), "{out}");
     let BilateralObj::Statement { on, st, .. } = obj_of(&h.obj(&d, "bilateral-statement", 31_110)) else { panic!() };
     let BilateralObj::Position(x) = obj_of(&p0) else { panic!() };
@@ -350,7 +350,7 @@ fn another_keys_ticket_is_executed_by_an_executors_loop_and_paid_at_the_apply() 
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 9.5}))).unwrap();
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
-    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &c, "--key", &c, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
+    let out = h.ok(&["executor", "run", "--registry", &lib.registry, "--dir", &w, "--keys", &c, "--key", &c, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
     assert!(out.contains("exits: another key's ticket") && out.contains("executed at 9.5 KAS") && out.contains("a key of neither side: it writes no time") && out.contains("== position exit --execute"), "{out}");
     let stf = h.obj(&format!("{w}/dry-run"), "bilateral-statement", 31_110);
     let BilateralObj::Statement { on, st, .. } = obj_of(&stf) else { panic!() };
@@ -364,7 +364,7 @@ fn another_keys_ticket_is_executed_by_an_executors_loop_and_paid_at_the_apply() 
     let (pos, _) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
     let (d, _) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
     let t2 = h.obj(&d, "offered-side", 31_010);
-    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &pos, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiStateBehind")]);
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t2, "--position", &pos, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("a key of neither side: it writes no time") && out.contains("== position exit --execute"), "{out}");
     let BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) = obj_of(&h.obj(&d, "either-statement", 31_110)) else { panic!() };
     assert_eq!(st.outs.list().last().map(|o| (o.to, o.value)), Some((st.stater_key, 20_000_000)), "the fee's entry to C on 249");
@@ -387,7 +387,7 @@ fn the_183_watch_disputes_the_counterpartys_shade() {
     let p0 = into(&w, &ps[0], 30_600);
     let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let t = h.obj(&d, "offered-side", 31_010);
-    let (d, _) = h.build(&b, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.5616", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let (d, _) = h.build(&b, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &p0, "--price", "9.5616", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     into(&w, &h.obj(&d, "bilateral-statement", 31_110), 31_110);
     let feed = h.p("feed.log");
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
@@ -449,7 +449,7 @@ fn a_ticket_keeps_units_and_its_part_is_executed() {
     assert_eq!(n.hu, exit::ticket_h_183(&x, 1, 1, 0, half).unwrap(), "the ticket's h binds them");
     assert!(n.of_183(&x));
     // C executes the high level at 10.53 (its line 10.52625): a part of leg 1 to 5 units.
-    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &ps[0], "--price", "10.53", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &ps[0], "--price", "10.53", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
     assert!(out.contains("a part of side A through its ticket") && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains("== position exit --execute (a ticket's part)"), "{out}");
     let stf = h.obj(&d, "bilateral-statement", 31_110);
     let BilateralObj::Statement { on, st, said } = obj_of(&stf) else { panic!() };
@@ -467,9 +467,9 @@ fn a_ticket_keeps_units_and_its_part_is_executed() {
     assert_eq!(after.legs[0].size, half);
     assert!(n.of_183(&after), "the ticket stands after another key's part");
     // The high level fired: it cuts nothing again (the least refuses a keep at the leg's units); the stop still closes.
-    let err = h.refused(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &p1, "--price", "10.6", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
+    let err = h.refused(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t2, "--position", &p1, "--price", "10.6", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
     assert!(err.contains("REFUSED"), "{err}");
-    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &p1, "--price", "9.5", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
+    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t2, "--position", &p1, "--price", "9.5", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
     assert!(out.contains("an exit of side A at 9.5 KAS (leg 1) through its ticket"), "{out}");
     // 249: A in the position, B behind its reserve R. A's ticket keeps 5 at 10.5, B's (short: its take the low level)
     // keeps 5 at 9.5; C executes each in part, the fee the amount, out of the ticket's own coins where B is behind (review A24C-4).
@@ -482,7 +482,7 @@ fn a_ticket_keeps_units_and_its_part_is_executed() {
         let (d, _) = h.build(who, &place_args);
         let tt = h.obj(&d, "offered-side", 31_010);
         assert_eq!(ticket_of(&tt).keep_lo + ticket_of(&tt).keep_hi, half, "{side}: 5 units kept");
-        let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &tt, "--position", &pos, "--price", at, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateBehind")]);
+        let (d, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &tt, "--position", &pos, "--price", at, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateBehind")]);
         assert!(out.contains(&format!("a part of side {} through its ticket", side.to_uppercase())) && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains(if side == "b" { "out of side B's ticket's own coins" } else { "out of side A's margin" }), "{out}");
         let BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { said, .. }) = obj_of(&h.obj(&d, "either-statement", 31_110)) else { panic!() };
         let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();

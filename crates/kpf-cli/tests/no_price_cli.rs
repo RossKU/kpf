@@ -113,7 +113,7 @@ fn a_statement_of_no_price_from_the_command_line() {
     assert!(shown.contains("side B's statement of no price at t0 31000, naming leg 1; Q 864000 DAA"), "{shown}");
     // No point of it is disputed.
     let f = fund();
-    assert!(h.fail(&["statement", "dispute", "--statement", &np, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint"), "--funder", &funder, "--funding", &f]).contains("has no point to dispute"));
+    assert!(h.fail(&["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &np, "--point", "0", "--key", &a, "--script", &script("KpfStmtDisputePoint"), "--funder", &funder, "--funding", &f]).contains("has no point to dispute"));
     // Applied from Q: A 5.2, B 10.
     let (_, said) = built(&funder, &["statement", "apply", "--statement", &np, "--script", &script("KpfStmtApply")]);
     assert!(said.contains("from DAA 895010") && said.contains("5.2 KAS to A's key") && said.contains("its bond of 3 KAS back to the stater"), "{said}");

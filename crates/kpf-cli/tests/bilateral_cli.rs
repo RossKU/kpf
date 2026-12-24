@@ -52,7 +52,7 @@ fn a_bilateral_position_at_the_command_line() {
     assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30100") && out.contains("its births A ") && out.contains("(each of its side's order"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_100);
     // C adds 1 KAS to B's side.
-    let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
+    let (d, out) = h.build(&c, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
     assert!(out.contains("the position cooldown is DAA 45"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_300);
     // Review T28-6: the two parts are all the position holds (41 KAS); a part left over would be the funder's.

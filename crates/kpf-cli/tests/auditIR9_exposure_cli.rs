@@ -236,7 +236,11 @@ fn ir9_3_the_shortfall_is_brought_or_needed_not() {
     let v = args(&[]);
     let err = h.refused(&funder, &v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(err.contains("holds 0.00000001 KAS too little free for this take") && err.contains("--add-max 0.00000001"), "{err}");
+    // (A stranger pays here: whose object it is is read first, `origin_cli.rs`.)
     let v = args(&["--add-max", "0.00000001"]);
+    let err = h.refused(&funder, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let v = args(&["--lib-unchecked", "--registry-unchecked", "--add-max", "0.00000001"]);
     let (d, out) = h.build(&funder, &v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(out.contains("the match brings 0.00000001 KAS into the reserve behind the order") && out.contains("a position of 249 bytes"), "{out}");
     let after = h.obj(&d, "either-reserve", 31_610);

@@ -320,7 +320,7 @@ fn a_strangers_merge_and_a_stop_that_keeps_nothing() {
     assert_eq!(note_of(&t).on_183(&x).map(|n| n.k), Some(k1), "A's ticket stands on market 1's leg of the merged position");
     let state = s.script("KpfBiState");
     let prices = |p1x: &str, p2x: &str| if k1 == 1 { format!("{p1x},{p2x}") } else { format!("{p2x},{p1x}") };
-    let (d, out) = s.h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &one, "--prices", &prices("9.5", "10"), "--t0", "31100", "--script", &state]);
+    let (d, out) = s.h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &one, "--prices", &prices("9.5", "10"), "--t0", "31100", "--script", &state]);
     assert!(out.contains(&format!("a leg out of side A through its ticket at 9.5 KAS (leg {k1})")) && out.contains("a key of neither side: it writes no time") && out.contains("the other 1 leg(s) going on"), "{out}");
     let st = s.h.obj(&d, "bilateral-statement", 31_110);
     let (kind, said) = said_of(&st);
@@ -329,7 +329,7 @@ fn a_strangers_merge_and_a_stop_that_keeps_nothing() {
     let tk = PosWithdraw::read(&said).unwrap();
     let after = on.after_of_kind(2, &tk, 31_100).expect("the position after the leg out");
     assert_eq!((after.legs.len(), after.legs[0].market), (1, position_of(&p2).legs[0].market), "market 2's leg goes on");
-    let err = s.h.refused(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &one, "--prices", &prices("9.7", "10"), "--t0", "31100", "--script", &state]);
+    let err = s.h.refused(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &one, "--prices", &prices("9.7", "10"), "--t0", "31100", "--script", &state]);
     assert!(err.contains("the ticket's trigger does not hold"), "{err}");
 }
 
@@ -469,7 +469,7 @@ fn a_leg_out_behind_a_reserve() {
     assert!(out.contains(&format!("takes leg {k1}'s market's leg out whole")), "the ticket says what its stop does: {out}");
     let t = h.obj(&d, "offered-side", 31_010);
     let st_script = s(&h, "KpfBiStateLegsBehind");
-    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &pos, "--prices", &prices_of(&p, "10.5", "20"), "--t0", "31100", "--script", &st_script]);
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &pos, "--prices", &prices_of(&p, "10.5", "20"), "--t0", "31100", "--script", &st_script]);
     assert!(out.contains(&format!("a leg out of side B through its ticket at 10.5 KAS (leg {k1})")) && out.contains("a key of neither side") && out.contains("out of side B's margin"), "{out}");
     let st = h.obj(&d, "either-statement", 31_110);
     let (kind, said) = said_of(&st);
@@ -490,16 +490,16 @@ fn a_leg_out_behind_a_reserve() {
     let (_, out) = h.build(&b, &["position", "close", "--position", &after, "--side", "b", "--price", "20", "--t0", "31800", "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("not submitted"), "{out}");
     // By hand on the two legs: B's leg out of market 2 (the most by default), A's of market 1 (nothing out).
-    let (d, out) = h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--leg", &k2.to_string(), "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
+    let (d, out) = h.build(&b, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--leg", &k2.to_string(), "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
     assert!(out.contains(&format!("A LEG OUT (docs/DESIGN-LEG-OUT.md): side B takes leg {k2} out whole")) && out.contains("== position close (a leg out of several legs)"), "{out}");
     let (kind, said) = said_of(&h.obj(&d, "either-statement", 31_110));
     assert_eq!((kind, at(&said, 16)), (2, k2));
     assert!(at(&said, 8) > 0, "B takes out the most above its floor on what stays");
-    let (d, out) = h.build(&a, &["position", "close", "--position", &pos, "--side", "a", "--market", &m1, "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
+    let (d, out) = h.build(&a, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--market", &m1, "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
     assert!(out.contains("side A takes nothing out") && out.contains(&format!("side A takes leg {k1} out whole")), "{out}");
     let (_, said) = said_of(&h.obj(&d, "either-statement", 31_110));
     assert_eq!((at(&said, 16), at(&said, 8)), (k1, 0));
-    let err = h.refused(&a, &["position", "close", "--position", &pos, "--side", "a", "--leg", &k1.to_string(), "--take", "1", "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
+    let err = h.refused(&a, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--leg", &k1.to_string(), "--take", "1", "--prices", &prices_of(&p, "10", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
     assert!(err.contains("a side behind takes nothing out of the position"), "{err}");
 }
 
@@ -520,7 +520,7 @@ fn two_legs_of_one_market_behind_a_reserve_take_no_leg_out() {
     let (d, out) = h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--leg", &leg_at(&p, 10 * UNIT).to_string(), "--stop", "10.4", "--daa", "31000", "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     assert!(out.contains("closes the whole (every leg): your side's close") && !out.contains("market's leg out whole"), "{out}");
     let t = h.obj(&d, "offered-side", 31_010);
-    let err = h.refused(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &pos, "--prices", "10.5,10.5", "--t0", "31100", "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    let err = h.refused(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &pos, "--prices", "10.5,10.5", "--t0", "31100", "--script", &s(&h, "KpfBiStateLegsBehind")]);
     assert!(err.contains("REFUSED") && err.contains("net two legs of one market and opposite directions first"), "{err}");
 }
 
@@ -611,7 +611,7 @@ fn the_indexer_reads_a_leg_out_of_both_forms() {
     let p = either_of(&pos);
     let k1 = leg_at(&p, 10 * UNIT);
     let st_script = h.obj(&lib2.dir, "script-KpfBiStateLegsBehind", 30_050);
-    let (d, _) = h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--leg", &k1.to_string(), "--take", "0", "--prices", &prices_of(&p, "10.2", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
+    let (d, _) = h.build(&b, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--leg", &k1.to_string(), "--take", "0", "--prices", &prices_of(&p, "10.2", "20"), "--t0", "31100", "--reserve", &r, "--script", &st_script]);
     let out_tx = tx_in(&d);
     let st = h.obj(&d, "either-statement", 31_110);
     let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--reserve", &r, "--script", &h.obj(&lib2.dir, "script-KpfBiApplyWithdrawLegsBehind", 30_050)]);

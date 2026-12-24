@@ -86,7 +86,7 @@ fn an_option_with_the_holder_behind_its_reserve() {
     // the holder's reserve is not written").
     let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
     assert_eq!(read(&h.obj(&d, "option position", 31_700))["amount"].as_u64(), Some(16 * KAS - 975_000_000), "9.75 KAS out of B's margin");
-    let (d, _) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, _) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, said) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");
@@ -342,7 +342,7 @@ fn a_writers_reserve_is_added_to_by_its_owner() {
     let (_, said) = h.build(&b, &["order", "cancel", "--order", &rest, "--reserve", &rb4, "--script", &format!("{mscript},{}", s(&h, "KpfOrderEndFirmOption")), "--take-script", &take]);
     assert!(said.contains("ended by its owner, firm") && said.contains("from DAA 32140"), "{said}");
     // A side behind its reserve keeps nothing in the position: its addition is the reserve's.
-    let said = h.refused(&b, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "1"]);
+    let said = h.refused(&b, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--amount", "1"]);
     assert!(said.contains("reserve deposit --reserve R.json --amount KAS"), "{said}");
 }
 

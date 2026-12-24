@@ -117,7 +117,7 @@ fn a_book_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("no bid on the book crosses 12.5 KAS a unit"), "{out}");
     // Another user takes three units of the ten (a part): 7.5 KAS of its coins go with them, and 16.5 KAS are paid.
     let outd = h.p("out-part");
-    let out = h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &reserve1, "--registry", &registry, "--script", &script(&h, "KpfOfferTakePart"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
+    let out = h.ok(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &reserve1, "--registry", &registry, "--script", &script(&h, "KpfOfferTakePart"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
     assert!(out.contains("3 unit(s) of it taken for 16.5 KAS") && out.contains("the rest stays offered for 38.5 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     // (The part is output 0 and the rest, which stays its user's, output 2.)
@@ -813,9 +813,9 @@ fn a_reserve_a_reserve_backed_position_that_is_added_to_and_ended_and_a_withdraw
     let (d, _) = h.build(&me, &strs(&v));
     let position0 = h.obj(&d, "reserve-backed position", 33_110);
     // The user adds 3 KAS; the clearing party adds to its reserve, not to the position.
-    let err = h.refused(&exec, &["position", "deposit", "--position", &position0, "--script", &script(&h, "KpfBackedDeposit"), "--side", "b", "--amount", "3"]);
+    let err = h.refused(&exec, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &position0, "--script", &script(&h, "KpfBackedDeposit"), "--side", "b", "--amount", "3"]);
     assert!(err.contains("nothing of a second party's"), "{err}");
-    let (d, out) = h.build(&me, &["position", "deposit", "--position", &position0, "--script", &script(&h, "KpfBackedDeposit"), "--amount", "3"]);
+    let (d, out) = h.build(&me, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &position0, "--script", &script(&h, "KpfBackedDeposit"), "--amount", "3"]);
     assert!(out.contains("23 KAS"), "{out}");
     let position = h.obj(&d, "reserve-backed position", 33_120);
     // (The statements of the old form are not made on a reserve-backed position: it has kinds of its own, whose commands
@@ -1090,7 +1090,7 @@ fn an_executor_of_positions_keeps_house_over_its_folder_at_the_command_line() {
     what.set("apply,void,liquidate,lapse,dismiss");
     // A dispute of the entry (its time is 33,150, and 33,850 the last time to dispute it). One that landed by then
     // and nobody answered lapses; one that landed after is dismissed, at once (review T22, A2).
-    let (pd, _) = h.build(&watch, &["statement", "dispute", "--statement", &entry, "--point", "1", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (pd, _) = h.build(&watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &entry, "--point", "1", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let f = h.obj(&pd, "disputed statement", 33_250);
     let (out, _) = round(&mut h, &[&f, &reserve1], "33900", "10");
     assert!(out.contains("KEPT: statement lapse") && !out.contains("statement dismiss"), "{out}");
@@ -1125,7 +1125,7 @@ fn an_executor_of_positions_keeps_house_over_its_folder_at_the_command_line() {
     // Step 1 (docs/DESIGN-STEP1-HARDENING.md). (a) The loop answers at once a disputed end or row of a statement,
     // whoever's: the leaving at 10.1, disputed at its end by the watcher, is answered RIGHT by a round (K1; a shield
     // of a right point undone while the statement can still be disputed: Z7).
-    let (pd, _) = h.build(&watch, &["statement", "dispute", "--statement", &near, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (pd, _) = h.build(&watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &near, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let disputed = h.obj(&pd, "disputed statement", 41_020);
     what.set("answer");
     let (out, _) = round(&mut h, &[&disputed, &reserve1], "41030", "10");
@@ -1342,7 +1342,7 @@ fn a_reserve_backed_positions_statements_are_disputed_and_answered_at_the_comman
     let d = format!("{outd}/dry-run");
     let (mut entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
     for (point, by, daa) in [("1", "KpfBackedAnswerRow", 33_170u64), ("0", "KpfBackedAnswerOpenLeg", 33_190)] {
-        let (d, out) = h.build(&watch, &["statement", "dispute", "--statement", &entry, "--point", point, "--script", &script(&h, "KpfStmtDisputePoint")]);
+        let (d, out) = h.build(&watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &entry, "--point", point, "--script", &script(&h, "KpfStmtDisputePoint")]);
         assert!(out.contains(&format!("DISPUTED at the point {point}")), "{out}");
         let (d, out) = h.build(&me, &["statement", "answer", "--statement", &h.obj(&d, "disputed statement", daa), "--script", &script(&h, by)]);
         assert!(out.contains("is RIGHT"), "{out}");
@@ -1356,7 +1356,7 @@ fn a_reserve_backed_positions_statements_are_disputed_and_answered_at_the_comman
     h.ok(&["leg", "open", "--position", &position1, "--reserve", &reserve1, "--seed", &seed, "--market", &market, "--direction", "short", "--units", "5", "--price", "10", "--more", "0", "--prices", "10", "--t0", "39900", "--script", &script(&h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e2", 39_905), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
     let (entry, reserve2) = (h.obj(&d, "statement", 39_910), h.obj(&d, "reserve", 39_910));
-    let (d, out) = h.build(&watch, &["statement", "dispute", "--statement", &entry, "--prices", "10,12", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &entry, "--prices", "10,12", "--script", &script(&h, "KpfStmtDisputePoint")]);
     assert!(out.contains("DISPUTED at the point 4"), "{out}");
     let (d, _) = h.build(&watch, &["statement", "lapse", "--statement", &h.obj(&d, "disputed statement", 39_920), "--script", &script(&h, "KpfStmtDisputePoint"), "--daa", "40000"]);
     let marked = h.obj(&d, "marked position", 40_010);
@@ -1374,7 +1374,7 @@ fn a_reserve_backed_positions_statements_are_disputed_and_answered_at_the_comman
     let (d, _) = h.build(&me, &["leg", "close", "--position", &position2, "--leg", "1", "--prices", "10", "--t0", "40100", "--script", &script(&h, "KpfStmtState")]);
     let mut leaving = h.obj(&d, "statement", 40_110);
     for (point, by, daa) in [("0", "KpfBackedAnswerWithdrawClose", 40_120u64), ("1", "KpfBackedAnswerRow", 40_140)] {
-        let (d, _) = h.build(&watch, &["statement", "dispute", "--statement", &leaving, "--point", point, "--script", &script(&h, "KpfStmtDisputePoint")]);
+        let (d, _) = h.build(&watch, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &leaving, "--point", point, "--script", &script(&h, "KpfStmtDisputePoint")]);
         let (d, out) = h.build(&me, &["statement", "answer", "--statement", &h.obj(&d, "disputed statement", daa), "--script", &script(&h, by)]);
         assert!(out.contains("is RIGHT"), "{out}");
         leaving = h.obj(&d, "statement", daa + 10);
@@ -1670,14 +1670,14 @@ fn a_position_is_offered_and_taken_at_the_command_line() {
     assert!(err.contains("--take-max KAS is required"), "{err}");
     // Whoever pays takes it (at once: the position stood a max delay before it was offered).
     let outd = h.p("out-take");
-    let out = h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--reserve", &reserve1, "--registry", &registry, "--script", &take_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
+    let out = h.ok(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &offered, "--offer", &note, "--reserve", &reserve1, "--registry", &registry, "--script", &take_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
     assert!(out.contains("taken for 7 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     assert_eq!(paid(&d, &me), 7 * KAS + 5 * KAS, "the price, and what the note held (5 KAS where the tool is told none: docs 15.21)");
     let taken = h.obj(&d, "reserve-backed position", 60_010);
     assert!(h.ok(&["show", "--object", &taken]).contains("25 KAS"));
     // The note is of the position as it was: of the position in other hands it takes nothing.
-    h.fail(&["offer", "take", "--position", &taken, "--offer", &note, "--reserve", &reserve1, "--registry", &registry, "--script", &take_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
+    h.fail(&["offer", "take", "--lib-unchecked", "--registry-unchecked", "--position", &taken, "--offer", &note, "--reserve", &reserve1, "--registry", &registry, "--script", &take_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
     // The taker offers it again, and spends its offer.
     let outd = h.p("out-offer2");
     h.ok(&["offer", "place", "--position", &taken, "--price", "8", "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "offer2", 70_000), "--out-dir", &outd]);

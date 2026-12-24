@@ -238,7 +238,7 @@ fn the_171_family_is_refused_in_one_line() {
     let _ = std::fs::remove_file(&other);
     // (The live kinds are not refused: a bilateral library is made, an order of tag 32 is placed; here each stops at a
     // file it is not given.)
-    for w in [&["library", "create", "--form", "bilateral"][..], &["order", "place", "--reserve", "no-such-file.json"]] {
+    for w in [&["library", "create", "--form", "bilateral"][..], &["order", "place", "--lib-unchecked", "--reserve", "no-such-file.json"]] {
         let r = run(w);
         assert!(r.as_ref().is_err_and(|x| !x.contains("171-byte family")), "{}: {r:?}", w.join(" "));
     }

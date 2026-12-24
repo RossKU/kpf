@@ -388,10 +388,10 @@ fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.obj(&d, "either-reserve", 30_300);
     // An addition by anyone to B's margin; none to A's side, behind.
-    let (d, out) = h.build(&funder, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    let (d, out) = h.build(&funder, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
     assert!(out.contains("side B's margin in the position: 25 KAS, 5 KAS more"), "{out}");
     let pos = h.obj(&d, "either-position", 30_400);
-    let err = h.refused(&funder, &["position", "deposit", "--position", &pos, "--side", "a", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    let err = h.refused(&funder, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", "a", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
     assert!(err.contains("keeps no margin in the position"), "{err}");
     // A close by both at 11 KAS: B pays A's gain of 10 KAS into A's reserve, and is paid the rest of its margin.
     let err = h.refused(&a, &["position", "close", "--both", "--position", &pos, "--price", "11", "--script", &s(&h, "KpfBiCloseBothBehind")]);
@@ -549,13 +549,13 @@ fn a_hand_over_and_an_offer_from_files() {
     let (d, _) = h.build(&c, &["offer", "place", "--position", &p1, "--side", "b", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let coffer = h.obj(&d, "offered-side", 31_500);
     let ts = s(&h, "KpfOfferTakeBehind");
-    let err = h.refused(&b, &["offer", "take", "--offer", coffer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--key", a.as_str(), "--leaver-reserve", rc2.as_str()]);
+    let err = h.refused(&b, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", coffer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--key", a.as_str(), "--leaver-reserve", rc2.as_str()]);
     assert!(err.contains("what its owner's withdrawal keeps"), "{err}");
     // A offers its side for 2 KAS; B takes it in the position with 20 KAS: A is paid into its reserve.
     let (d, out) = h.build(&a, &["offer", "place", "--position", &p1, "--side", "a", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     assert!(out.contains("into your reserve, by its note"), "{out}");
     let offer = h.obj(&d, "offered-side", 31_500);
-    let ta = ["offer", "take", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str()];
+    let ta = ["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str()];
     // A taker behind its reserve is refused, as a hand-over's newcomer is.
     let err = h.refused(&b, &[&ta[..], &["--key", c.as_str(), "--reserve", rc2.as_str(), "--take", takes[1].as_str()]].concat());
     assert!(err.contains("REFUSED: a newcomer behind a reserve does not take a side by hand-over or offer"), "{err}");
@@ -617,7 +617,10 @@ fn a_call_from_files() {
     let shown = h.ok(&["show", "--object", &rc]);
     assert!(shown.contains("CALLED: a note asked more than it held free") && shown.contains("its floors: 5 KAS"), "C's leg's floor kept: {shown}");
     // Anyone closes C's position, A's reserve shown.
-    let (d, out) = h.build(&funder, &["position", "close", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
+    // (A stranger pays here: whose object it is is read first, `origin_cli.rs`.)
+    let err = h.refused(&funder, &["position", "close", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let (d, out) = h.build(&funder, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &pos[1], "--side", "b", "--price", "13", "--t0", "31300", "--reserve", &rc, "--script", &s(&h, "KpfBiStateBehind")]);
     assert!(out.contains("anyone's close of side B behind the called reserve") && out.contains("the note asks 30 KAS"), "{out}");
     let st2 = h.obj(&d, "either-statement", 31_310);
     let rc = h.obj(&d, "either-reserve", 31_310);
@@ -746,7 +749,7 @@ fn the_tools_corrections_at_the_command_line() {
     let err = h.refused(&funder, &["statement", "void", "--statement", &in_time, "--script", &s(&h, "KpfStmtVoid")]);
     assert!(err.contains("within its max delay"), "{err}");
     // IR1-2 b: A disputes its row (point 1); answered at the command line: the row is the rule's.
-    let (dd, _) = h.build(&a, &["statement", "dispute", "--statement", &in_time, "--point", "1", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (dd, _) = h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &in_time, "--point", "1", "--script", &s(&h, "KpfStmtDisputePoint")]);
     let pointed = h.obj(&dd, "either-pointed", 31_020);
     let (da, out) = h.build(&funder, &["statement", "answer", "--statement", &pointed, "--at", "1", "--script", &s(&h, "KpfStmtAnswerRow")]);
     assert!(out.contains("the point 1 is RIGHT"), "{out}");

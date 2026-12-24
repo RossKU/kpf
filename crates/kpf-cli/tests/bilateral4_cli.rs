@@ -75,12 +75,12 @@ fn the_offered_side_at_the_command_line() {
     assert!(err.contains("neither key of the position is given"), "{err}");
     let mut pos = x.clone();
     for (k, (side, at, landed)) in [("b", 30_600u64, 30_650u64), ("a", 30_700, 30_760), ("b", 30_760, 30_870)].into_iter().enumerate() {
-        let (dd, out) = h.build_at(&b, at, &["position", "deposit", "--position", &pos, "--side", side, "--amount", "0.2", "--script", &add]);
+        let (dd, out) = h.build_at(&b, at, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &pos, "--side", side, "--amount", "0.2", "--script", &add]);
         assert!(out.contains("0.2 KAS added to side"), "addition {k}: {out}");
         pos = h.obj(&dd, "bilateral-position", landed);
     }
     let take = |h: &mut H, who: &str, pos: &str, note: &str, more: &[&str]| -> Result<(String, String), String> {
-        let mut args = vec!["offer", "take", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take];
+        let mut args = vec!["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", note, "--position", pos, "--committee", &staked, "--script", &offer_take];
         args.extend_from_slice(more);
         h.try_build(who, &args)
     };
@@ -146,10 +146,10 @@ fn the_offered_side_at_the_command_line() {
     let err = take(&mut h, &c, &x40, &note40, &["--price", "10", "--force"]).expect_err("a max delay of 40");
     assert!(err.contains("max delay is 40 DAA, below 50") && err.contains("--force does not take it"), "{err}");
     let (note2, _) = offer(&mut h, &x, &[]);
-    let mut args = vec!["offer", "take", "--offer", note2.as_str(), "--position", x.as_str(), "--committee", empty.as_str(), "--script", offer_take.as_str(), "--price", "10", "--force"];
+    let mut args = vec!["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", note2.as_str(), "--position", x.as_str(), "--committee", empty.as_str(), "--script", offer_take.as_str(), "--price", "10", "--force"];
     let err = h.try_build(&c, &args).expect_err("an empty committee");
     assert!(err.contains("passes half the least stake of a quorum") && err.contains("--force does not take it"), "{err}");
-    args.truncate(4);
+    args.truncate(6);
     args.extend(["--position", x.as_str(), "--script", offer_take.as_str(), "--price", "10", "--force"]);
     let err = h.try_build(&c, &args).expect_err("no committee given");
     assert!(err.contains("is not given (--committee FILE"), "{err}");

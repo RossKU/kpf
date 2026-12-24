@@ -48,12 +48,12 @@ use crate::tcmds::N;
 /// Every flag `position exit` takes, of every way out (each way holds its own below).
 pub(crate) const FLAGS: &[&str] = &[
     "position", "side", "now", "stop", "take", "after", "anyone", "fee", "ticket-coins", "ask-counterparty", "pay-bps", "previous", "at", "cancel", "replace", "ticket", "dir", "price", "prices", "t0", "script", "force", "no-wait",
-    "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
+    "reserve", "shade", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
     "units", "amount", "leave", "settle-script", "leg", "stop-keep", "take-keep", "stater", "market",
 ];
 
 /// The flags of a ticket executed.
-const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve", "stater"];
+const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve", "stater", "lib", "lib-unchecked", "registry", "registry-unchecked"];
 
 /// The flags of a part (`position withdraw --cut` of the 183 form; `position withdraw --cut` or `position mark --cut` of
 /// the 249 form, with its reserves and its companion's copy).
@@ -1198,6 +1198,7 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     }
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
+    crate::partial::stranger_checked(a, &keys, [x.a_key, x.b_key], &l.lib, l.f.covenant_id)?;
     // (A leg out through the ticket, docs/DESIGN-LEG-OUT.md 2.3: on a position of several legs a level that keeps nothing,
     // and the time, take the ticket's leg out, the position going on; on one leg they close it, as below.)
     if close && x.legs.len() >= 2 {

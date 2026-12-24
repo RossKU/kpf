@@ -512,7 +512,7 @@ impl W {
     fn disputed(&mut self, who: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -523,7 +523,7 @@ impl W {
     fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let mut t = tx_in(&d);
         t.payload = payload;
         t.finalize();

@@ -145,7 +145,7 @@ fn a_liquidation_answered_right() {
     assert!(out.contains("side A owes 34.23 KAS beyond its coins (the fee of 0.23 KAS among it, 0 paid in coins)") && out.contains("pays side B 98 units"), "{out}");
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
+    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
     let q = w.h.obj(&d2, "disputed-token-statement", 31_100);
     let ans = w.h.obj(&w.lib.dir, "script-KpfBiAnswerCloseToken", 30_050);
     let (_, out) = w.h.build(&w.funder, &["statement", "answer", "--statement", &q, "--script", &ans]);
@@ -214,7 +214,7 @@ fn a_token_position_withdrawn_from() {
     assert!(out.contains("side B withdraws 35 KAS (the most at 8 KAS: 35 KAS)") && out.contains("never for a coin out"), "{out}");
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d2, _) = w.h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
+    let (d2, _) = w.h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
     let q = w.h.obj(&d2, "disputed-token-statement", 31_100);
     let ans = w.h.obj(&w.lib.dir, "script-KpfBiAnswerWithdrawToken", 30_050);
     let (_, out) = w.h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &ans]);

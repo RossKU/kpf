@@ -224,7 +224,7 @@ fn built(h: &mut H) -> Built {
     let (dd, _) = h.build(&a, &["offer", "place", "--position", &positions[0], "--price", "3", "--anchor", &first_anchor, "--registry", &lib.registry, "--script", &offer_place, "--daa", "31000"]);
     chain.push(tx_in(&dd));
     let note = h.obj(&dd, "offered-side", 31_000);
-    let (dd, _) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &positions[0], "--committee", &staked, "--script", &offer_take, "--price", "10", "--delta", "20"]);
+    let (dd, _) = h.build(&c, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", &note, "--position", &positions[0], "--committee", &staked, "--script", &offer_take, "--price", "10", "--delta", "20"]);
     chain.push(tx_in(&dd));
     let taken = h.obj(&dd, "bilateral-position", 31_000);
     // The node before the chain: the library's and the registry's genesis alone.

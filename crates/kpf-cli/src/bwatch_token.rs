@@ -1231,6 +1231,9 @@ pub(super) fn ticket_exits(w: &Watch, tickets: &[(String, kpf_protocol::exit::Ex
                             println!("exits: another key's ticket {path} is past its level: not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS", fmt_kas(bond as i128), fmt_kas(budget as i128));
                             continue;
                         }
+                        if !mine(&n.key) && !super::registry_known(w, &super::folder(w).0, &en.l.lib, &en.l.f.covenant_id, path) {
+                            continue;
+                        }
                         println!("exits: {} ticket {path} of side {} of the token position {} is past its level or its time (grid time {t0}): closed through it at {} KAS, the token at {} KAS", if mine(&n.key) { "your" } else { "another key's" }, side_word(n.side), en.path, fmt_kas(at as i128), fmt_kas(pt as i128));
                         let mut b = w.a.with_only(base);
                         b.set("token-price", &format!("{pt}s"));

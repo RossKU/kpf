@@ -98,7 +98,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let stmt = h.obj(&d, "bilateral-statement", 31_010);
     let (_, out) = h.build(&funder, &["statement", "apply", "--statement", &stmt, "--script", &s(&h, "KpfStmtApply")]);
     sizes.insert("both margins: statement apply (the close)".into(), h.measured(&out));
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("both margins: statement dispute".into(), h.measured(&out));
     let pointed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &pointed, "--script", &s(&h, "KpfBiAnswerClose")]);
@@ -107,7 +107,7 @@ fn futures_in_position(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &note]);
     sizes.insert("both margins: a ticket placed".into(), h.measured(&out));
     let ticket = h.obj(&d, "offered-side", 31_010);
-    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
+    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &ticket, "--position", &pos, "--price", "9.5", "--t0", "31100", "--script", &state]);
     sizes.insert("both margins: a ticket executed (the close)".into(), h.measured(&out));
     let (_, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--cancel", "--ticket", &ticket, "--script", &note]);
     sizes.insert("both margins: a ticket cancelled".into(), h.measured(&out));
@@ -209,7 +209,7 @@ fn option_held_behind(sizes: &mut BTreeMap<String, (u64, u64, u64)>) {
     let (d, out) = h.build(&funder, &["position", "withdraw", "--position", &pos, "--side", "b", "--price", "9", "--t0", "31000", "--key", &b, "--script", &state]);
     sizes.insert("option: position withdraw (the writer's)".into(), h.measured(&out));
     let stmt = h.obj(&d, "option statement", 31_010);
-    let (d, out) = h.build(&funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &a, "--script", &s(&h, "KpfStmtDisputePoint")]);
     sizes.insert("option: statement dispute".into(), h.measured(&out));
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, out) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);

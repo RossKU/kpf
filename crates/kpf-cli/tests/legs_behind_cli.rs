@@ -154,7 +154,7 @@ fn a_tickets_part_of_leg_2() {
     let n = ticket_of(&t);
     assert_eq!((n.k, n.keep_lo), (k2.parse::<i64>().unwrap(), 2 * UNIT), "the file keeps the leg and the keep");
     let xs = prices(&p, "10", "18.9");
-    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &pos, "--prices", &xs, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--lib-unchecked", "--registry-unchecked", "--ticket", &t, "--position", &pos, "--prices", &xs, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateLegsBehind")]);
     assert!(out.contains("a part of side B through its ticket") && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains("out of side B's margin"), "{out}");
     let stf = h.obj(&d, "either-statement", 31_110);
     let BilateralObj::Either(EitherObj::Statement { said, .. }) = obj_of(&stf) else { panic!("a statement") };

@@ -2818,7 +2818,7 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
     assert!(err.contains("b-margin"), "{err}");
     let d = s.h.build(&me, &open);
     let account = s.h.obj(&d, "covered account", 33_110);
-    let err = s.h.refused(&exec, &["position", "deposit", "--position", &account, "--script", &add_c, "--side", "b", "--amount", "3"]);
+    let err = s.h.refused(&exec, &["position", "deposit", "--lib-unchecked", "--registry-unchecked", "--position", &account, "--script", &add_c, "--side", "b", "--amount", "3"]);
     assert!(err.contains("nothing of a second party's"), "{err}");
     let mut refused = 2;
     for (cmd, who, side) in [("position withdraw", &me, "a"), ("position withdraw", &exec, "b"), ("leg close", &me, "a"), ("leg close", &exec, "b"), ("position liquidate", &exec, "a"), ("position liquidate", &me, "b")] {

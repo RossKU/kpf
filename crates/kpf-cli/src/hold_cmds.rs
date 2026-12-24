@@ -184,6 +184,23 @@ impl HeldFile {
         }
     }
 
+    /// The two keys of the position the statement binds.
+    fn sides(&self) -> [[u8; 32]; 2] {
+        let two = |x: &kpf_protocol::bilateral::Bilateral| [x.a_key, x.b_key];
+        match self {
+            HeldFile::Bi(l) => match bound_position(&l.obj) {
+                Some(BilateralObj::Position(x)) => two(&x),
+                Some(BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p))) => two(&p.x),
+                _ => [[0; 32]; 2],
+            },
+            HeldFile::Opt(l) => two(&l.obj.position().x),
+            HeldFile::Tok(l) => match &l.obj {
+                TokenObj::Statement { on, .. } | TokenObj::Pointed { on, .. } => two(&on.x),
+                _ => [[0; 32]; 2],
+            },
+        }
+    }
+
     fn record_for<'a>(&self, records: &'a [(String, OLive<Struck>)]) -> Option<(&'a str, &'a OLive<Struck>, Shown)> {
         match self {
             HeldFile::Bi(l) => record_for(&l.obj, records),
@@ -329,7 +346,7 @@ pub(crate) fn thaw_built(l: &Loaded, script: &kpf_protocol::thin_build::LibScrip
 /// `statement freeze --statement S.json [--back KEY|HEX|ADDR] [--f KAS]`: anyone freezes a statement that stands again
 /// with F, at least its bond (its bond by default); F goes back to `--back` (the funder by default) at a void.
 pub fn freeze_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "back", "f", "script"])?;
+    let net = opts(a, &["statement", "back", "f", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let path = a.need("statement")?;
     let l = HeldFile::load(path, &mut node, net)?;
@@ -346,6 +363,7 @@ pub fn freeze_cmd(a: &Args) -> R<()> {
     let lib = l.lib();
     let script = script_in(a, &lib, "KpfStmtHold", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, l.sides(), &lib, l.f().covenant_id)?;
     let back = match a.get("back") {
         Some(k) => crate::keys::party(k, net)?,
         None => fk,

@@ -134,7 +134,7 @@ fn a_liquidation_and_a_win_249() {
     assert!(out.contains("side A owes 34.23 KAS beyond its coins (the fee of 0.23 KAS among it, 0 paid in coins)") && out.contains("the vault note pays side B 98 units"), "{out}");
     let stmt = w.h.obj(&d, "token-statement", 31_050);
     let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
-    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
+    let (d2, _) = w.h.build(&w.funder, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "0", "--key", &w.a, "--script", &dsp]);
     let q = w.h.obj(&d2, "disputed-token-statement", 31_100);
     let ans = w.h.obj(&w.lib.dir, "script-KpfBiAnswerCloseTokenBehind", 30_050);
     let (_, out) = w.h.build(&w.funder, &["statement", "answer", "--statement", &q, "--script", &ans]);
@@ -142,7 +142,7 @@ fn a_liquidation_and_a_win_249() {
     // A wins at 13: its note asks B's reserve 30 KAS, more than the 22 the position holds: shown, else refused.
     let err = w.h.refused(&w.funder.clone(), &["position", "close", "--position", &tp, "--side", "a", "--price", "13", "--token-price", "0.5", "--t0", "31000", "--key", &w.a.clone(), "--script", &st]);
     assert!(err.contains("the end's note asks side B's reserve more than this position holds") && err.contains("--reserve FILE"), "{err}");
-    let (d, out) = w.h.build(&w.funder, &["position", "close", "--position", &tp, "--side", "a", "--price", "13", "--token-price", "0.5", "--t0", "31000", "--key", &w.a, "--reserve", &w.rb.clone(), "--script", &st]);
+    let (d, out) = w.h.build(&w.funder, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &tp, "--side", "a", "--price", "13", "--token-price", "0.5", "--t0", "31000", "--key", &w.a, "--reserve", &w.rb.clone(), "--script", &st]);
     assert!(out.contains("showing side B's reserve") && out.contains("asks it 30 KAS for side A's key") && out.contains("side A is paid 20 KAS"), "{out}");
     let again = w.h.obj(&d, "either-reserve", 31_050);
     assert_eq!(read(&again)["redeem"], read(&w.rb)["redeem"], "the reserve shown, written again as it was");
@@ -163,7 +163,10 @@ fn the_refusals_249() {
     let err = w.h.refused(&funder, &["position", "liquidate", "--position", &tp, "--side", "b", "--price", "15", "--token-price", "0.5", "--t0", "31000", "--key", &a, "--script", &st]);
     assert!(err.contains("a side behind is never liquidated"), "{err}");
     let rb = w.rb.clone();
+    // (A stranger pays here: whose object it is is read first, `origin_cli.rs`.)
     let err = w.h.refused(&funder, &["position", "close", "--position", &tp, "--side", "b", "--price", "10", "--token-price", "0.5", "--t0", "31000", "--reserve", &rb, "--script", &st]);
+    assert!(err.contains("give --lib GENESIS-tx.json"), "{err}");
+    let err = w.h.refused(&funder, &["position", "close", "--lib-unchecked", "--registry-unchecked", "--position", &tp, "--side", "b", "--price", "10", "--token-price", "0.5", "--t0", "31000", "--reserve", &rb, "--script", &st]);
     assert!(err.contains("called where a stranger closes"), "{err}");
     let err = w.h.refused(&funder, &["position", "liquidate", "--position", &tp, "--side", "a", "--price", "4.6", "--token-price", "0.5", "--t0", "31000", "--reserve", &rb, "--script", &st]);
     assert!(err.contains("never a liquidation"), "{err}");

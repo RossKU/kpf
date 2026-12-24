@@ -149,7 +149,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    NOW, or the node's) is refused unless --past-expiry
   order cancel     --order FILE   its owner takes it off (an order of tag 32 behind a reserve is firm: below)
   order refund     --order FILE   anyone ends it after its expiry, for one min fill's share of its tip
-  position deposit --position FILE --side a|b --amount KAS   anyone adds to a side's margin (0.2 KAS or more)
+  position deposit --position FILE --side a|b --amount KAS [--lib GENESIS-tx.json --registry REGISTRY-tx.json]   anyone adds to a side's margin (0.2 KAS or more)
   position close   --position FILE --both --to-a KAS --to-b KAS   both sign (--key twice), any split; the two parts
                    are all the position holds
   position exit    --position FILE --side a|b   ONE EXIT (docs/DESIGN-EXIT-ONE.md), every kind of position (183;
@@ -272,6 +272,7 @@ of both forms read the form from the file; these are the bilateral form's flags
     first name their markets (one log for a position of one market); no new reading in 35 s: refused, nothing sent.
     docs/LIVE-38.md, 3 and 5: by hand, the connection alone took four to eight of the ten seconds a statement has)
   statement dispute --statement FILE (--point N | --price KAS [--epoch-table FILE] | --price-note FILE) [--force]
+                   [--lib GENESIS-tx.json --registry REGISTRY-tx.json: asked of a key that is no side of the position]
                    a bond as large as the stater's; or the first point wrong at the price (held to the reading, or to
                    the statement's own price, unless --force), judged one-sided: within the tolerance against the
                    stater, within the committee's spread in its favour (that of --epoch-table, or the price and spread
@@ -502,11 +503,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    it to the coin's landing and are signed by the side it is paid to (--alone or --both); each sum is
                    rounded against its payer unless its payee signs; no --withdraw-surplus
   key sign         --tx PARTIAL.json --key YOURS --lib GENESIS-tx.json [--price KAS] [--least-margin KAS]
-                   [--agree-merge] [--token ID --cap KAS --haircut BP --depth KAS [--scale N]] [--spend KAS] --node URL
+                   [--agree-merge] [--token ID --cap KAS --haircut BP --depth KAS [--scale N]] [--spend KAS]
+                   [--registry REGISTRY-tx.json] --node URL
                    (--submit | --out NEXT.json)   a transaction another wrote and signed (`--partial FILE` of a
                    hand-over, a merge, a net, a deposit of tokens, a taking from a leaver behind, an option closed by
                    both): every input looked up at the node, what it does to you said in plain words, and nothing signed
-                   that is not within your terms: --price the least you are paid for a side you leave or an option you
+                   that is not within your terms (whoever takes a side or pays reads the registry too: --registry): --price the least you are paid for a side you leave or an option you
                    end; --least-margin what a newcomer brings where the side against you changes what backs it;
                    --agree-merge two positions of yours facing a reserve made one; --token, --cap, --haircut and --depth
                    the token you take as a margin against you, the most a unit counts, the least taken off, the most its
@@ -520,7 +522,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    what the taker keeps of them). Expiry one hour unless said (soft: taken until somebody refunds it).
                    Refused before your side's cooldown, of a broken position, and (unless --force) with a max delay
                    below 50 DAA or, in --dir, a resting order of your key or positions that merge first
-  offer take       --offer FILE --position FILE [--delta KAS] --committee FILE [--dir DIR] [--judge-stake FILE]
+  offer take       --offer FILE --position FILE --lib GENESIS-tx.json --registry REGISTRY-tx.json [--delta KAS] --committee FILE [--dir DIR] [--judge-stake FILE]
                    (--price KAS | --feed-log FILE) [--force]   the funder takes the side and adds --delta to its
                    margin; it alone signs. What stands under a committee counts the --delta (review T34-4).
                    Refused with no way to force it: a broken position, a max delay below 50 DAA, a committee of a leg
@@ -1901,7 +1903,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     println!("passed over: {what} at {} KAS a unit: an offered side is taken only where its maintenance is judged at the feed's reading (--feed-log FILE); at your limit it would look sounder than it stands", fmt_kas(at as i128));
                     continue;
                 }
-                let mut b = sub_args(a, "offer take", &["committee", "dir", "judge-stake", "feed-log"], Some("KpfOfferTakeBilateral"));
+                let mut b = sub_args(a, "offer take", &["committee", "dir", "judge-stake", "feed-log", "lib", "lib-unchecked", "registry", "registry-unchecked"], Some("KpfOfferTakeBilateral"));
                 b.set("offer", &note);
                 b.set("position", &position);
                 match offer_take_cmd(&b) {
@@ -2128,7 +2130,7 @@ pub(crate) fn order_ended(a: &Args, by_owner: bool, net: Network, node: &mut N, 
 /// `position deposit`: anyone adds to a side's margin. What is done on the position at will shows an input that landed at or
 /// after its time: where the funder has none, with `--submit` and a node it sends itself one first.
 pub fn deposit_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "script"])?;
+    let net = opts(a, &["position", "side", "amount", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     // (The time written is the position's landing and its max delay: the script reads where it landed.)
@@ -2142,6 +2144,7 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
+        crate::partial::stranger_checked(a, &keys, [x.a_key, x.b_key], &l.lib, l.f.covenant_id)?;
         let (b, next) = tb::bilateral_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         println!("{} KAS added to side {}; the position cooldown is DAA {}", fmt_kas(amount as i128), crate::tcmds::word(side), next.cooldown);
         let sg = b.sign(&keys).map_err(e)?;
@@ -2732,7 +2735,7 @@ fn market_prices(a: &Args, x: &Bilateral, p: i64) -> R<Vec<i64>> {
 /// `statement dispute`: the funder disputes one point of the statement `--statement` with a bond as large as the stater's:
 /// `--point N`, or the first point that is wrong at `--price` (the committee's for the statement's time).
 pub fn dispute_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["statement", "point", "price", "script", "force", "price-note", "epoch-table"])?;
+    let net = opts(a, &["statement", "point", "price", "script", "force", "price-note", "epoch-table", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a.need("statement")?, &mut node, net)?;
     if q.is_some() {
@@ -2767,6 +2770,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         on.wrong_point_band(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0, spread).ok_or(format!("REFUSED: at this price the statement is the rule's (within the tolerance against its stater and within {spread} basis points in its favour, of every price the band holds): a dispute would be answered right and lose its bond"))?
     };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    crate::partial::stranger_checked(a, &keys, [on.a_key, on.b_key], &l.lib, l.f.covenant_id)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let script = script_in(a, &l.lib, "KpfStmtDisputeOpen", &mut node, net)?;
@@ -2998,7 +3002,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
 /// newcomer's sign, each the whole; the side that stays is not asked. Both keys here (`--key`), or the newcomer
 /// first (`--partial FILE`, the newcomer the funder) and the leaver last, who lands it (`key sign --tx FILE`).
 pub fn hand_over_cmd(a: &Args) -> R<()> {
-    let net = opts_with(a, &["position", "side", "to", "price", "script"], true)?;
+    let net = opts_with(a, &["position", "side", "to", "price", "script", "lib", "lib-unchecked", "registry", "registry-unchecked"], true)?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     let landed = l.f.known_daa()?;
@@ -3007,6 +3011,10 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     let paid = if a.has("price") { price(a, "price")? } else { 0 };
     let script = script_in(a, &l.lib, "KpfBiHandOver", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if !x.key_of(side).is_some_and(|k| keys.has(&k)) {
+        // (The newcomer's own tool: the side is another's to sell.)
+        crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
+    }
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let r = rate(a)?;
     let (_, next) = tb::bilateral_hand_over(&l.lib, &pos, &script, side, to, paid, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
@@ -3066,7 +3074,7 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
 /// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
 /// bilateral object whose state the file gives; anything else is refused. The inputs are looked up at the node.
 pub fn cosign_cmd(a: &Args) -> R<()> {
-    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price", "spend", "least-margin", "agree-merge", "token", "cap", "haircut", "depth", "scale"])?;
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price", "spend", "registry", "registry-unchecked", "least-margin", "agree-merge", "token", "cap", "haircut", "depth", "scale"])?;
     let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
@@ -3180,7 +3188,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     }
     // (Review T29-5, and docs/GOAL-COVERAGE.md, H2: what it does said to whoever signs here, and held to its terms: the one
     // that leaves a side to the price agreed, the others each to its own.)
-    crate::partial::terms_held(a, &crate::partial::Read { part: &part, spent, written: written.clone(), scripts }, &keys, net)?;
+    crate::partial::terms_held(a, &crate::partial::Read { lib, part: &part, spent, written: written.clone(), scripts }, &keys, net)?;
     let more = part.sign_more(&keys).map_err(e)?;
     if !more.open.is_empty() || !more.open_sigs.is_empty() {
         let out = a.get("out").ok_or("signatures are still missing: give --out FILE for the file to pass on")?;
@@ -4487,7 +4495,7 @@ pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, 
 /// given). Refused unless `--force`: a side that with its delta stands below its maintenance and the tolerance at the
 /// price given, or at any grid time of the feed's last max delay and its present.
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["offer", "position", "delta", "committee", "dir", "price", "script", "force", "judge-stake"])?;
+    let net = opts(a, &["offer", "position", "delta", "committee", "dir", "price", "script", "force", "judge-stake", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let path = a.need("position")?;
     if broken_at(path) {
@@ -4501,6 +4509,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     if !o.of_position(&x) {
         return Err("REFUSED: the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's cooldown, and nothing else (the position changed since it was offered: a statement of the leaver's, a withdrawal applied at a price off an entry, a merge, a net or a hand-over)".into());
     }
+    crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
     if x.t.late_daa < OFFER_MAX_DELAY_MIN {
         return Err(format!("REFUSED: the position's max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}: no statement lands in time, and additions respend the position every block. No such side is taken, and --force does not take it", x.t.late_daa));
     }

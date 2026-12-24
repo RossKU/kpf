@@ -62,7 +62,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     assert!(out.contains("the holding fee to DAA") && out.contains("0.008 KAS") && out.contains("side A pays"), "{out}");
     let statement = h.obj(&d, "bilateral-statement", t0 as u64 + 10);
     // Disputed at its row and answered by the twin: right.
-    let (d, _) = h.build_at(&c, t0 as u64 + 20, &["statement", "dispute", "--statement", &statement, "--point", "1", "--script", &w.dispute]);
+    let (d, _) = h.build_at(&c, t0 as u64 + 20, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &statement, "--point", "1", "--script", &w.dispute]);
     let pointed = h.obj(&d, "disputed-bilateral-statement", t0 as u64 + 30);
     let (_, out) = h.build_at(&c, t0 as u64 + 40, &["statement", "answer", "--statement", &pointed, "--script", &w.answer_row]);
     assert!(out.contains("answered: the point 1 is RIGHT") && out.contains("KpfBiAnswerRowHoldingFee"), "{out}");

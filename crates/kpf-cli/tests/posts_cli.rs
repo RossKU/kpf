@@ -524,7 +524,7 @@ impl W {
     fn disputed_at(&mut self, who: &str, point: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", point, "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", point, "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -535,7 +535,7 @@ impl W {
     fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         let mut t = tx_in(&d);
         t.payload = payload;
         t.finalize();
@@ -968,7 +968,7 @@ fn a_hint_naming_the_wrong_market_is_overridden_by_the_statements_legs() {
     let (t, _) = {
         let copy = w.script("KpfStmtDisputePoint");
         let stmt = w.stmt.clone();
-        let (d, _) = w.h.build(&stranger, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = w.h.build(&stranger, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
         (tx_in(&d), d)
     };
     let mut payload = t.payload.clone();
