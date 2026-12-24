@@ -497,7 +497,7 @@ pub(super) fn freeze_one(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, path:
         return;
     }
     // (Decision 253: a freeze of the loop's, or another's, waiting at the node holds it: left to it, said.)
-    if let Some(who) = waits_on(w, node, f) {
+    if let Some(who) = super::ladder::left_to(w, node, f, Bound::Before(from)) {
         println!("freeze: {path} is spent by {who} waiting at the node (a freeze): looked at again once it lands or leaves");
         return;
     }

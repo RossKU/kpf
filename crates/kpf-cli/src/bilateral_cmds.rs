@@ -64,10 +64,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    each script a match of a side behind runs, the match and the take (one book a market:
                    docs/DESIGN-ONE-BOOK.md); 8 KAS a copy unless --carrier), and a bilateral registry of it, anchors
                    of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the oracle fee of each
-                   operation stays in the copy it used. Then seven `library copy` transactions, three more copies each
-                   of KpfBiStateBehind, KpfBiStateLegsBehind, KpfOfferPlaceBilateral, KpfStmtApply,
-                   KpfBiApplyWithdrawBehind, KpfBiApplyWithdrawLegsBehind and KpfBiOut (four of each stand at once);
-                   --no-copies leaves them to your hand and prints them
+                   operation stays in the copy it used. Then twenty-five `library copy` transactions, three more
+                   copies each of the scripts every ticket, statement on a 249 position, apply, lapse, dismissal and
+                   price note goes through, and of KpfBiOut (four of each stand at once); --no-copies leaves them to
+                   your hand and prints them
   library copy     --lib GENESIS-tx.json --copy NAME [--count K] [--scripts DIR]   anyone: K more copies (1 to 8) of
                    the library's script NAME, each holding what the copy it is made from holds, put away for good
                    (KpfLibCopy; the two that collect the oracle fees are not copied). A match of a side behind spends a
@@ -1147,7 +1147,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {
             println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel, every statement on a 249 position, every statement of the 183 form that stood and every mark, part and step behind a reserve goes through a copy of its own script, one a block a copy (review IR22-6). Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
-            for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
+            for name in tb::more_copies() {
                 println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
             }
             println!("(three more of each; `library status` says how many stand, and the loop's job exits alarms while fewer than four do)");
@@ -1181,8 +1181,8 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
     let spk = kpf_protocol::tx::p2pk_spk(&fk);
     let change_of = |tx: &Transaction| -> Vec<KeyUtxo> { tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect() };
     let mut funds = change_of(&registry.tx);
-    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel, every statement on a 249 position, every statement of the 183 form that stood and every mark, part and step behind a reserve goes through a copy of its own script (review IR22-6), one a block a copy, so four of each stand at once (KpfBiState has four from the genesis); and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
-    for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
+    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel, every statement on a 249 position, every statement of the 183 form that stood and every mark, part and step behind a reserve goes through a copy of its own script (review IR22-6), one a block a copy, so four of each stand at once (KpfBiState has four from the genesis); and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7); and of {}, which writes every market's price notes (docs/DESIGN-STAKE-CAP.md, decision 376)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "), tb::NOTE_COPIES.join(", "));
+    for name in tb::more_copies() {
         if funds.is_empty() {
             return Err(format!("the copies of {name} were not written: the funder has no coin left (`library copy --lib GENESIS-tx.json --copy {name} --count 3` writes them)"));
         }
@@ -1196,7 +1196,7 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
         copier = OLive { s: "KpfLibCopy", value: sg.tx.outputs[0].value, id: sg.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: 0 };
         funds = change_of(&sg.tx);
     }
-    println!("four copies each of {} and {} stand once these are in a block (`library status` says how many do)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
+    println!("four copies each of {} stand once these are in a block (`library status` says how many do)", tb::more_copies().collect::<Vec<_>>().join(", "));
     Ok(())
 }
 
@@ -1292,7 +1292,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         } else if of.len() == 1 && tb::RACE_COPIES.contains(&name) {
             one.push(name);
         }
-        if of.len() < 4 && (tb::EXIT_COPIES.contains(&name) || tb::SORT_COPIES.contains(&name)) {
+        if of.len() < 4 && tb::more_copies().any(|n| n == name) {
             short.push(format!("{name} ({})", of.len()));
         }
     }
@@ -1300,7 +1300,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         println!("NOTE: one copy at the node of {}: a match of a side behind spends a copy that stood 20 DAA unspent, so whoever spends it every 2 s holds back every such match; `library copy --copy NAME --count K` writes more", one.join(", "));
     }
     if !short.is_empty() {
-        println!("NOTE: fewer than four copies at the node of {}: every ticket, every statement on a 249 position and every apply of a statement or a mark goes through one, one a block a copy (reviews IR14-6, IR22-6); `library copy --copy NAME --count 3` writes three more", short.join(", "));
+        println!("NOTE: fewer than four copies at the node of {}: every ticket, every statement on a 249 position, every apply of a statement or a mark and every price note goes through one, one a block a copy (reviews IR14-6, IR22-6, A24E-1); `library copy --copy NAME --count 3` writes three more", short.join(", "));
     }
     if !none.is_empty() {
         println!("NOTE: no live copy this moment of {} (in a transaction not yet in a block)", none.join(", "));
@@ -2777,7 +2777,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &said, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (P_PRICE, whatever the point)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.dispute_by(obj.daa as i64)))?;
+    let sg = sign_bound(a, &mut node, b, &keys, crate::fees::dispute_bound(&st, obj.daa as i64))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
@@ -2866,7 +2866,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         BilateralObj::Position(on)
     };
     // (A dispute period after the dispute landed, a lapse may come first, or P_PRICE after where that is longer: `Pointed::lapse_age`.)
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
+    let sg = sign_bound(a, &mut node, b, &keys, crate::fees::answer_bound(&obj.s, obj.daa as i64, right, at))?;
     let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
     if cited {
         m.push(Made2::Script(2, "KpfPriceCite"));

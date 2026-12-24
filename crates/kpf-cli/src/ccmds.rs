@@ -1594,7 +1594,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
 const SIGN_LATE: i64 = 30;
 
 /// What `member run --answer` answers with: its libraries (`--lib GENESIS-tx.json`, each checked), its budget (`--post-max`
-/// KAS a day, 1 by default), the epoch tables given and the committee's file it rolls (`--committee`).
+/// KAS a day, 30 by default), the epoch tables given and the committee's file it rolls (`--committee`).
 fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a str, kp: &secp256k1::Keypair, dir: &std::path::Path, live: bool) -> R<crate::posts::Member<'a>> {
     if !live {
         return Err("--answer reads the disputes and posts at the node: give --node URL".into());
@@ -1615,7 +1615,7 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
         b.set("epoch-table", f);
         tables.push(epoch_table_of(&b, "epoch-table", &mut None, net)?);
     }
-    let post_max = if a.has("post-max") { kas(a.need("post-max")?)? } else { KAS_ONE };
+    let post_max = if a.has("post-max") { kas(a.need("post-max")?)? } else { crate::posts::POST_MAX };
     let mut keys = kpf_protocol::tx::KeySet::new();
     let key = keys.add_keypair(*kp);
     println!("--answer: the disputes of {} librar{} read at the node; a disputed price of this market at a time this member kept a signature of is posted once, at most {} KAS of posts a day{}", libs.len(), if libs.len() == 1 { "y" } else { "ies" }, fmt_kas(post_max as i128), if a.has("submit") { "" } else { " (a dry run: add --submit)" });

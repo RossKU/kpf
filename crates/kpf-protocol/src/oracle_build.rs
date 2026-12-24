@@ -595,6 +595,46 @@ impl OBuilt {
         Ok(())
     }
 
+    /// The copy that input `i` spends and that goes on as it is (a script of a library, an epoch table, a day note),
+    /// taken at another output of the same script and id instead (decision 370 of docs/DESIGN-STAKE-CAP.md): what the
+    /// input adds to the copy is written over the other's value. Refused where the input spends anything else, or is held
+    /// to an age.
+    pub fn swap_copy(&mut self, i: usize, op: TransactionOutpoint, value: u64, daa: u64) -> Result<()> {
+        let out = self.copy_at(i).ok_or_else(|| Error::Invalid(format!("input {i} is no copy that goes on as it is")))?;
+        let e = &mut self.entries[i];
+        let more = self.tx.outputs[out].value.checked_sub(e.amount).ok_or_else(|| Error::Invalid("the copy goes on with less than it held".into()))?;
+        self.tx.outputs[out].value = value + more;
+        e.amount = value;
+        e.block_daa_score = daa;
+        self.tx.inputs[i].previous_outpoint = op;
+        self.set_change(0)
+    }
+
+    /// The output the copy at input `i` goes on in, where the input is such a copy (`swap_copy`).
+    pub fn copy_at(&self, i: usize) -> Option<usize> {
+        let (e, id) = (self.entries.get(i)?, self.entries.get(i)?.covenant_id?);
+        if self.tx.inputs[i].sequence != 0 || !matches!(self.plans.get(i)?, OPlan::Contract { .. }) {
+            return None;
+        }
+        let of: Vec<usize> = (0..self.tx.outputs.len()).filter(|k| self.tx.outputs[*k].covenant.is_some_and(|c| c.authorizing_input as usize == i)).collect();
+        let on: Vec<usize> = of.iter().copied().filter(|k| self.tx.outputs[*k].script_public_key == e.script_public_key).collect();
+        // (No output under an id that begins at this input: it is a hash of the outpoint.)
+        (on.len() == 1 && of.iter().all(|k| self.tx.outputs[*k].covenant.is_some_and(|c| c.covenant_id == id))).then(|| on[0])
+    }
+
+    /// What `sg`, this transaction signed, is signed again from at a higher rate (`Raise`). `None` without a change output,
+    /// or where an input is signed by two keys.
+    pub fn raise(&self, sg: &OSigned) -> Option<Raise> {
+        let mark = Raise::MARK;
+        let scripts = self.plans.iter().map(|p| {
+            let mut keys = p.signers();
+            keys.dedup();
+            (keys.len() <= 1).then_some(())?;
+            Some((p.sigscript(&|_| Ok(mark.to_vec())).ok()?, keys.first().copied()))
+        });
+        Some(Raise { tx: sg.tx.clone(), entries: sg.entries.clone(), change: self.change?, scripts: scripts.collect::<Option<Vec<_>>>()? })
+    }
+
     /// The change, at the fee given. The fillers (plain outputs at the change's own key, written only so that a
     /// payment stands at the place its script reads it at) share what is left with the change in equal parts: a
     /// plain output weighs 10^12 over its value of a block's 500,000, and equal parts are the least that sum can
@@ -747,6 +787,71 @@ impl OBuilt {
         let total_out: u64 = tx.outputs.iter().map(|o| o.value).sum();
         let units = crate::verify::run_inputs(&tx, &b.entries, crate::verify::Meter::Unlimited).into_iter().map(|r| r.unwrap_or(0)).collect();
         Ok(OSigned { fee: total_in - total_out, tx, entries: b.entries, mass, units, input_labels: b.input_labels, output_labels: b.output_labels, created: b.created })
+    }
+}
+
+/// A signed transaction as it is signed again at a higher rate, everything but its change and its signatures the same
+/// (decision 371 of docs/DESIGN-STAKE-CAP.md): each input's signature script with `MARK` where its signature goes, and
+/// the key that signs it.
+#[derive(Clone, Debug)]
+pub struct Raise {
+    pub tx: Transaction,
+    pub entries: Vec<UtxoEntry>,
+    pub change: usize,
+    pub scripts: Vec<(Vec<u8>, Option<[u8; 32]>)>,
+}
+
+impl Raise {
+    pub const MARK: [u8; 65] = [0xa5; 65];
+
+    /// The transaction at `rate` sompi a gram of the mass a block counts, its change paying the difference.
+    pub fn at(&self, rate: u64, keys: &KeySet) -> Result<OSigned> {
+        if self.entries.len() != self.tx.inputs.len() || self.scripts.len() != self.tx.inputs.len() || self.change >= self.tx.outputs.len() {
+            return invalid("what is kept of the transaction does not fit it");
+        }
+        let have: u128 = self.entries.iter().map(|e| e.amount as u128).sum();
+        let others: u128 = self.tx.outputs.iter().enumerate().filter(|(k, _)| *k != self.change).map(|(_, o)| o.value as u128).sum();
+        let mut tx = self.tx.clone();
+        let mut fee = 0;
+        for _ in 0..6 {
+            let want = target_fee(&masses(&tx, &self.entries), rate, FeeMode::Priority);
+            if want == fee {
+                break;
+            }
+            fee = want;
+            let left = have.checked_sub(others + fee as u128).filter(|v| *v >= DUST_OUTPUT_MIN as u128);
+            tx.outputs[self.change].value = left.ok_or_else(|| Error::Invalid(format!("its change does not pay a fee of {} KAS", crate::error::kas_str(fee as i128))))?.min(u64::MAX as u128) as u64;
+        }
+        for (i, (script, key)) in self.scripts.iter().enumerate() {
+            tx.inputs[i].signature_script = match key {
+                None => script.clone(),
+                Some(k) => {
+                    let sig = keys.sign(k, &sighash(&tx, &self.entries, i))?;
+                    let mut out = vec![];
+                    let mut at = 0;
+                    while at < script.len() {
+                        if script[at..].starts_with(&Raise::MARK) {
+                            out.extend_from_slice(&sig);
+                            at += Raise::MARK.len();
+                        } else {
+                            out.push(script[at]);
+                            at += 1;
+                        }
+                    }
+                    out
+                }
+            };
+        }
+        tx.set_storage_mass(masses(&tx, &self.entries).storage);
+        tx.finalize();
+        let mass = masses(&tx, &self.entries);
+        if let Some(m) = storage_refusal(&tx, &self.entries, &[]) {
+            return invalid(m);
+        }
+        let paid = have - tx.outputs.iter().map(|o| o.value as u128).sum::<u128>();
+        let units = crate::verify::run_inputs(&tx, &self.entries, crate::verify::Meter::Unlimited).into_iter().map(|r| r.unwrap_or(0)).collect();
+        let none = |n: usize| vec![String::new(); n];
+        Ok(OSigned { fee: paid as u64, input_labels: none(tx.inputs.len()), output_labels: none(tx.outputs.len()), tx, entries: self.entries.clone(), mass, units, created: vec![] })
     }
 }
 

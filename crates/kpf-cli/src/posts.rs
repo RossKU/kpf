@@ -550,19 +550,27 @@ pub(crate) fn published(key_path: &str, seen: &[Seen], key: &[u8; 32], committee
     v
 }
 
-/// The two purses of `--post-max`, a day a market (review A24D-4, decision 442): a quarter for the statements of no price,
-/// the rest for the disputes and the days. Neither pays for the other, so a flood of one leaves the other its posts.
+/// What a member's posts pay a day a market at the most where `--post-max` is not said, in sompi (review A24E-5, decision
+/// 377 of docs/DESIGN-STAKE-CAP.md): a day has 8,640 times a dispute can ask, one post each, so three quarters of it are
+/// not used up at the rates of live run 61, whatever is spent against it. A bound and not a cost.
+pub(crate) const POST_MAX: i64 = 3_000_000_000;
+
+/// The three purses of `--post-max`, a day a market (review A24D-4, decision 442; review A24E-5, decision 377 of
+/// docs/DESIGN-STAKE-CAP.md): three quarters for the disputes, a sixtieth for the days of its options, the rest of the
+/// last quarter for the statements of no price. None pays for another, so a flood of one leaves the others their posts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purse {
     Disputes,
     Silence,
+    Days,
 }
 
 impl Purse {
     /// What it holds a day of `post_max`.
     pub(crate) fn of(self, post_max: u64) -> u64 {
         match self {
-            Purse::Silence => post_max / 4,
+            Purse::Silence => post_max / 4 - post_max / 60,
+            Purse::Days => post_max / 60,
             Purse::Disputes => post_max - post_max / 4,
         }
     }
@@ -570,6 +578,19 @@ impl Purse {
         match self {
             Purse::Silence => "silence",
             Purse::Disputes => "dispute",
+            Purse::Days => "day",
+        }
+    }
+    /// The purse of a journal's line: one of no purse, written before the purses, is of the disputes'.
+    fn of_line(l: &Value) -> Purse {
+        [Purse::Silence, Purse::Days].into_iter().find(|p| l["for"].as_str() == Some(p.word())).unwrap_or(Purse::Disputes)
+    }
+    /// What it is for, in the loop's lines.
+    fn said(self) -> &'static str {
+        match self {
+            Purse::Silence => "the statements of no price",
+            Purse::Disputes => "the disputes",
+            Purse::Days => "the days of its options",
         }
     }
 }
@@ -579,8 +600,7 @@ impl Purse {
 /// (review IR13, IR13-4).
 pub(crate) fn spent_since(key_path: &str, market: &[u8; 32], from: u64, purse: Purse) -> u64 {
     let m = to_hex(market);
-    let of = |l: &Value| (l["for"].as_str() == Some(Purse::Silence.word())) == (purse == Purse::Silence);
-    journal(key_path).iter().filter(|l| l["daa"].as_u64().is_some_and(|d| d >= from) && l["market"].as_str() == Some(m.as_str()) && of(l)).filter_map(|l| l["fee"].as_u64()).sum()
+    journal(key_path).iter().filter(|l| l["daa"].as_u64().is_some_and(|d| d >= from) && l["market"].as_str() == Some(m.as_str()) && Purse::of_line(l) == purse).filter_map(|l| l["fee"].as_u64()).sum()
 }
 
 /// Writes the post's records into the member's journal, before the transaction leaves the tool (a post nobody recorded is
@@ -705,7 +725,7 @@ pub(crate) struct Member<'a> {
     /// Where its signed prices are kept (`--dir`), with its record of the committee and its journals of what it saw.
     pub dir: PathBuf,
     pub libs: Vec<[u8; 32]>,
-    /// What its posts may pay a day, in sompi (`--post-max`), in two purses (`Purse`).
+    /// What its posts may pay a day, in sompi (`--post-max`), in three purses (`Purse`).
     pub post_max: u64,
     /// The epoch tables given (`--epoch-table`) and those its own rolls wrote.
     pub tables: std::cell::RefCell<Vec<OLive<EpochTable>>>,
@@ -1020,7 +1040,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         days.extend(kept_days(&mb.dir, &mb.key, &market, len, now as i64));
         for d in days {
             if !asked.iter().any(|(t, ..)| *t == d) && !day_seen_mark(&mb.dir, d, &market).exists() {
-                asked.push((d, DAY_ASKED.to_string(), Purse::Disputes));
+                asked.push((d, DAY_ASKED.to_string(), Purse::Days));
             }
         }
     }
@@ -1102,7 +1122,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
     let spent: HashSet<TransactionOutpoint> = HashSet::new();
     let of = |p: Purse| records.iter().filter(|(x, _)| *x == p).map(|(_, r)| *r).collect::<Vec<Record>>();
     let mut chunks: Vec<(Purse, Vec<Record>)> = vec![];
-    for p in [Purse::Disputes, Purse::Silence] {
+    for p in [Purse::Disputes, Purse::Days, Purse::Silence] {
         chunks.extend(of(p).chunks(kpf_protocol::post::RECORDS_MAX).map(|c| (p, c.to_vec())));
     }
     let mut empty: Vec<Purse> = vec![];
@@ -1119,10 +1139,10 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
         let b = kpf_protocol::post::post_tx(&coin, &post, rate).map_err(crate::cmds::e)?;
         let sg = b.sign(&mb.keys).map_err(crate::cmds::e)?;
         // (A budget a market: a stream of disputes in one market spends nothing of another's, review IR13, IR13-4; and in a
-        // market a purse for the disputes and one for the silence, review A24D-4.)
+        // market a purse for the disputes, one for the days and one for the silence, reviews A24D-4 and A24E-5.)
         let paid = spent_since(mb.key_path, &market, now.saturating_sub(DAY_DAA), purse);
         if paid + sg.fee > purse.of(mb.post_max) {
-            println!("NOT POSTED: the posts of the last day of the market {} for {} paid {} KAS, and this one {} KAS more is beyond --post-max {} KAS a day a market ({} KAS of it for them)", &to_hex(&market)[..16], if purse == Purse::Silence { "the statements of no price" } else { "the disputes and the days" }, crate::args::fmt_kas(paid as i128), crate::args::fmt_kas(sg.fee as i128), crate::args::fmt_kas(mb.post_max as i128), crate::args::fmt_kas(purse.of(mb.post_max) as i128));
+            println!("ALARM: NOT POSTED: the posts of the last day of the market {} for {} paid {} KAS, and this one {} KAS more is beyond --post-max {} KAS a day a market ({} KAS of it for them)", &to_hex(&market)[..16], purse.said(), crate::args::fmt_kas(paid as i128), crate::args::fmt_kas(sg.fee as i128), crate::args::fmt_kas(mb.post_max as i128), crate::args::fmt_kas(purse.of(mb.post_max) as i128));
             empty.push(purse);
             continue;
         }
@@ -1138,6 +1158,11 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             return Err(mb.orphaned(x));
         }
         mb.kept_change(&sg.tx);
+        // (Review A24E-5: said while there is time to raise it.)
+        let left = purse.of(mb.post_max).saturating_sub(paid + sg.fee);
+        if left <= purse.of(mb.post_max) / 10 {
+            println!("ALARM: a tenth or less is left of what the member posts for {} on the market {} in a day: {} of {} KAS (--post-max {} KAS a day a market). Once it is used up they are not posted until the first post is a day old: run the member with a larger --post-max", purse.said(), &to_hex(&market)[..16], crate::args::fmt_kas(left as i128), crate::args::fmt_kas(purse.of(mb.post_max) as i128), crate::args::fmt_kas(mb.post_max as i128));
+        }
         let _ = coin;
         out.posts += 1;
         out.records += chunk.len();
@@ -1884,5 +1909,27 @@ pub(crate) fn silence_said(members: &[(usize, [u8; 32])], committee: &[u8; 32], 
         let (yes, no): (Vec<&(String, i64)>, Vec<&(String, i64)>) = disputed.iter().partition(|(m, t)| posted.contains(&(hk.clone(), m.clone(), *t)));
         let list = |v: &[&(String, i64)]| v.iter().map(|(m, t)| format!("{}@{t}", &m[..8])).collect::<Vec<_>>().join(" ");
         println!("  member {i:>2}  posted for {} of {}: {}   not for: {}", yes.len(), disputed.len(), list(&yes), list(&no));
+    }
+}
+
+#[cfg(test)]
+mod purse_tests {
+    use super::*;
+
+    /// Review A24E-5 (decision 377 of docs/DESIGN-STAKE-CAP.md): the three purses are the whole of `--post-max` and no more;
+    /// the default's pays a dispute at every time of the grid of a day at live run 61's 0.00256 KAS a post; the days' one
+    /// is its own, and pays its day's post several times over at twice the members' highest rate of that run.
+    #[test]
+    fn the_purses_share_the_most_and_the_disputes_one_is_not_used_up() {
+        let all = [Purse::Disputes, Purse::Silence, Purse::Days];
+        for max in [1u64, 59, 100_000_000, POST_MAX as u64] {
+            assert_eq!(all.iter().map(|p| p.of(max)).sum::<u64>(), max);
+        }
+        assert!(Purse::Disputes.of(POST_MAX as u64) >= 8_640 * 256_000);
+        assert!(Purse::Days.of(POST_MAX as u64) >= 20 * 1_813 * 1_000);
+        for p in all {
+            assert_eq!(Purse::of_line(&json!({ "for": p.word() })), p);
+        }
+        assert_eq!(Purse::of_line(&json!({})), Purse::Disputes, "a line written before the purses");
     }
 }
