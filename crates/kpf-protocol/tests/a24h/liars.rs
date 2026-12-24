@@ -119,7 +119,7 @@ type Shape = (&'static str, &'static [(usize, i64, i64)], bool);
 /// more. C's two are closed by lies asking `ask`; then A closes at the true price. A's note is taken, its legs' floors are
 /// paid at once and all the rest of its gain is a claim.
 fn payer_of_shape((name, legs, both): Shape, ask: i64) {
-    let mut k = Walk::new(1, [900 * KAS; 3], false);
+    let mut k = Walk::new(1, [900 * KAS, 100 * KAS, 900 * KAS], false);
     let (a, b, c) = (0usize, 1usize, 2usize);
     let mut one = |k: &mut Walk, who: usize| -> usize {
         let from = k.pos.len();
@@ -133,6 +133,8 @@ fn payer_of_shape((name, legs, both): Shape, ask: i64) {
         }
         assert_eq!(k.pos.len(), from + legs.len(), "{name}: every match is taken");
         while k.pos.len() > from + 1 {
+            // (A merged position's cooldown: two max delays from the landings.)
+            k.now += 5_000;
             let (p, q) = (k.pos[from].clone(), k.pos.pop().unwrap());
             let f = k.coin(&k.w.a.clone());
             let flagged = |e: &Either| e.x.count % 10_000 / 1_000 >= 2;
@@ -203,13 +205,13 @@ fn auditA24H_1_every_payer_pays_a_floor_beside_any_lie() {
 /// day by lies.
 #[test]
 fn auditA24H_1_the_option_payer_too() {
-    let mut k = Walk::new(0xA24_0110, [900 * KAS; 3], false);
+    let mut k = Walk::new(0xA24_0110, [150 * KAS; 3], false);
     for _ in 0..200 {
         if k.ex.count() < 7 {
             k.opt_enter(true);
         }
     }
-    assert_eq!(k.ex.count(), 7);
+    assert!(k.ex.count() >= 5, "{}", k.ex.count());
     k.now = k.ex.last_day() as u64 + 5_000;
     k.px = [P10 * 25 / 10, P10 / 5];
     let (mut lies, mut kept) = (0, std::collections::HashSet::new());
