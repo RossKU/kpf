@@ -524,12 +524,12 @@ fn ir1_2_a_close_of_a_called_reserves_position_held_off_for_free_refused() {
     let (ba, right) = eb::answer_close_behind(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerCloseBehind"), xk(&w.f), w.payer(&w.f, &fx), None).unwrap();
     assert!(right);
     let sa = ok("the answer RIGHT, sent by the funder's loop", &ba, &w.keys);
-    assert!(writes(&w, &sa, &st.marked(2).hash()), "the statement stands again");
+    assert!(writes(&w, &sa, &st.again().hash()), "the statement stands again");
     assert_eq!(paid_to(&sa, &xk(&w.c)), 0, "C, the disputer, has nothing back: its bond is lost");
     let to_f = paid_to(&sa, &xk(&w.f)) as i64 - (fx[0].amount as i64 - sa.fee as i64 - kpf_protocol::thin::ORACLE_FEE as i64);
     assert_eq!(to_f, kpf_protocol::thin_build::ANSWER_PAY, "0.1 KAS to the answerer, F; the rest of C's bond kept to the apply (decision 206 of docs/DESIGN-STAKE-CAP.md)");
     // The statement that stands again is applied: C's claim at 13, and B's share as if the close had stood.
-    let again = find(&w, &sa, &st.marked(2).hash(), st.marked(2), DISPUTED + 10);
+    let again = find(&w, &sa, &st.again().hash(), st.again(), DISPUTED + 10);
     let fa = coin(&w.f, 7_223);
     let sp = ok("applied", &tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).unwrap(), &w.keys);
     let note = find(&w, &sp, &en.note.hash(), en.note, 7_400);

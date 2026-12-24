@@ -507,7 +507,9 @@ fn voided(w: &W, what: &str, s: &Stood, fr: &OLive<Frozen>, rec: &OLive<Struck>,
     let b = hold::void_tx(&w.lib, fr, &w.script("KpfStmtHold"), rec, &v, w.payer(&w.c, &f)).expect("the void");
     let sg = w.ok(what, &b);
     let st = &fr.s.st;
-    let kept = st.bond - ANSWER_PAY;
+    // (What each answer RIGHT kept of a dispute's bond: one, or two where the price was disputed after a shield.)
+    let kept = s.again.value as i64 - st.held - st.bond;
+    assert!(kept == st.bond - ANSWER_PAY || kept == 2 * (st.bond - ANSWER_PAY));
     assert_eq!((sg.tx.outputs[0].script_public_key.clone(), sg.tx.outputs[0].value as i64), (thb::hash_spk(&w.lib, &st.position), st.held), "{what}: the position as the statement bound it");
     let back = if fr.s.back == xk(against) { fr.s.f } else { 0 };
     assert_eq!(paid_to(&sg, &xk(against)), kept + back, "{what}: the kept bond to the side the statement was against");

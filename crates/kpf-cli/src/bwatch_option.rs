@@ -4140,7 +4140,7 @@ mod tests {
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of point 0 taken");
         let o = &ds.tx.outputs[0];
         let qo = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: 8_020 };
-        let (ab, right, _) = answer_built(&w, &mut node, &lib, &qo, &on, &tk, &coin(xk(&f), 2)).expect("its answer built");
+        let (ab, right, _) = answer_built_at(&w, &mut node, &lib, &qo, &on, &tk, qo.s.point, &coin(xk(&f), 2)).expect("its answer built");
         assert!(!right, "point 0 WRONG");
         let asg = ab.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "point 0 answered WRONG, taken");

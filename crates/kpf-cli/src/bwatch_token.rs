@@ -1693,7 +1693,7 @@ mod tests {
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute taken");
         let o = &ds.tx.outputs[0];
         let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: 6_520 };
-        let (ab, right, name) = answer_built(&w, &mut node, &lib, &obj, &on, &t3, &coin(xk(&f), 33)).expect("built by its chain");
+        let (ab, right, name) = answer_built_at(&w, &mut node, &lib, &obj, &on, &t3, obj.s.point, &coin(xk(&f), 33)).expect("built by its chain");
         assert_eq!((right, name), (false, "KpfBiAnswerPriceToken"));
         let asg = ab.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "the token row answered WRONG, taken");

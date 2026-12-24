@@ -372,10 +372,10 @@ fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
     let dir = folder(&w.h, "wa", &[&shield]);
     let (ok, out, err) = looped(&mut w, &dir, "31100", &["--feed-log", &fm, "--feed-log", &ft]);
     assert!(ok, "{err}\n{out}");
-    // (Decision 215 of docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again, so the shield is not
-    // answered right first; its wrong point 4 is a price, answered WRONG within the shield's dispute by the committee's
-    // note, which the loop says.)
-    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("the shield's wrong point 4 is a price"), "{out}");
+    // (Decision 357 of docs/DESIGN-STAKE-CAP.md: its wrong point 4 is a price, answered WRONG within the shield's dispute by
+    // the committee's note, cited or written from the members' prices; with none of them in reach here, said, and tried
+    // again each round.)
+    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("its wrong point 4 is answered WRONG within that dispute") && out.contains("was not countered:"), "{out}");
     assert!(!out.contains("== statement dispute") && !out.contains("== statement answer"), "{out}");
     let _ = (stated, written(&dir, "token-statement"));
 }
