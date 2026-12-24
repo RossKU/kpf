@@ -2907,6 +2907,12 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
 /// its leg and keeps read from the words shown of it (decision 282 of docs/DESIGN-SPLIT.md).
 pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
     if let OptionObj::Position(p) = &l.obj {
+        // (A close by both on the 249 form: the note of the side behind, asking nothing, docs/DESIGN-H3-H4.md 2.3.)
+        if super::spender_of(tx, &l.f.op).is_some_and(|(n, _)| n == "KpfBiCloseBothBehind") {
+            let Ok(n) = kpf_protocol::side::both_note(p) else { return vec![] };
+            let Some(i) = tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&l.lib, &n.hash())) else { return vec![] };
+            return vec![(i, crate::side_cmds::both_made(p, i, n))];
+        }
         return ticket_again(tx, l, p).into_iter().collect();
     }
     let OptionObj::Statement { on, st, said } = &l.obj else { return vec![] };

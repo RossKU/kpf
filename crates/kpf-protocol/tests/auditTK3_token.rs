@@ -648,7 +648,7 @@ fn no_coin_leaves_on_the_token() {
 /// The two scripts' bytes, and the deepest stack each asked of the budget in a run of the paper's lines.
 #[test]
 fn sizes_and_masses() {
-    let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
+    let sizes: Vec<(&str, usize)> = ["KpfBiStateTokenTake", "KpfBiStateTokenCut", "KpfBiAnswerWithdrawToken"].into_iter().map(|n| (n, tb::code_of(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
     assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_853)]);
     let w = world();

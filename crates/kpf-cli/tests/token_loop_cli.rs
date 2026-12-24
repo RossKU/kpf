@@ -466,12 +466,94 @@ fn the_loop_liquidates_a_token_position() {
     assert!(out.contains("no reading of the grid time 31000") && !out.contains("== position liquidate"), "{out}");
 }
 
+/// H4 (docs/DESIGN-H3-H4.md, 3): A a little below its line on its tokens: B's loop states a step, not the whole; A's loop
+/// judges it right; applied, the position goes on, and the part's note is paid out of the vault by A's loop before A's own
+/// close's note, and by hand. A whole liquidation at the same prices is refused by the tool, and disputed at point 0 and
+/// answered WRONG by A's loop.
+#[test]
+fn the_loop_steps_a_token_position() {
+    let mut w = world("h4-loop-step");
+    let (tp, vault, custody, tm) = deposited(&mut w);
+    let (a, b, funder) = (w.a.clone(), w.b.clone(), w.funder.clone());
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "5")]);
+    let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.455")]);
+    let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
+    let d = folder(&w.h, "wb", &[&tp]);
+    let (ok, out, err) = looped_as(&mut w, &b, &d, "31030", &["--jobs", "liquidate", "--key", &b, "--bond-max", "100", "--feed-log", &fm, "--feed-log", &ft]);
+    assert!(ok, "{err}\n{out}");
+    let stmt = written(&d, "token-statement");
+    assert_eq!(stmt.len(), 1, "{out}");
+    let TokenObj::Statement { on, st: s, said, .. } = token_of(&stmt[0]) else { panic!("a statement") };
+    let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
+    assert!(s.kind == 3 && tk.cut() > 0 && tk.cut_k() == 1 && s.stater_key == public(&b), "a step: {out}");
+    let (after, note) = on.step_after(&tk, s.t0).unwrap();
+    let note = note.expect("A's 20 KAS do not pay its loss of 50 on the whole: units go");
+    // The whole at the same prices: refused by the tool.
+    let TokenObj::Position(t) = token_of(&tp) else { panic!("a token position") };
+    let held = read(&tp)["amount"].as_u64().unwrap() as i64;
+    let prices: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
+    assert_eq!(t.whole_refused(1, &t.trace_at(&prices[..1], prices[1], 31_000)), Some(true), "a step can be stated");
+    // A's loop: the step is right at its own prices.
+    let da = folder(&w.h, "wa", &[&stmt[0]]);
+    let (ok, out, err) = looped(&mut w, &da, "31060", &["--feed-log", &fm, "--feed-log", &ft]);
+    assert!(ok && !out.contains("WRONG") && !out.contains("== statement dispute"), "{err}\n{out}");
+    // The whole B's own tool does not build, written by hand: disputed at point 0 and answered WRONG by A's loop.
+    let kb = public(&b);
+    let on3 = t.bound_by(3, 1, 31_000, &kb);
+    let rows = t.trace_cut_at(&prices[..1], prices[1], 31_000, 0, 0);
+    let whole = kpf_protocol::thin::PosWithdraw::of_cut(1, 0, rows, 0, 0, 0);
+    if let Some((e, outs)) = on3.core(3, 1, 0, &whole.rows, &kb) {
+        let whole = kpf_protocol::thin::PosWithdraw { amount: e.fee, ..whole };
+        let st = kpf_protocol::thin::Statement { position: on3.hash(), arg: whole.arg(), outs, bond: s.bond, held, ..s };
+        let path = w.h.p("whole.json");
+        write_token(&read(&stmt[0]), &TokenObj::Statement { on: on3, st, said: whole.said(), u: e.u }, &path);
+        let dw = folder(&w.h, "ww", &[&path]);
+        let (ok, out, err) = looped(&mut w, &dw, "31060", &["--feed-log", &fm, "--feed-log", &ft]);
+        assert!(ok, "{err}\n{out}");
+        assert!(out.contains("(point 0)") && out.contains("is WRONG") && out.contains("KpfBiAnswerCloseToken"), "{out}");
+    }
+    // Applied by A's loop after its period: the position goes on, and the part's note.
+    let (ok, out, err) = looped_as(&mut w, &b, &da, "31700", &["--jobs", "keep"]);
+    assert!(ok && out.contains("== statement apply"), "{err}\n{out}");
+    let next = w.h.obj(&format!("{da}/dry-run"), "token-position", 31_720);
+    let TokenObj::Position(n) = token_of(&next) else { panic!("a token position") };
+    assert_eq!(n, after);
+    assert_eq!(n.tl.amount, 100 - note.v);
+    let part = w.h.obj(&format!("{da}/dry-run"), "vault-part-note", 31_720);
+    assert_eq!(token_of(&part), TokenObj::Part(note));
+    // A closes what goes on: its end's note waits for the part's, whose vault holds more tokens than it says.
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateToken", 30_050);
+    let (d, _) = w.h.build(&funder, &["position", "close", "--position", &next, "--side", "a", "--price", "5", "--token-price", "0.455", "--t0", "32000", "--key", &a, "--script", &st]);
+    let stmt = w.h.obj(&d, "token-statement", 32_050);
+    let dk = folder(&w.h, "wk", &[&stmt]);
+    let (ok, out, err) = looped(&mut w, &dk, "32700", &["--jobs", "keep"]);
+    assert!(ok && out.contains("== statement apply"), "{err}\n{out}");
+    let end = w.h.obj(&format!("{dk}/dry-run"), "vault-note", 32_720);
+    let toks = w.h.objs(&std::path::Path::new(&custody).parent().unwrap().display().to_string(), "tokens", 30_700);
+    let mut files = vec![end.as_str(), part.as_str(), vault.as_str()];
+    files.extend(toks.iter().map(String::as_str));
+    let dp = folder(&w.h, "wp", &files);
+    let (ok, out, err) = looped(&mut w, &dp, "32800", &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains(&format!("{} units to", note.v)) && out.contains("for a step; the vault goes on with") && out.contains("== vault pay"), "the part's first: {out}");
+    // By hand: the part's, then the end's out of the vault that went on.
+    let (sp, sw) = (w.h.obj(&w.lib.dir, "script-KpfBiPayVaultPart", 30_050), w.h.obj(&w.lib.dir, "script-KpfBiPayVaultWhole", 30_050));
+    let err = w.h.refused(&funder, &["vault", "pay", "--vault", &vault, "--note", &end, "--tokens", &custody, "--script", &sw]);
+    assert!(!err.is_empty());
+    let (d, out) = w.h.build(&funder, &["vault", "pay", "--vault", &vault, "--note", &part, "--tokens", &custody, "--script", &sp]);
+    assert!(out.contains("the vault pays the note of a part") && out.contains(&format!("goes on with {}", 100 - note.v)), "{out}");
+    let next_vault = w.h.obj(&d, "vault", 32_900);
+    let left: Vec<String> = w.h.objs(&d, "tokens", 32_900);
+    let theirs = left.iter().find(|f| TokenState::decode_redeem(&from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap().amount == 100 - note.v).expect("the vault's").clone();
+    w.h.build(&funder, &["vault", "pay", "--vault", &next_vault, "--note", &end, "--tokens", &theirs, "--script", &sw]);
+}
+
 /// Step T3.1: the loop's duties on a withdrawal of a token position (judged, disputed, answered, applied).
 #[test]
 fn the_loop_judges_answers_and_applies_a_token_withdrawal() {
     let mut w = world("t3-loop-withdraw");
     let (tp, _, _, tm) = deposited(&mut w);
-    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenWithdraw", 30_050);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenTake", 30_050);
     let funder = w.funder.clone();
     // B's withdrawal at 8.2, A's tokens at 0.5 (A's 2 KAS and TK 35 above its line of 3.69): right at its own prices.
     let (d, out) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8.2", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);

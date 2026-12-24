@@ -990,7 +990,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_963), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
+    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_963), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
     assert!(kpf_protocol::either_artifacts::EITHER.iter().all(|n| sizes.iter().any(|(m, _)| m == n)), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
@@ -1392,8 +1392,8 @@ fn several_legs_merged_netted_and_ended() {
     let to_b = pn.value as i64 - end2.note_value;
     let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
     let sc = ok("a close by both of several legs", &b, &w.keys);
-    w.note_stack("KpfBiCloseBothLegsBehind", &sc, 1);
-    for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
+    w.note_stack("KpfBiCloseBothBehind", &sc, 1);
+    for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", kpf_protocol::split::most_len(name), w.most.borrow().get(name));
     }
 }
@@ -1701,7 +1701,7 @@ fn hand(w: &W, pos: &OLive<Either>, side: i64, to: &Keypair, leaver: Option<&OLi
     let f = late_coin(to, n);
     let (b, h) = eb::hand_over_behind(&w.lib, pos, &w.script(pos.s.hand_over_by(side)), side, xk(to), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
     let sg = ok("a hand-over", &b, &w.keys);
-    w.note_stack("KpfBiHandOverBehind", &sg, 1);
+    w.note_stack(pos.s.hand_over_by(side), &sg, 1);
     (sg, h)
 }
 
@@ -1720,7 +1720,7 @@ fn taken(w: &W, pos: &OLive<Either>, note: &OLive<BilateralOffer>, to: &Keypair,
     let f = late_coin(to, n);
     let (b, h) = eb::offer_take_behind(&w.lib, pos, note, &w.script(pos.s.offer_take_by(note.s.side)), xk(to), leaver, delta, w.payer(to, &f)).expect("a taking");
     let sg = ok("an offered side taken", &b, &w.keys);
-    w.note_stack("KpfOfferTakeBehind", &sg, 1);
+    w.note_stack(pos.s.offer_take_by(note.s.side), &sg, 1);
     (sg, h)
 }
 

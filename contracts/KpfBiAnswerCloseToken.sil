@@ -103,7 +103,8 @@ contract KpfBiAnswerCloseToken(int init_version) {
     // Split so that no product passes 64 bits.
     function worthOf(int x, int sc, int p) : int {
         int m = x % sc;
-        return (x / sc) * p + m * (p / sc) + (m * (p % sc)) / sc;
+        int w = (x / sc) * p + m * (p / sc) + (m * (p % sc)) / sc;
+        return w;
     }
 
     // What x units of the token count at the price p and the scale sc, less

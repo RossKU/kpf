@@ -257,20 +257,23 @@ pub struct TokenEnd {
     pub note: Option<(EitherNote, i64)>,
 }
 
-/// What a withdrawal of a token position (kind 2, step T3.1) writes once applied: the token position again, its legs
+/// What a statement after which a token position goes on (kind 2, step T3.1; a step) writes once applied: the token position again, its legs
 /// entered at the rows' prices; or, where the token leg leaves, the plain position of its other legs and the vault note
 /// that pays every unit back to the token side's key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TakeAfter {
     Token(TokenPosition),
     Plain(Bilateral, VaultNoteLive),
+    /// A step: the token position with a leg cut and the units that went fewer, and the note of that part of the vault
+    /// where units went (docs/DESIGN-H3-H4.md, 3).
+    Stepped(TokenPosition, Option<PartNoteLive>),
 }
 
 impl TakeAfter {
     /// The state of the position written.
     pub fn hash(&self) -> [u8; 32] {
         match self {
-            TakeAfter::Token(t) => t.hash(),
+            TakeAfter::Token(t) | TakeAfter::Stepped(t, _) => t.hash(),
             TakeAfter::Plain(x, _) => x.hash(),
         }
     }
@@ -1425,6 +1428,20 @@ impl TokenPosition {
         Some(if tk.skip != 0 { TakeAfter::Plain(x, self.vault_note(0)) } else { TakeAfter::Token(TokenPosition { x, ..self.clone() }) })
     }
 
+    /// Whether the position goes on after a statement of `kind` saying `said` on it: a withdrawal or a step, which
+    /// `KpfBiStateTokenWithdraw`'s parts state and `change_after` reads.
+    pub fn goes_on(&self, kind: i64, said: &[u8]) -> bool {
+        kind == KIND_POSITION_WITHDRAW || PosWithdraw::read(said).is_some_and(|tk| self.is_cut(kind, &tk))
+    }
+
+    /// `take_after` of a withdrawal, or of a step what it leaves.
+    pub fn change_after(&self, kind: i64, tk: &PosWithdraw, t0: i64) -> Option<TakeAfter> {
+        if self.is_cut(kind, tk) {
+            return self.step_after(tk, t0).map(|(t, n)| TakeAfter::Stepped(t, n));
+        }
+        (kind == KIND_POSITION_WITHDRAW).then(|| self.take_after(tk, t0)).flatten()
+    }
+
     /// The most `side` takes out of this position at the prices `a` and `p` of `t0`, cutting leg `k` by `u` (0: none), or
     /// with its token leg leaving (`out`): its due less its floor on what stays, no token counted (uncapped where the
     /// token leaves); nothing where that is below nothing.
@@ -2021,7 +2038,7 @@ impl TokenObj {
             TokenObj::Pointed { .. } => "disputed token statement",
             TokenObj::Vault(_) => "vault",
             TokenObj::Note(_) => "vault note",
-            TokenObj::Part(_) => "note of a part of a vault",
+            TokenObj::Part(_) => "vault part note",
             TokenObj::Frozen { .. } => "frozen token statement",
         }
     }

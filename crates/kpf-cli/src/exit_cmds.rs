@@ -1015,7 +1015,7 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
             }
             let ns = end.note.side;
             let note_value = end.note_value;
-            let script = bc::script_in(a, &lib, p.named("KpfBiCloseBothBehind"), &mut node, net)?;
+            let script = bc::script_in(a, &lib, "KpfBiCloseBothBehind", &mut node, net)?;
             let lp = bc::live(&l, p.clone());
             let funds2 = funds.clone();
             let note = p.closed_both(ns, 0).map_err(e)?;

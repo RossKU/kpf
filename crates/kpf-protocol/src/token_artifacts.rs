@@ -1,16 +1,10 @@
 //! The pinned compiled scripts of token collateral (`contracts/artifacts/token/`, written and checked by
-//! `kpf-artifacts`): the five of the form of both margins in the position, step T1 (docs/DESIGN-TOKEN-LIVE.md, 3 and
-//! "As built, T1"), the three of the 249 form, step T2 (4 and "As built, T2"), the two of a withdrawal of a token
-//! position of both margins, step T3.1 ("T3 design" and "As built, T3"), and the hand-over of a token position of the
-//! 249 form, step T3.3. A list of their own, so that the built lists' pinned bytes do not move.
-//!
-//! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/token/manifest.json: `KpfBiDepositToken`
-//! 1,656, `KpfBiStateToken` 3,103, `KpfBiAnswerCloseToken` 5,689, `KpfBiAnswerPriceToken` 2,045, `KpfBiPayVaultNote`
-//! 1,154 (13,647 in all; the paper's estimate 11,790, 19,098 at four times the new part); `KpfBiDepositTokenBehind`
-//! 1,753, `KpfBiStateTokenBehind` 2,519, `KpfBiAnswerCloseTokenBehind` 5,351 (9,623; the paper's 8,190, 12,930 at four
-//! times); `KpfBiStateTokenWithdraw` 2,572, `KpfBiAnswerWithdrawToken` 4,948 (7,520; the paper's 6,400, 9,680 at four
-//! times); `KpfBiHandOverTokenBehind` 933 (the paper's 1,900, 2,300). `auditTK1_token.rs`, `auditTK2_token.rs` and
-//! `auditTK3_token.rs` hold them to these numbers.
+//! `kpf-artifacts`): the four of the form of both margins in the position, step T1 (docs/DESIGN-TOKEN-LIVE.md, 3 and
+//! "As built, T1"), the three of the 249 form, step T2 (4 and "As built, T2"), and the answer of what leaves a token
+//! position going on, step T3.1 and the step of docs/DESIGN-H3-H4.md, 3. The statements of those and the two payments of
+//! a vault are parts (`split`, contracts/artifacts/parts/). A list of their own, so that the built lists' pinned bytes do
+//! not move. Sizes: contracts/artifacts/token/manifest.json and contracts/README.md; `auditTK1_token.rs`,
+//! `auditTK2_token.rs` and `auditTK3_token.rs` hold them.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

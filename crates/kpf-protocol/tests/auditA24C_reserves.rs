@@ -1306,7 +1306,7 @@ impl Walk {
         let margin = if leaver.is_some() { p.s.ask_of(side) + KAS } else { 0 };
         let paid = if leaver.is_some() { self.rnd(3) * KAS } else { 0 };
         let f = self.coin(&self.w.w.clone());
-        let Ok((b, h)) = eb::hand_over_behind(&self.w.lib, &p, &self.w.script("KpfBiHandOverBehind"), side, to, leaver.map(|r| &self.rs[r].r), margin, paid, 0, self.w.payer(&self.w.w, &f)) else {
+        let Ok((b, h)) = eb::hand_over_behind(&self.w.lib, &p, &self.w.script(p.s.hand_over_by(side)), side, to, leaver.map(|r| &self.rs[r].r), margin, paid, 0, self.w.payer(&self.w.w, &f)) else {
             self.did("a hand-over refused");
             return;
         };

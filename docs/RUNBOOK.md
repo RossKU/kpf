@@ -288,7 +288,8 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   do not end: `kpf offer place --position FILE --price KAS [--gift KAS] [--to KEY]`, taken by `offer take --offer FILE
   --position FILE --committee FILE ...`, ended by `offer cancel` (you) or `offer refund` (anyone, after its expiry).
 - Apply what stood its period: `kpf statement apply --statement FILE` (anyone).
-- An option's side (both margins in the position): `offer place`, `offer take`, `position hand-over`, `position close
+- An option's side (facing a reserve the side in the position; `--reserve FILE` is that reserve, read before you buy; the close by
+  both then pays the side behind by a note into its reserve): `offer place`, `offer take`, `position hand-over`, `position close
   --both --to-a KAS --to-b KAS [--partial FILE]` and `position deposit` take its file. The buyer's `offer take` asks
   `--price KAS`, `--committee FILE`, `--lib` and `--registry`, and says before it signs: each leg's day, strike and kind,
   whether the side HOLDS or WROTE it, that the premium is paid, both margins, where each side stands against its line, and
@@ -305,7 +306,9 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   in the position a token position is withdrawn from and parted (`position withdraw [--cut N] [--token-out]`), its side
   offered, taken and handed over, and given a ticket (`position exit --stop KAS`, which closes the whole, so of one futures leg alone); facing a
   reserve its side is handed over. None is merged, netted, closed by both or sorted. The loop judges, disputes, answers,
-  applies and pays them, and liquidates one whole (`--feed-log TOKEN-MARKET=FILE` is its token's log).
+  applies and pays them, and liquidates one (`--feed-log TOKEN-MARKET=FILE` is its token's log): in steps with both margins in
+  the position, what the side's coins do not pay paid in its tokens by a note of a part of the vault, which any loop pays
+  before a payment to its own key; whole where no step can be stated, and on the 249 form.
 
 **The watch.** A statement on your position must be seen and judged within its dispute period. By hand:
 1. Seeing it: `kpf registry sync --dir DIR ...` writes each statement on the chain as a file; or `kpf node status --object

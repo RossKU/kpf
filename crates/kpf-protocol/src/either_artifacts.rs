@@ -6,7 +6,7 @@
 //! `KpfOrderMatchBehind` 4,145, `KpfBiStateBehind` 2,486, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
 //! 1,703, `KpfResApplyLeftBilateral` 4,760, `KpfResWithdrawBilateral` 2,020, `KpfBiDepositBehind` 589,
 //! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,183, `KpfBiAnswerCloseLegsBehind` 2,961,
-//! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 7,136,
+//! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfResApplyLeftManyBilateral` 7,136,
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,765,
 //! `KpfOrderMatchBehindFee` 4,284, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side

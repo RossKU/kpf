@@ -70,7 +70,8 @@ kept is a party whose role is to clear for others.
   surplus withdrawn where its owner says; with job `days`, a series' order ended at its expiry, the roll in the day's
   epoch and the day note written; the registry's folder and the Indexer keeping a series' orders, its positions and
   statements, its matches and closes at the day, and the day notes), of one option leg a position; a side of it sold before the day by a note or a hand-over, or the position closed by both
-  (docs/GOAL-COVERAGE.md, H1; not with a side behind a reserve: H3); and of O2 ("As
+  (docs/GOAL-COVERAGE.md, H1; with a side behind a reserve the side in the position is sold so, and the option closed by
+  both: docs/DESIGN-H3-H4.md); and of O2 ("As
   built: before O2, the migration, and O2"), a futures market's book moved to the committee that writes day tables, the
   merge of a position of options with futures or with options of the same two (two to five legs, a companion of several
   legs and its ends) and its ended options settled and dropped at their day; and of O3a ("As built, O3a", library of
@@ -94,9 +95,10 @@ kept is a party whose role is to clear for others.
   coins first and then its tokens, the units owed to a side behind to its owner's key, not into its reserve (a
   ticket's close among its ends on the 183 form; the 249 form takes no ticket). On the 183 form a token position is withdrawn from by its side's own key (step T3.1, "As built, T3": the mark of
   that form, a part of a futures leg, the token leg leaving with every unit paid back), the floor counting no token and
-  both lines counting it; on both forms a side is handed over with its tokens (step T3.3; on the 249 form the side in the
-  position alone); on the 183 form a side is offered and taken by a note too. Its steps, merges and nets are not built, nor
-  a withdrawal, an offer or a ticket on the 249 form (docs/GOAL-COVERAGE.md, H3, H4, H7). Parts are built on both forms (a part is
+  both lines counting it; on both forms a side is handed over with its tokens, and offered and taken by a note (on the 249 form
+  the side in the position alone); on the 183 form it is liquidated in steps, what a side's coins do not pay paid in its tokens
+  (docs/DESIGN-H3-H4.md). Its merges and nets are not built, nor a withdrawal, a step or a ticket on the 249 form
+  (docs/GOAL-COVERAGE.md, H7, H12). Parts are built on both forms (a part is
   the side's own withdrawal (183) or mark (249) that cuts one leg by at least the least, from the one exit, `position
   exit --units N`, and pays the other side, where it is in the position, its margin on the cut units: review IR19):
   with both margins in the position, any leg of it, one with a holding fee by reading alone, no test of it at the

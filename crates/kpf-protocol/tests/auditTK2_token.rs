@@ -25,7 +25,7 @@
 //! - `random_books_249`: random token positions of the 249 form, every coin and unit accounted.
 //! - `sizes_and_masses_249`: the three scripts' bytes, the deepest stack each asked; the masses.
 //! - `a_hand_over_on_the_249_form` (step T3.3, docs/DESIGN-TOKEN-LIVE.md, "As built, T3"): A's side, the token's, handed
-//!   to C by `KpfBiHandOverTokenBehind`, its tokens with it: C's close pays C what is left of them; refused: B's side (behind),
+//!   to C by `KpfBiHandOver`, its tokens with it: C's close pays C what is left of them; refused: B's side (behind),
 //!   a newcomer that is B, without C's signature, a position written with another time; the model refuses B's side.
 //! - `ir26_2_joined_the_sweep_of_token_ends_249` and `ir26_5_joined_a_249_token_end_said_capped` (review IR26 joined to
 //!   T2): an end of the 249 form judged as its script counts it, held to the engine at the edges of 64 bits, a last row
@@ -942,14 +942,14 @@ fn sizes_and_masses_249() {
     }
 }
 
-/// Step T3.3: A's side of P249-T handed to C (`KpfBiHandOverTokenBehind`, A's key and C's signing), the side going with
+/// Step T3.3: A's side of P249-T handed to C (`KpfBiHandOver`, A's key and C's signing), the side going with
 /// its tokens: C's own close at 8.5 pays B's key 15 units and C the 85 left. The forgeries refused, each of one thing.
 #[test]
 fn a_hand_over_on_the_249_form() {
     let w = world();
     let d = deposit(&w, 10 * KAS, 100);
     let pos = &d.pos;
-    let script = w.script("KpfBiHandOverTokenBehind");
+    let script = w.script("KpfBiHandOver");
     let fc = w.coin(&w.c);
     let (b, next) = tkb::token_hand_over(&w.lib, pos, &script, SIDE_A, xk(&w.c), 2 * KAS, w.payer(&w.c, &fc)).expect("A's side to C");
     let sg = w.ok("A's side handed to C", &b);
@@ -980,10 +980,51 @@ fn a_hand_over_on_the_249_form() {
     let other_time = TokenPosition { x: Bilateral { a_cooldown: next.x.a_cooldown + 2, ..next.x.clone() }, ..next.clone() };
     assert!(!forge(SIDE_A, xk(&w.c), other_time.hash(), [xk(&w.a), xk(&w.c)]), "another time written refused");
     assert!(x.handed(SIDE_B, xk(&w.c), 6_100, 6_100, pos.value as i64).is_err(), "the model refuses B's side");
-    // The built hand-over of the 249 form refuses a token position (its fixed part opens unmarked), as T2 showed.
-    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(601));
 }
 
+
+/// H3 (docs/DESIGN-H3-H4.md, 2.2 and 2.3): the token's side of a position of the 249 form offered and taken by C alone, its
+/// tokens with it; the side behind not; and a close by both of it refused whatever is shown for its fixed part.
+#[test]
+fn h3_a_tokens_side_offered_facing_a_reserve() {
+    use kpf_protocol::side;
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 100);
+    let pos = &d.pos;
+    let o = side::offered(&pos.s, SIDE_A, 4 * KAS, 0, [0; 32], 90_000).expect("offered");
+    assert!(side::offered(&pos.s, SIDE_B, 4 * KAS, 0, [0; 32], 90_000).is_err(), "the side behind is not offered");
+    let note = OLive { s: o, value: KAS as u64, id: pos.id, op: op(w.k()), daa: 6_150 };
+    let f = w.coin(&w.c);
+    let script = w.script("KpfOfferTakeBilateral");
+    let (b, next) = side::offer_take(&w.lib, pos, &note, &script, xk(&w.c), KAS, w.payer(&w.c, &f)).expect("a taking");
+    let sg = w.ok("a token's side taken facing a reserve", &b);
+    assert_eq!((next.x.a_key, next.tl, next.sids, next.x.a_margin), (xk(&w.c), pos.s.tl, pos.s.sids, pos.s.x.a_margin + KAS));
+    assert_eq!(paid_to(&sg, &xk(&w.a)), 5 * KAS);
+    for (what, x) in [("fewer tokens", TokenPosition { tl: kpf_protocol::token::TokenLeg { amount: 99, ..next.tl }, ..next.clone() }), ("another reserve", TokenPosition { sids: [next.sids[0], [7; 32]], ..next.clone() })] {
+        let b = side::offer_take_as(&w.lib, pos, &note, &script, xk(&w.c), KAS, &x, pos.value + KAS as u64, 5 * KAS, 3, w.payer(&w.c, &f)).expect("built");
+        assert!(!w.takes_it(&b), "{what}: refused");
+    }
+    let after = nth(&sg, 0, next, 6_300);
+    let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("C's close");
+    assert_eq!((e.u, st.stater_key), (15, xk(&w.c)));
+    w.ok("C's close", &state(&w, &after, &st, &tk, e.u));
+    // The close by both, both signing: its fixed part's own preimage, the futures one, and each cut to another length.
+    let e2 = pos.s.either();
+    let lv = OLive { s: e2, value: pos.value, id: pos.id, op: pos.op, daa: pos.daa };
+    let fb = w.coin(&w.f);
+    let nv = BEHIND_LEAST + NOTE_MIN;
+    let (b, _) = eb::close_both_behind(&w.lib, &lv, &w.script("KpfBiCloseBothBehind"), SIDE_B, 0, nv, pos.value as i64 - nv, 0, w.payer(&w.f, &fb)).expect("built");
+    let pre = [vec![8], kpf_protocol::state::sm8(35).to_vec(), pos.s.terms(), vec![0x20], pos.s.legs_root().to_vec()].concat();
+    assert_eq!(kpf_protocol::committee::blake2b(&pre), pos.s.fixed_hash());
+    for shown in [pre.clone(), pre[9..].to_vec(), [&pre[..], &[0u8; 9]].concat()] {
+        let mut c = set_object(&w, &b, 0, &pos.s.hash());
+        if let kpf_protocol::oracle_build::OPlan::Contract { args, .. } = &mut c.plans[1] {
+            args[3] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Bytes(shown));
+            args[4] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Bytes(pos.s.moving()));
+        }
+        assert!(fails_at(&w, &c, 1), "a token position is closed by both by nobody");
+    }
+}
 
 /// Review IR26-2, joined to T2 when the review line met main: an end of a token position of the 249 form is counted as
 /// `KpfBiAnswerCloseTokenBehind` counts it, by the engine's arithmetic (`TokenPosition::core_behind`): every value at the

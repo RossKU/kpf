@@ -390,7 +390,7 @@ fn ir26_2_a_token_end_past_64_bits() {
         } else {
             assert_eq!(verdict, None, "A's margin and the gain pass 64 bits: no verdict");
             assert!(!yes && !no, "point 0 refused both ways");
-            assert_eq!(calm("the token row", || on.wrong_row(&t2)), Some(3), "the token row named");
+            assert_eq!(calm("the token row", || on.wrong_row(s2.kind, &t2)), Some(3), "the token row named");
             let q3 = token_disputed(&w, &s2, 3);
             let fc = coin(&w.f, w.k());
             let (b, right) = tkb::token_answer_point(&w.lib, &q3, &on, &t2, &w.script("KpfBiAnswerPriceToken"), None, xk(&w.f), w.payer(&w.f, &fc), None).expect("built");
@@ -444,7 +444,7 @@ fn ir26_2_the_sweep_of_token_ends() {
                 let amount = if place == 7 { v } else { e.map(|e| e.fee).unwrap_or(0) };
                 let tk = PosWithdraw { side, amount, rows: r, skip: 0, leave: None };
                 let verdict = calm(&what, || on.end_judged(kind, &tk, &stater, &outs, held));
-                calm(&what, || (on.end_right(kind, &tk, &stater, &outs, held), on.answer_u(kind, &tk, &stater), on.wrong_row(&tk), on.chain_wrong(&tk.rows)));
+                calm(&what, || (on.end_right(kind, &tk, &stater, &outs, held), on.answer_u(kind, &tk, &stater), on.wrong_row(st.kind, &tk), on.chain_wrong(&tk.rows)));
                 let st = Statement { position: on.hash(), dispute_period: pos.s.x.dispute_period, max_delay: pos.s.x.t.late_daa, kind, t0: T0, arg: tk.arg(), outs, bond: pos.s.bond_of(stater_of(kind, side)), stater_key: stater, held };
                 let q = token_disputed(&w, &st, 0);
                 let (yes, no) = (token_end_taken(&w, &q, &on, &tk, true), token_end_taken(&w, &q, &on, &tk, false));
@@ -491,9 +491,9 @@ fn ir26_3_a_token_row_of_another_chain() {
     assert_eq!(e.u, 100, "every unit to B");
     assert_eq!(on.end_judged(st.kind, &tk, &st.stater_key, &st.outs, held), Some(true), "its end RIGHT on its last row");
     assert_eq!(on.chain_wrong(&tk.rows), Some(3), "the chain check names the token row");
-    assert_eq!(on.wrong_row(&tk), Some(3));
-    assert_eq!(on.row_by_chain(&tk, 1), None, "row 1 is opened by no chain of the position");
-    assert_eq!(on.row_by_chain(&tk, 2), Some(false), "the token row, opened by the position's own chain, WRONG");
+    assert_eq!(on.wrong_row(st.kind, &tk), Some(3));
+    assert_eq!(on.row_by_chain(st.kind, &tk, 1), None, "row 1 is opened by no chain of the position");
+    assert_eq!(on.row_by_chain(st.kind, &tk, 2), Some(false), "the token row, opened by the position's own chain, WRONG");
     let q = token_disputed(&w, &st, 3);
     let fc = coin(&w.f, w.k());
     let (b, right) = tkb::token_answer_point(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPriceToken"), None, xk(&w.f), w.payer(&w.f, &fc), None).expect("built");

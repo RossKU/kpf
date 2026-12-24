@@ -67,7 +67,9 @@ its reserve (the 249 form, step T2):
                    go to its owner's key, not into its reserve. A position of both sides behind takes none
   vault pay        --vault FILE --note FILE --tokens FILE [--script FILE]
                    anyone pays a vault note (`statement apply` of a token position's end writes it): its units owed to
-                   the other side's key, the rest back to the token side's key; the vault ends
+                   the other side's key, the rest back to the token side's key; the vault ends. Or the note of a part, which
+                   a step writes: its units to its key, the vault going on with the rest; a vault pays its notes in the
+                   order they were written
   token create     --amount N [--to KEY]   a new token of KOB's reference KCC-20 program (3 token inputs and 3
                    outputs; no power to freeze, seize or blacklist: the program `position deposit-token` takes), its
                    whole supply of N units one holding owned by --to (an address, a key or a key file; the funder's key
@@ -87,10 +89,13 @@ its reserve (the 249 form, step T2):
    and `statement void` (one that landed beyond its max delay: the token position again). Its end pays the token side's
    coins first, then what it owes beyond them in its tokens at the same price and haircut, to the other side's key; a
    token price of 0 in a close by either side's key is right with no citation. A
-   token position is liquidated whole, at one --price (no --prices), and is not merged, netted,
+   token position of both margins is liquidated in steps (`position liquidate`: the least cut of a leg that leaves the
+   side at its floor, what its coins do not pay paid in its tokens; the whole where no step can be stated), one of the
+   249 form whole, at one --price (no --prices); neither is merged, netted,
    closed by both or taken out of the middle (`position out`). On the form of both margins a side is offered (`offer
    place`) and taken (`offer take`, the buyer shown the tokens, their cap and haircut, the vault looked up at the node)
-   as an option position's is, and has its ticket (`position exit --stop KAS | --take KAS | --after DAA | --anyone`,
+   as an option position's is (on the 249 form the side in the position alone, the reserve it faces read: --reserve FILE
+   or beside the position's file), and has its ticket (`position exit --stop KAS | --take KAS | --after DAA | --anyone`,
    `--execute --ticket T.json --price KAS --token-price KAS --t0 DAA`, `--cancel`): it closes the whole, so a position of
    one futures leg alone takes one; one placed before the tokens entered still holds. `position hand-over
    --side a|b --to KEY [--price KAS] [--partial FILE]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
@@ -480,6 +485,14 @@ pub(crate) fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let (t0, p) = crate::bilateral_cmds::tick_of(a, &mut node, t.x.t.late_daa)?;
     let pt = token_price_of(a, &t, t0)?;
     let prices = vec![p; t.x.legs.len()];
+    // (A liquidation that a step can do is a step: the whole is answered WRONG there, docs/DESIGN-H3-H4.md 3.3.)
+    if kind == KIND_POSITION_LIQUIDATE && !t.on_249() {
+        match t.liq_or_step(side, &prices, pt, t0, l.f.amount as i64).map_err(|x| format!("REFUSED: {x}"))? {
+            None => return Err(format!("REFUSED: side {} is not below its maintenance at these prices, its token counted. Nothing is sent", word(side))),
+            Some((st, tk, None)) => return step_cmd(a, net, &mut node, &l, &t, st, tk, pt),
+            Some(_) => {}
+        }
+    }
     let script = script_in(a, &l.lib, tkb::state_of(&t), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if t.on_249() {
@@ -506,6 +519,31 @@ pub(crate) fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + t.x.t.late_daa))?;
     let title = if kind == KIND_POSITION_LIQUIDATE { "position liquidate" } else { "position close" };
     sent(a, title, &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Statement { on, st, said: tk.said(), u: end.u }), Made::Script(1, "KpfBiStateToken")]).map(|_| ())
+}
+
+/// A step of a token position (docs/DESIGN-H3-H4.md, 3), stated by the other side's key: `position liquidate` where a cut of
+/// a leg leaves the side at its floor.
+#[allow(clippy::too_many_arguments)]
+fn step_cmd(a: &Args, net: Network, node: &mut N, l: &TLoaded, t: &TokenPosition, st: kpf_protocol::thin::Statement, tk: PosWithdraw, pt: i64) -> R<()> {
+    let side = tk.side;
+    let script = script_in(a, &l.lib, "KpfBiStateTokenCut", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    if !keys.has(&st.stater_key) {
+        return Err(format!("REFUSED: it is stated by side {}'s key ({}), which is not given: --key FILE", word(3 - side), p2pk_address(&st.stater_key, net)));
+    }
+    let (after, note) = t.step_after(&tk, st.t0).ok_or("the step's numbers are not counted")?;
+    let k = tk.cut_k();
+    println!("a STEP, not the whole: side {} stands below its line, its token counted at {} KAS a unit of its scale, and a cut of leg {k} by {} units leaves it at its floor. The position goes on", word(side), fmt_kas(t.tl.p_star(pt) as i128), fmt_units(tk.cut() as i128, t.x.legs[k as usize - 1].scale as i128));
+    println!("  the fee {} KAS; after it A's margin is {} KAS and B's {} KAS, every leg entered again at the price stated", fmt_kas(tk.amount as i128), fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
+    match &note {
+        Some(n) => println!("  side {}'s coins do not pay it all: {} of its {} tokens go to side {} at that price less the haircut, by a note of a part of the vault that anyone pays (`vault pay`); the vault goes on with {}", word(side), n.v, t.tl.amount, word(3 - side), after.tl.amount),
+        None => println!("  it is paid in coins: no token moves"),
+    }
+    let pos = tlive(l, t.clone());
+    let b = tkb::token_take_state(&l.lib, &pos, &script, &st, &tk.said(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let on = t.bound_by(KIND_POSITION_LIQUIDATE, side, st.t0, &st.stater_key);
+    let sg = sign_bound(a, node, b, &keys, Bound::Land(st.t0 + t.x.t.late_daa))?;
+    sent(a, "position liquidate (a step)", &sg, net, node, &l.lib, &[Made::Obj(0, TokenObj::Statement { on, st, said: tk.said(), u: 0 }), Made::Script(1, "KpfBiStateTokenWithdraw")]).map(|_| ())
 }
 
 /// `position withdraw` of a token position of both margins (step T3.1, docs/DESIGN-TOKEN-LIVE.md, "T3 design"): the side's
@@ -549,7 +587,7 @@ pub(crate) fn withdraw_cmd(a: &Args) -> R<()> {
     if amount > max {
         return Err(format!("REFUSED: side {} takes out at most {} KAS at {} KAS{} (all above its floor in coins, no token counted{}): {} KAS asked. Nothing is sent", word(side), fmt_kas(max as i128), fmt_kas(p as i128), if cut != 0 { " with this cut" } else { "" }, if out { ", whole where its tokens leave" } else { "" }, fmt_kas(amount as i128)));
     }
-    let script = script_in(a, &l.lib, "KpfBiStateTokenWithdraw", &mut node, net)?;
+    let script = script_in(a, &l.lib, if cut != 0 { "KpfBiStateTokenCut" } else { "KpfBiStateTokenTake" }, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let key = t.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&key) {
@@ -574,9 +612,9 @@ pub(crate) fn withdraw_cmd(a: &Args) -> R<()> {
 /// `position hand-over` of a token position (step T3.3, docs/DESIGN-TOKEN-LIVE.md, "T3 design"): `--side` handed to `--to`,
 /// the leaver's key and the newcomer's both given (`--key`), the newcomer paying the leaver `--price` KAS in the same
 /// transaction. The side goes with its tokens. On the form of both margins either side (`KpfBiHandOver`); on the 249 form
-/// the side in the position alone, the token's, to a newcomer in the position (`KpfBiHandOverTokenBehind`).
+/// the side in the position alone, the token's, to a newcomer in the position.
 pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "to", "price", "script", "partial", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
+    let net = opts(a, &["position", "side", "to", "price", "script", "partial", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -585,14 +623,15 @@ pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
     if t.on_249() && side != t.tl.side {
         return Err(format!("REFUSED: on the 249 form the side in the position (side {}, the token's) is handed over, not the side behind: its leaver closes, and a newcomer enters by a match (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.3)", word(t.tl.side)));
     }
-    let name = tkb::hand_over_of(&t);
+    let name = "KpfBiHandOver";
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) {
         // (The newcomer's own tool: the side is another's to sell.)
         crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
-        crate::side_cmds::vault_seen(&mut node, net, &l, &t)?;
+        crate::side_cmds::vault_seen(a, &mut node, net, &l, &t)?;
+        crate::either_cmds::faced(a, &t.sid_of(3 - side), None, &mut node, net)?;
     }
     if !a.has("partial") {
         for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {
@@ -749,7 +788,7 @@ fn answer_cmd(a: &Args) -> R<()> {
     let at = int_or(a, "at", q.point)?;
     let n = on.x.legs.len() as i64;
     let mut cited_copy = false;
-    let (b, right, name) = if at == 0 && st.kind == KIND_POSITION_WITHDRAW {
+    let (b, right, name) = if at == 0 && tkb::end_answer_of(&on, st.kind, &tk) == "KpfBiAnswerWithdrawToken" {
         let s = script_in(a, &l.lib, "KpfBiAnswerWithdrawToken", &mut node, net)?;
         let (b, r) = tkb::token_answer_take(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
         (b, r, "KpfBiAnswerWithdrawToken")
@@ -811,7 +850,7 @@ fn apply_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
     let script = script_in(a, &l.lib, kpf_protocol::split::apply_part(&st.outs.bytes()), &mut node, net)?;
     let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    if st.kind == KIND_POSITION_WITHDRAW {
+    if on.goes_on(st.kind, &said) {
         let sg = b.sign(&keys).map_err(e)?;
         let made = take_made(&on, &st, &said, &sg.tx, &l.lib, net)?;
         return sent(a, "statement apply", &sg, net, &mut node, &l.lib, &made).map(|_| ());
@@ -830,12 +869,12 @@ fn apply_cmd(a: &Args) -> R<()> {
     sent(a, "statement apply", &sg, net, &mut node, &l.lib, &made).map(|_| ())
 }
 
-/// What the apply `tx` of a withdrawal `st` (kind 2, saying `said`) on the token position `on` (as it binds it) makes, as
+/// What the apply `tx` of a withdrawal `st` (kind 2, saying `said`) or a step (kind 3 that cuts) on the token position `on` (as it binds it) makes, as
 /// files: the token position as it goes on at the statement's place; or, where the token leg left, the plain position
 /// there (a file of the 183 form) and the vault note that pays every unit back, under the registry's id. Told.
 pub(crate) fn take_made(on: &TokenPosition, st: &kpf_protocol::thin::Statement, said: &[u8], tx: &kaspa_consensus_core::tx::Transaction, lib: &[u8; 32], net: Network) -> R<Vec<Made>> {
     let tk = PosWithdraw::read(said).ok_or("the statement's words are not a withdrawal's")?;
-    let after = on.take_after(&tk, st.t0).ok_or("the withdrawal leaves a margin below zero: not applied by the tool")?;
+    let after = on.change_after(st.kind, &tk, st.t0).ok_or("the withdrawal leaves a margin below zero: not applied by the tool")?;
     if tx.outputs.first().map(|o| &o.script_public_key) != Some(&hash_spk(lib, &after.hash())) {
         return Err("the apply does not write the position the withdrawal states at its place: not applied by the tool".into());
     }
@@ -844,6 +883,17 @@ pub(crate) fn take_made(on: &TokenPosition, st: &kpf_protocol::thin::Statement, 
         kpf_protocol::token::TakeAfter::Token(t) => {
             println!("applied as stated: the token position goes on, its legs entered at the rows' prices; A's margin {} KAS, B's {} KAS; {} KAS to the stater and its bond of {} KAS back", fmt_kas(t.x.a_margin as i128), fmt_kas(t.x.b_margin as i128), fmt_kas(amount as i128), fmt_kas(st.bond as i128));
             vec![Made::Obj(0, TokenObj::Position(t)), Made::Script(1, "KpfStmtApply")]
+        }
+        kpf_protocol::token::TakeAfter::Stepped(t, note) => {
+            println!("applied as stated: a step; the token position goes on, leg {} cut by {} units; A's margin {} KAS, B's {} KAS; the stater's bond of {} KAS back", tk.cut_k(), fmt_units(tk.cut() as i128, tk.cut_scale().max(1) as i128), fmt_kas(t.x.a_margin as i128), fmt_kas(t.x.b_margin as i128), fmt_kas(st.bond as i128));
+            let mut v = vec![Made::Obj(0, TokenObj::Position(t)), Made::Script(1, "KpfStmtApply")];
+            if let Some(n) = note {
+                let spk = hash_spk(lib, &n.hash());
+                let at = tx.outputs.iter().position(|o| o.script_public_key == spk).ok_or("the apply writes no note of a part")?;
+                println!("{} units go to {} by the note of a part of the vault (`vault pay`, by anyone; whoever sends it keeps the note's 0.2 KAS)", n.v, p2pk_address(&n.to, net));
+                v.push(Made::Obj(at, TokenObj::Part(n)));
+            }
+            v
         }
         kpf_protocol::token::TakeAfter::Plain(x, note) => {
             let spk = hash_spk(lib, &note.hash());
@@ -893,9 +943,18 @@ pub fn vault_pay_cmd(a: &Args) -> R<()> {
     let vl = tload(a.need("vault")?, &mut node, net)?;
     let TokenObj::Vault(v) = vl.obj.clone() else { return Err(format!("--vault is a {}, not a vault", vl.obj.kind())) };
     let nl = tload(a.need("note")?, &mut node, net)?;
+    if let TokenObj::Part(n) = nl.obj {
+        let tokens = tokens_of(a, "tokens", &mut node, net)?;
+        let script = script_in(a, &vl.lib, "KpfBiPayVaultPart", &mut node, net)?;
+        let (fk, keys, fu) = funding(a, net, &mut node)?;
+        let (b, p) = tkb::token_pay_part(&vl.lib, &tlive(&vl, v), &tlive(&nl, n), &tokens, &script, tkb::part_coins(&n, &fk), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("the vault pays the note of a part: {} units to {}; the vault goes on with {}", n.v, p2pk_address(&n.to, net), p.vault.amount);
+        let sg = b.sign(&keys).map_err(e)?;
+        return sent(a, "vault pay", &sg, net, &mut node, &vl.lib, &[Made::Tokens(0, p.paid), Made::Script(1, "KpfBiPayVaultNote"), Made::Tokens(2, p.custody), Made::Obj(3, TokenObj::Vault(p.vault))]).map(|_| ());
+    }
     let TokenObj::Note(n) = nl.obj.clone() else { return Err(format!("--note is a {}, not a vault note", nl.obj.kind())) };
     let tokens = tokens_of(a, "tokens", &mut node, net)?;
-    let script = script_in(a, &vl.lib, "KpfBiPayVaultNote", &mut node, net)?;
+    let script = script_in(a, &vl.lib, "KpfBiPayVaultWhole", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, states) = tkb::token_pay_vault(&vl.lib, &tlive(&vl, v), &tlive(&nl, n), &tokens, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the vault pays its note: {} units to {}, {} back to {}; the vault ends", n.u, p2pk_address(&n.to, net), n.leg.amount - n.u, p2pk_address(&n.owner, net));

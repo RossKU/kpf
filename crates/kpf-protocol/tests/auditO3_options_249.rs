@@ -22,6 +22,9 @@
 //! - `behind_sizes_and_masses`: the library of 86, the seven's bytes, the deepest stack each asked and every
 //!   transaction's size and masses, each within the node's standard compute mass of 100,000.
 //!
+//! - `h3_an_options_side_sold_facing_a_reserve`, `h3_an_option_closed_by_both` (docs/DESIGN-H3-H4.md, 2): in both cells the side
+//!   in the position handed over, offered and taken, and the option closed by both, its note taken by its reserve.
+//!
 //! P249-W, the page's example with the writer behind (O3b): A holds the same call from B, B behind its reserve of 50 KAS;
 //! A's order (direction 21, facing a reserve) brings 5.2 KAS, the premium of 5 into B's reserve; A at 0.2, the base 15.75.
 //!
@@ -143,6 +146,9 @@ impl W {
         assert!(sg.mass.compute <= MASS_MAX, "{what}: a compute mass of {} beyond the standard {MASS_MAX}", sg.mass.compute);
         self.sizes.borrow_mut().insert(what.to_string(), (sg.mass.size, sg.mass.compute, sg.mass.storage));
         sg
+    }
+    fn takes(&self, b: &OBuilt) -> bool {
+        b.sign(&self.keys).is_ok_and(|sg| kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok())
     }
     fn refused(&self, what: &str, b: &OBuilt) {
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
@@ -899,5 +905,190 @@ fn h1_coins_added_beside_a_reserve() {
         w.ok("coins added beside a reserve", &b);
         assert_eq!(next.x.a_margin + next.x.b_margin, pos.s.x.a_margin + pos.s.x.b_margin + 2 * KAS);
         assert!(ob::option_deposit(&w.lib, &pos, &w.script("KpfBiDepositBehind"), 3 - inside, 2 * KAS, w.payer(&f)).is_err(), "a side behind adds to its reserve");
+    }
+}
+
+// ---------------------------------------------------------------- the side in the position sold, and a close by both (H3)
+
+/// `b`'s input `i` with its argument `k` replaced.
+fn set_arg(b: &OBuilt, i: usize, k: usize, v: Vec<u8>) -> OBuilt {
+    let mut c = b.clone();
+    match &mut c.plans[i] {
+        kpf_protocol::oracle_build::OPlan::Contract { args, .. } => args[k] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Bytes(v)),
+        _ => panic!("input {i} is no script's"),
+    }
+    c
+}
+
+/// The two cells: the position, the side in it and its key, the reserve behind the other side as it stands.
+fn cells(w: &W) -> Vec<(&'static str, OLive<OptionBilateral>, i64, [u8; 32], OLive<Reserve>)> {
+    let r = reserve_of_a(w);
+    let p1 = p249o(w, r.s.sid);
+    let (rb, seed) = reserve_of(w, &w.b, 50 * KAS);
+    let (p2, rb2, _) = p249w(w, &rb, seed);
+    vec![("the writer, facing the holder's reserve", p1, 2, xk(&w.b), r), ("the holder, facing the writer's reserve", p2, 1, xk(&w.a), rb2)]
+}
+
+/// H3, 2.1 and 2.2 of docs/DESIGN-H3-H4.md: in both cells the side in the position of an option handed to C by both keys, and
+/// offered and taken by C alone, the margin added since back to the leaver. The side behind, a key of the position, a
+/// missing signature, an earlier time, a changed base or leg, a sompi less, another length: refused. The leaver's old note
+/// is dead after a change. C then closes at the day and is paid; the leaver's key states nothing.
+#[test]
+fn h3_an_options_side_sold_facing_a_reserve() {
+    use kpf_protocol::side;
+    let w = world();
+    for (what, pos, s, leaver, _) in cells(&w) {
+        let d = pos.s.legs[0].day;
+        let f = w.coin(LANDED + 200);
+        let ho = w.script("KpfBiHandOver");
+        let (b, next) = side::hand_over(&w.lib, &pos, &ho, s, xk(&w.c), 2 * KAS, w.payer(&f)).unwrap_or_else(|x| panic!("{what}: {x}"));
+        w.ok(&format!("{what}: handed over"), &b);
+        assert_eq!((next.x.key_of(s), next.x.key_of(3 - s), next.legs.clone(), next.base, next.sid_a, next.sid_b), (Some(xk(&w.c)), pos.s.x.key_of(3 - s), pos.s.legs.clone(), pos.s.base, pos.s.sid_a, pos.s.sid_b));
+        // The side behind, by the tool and by the script's own rule.
+        assert!(side::hand_over(&w.lib, &pos, &ho, 3 - s, xk(&w.c), 0, w.payer(&f)).is_err(), "{what}: the side behind");
+        let forged = |b: &OBuilt, x: &OptionBilateral| -> OBuilt {
+            let mut c = b.clone();
+            c.tx.outputs[0].script_public_key = hash_spk(&w.lib, &x.hash());
+            c
+        };
+        w.refused(&format!("{what}: the side behind named"), &set_int(&b, 1, 5, 3 - s));
+        for k in [pos.s.x.a_key, pos.s.x.b_key] {
+            let mut x = next.clone();
+            *(if s == 1 { &mut x.x.a_key } else { &mut x.x.b_key }) = k;
+            w.refused(&format!("{what}: to a key of the position"), &set_arg(&forged(&b, &x), 1, 6, k.to_vec()));
+        }
+        for (why, x) in [
+            ("another base", OptionBilateral { base: next.base - 1, ..next.clone() }),
+            ("its margin a sompi more", { let mut x = next.clone(); if s == 1 { x.x.a_margin += 1 } else { x.x.b_margin += 1 }; x }),
+            ("another time", { let mut x = next.clone(); if s == 1 { x.x.a_cooldown += 2 } else { x.x.b_cooldown += 2 }; x }),
+            ("in the position on both sides", OptionBilateral { sid_a: [0; 32], sid_b: [0; 32], ..next.clone() }),
+        ] {
+            w.refused(&format!("{what}: {why}"), &forged(&b, &x));
+        }
+        let mut less = b.clone();
+        less.tx.outputs[0].value -= 1;
+        w.refused(&format!("{what}: a sompi less"), &less);
+        w.refused(&format!("{what}: a moving part of 183 bytes"), &set_arg(&b, 1, 4, pos.s.moving()[..183].to_vec()));
+        // (Each of the two signatures by the other's key.)
+        for k in [8usize, 9] {
+            let mut c = b.clone();
+            if let kpf_protocol::oracle_build::OPlan::Contract { args, .. } = &mut c.plans[1] {
+                args[k] = kpf_protocol::tx::Arg::Sig(xk(&w.f));
+            }
+            w.refused(&format!("{what}: signature {k} of another key"), &c);
+        }
+
+        // Offered, a sompi added since, taken by C alone.
+        let o = side::offered(&pos.s, s, 4 * KAS, 0, [0; 32], d - 36_000).expect("offered");
+        let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED };
+        let f = w.coin(LANDED);
+        let sg = w.ok(&format!("{what}: offered"), &tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, KAS as u64, w.payer(&f)).expect("placed"));
+        let note = nth(&sg, 0, o, LANDED + 50);
+        let f = w.coin(LANDED + 100);
+        let (b, more) = ob::option_deposit(&w.lib, &pos, &w.script("KpfBiDepositBehind"), s, KAS / 2, w.payer(&f)).expect("an addition");
+        let sg = w.ok(&format!("{what}: coins added after the offer"), &b);
+        let fuller = nth(&sg, 0, more, LANDED + 120);
+        let take = w.script("KpfOfferTakeBilateral");
+        let f = vec![KeyUtxo { key: xk(&w.c), ..w.coin(LANDED + 200)[0].clone() }];
+        let (b, next) = side::offer_take(&w.lib, &fuller, &note, &take, xk(&w.c), KAS, w.payer(&f)).unwrap_or_else(|x| panic!("{what}: {x}"));
+        let sg = w.ok(&format!("{what}: taken"), &b);
+        let paid: i64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&leaver)).map(|o| o.value as i64).sum();
+        assert_eq!(paid, 4 * KAS + KAS / 2 + KAS, "the price, the margin added since and the note's coins");
+        let as_ = |why: &str, x: &OptionBilateral, value: u64, paid: i64| w.refused(&format!("{what}: {why}"), &side::offer_take_as(&w.lib, &fuller, &note, &take, xk(&w.c), KAS, x, value, paid, 3, w.payer(&f)).expect("built"));
+        as_("the leaver a sompi less", &next, fuller.value + KAS as u64, paid - 1);
+        as_("the position a sompi less", &next, fuller.value + KAS as u64 - 1, paid);
+        as_("another base", &OptionBilateral { base: next.base + 1, ..next.clone() }, fuller.value + KAS as u64, paid);
+        w.refused(&format!("{what}: the side behind offered"), &set_int(&b, 1, 5, 3 - s));
+        // (A note of the position before another act of its side does not fit it: the side handed on and back.)
+        assert!(!side::is_offer_of(&next, &o), "the note is dead after the taking");
+
+        // C closes at the day by its own key and is paid; the leaver's key states nothing.
+        let sold = nth(&sg, 0, next.clone(), LANDED + 300);
+        let end = if s == 2 { sold.s.close(2, &[11 * KAS], d, sold.value as i64).expect("C's close at the day") } else { obh::close_by(&sold.s, 1, 11 * KAS, d, sold.value as i64, xk(&w.c), None).expect("C's close at the day") };
+        assert_eq!(end.st.stater_key, xk(&w.c));
+        let fd = w.coin(d as u64);
+        let b = ob::option_state_shown(&w.lib, &sold, &w.script("KpfBiStateOptionBehind"), &end.st, &end.tk.said(), None, w.payer(&fd)).expect("built");
+        let shown_needed = !w.takes(&b);
+        if !shown_needed {
+            let sg = w.ok(&format!("{what}: C's close at the day"), &b);
+            let obj = nth(&sg, 0, end.st, d as u64 + 10);
+            let fa = w.coin(d as u64 + 1_000);
+            let sa = w.ok(&format!("{what}: C's close applied"), &tb::bilateral_apply(&w.lib, &obj, &w.script("KpfStmtApply"), w.payer(&fa)).expect("the apply"));
+            assert!(sa.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.c))), "C is paid its due");
+        }
+        let old = Statement { stater_key: leaver, ..end.st };
+        w.refused(&format!("{what}: the leaver's key states nothing"), &ob::option_state_shown(&w.lib, &sold, &w.script("KpfBiStateOptionBehind"), &old, &end.tk.said(), None, w.payer(&fd)).expect("built"));
+    }
+}
+
+/// `b`'s input `i` with its argument `k` the number `v`.
+fn set_int(b: &OBuilt, i: usize, k: usize, v: i64) -> OBuilt {
+    let mut c = b.clone();
+    match &mut c.plans[i] {
+        kpf_protocol::oracle_build::OPlan::Contract { args, .. } => args[k] = kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Int(v)),
+        _ => panic!("input {i} is no script's"),
+    }
+    c
+}
+
+/// H3, 2.3: an option closed by both in each cell, before its day. The note the script writes is the end's of its cell, and
+/// its reserve takes it: the holder's reserve coins alone, the writer's its row, floor and basis back, called or not, asked
+/// nothing. A note of another cell or asking a sompi, a note short of its least, a side that does not sign, another
+/// preimage: refused.
+#[test]
+fn h3_an_option_closed_by_both() {
+    use kpf_protocol::side;
+    let w = world();
+    let both = w.script("KpfBiCloseBothBehind");
+    for (what, pos, s, inside, reserve) in cells(&w) {
+        let held = pos.value as i64;
+        let to = 3 * KAS / 20;
+        let nv = held - to;
+        let (to_a, to_b) = if s == 1 { (to, 0) } else { (0, to) };
+        let f = w.coin(LANDED + 200);
+        let (b, note) = side::close_both_behind(&w.lib, &pos, &both, nv, to_a, to_b, w.payer(&f)).unwrap_or_else(|x| panic!("{what}: {x}"));
+        let sg = w.ok(&format!("{what}: closed by both"), &b);
+        assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&inside) && o.value as i64 == to));
+        let nl = nth(&sg, 0, note, LANDED + 210);
+        assert_eq!(nl.id, pos.id, "the note under the registry's id");
+        // Its reserve takes it.
+        let f = w.coin(LANDED + 220);
+        if s == 2 {
+            assert_eq!(note, ob::holder_note_of(&pos.s));
+            let (b, a) = eb::apply_behind(&w.lib, &reserve, &nl, &[], &w.script("KpfResApplyLeftBilateral"), w.payer(&f)).expect("the holder's note");
+            w.ok(&format!("{what}: its note applied"), &b);
+            assert_eq!((a.paid, a.reserve.held - reserve.s.held, a.reserve.rows), (0, nv - 20_000_000, reserve.s.rows));
+        } else {
+            for called in [0, kpf_protocol::either::CALLED] {
+                let r = OLive { s: Reserve { called, ..reserve.s }, op: op(w.k()), ..reserve.clone() };
+                let (b, a) = ob::apply_written_tx(&w.lib, &r, &nl, &pos.s.legs[0], &w.script("KpfResApplyLeftOptionBilateral"), w.payer(&f)).expect("the writer's note");
+                w.ok(&format!("{what}: its note applied, called {called}"), &b);
+                assert_eq!((a.paid, a.claim.is_none(), a.reserve.rows[0], a.reserve.floors(), a.reserve.basis), (0, true, kpf_protocol::reserve::ReserveRow::EMPTY, 0, 0));
+                assert_eq!(a.reserve.held - r.s.held, nv - 20_000_000);
+            }
+        }
+        // The forgeries.
+        let as_ = |why: &str, n: [u8; 32], nv: i64| w.refused(&format!("{what}: {why}"), &side::close_both_behind_as(&w.lib, &pos, &both, 3 - s, n, nv, to_a, to_b, w.payer(&f)).expect("built"));
+        as_("a note asking a sompi", EitherNote { asked: 1, ..note }.hash(), nv);
+        let generic = EitherNote { sid: note.sid, root: pos.s.legs_root(), side: 3 - s, payee: [0; 32], key: inside, asked: 0 };
+        if s == 2 {
+            as_("the note of a leg no reserve could apply", generic.hash(), nv);
+        } else {
+            assert_eq!(generic, note, "the written option's note is the end's");
+            as_("the note of no legs, which would leave the row in the reserve", obh::holder_note(&pos.s.sid_b), nv);
+        }
+        as_("a note short of its least", note.hash(), 19_999_999);
+        for k in [6usize, 7] {
+            let mut c = b.clone();
+            if let kpf_protocol::oracle_build::OPlan::Contract { args, .. } = &mut c.plans[1] {
+                args[k] = kpf_protocol::tx::Arg::Sig(xk(&w.f));
+            }
+            w.refused(&format!("{what}: signature {k} of another key"), &c);
+        }
+        w.refused(&format!("{what}: the side in the position named as behind"), &set_int(&b, 1, 5, s));
+        let pre = pos.s.fixed_shown();
+        for cut in [pre[9..].to_vec(), pre[18..].to_vec(), [&pre[..], &[0u8; 9]].concat()] {
+            w.refused(&format!("{what}: another preimage"), &set_arg(&b, 1, 3, cut));
+        }
     }
 }

@@ -686,6 +686,12 @@ pub struct PartPaid {
     pub paid: TokenState,
 }
 
+/// What the sender puts under the units a part note pays (docs/DESIGN-H3-H4.md, decision 424): 1 KAS where they are its
+/// own, who has it back with them; else the note's 0.2 KAS, which it would give away.
+pub fn part_coins(n: &PartNoteLive, funder: &[u8; 32]) -> u64 {
+    (if n.to == *funder { VAULT_VALUE } else { crate::reserve::NOTE_MIN }) as u64
+}
+
 /// `KpfBiPayVaultNote.pay` of the note of a part (docs/DESIGN-H3-H4.md, 3.4): anyone pays `note` out of the vault `vault`
 /// (its tokens `tokens`): `v` units to the note's key, the rest staying the vault's, which goes on with them. Inputs as
 /// `token_pay_vault`'s; output 0 the units paid, holding `coins`, 1 the copy, 2 the vault's tokens, 3 the vault.
