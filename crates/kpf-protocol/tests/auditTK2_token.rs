@@ -548,7 +548,7 @@ fn built_scripts_refuse_a_249_token_position() {
     assert!(fails_at(&w, &set_object(&w, &b, 0, &x.hash()), 1), "KpfBiCloseBothBehind refuses a token position");
     // The hand-over: its form opens no token position.
     let fh = w.coin(&w.f);
-    if let Ok((b, _)) = eb::hand_over_behind(&w.lib, &lv, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), None, 10 * KAS, 0, P10, w.payer(&w.f, &fh)) {
+    if let Ok((b, _)) = eb::hand_over_behind(&w.lib, &lv, &w.script(lv.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.c), None, 10 * KAS, 0, P10, w.payer(&w.f, &fh)) {
         assert!(fails_at(&w, &set_object(&w, &b, 0, &x.hash()), 1), "KpfBiHandOverBehind refuses a token position");
     }
     // An addition takes it (KpfBiDepositBehind, its fixed part unopened): coins to A's margin.

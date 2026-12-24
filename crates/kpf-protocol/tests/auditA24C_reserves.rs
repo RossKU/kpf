@@ -1332,7 +1332,7 @@ impl Walk {
         let nv = NOTE_MIN + if p.s.nb() == 2 { BEHIND_LEAST } else { 0 };
         let left = p.value as i64 - nv;
         let ta = if p.s.behind(SIDE_A) { left / 2 } else { p.s.x.margin_of(SIDE_A).min(left) };
-        let Ok((b, n)) = eb::close_both_behind(&self.w.lib, &p, &self.w.script(p.s.named("KpfBiCloseBothBehind")), ns, 0, nv, ta, left - ta, self.w.payer(&self.w.a, &f)) else {
+        let Ok((b, n)) = eb::close_both_behind(&self.w.lib, &p, &self.w.script("KpfBiCloseBothBehind"), ns, 0, nv, ta, left - ta, self.w.payer(&self.w.a, &f)) else {
             self.did("a close by both refused");
             return;
         };

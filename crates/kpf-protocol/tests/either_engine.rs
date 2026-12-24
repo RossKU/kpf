@@ -1384,13 +1384,13 @@ fn several_legs_merged_netted_and_ended() {
     let end10 = pn.s.both_at(p10, 0, pn.value as i64).unwrap();
     assert_eq!(end10.note.asked, 5 * KAS);
     let lb = |e: &EitherEnd| pn.value as i64 - e.note_value;
-    assert!(eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).is_err(), "the model refuses it at 10");
-    let forged = eb::close_both_behind_as(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).unwrap();
+    assert!(eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).is_err(), "the model refuses it at 10");
+    let forged = eb::close_both_behind_as(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end10.note.side, end10.note.asked, end10.note_value, 0, lb(&end10), w.payer(&w.a, &f)).unwrap();
     refused_at("a close by both of several legs asking A's reserve 5 KAS", &forged, &w.keys, 1);
     let end2 = pn.s.both_at(p11, 0, pn.value as i64).unwrap();
     assert_eq!((end2.note.asked, end2.note_value), (0, BEHIND_LEAST + 2 * KAS), "B's loss of 2 KAS into the note");
     let to_b = pn.value as i64 - end2.note_value;
-    let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
+    let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
     let sc = ok("a close by both of several legs", &b, &w.keys);
     w.note_stack("KpfBiCloseBothLegsBehind", &sc, 1);
     for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
@@ -1699,7 +1699,7 @@ fn late_coin(who: &Keypair, n: u32) -> Vec<KeyUtxo> {
 #[allow(clippy::too_many_arguments)]
 fn hand(w: &W, pos: &OLive<Either>, side: i64, to: &Keypair, leaver: Option<&OLive<Reserve>>, margin: i64, paid: i64, n: u32) -> (OSigned, Handed) {
     let f = late_coin(to, n);
-    let (b, h) = eb::hand_over_behind(&w.lib, pos, &w.script("KpfBiHandOverBehind"), side, xk(to), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
+    let (b, h) = eb::hand_over_behind(&w.lib, pos, &w.script(pos.s.hand_over_by(side)), side, xk(to), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
     let sg = ok("a hand-over", &b, &w.keys);
     w.note_stack("KpfBiHandOverBehind", &sg, 1);
     (sg, h)
@@ -1718,7 +1718,7 @@ fn offer(w: &W, o: &BilateralOffer, n: u32) -> OLive<BilateralOffer> {
 /// The side `note` offers taken by `to`, a newcomer in the position adding `delta`. Run, its stacks noted.
 fn taken(w: &W, pos: &OLive<Either>, note: &OLive<BilateralOffer>, to: &Keypair, leaver: Option<&OLive<Reserve>>, delta: i64, n: u32) -> (OSigned, Handed) {
     let f = late_coin(to, n);
-    let (b, h) = eb::offer_take_behind(&w.lib, pos, note, &w.script("KpfOfferTakeBehind"), xk(to), leaver, delta, w.payer(to, &f)).expect("a taking");
+    let (b, h) = eb::offer_take_behind(&w.lib, pos, note, &w.script(pos.s.offer_take_by(note.s.side)), xk(to), leaver, delta, w.payer(to, &f)).expect("a taking");
     let sg = ok("an offered side taken", &b, &w.keys);
     w.note_stack("KpfOfferTakeBehind", &sg, 1);
     (sg, h)
@@ -1755,14 +1755,14 @@ fn hand_overs_to_a_newcomer_in_the_position_and_one_behind_refused() {
     // A newcomer behind a reserve: refused by the model, and at the script, which writes nothing at the side's reserve.
     assert!(e.pos.s.handed(SIDE_A, xk(&w.c), oc.r.s.sid, 0, 0, 6_000, 6_200, e.pos.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
     let f = late_coin(&w.c, 4_421);
-    let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), Some(&ra), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect("built");
+    let (b, h) = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.c), Some(&ra), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect("built");
     let behind = Either { sid_a: oc.r.s.sid, x: kpf_protocol::bilateral::Bilateral { a_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused_at("a hand-over that writes the newcomer's reserve at the side", &rewritten(&w, &b, &h.position, &behind), &w.keys, 1);
 
     // A leaver behind whose reserve does not hold what its owner's withdrawal keeps: B's short side, worth at the
     // market's limit, is not handed over (the plain form serves: B closes, the newcomer enters).
     let f = late_coin(&w.c, 4_405);
-    let err = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&rb), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect_err("refused by the model");
+    let err = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_B)), SIDE_B, xk(&w.c), Some(&rb), 50 * KAS, 0, 0, w.payer(&w.c, &f)).expect_err("refused by the model");
     assert!(err.to_string().contains("what its owner's withdrawal keeps"), "{err}");
 
     // Behind to in the position: A's side to W, who brings 50 KAS; A paid 2 KAS into its reserve, which is shown (it
@@ -1813,14 +1813,14 @@ fn offered_sides_taken_in_the_position_and_behind_refused() {
     let note = offer(&w, &e.pos.s.offered(SIDE_A, 4 * KAS, 0, NONE, 0).expect("an offer"), 4_508);
     assert!(e.pos.s.offer_taken(&note.s, xk(&w.c), oc.r.s.sid, 0, 6_000, 6_200, e.pos.value as i64, note.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
     let f = late_coin(&w.c, 4_505);
-    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&ra), 50 * KAS, w.payer(&w.c, &f)).expect("built");
+    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script(e.pos.s.offer_take_by(note.s.side)), xk(&w.c), Some(&ra), 50 * KAS, w.payer(&w.c, &f)).expect("built");
     let behind = Either { sid_a: oc.r.s.sid, x: kpf_protocol::bilateral::Bilateral { a_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused_at("a taking that writes the newcomer's reserve at the side", &rewritten(&w, &b, &h.position, &behind), &w.keys, 1);
 
     // B's short side, behind a reserve that does not hold what its owner's withdrawal keeps, is not taken.
     let bnote = offer(&w, &e.pos.s.offered(SIDE_B, KAS, 0, NONE, 0).expect("an offer"), 4_520);
     let f = late_coin(&w.c, 4_521);
-    assert!(eb::offer_take_behind(&w.lib, &e.pos, &bnote, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&rb), 50 * KAS, w.payer(&w.c, &f)).is_err(), "B's side is not taken");
+    assert!(eb::offer_take_behind(&w.lib, &e.pos, &bnote, &w.script(e.pos.s.offer_take_by(bnote.s.side)), xk(&w.c), Some(&rb), 50 * KAS, w.payer(&w.c, &f)).is_err(), "B's side is not taken");
 
     // Behind, taken by a newcomer in the position: A's side to W, who adds 50 KAS; A paid into its reserve.
     let (sg, h2) = taken(&w, &e.pos, &note, &w.w, Some(&ra), 50 * KAS, 4_509);

@@ -29,6 +29,8 @@ use crate::thin::{Out, Outs, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, K
 pub const TOKEN_TAG: i64 = 35;
 /// The tag of a vault note of the live forms.
 pub const VNOTE_TAG: i64 = 36;
+/// The tag of the note of a part of a vault, which a step writes (docs/DESIGN-H3-H4.md, 3.2).
+pub const VPART_TAG: i64 = 40;
 /// The tag of a vault's state of the live forms (the 171 family's is 16).
 pub const VAULT_TAG: i64 = 37;
 /// The tag of a token's market's name (as the 171 family's).
@@ -202,6 +204,38 @@ impl VaultNoteLive {
         let lh = blake2b(&[&[0u8; 32][..], &self.leg.bytes()].concat());
         blake2b(&[i9(12), i9(VNOTE_TAG), p33(&lh), p33(&self.to), i9(self.u), p33(&self.owner)].concat())
     }
+}
+
+/// The note of a part of a vault (docs/DESIGN-H3-H4.md, 3.2): under the registry's id, holding a note's least; `v` units of
+/// the leg's vault to `to`, the rest staying the vault's. The vault pays it at the leg's own amount alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartNoteLive {
+    pub leg: TokenLeg,
+    pub to: [u8; 32],
+    pub v: i64,
+}
+
+impl PartNoteLive {
+    pub fn hash(&self) -> [u8; 32] {
+        let lh = blake2b(&[&[0u8; 32][..], &self.leg.bytes()].concat());
+        blake2b(&[i9(12), i9(VPART_TAG), p33(&lh), p33(&self.to), i9(self.v)].concat())
+    }
+}
+
+/// Where a side stands by a last row (`TokenPosition::stands`): the pot, its margin and gain as they are and as far as the
+/// pot pays them, what it owes beyond its coins, its standing (its tokens counted), its notional and what it keeps
+/// whole, its line, and a whole liquidation's fee.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stands {
+    pub pot: i64,
+    pub raw: i64,
+    pub mine: i64,
+    pub lack: i64,
+    pub at: i64,
+    pub worth: i64,
+    pub extra: i64,
+    pub line: i64,
+    pub whole: i64,
 }
 
 /// What the end of a token position pays (3.2): A's due and B's due in coins, the fee stated (the liquidation's) and
@@ -476,6 +510,7 @@ impl TokenPosition {
         let tl = &self.tl;
         let last = rows.last().copied().filter(|r| r.g == self.legs_root()).unwrap_or(Row::ZERO);
         let mut ok = !((side != SIDE_A && side != SIDE_B) || rows.len() < 2 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.count() % MARK != rows.len() as i64 || skip != 0);
+        let named = ok;
         let (mut worth_s, mut extra, mut worth_o, mut extra2) = (last.wa, last.ea, last.wb, last.eb);
         if side != SIDE_A {
             (worth_s, extra, worth_o, extra2) = (last.wb, last.eb, last.wa, last.ea);
@@ -530,6 +565,10 @@ impl TokenPosition {
             KIND_POSITION_LIQUIDATE => {
                 let other = if side == SIDE_A { x.b_key } else { x.a_key };
                 if other != *stater_key || sm >= lo {
+                    ok = false;
+                }
+                // (The whole's refusal: read only of a trace found right so far, as the script folds the legs.)
+                if named && self.whole_refused(side, rows)? {
                     ok = false;
                 }
                 let has = if side == tl.side { add(mine, tk)? } else { mine };
@@ -722,6 +761,10 @@ impl TokenPosition {
         if kind == KIND_POSITION_WITHDRAW {
             return self.take_end_right(tk, stater_key, held);
         }
+        // (A step, kind 3 with a cut, is the same script's.)
+        if self.is_cut(kind, tk) {
+            return self.step_judged(tk, stater_key, held) == Some(true);
+        }
         if held < self.pot() + VAULT_VALUE || tk.cut() != 0 {
             return false;
         }
@@ -752,8 +795,17 @@ impl TokenPosition {
         if kind == KIND_POSITION_WITHDRAW {
             return self.take_end_judged(tk, stater_key, held);
         }
+        if self.is_cut(kind, tk) {
+            return self.step_judged(tk, stater_key, held);
+        }
         self.core(kind, tk.side, tk.skip, &tk.rows, stater_key)?;
         Some(self.end_right(kind, tk, stater_key, outs, held))
+    }
+
+    /// Whether a statement of `kind` saying `tk` is a step of this form: a liquidation that cuts, whose end is
+    /// `KpfBiAnswerWithdrawToken`'s. (No statement of the 249 form cuts.)
+    pub fn is_cut(&self, kind: i64, tk: &PosWithdraw) -> bool {
+        !self.on_249() && kind == KIND_POSITION_LIQUIDATE && Self::said_cut(tk) != 0
     }
 
     /// The chains a statement's rows carry, counted from the seed (32 zero bytes): after each futures leg, then the root
@@ -787,12 +839,12 @@ impl TokenPosition {
     /// The verdict of row `i` (from 1) of `tk` opened by its own chain (review IR26-3): a futures leg's by
     /// `KpfStmtAnswerRow`'s rule, the token leg's by `KpfBiAnswerPriceToken`'s (`token_row_right`), a row of the seed's
     /// wrong; `None` where no chain of the position opens it, or the script fails on it.
-    pub fn row_by_chain(&self, tk: &PosWithdraw, i: usize) -> Option<bool> {
+    pub fn row_by_chain(&self, kind: i64, tk: &PosWithdraw, i: usize) -> Option<bool> {
         let row = *tk.rows.get(i.checked_sub(1)?)?;
         let before = if i >= 2 { tk.rows[i - 2] } else { Row::ZERO };
         match self.opening(&row.g)? {
             None => Some(false),
-            Some((_, k)) if k == self.x.legs.len() + 1 => Some(self.token_row_right(&before, &row)),
+            Some((_, k)) if k == self.x.legs.len() + 1 => Some(self.token_row_right(&before, &row, Self::step_units(kind, tk))),
             Some((prev, k)) => crate::thin::row_judged_cut(KIND_POSITION_CLOSE, &prev, &self.x.legs[k - 1], &before, &row, Self::left_at(tk, i), tk.side, tk.cut_at(i - 1)),
         }
     }
@@ -803,7 +855,7 @@ impl TokenPosition {
     /// then each row in order, a futures row by `KpfStmtAnswerRow`'s rule, the token row by `token_row_right`. `None`:
     /// every row is right, or the last row carries neither the root nor the seed (no row is one the position's chains
     /// open: the end is answered WRONG of such a trace, reading no number of it).
-    pub fn wrong_row(&self, tk: &PosWithdraw) -> Option<i64> {
+    pub fn wrong_row(&self, kind: i64, tk: &PosWithdraw) -> Option<i64> {
         let rows = &tk.rows;
         if rows.last().is_none_or(|r| r.g != self.legs_root() && r.g != [0; 32]) {
             return None;
@@ -815,7 +867,7 @@ impl TokenPosition {
         for i in 0..m {
             let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
             let before = if i == 0 { Row::ZERO } else { rows[i - 1] };
-            let right = if i < self.x.legs.len() { crate::thin::row_judged_cut(KIND_POSITION_CLOSE, &before.g, &self.x.legs[i], &before, row, Self::left_at(tk, i + 1), tk.side, tk.cut_at(i)) == Some(true) } else { self.token_row_right(&before, row) };
+            let right = if i < self.x.legs.len() { crate::thin::row_judged_cut(KIND_POSITION_CLOSE, &before.g, &self.x.legs[i], &before, row, Self::left_at(tk, i + 1), tk.side, tk.cut_at(i)) == Some(true) } else { self.token_row_right(&before, row, Self::step_units(kind, tk)) };
             if !right {
                 return Some(2 * i as i64 + 1);
             }
@@ -858,7 +910,7 @@ impl TokenPosition {
             return Some("the side said is not 1 or 2");
         }
         if int8(&said[108..116]) != 0 {
-            return Some("an end of a token position cuts nothing: a token position is liquidated whole");
+            return Some("an end of a token position cuts nothing: a step is KpfBiStateTokenCut's (`step_refusal`)");
         }
         let st = stater_of(kind, side);
         if t0 < x.time_of(st).unwrap_or(i64::MAX) {
@@ -928,7 +980,7 @@ impl TokenPosition {
             return Some("the side said is not 1 or 2");
         }
         if int8(&said[108..116]) != 0 {
-            return Some("an end of a token position cuts nothing: a token position is liquidated whole");
+            return Some("an end of a token position cuts nothing: no step of the 249 form is built");
         }
         let ts = self.tl.side;
         if ns != 3 - ts || self.behind(ts) || !self.behind(ns) || asked < 0 {
@@ -1116,7 +1168,8 @@ impl TokenPosition {
         self.end_by(KIND_POSITION_CLOSE, side, a, p, t0, held, key, None)
     }
 
-    /// A liquidation (kind 3) of `side` by the other side's key: whole (no step cuts a token position).
+    /// A liquidation (kind 3) of `side` by the other side's key, whole: refused where a step can be stated
+    /// (`whole_refused`, `liq_or_step`).
     pub fn liq(&self, side: i64, a: &[i64], p: i64, t0: i64, held: i64) -> Result<(Statement, PosWithdraw, TokenEnd)> {
         let key = self.x.key_of(3 - side).ok_or_else(|| Error::Invalid("a liquidation is of side a (1) or b (2)".into()))?;
         self.end_by(KIND_POSITION_LIQUIDATE, side, a, p, t0, held, key, None)
@@ -1428,6 +1481,361 @@ impl TokenPosition {
         Ok((Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key: key, held }, tk))
     }
 
+    // ------------------------------------------------------------ a step (kind 3 with a cut, docs/DESIGN-H3-H4.md, 3)
+
+    /// The units of the token leg a step says go to the other side, at 25..33 of `said` (0 of anything but a step: no
+    /// answer reads them there).
+    pub fn step_units(kind: i64, tk: &PosWithdraw) -> i64 {
+        if kind == KIND_POSITION_LIQUIDATE && Self::said_cut(tk) != 0 {
+            tk.leave.map(|(h, _)| int8(&h.market[..8])).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// The token leg with `v` units fewer, as a step leaves it (`None`: not 0 to all but one).
+    pub fn leg_after(&self, v: i64) -> Option<TokenLeg> {
+        (0..self.tl.amount).contains(&v).then(|| TokenLeg { amount: self.tl.amount - v, ..self.tl })
+    }
+
+    /// The note of the part of the vault a step that pays `v` units writes.
+    pub fn part_note(&self, v: i64) -> PartNoteLive {
+        PartNoteLive { leg: self.tl, to: self.other(), v }
+    }
+
+    /// The trace of a step at the prices `a` and `p` of `t0` that cuts the futures leg `k` by `u` and pays `v` units: the
+    /// token row's second chain has the token leg with `v` fewer.
+    pub fn trace_step_at(&self, a: &[i64], p: i64, t0: i64, k: i64, u: i64, v: i64) -> Vec<Row> {
+        let mut rows = self.trace_cut_at(a, p, t0, k, u);
+        let n = rows.len();
+        if let (Some(leg), true) = (self.leg_after(v), n >= 2) {
+            rows[n - 1].h = blake2b(&[&rows[n - 2].h[..], &leg.bytes()].concat());
+        }
+        rows
+    }
+
+    /// Where `side` stands by the last row, as the two ends count it (`None`: a number past 64 bits, where they fail).
+    pub fn stands(&self, side: i64, last: &Row) -> Option<Stands> {
+        use crate::bilateral::engine::{add, rate_down, rate_up, sub};
+        let x = &self.x;
+        let pot = add(x.a_margin, x.b_margin)?;
+        let raw = if side == SIDE_A { add(x.a_margin, last.gain)? } else { sub(x.b_margin, last.gain)? };
+        let (mine, lack) = (raw.clamp(0, pot), if raw < 0 { sub(0, raw)? } else { 0 });
+        let (worth, e) = last.asked(side);
+        let extra = if raw > pot { sub(e, sub(raw, pot)?)? } else { e }.max(0);
+        let at = if side == self.tl.side { sub(add(mine, self.tl.tk_at(last.a))?, lack)? } else { mine };
+        let line = add(rate_up(worth, sub(x.t.mmr_bps, x.t.g_bps)?.max(0))?, extra)?;
+        let whole = rate_down(last.wa.max(last.wb), x.t.liq_fee_bps)?;
+        Some(Stands { pot, raw, mine, lack, at, worth, extra, line, whole })
+    }
+
+    /// The fee of a piece worth `w`: its liquidation rate rounded down, `STEP_FEE_MIN` at the least and the whole's at the
+    /// most.
+    fn piece_fee(&self, s: &Stands, w: i64) -> Option<i64> {
+        Some(crate::bilateral::engine::rate_down(w, self.x.t.liq_fee_bps)?.max(crate::bilateral::STEP_FEE_MIN).min(s.whole))
+    }
+
+    /// Whether a piece worth `w` leaves the side at its floor after its fee: its standing, no unit rounded (R1 of the
+    /// review holds the unit instead), against the maintenance and the tolerance of what stays.
+    fn restored(&self, s: &Stands, w: i64) -> Option<bool> {
+        use crate::bilateral::engine::{add, rate_up, sub};
+        let hi = add(self.x.t.mmr_bps, self.x.t.g_bps)?;
+        Some(sub(s.at, self.piece_fee(s, w)?)? >= add(rate_up(sub(s.worth, w)?, hi)?, s.extra)?)
+    }
+
+    /// Whether one unit of the token is small enough to pay a step by: it counts no more than the tolerance of the
+    /// notional.
+    fn unit_pays(&self, last: &Row) -> Option<bool> {
+        Some(self.tl.counts(1, self.tl.p_star(last.a)) <= crate::bilateral::engine::rate_down(last.wa, self.x.t.g_bps)?)
+    }
+
+    /// The least units of leg `k` a step of `side` cuts at these rows (`None`: the side is not below its line, or no cut
+    /// of that leg restores it).
+    pub fn least_step(&self, side: i64, k: i64, rows: &[Row]) -> Option<i64> {
+        let s = self.stands(side, rows.last()?)?;
+        let l = self.x.legs.get((k as usize).wrapping_sub(1))?;
+        let a = rows.get(k as usize - 1)?.a;
+        if s.at >= s.line {
+            return None;
+        }
+        crate::bilateral::least_of(l.size, &|u| crate::bilateral::worth_checked(u, a, l.scale).and_then(|w| self.restored(&s, w)) == Some(true))
+    }
+
+    /// The whole's refusal of `KpfBiAnswerCloseToken` (docs/DESIGN-H3-H4.md, 3.3): whether a step of `side` is there to
+    /// state at these rows, by the deepest cut alone. `None` where the script fails.
+    pub fn whole_refused(&self, side: i64, rows: &[Row]) -> Option<bool> {
+        use crate::bilateral::engine::{add, sub};
+        let last = rows.last()?;
+        let s = self.stands(side, last)?;
+        let mut wd = 0;
+        for (l, r) in self.x.legs.iter().zip(rows) {
+            wd = crate::bilateral::worth_checked(l.size - 1, r.a, l.scale)?.max(wd);
+        }
+        if wd <= 0 || s.whole <= crate::bilateral::STEP_FEE_MIN {
+            return Some(false);
+        }
+        let f1 = self.piece_fee(&s, wd)?;
+        let mut can = s.raw <= s.pot;
+        let need = add(sub(f1, s.mine)?, if side == self.tl.side { s.lack } else { 0 })?;
+        if need > 0 {
+            let o = self.stands(3 - side, last)?;
+            can &= self.tl.counts(self.tl.amount - 1, self.tl.p_star(last.a)) >= need;
+            can &= self.unit_pays(last)?;
+            can &= sub(sub(s.pot, s.mine)?, crate::reserve::NOTE_MIN)? >= o.line;
+        }
+        Some(can && self.restored(&s, wd)?)
+    }
+
+    /// What a step does to the margins: the coins of the fee, what the token side owes beyond its coins, both margins
+    /// before the cut's scaling (A's, B's). `None` where a margin falls below zero, or units are said that are not asked.
+    fn step_margins(&self, tk: &PosWithdraw, last: &Row, v: i64) -> Option<(i64, i64, i64)> {
+        use crate::bilateral::engine::{add, sub};
+        let x = &self.x;
+        let (mut am, mut bm) = (add(x.a_margin, last.gain)?, sub(x.b_margin, last.gain)?);
+        if tk.side == SIDE_A {
+            am = sub(am, tk.amount)?;
+        } else {
+            bm = sub(bm, tk.amount)?;
+        }
+        let mut fc = tk.amount;
+        if v != 0 {
+            let s = if tk.side == SIDE_A { am } else { bm };
+            if v < 0 || v >= self.tl.amount || tk.side != self.tl.side || s >= 0 {
+                return None;
+            }
+            fc = add(fc, s)?.max(0);
+            let o = sub(sub(add(x.a_margin, x.b_margin)?, fc)?, crate::reserve::NOTE_MIN)?;
+            (am, bm) = if tk.side == SIDE_A { (0, o) } else { (o, 0) };
+        }
+        (am >= 0 && bm >= 0).then_some((fc, am, bm))
+    }
+
+    /// The outputs `KpfBiStateTokenCut` holds a step `tk` of `t0` to on this position (as it is, before the statement
+    /// binds it) holding `held`: the position as it goes on, its root the last row's second chain, the other side's time
+    /// `step_time`; `f` and the fee's coins to the other side in one entry where a payment; the part's note where units
+    /// go. `None` where the script refuses the numbers.
+    pub fn step_outs(&self, tk: &PosWithdraw, t0: i64, held: i64) -> Option<Outs> {
+        use crate::bilateral::engine::{add, sub};
+        let x = &self.x;
+        let last = *tk.rows.last()?;
+        let (other, v) = (3 - tk.side, Self::step_units(KIND_POSITION_LIQUIDATE, tk));
+        let key = x.key_of(other)?;
+        let (fc, am, bm) = self.step_margins(tk, &last, v)?;
+        let w = Self::said_piece(tk)?;
+        let ca = crate::bilateral::cut_scaled_checked(x.a_counter_margin, last.wa, w)?;
+        let cb = crate::bilateral::cut_scaled_checked(x.b_counter_margin, last.wa, w)?;
+        let mo = if other == SIDE_A { am } else { bm };
+        let mut f = sub(mo, crate::bilateral::cut_scaled_checked(mo, last.wa, w)?)?.min(sub(add(am, bm)?, crate::reserve::NOTE_MIN)?);
+        if add(f, fc)? < PAY_MIN {
+            f = -fc;
+        }
+        let mut nx = x.clone();
+        (nx.a_margin, nx.b_margin) = if other == SIDE_A { (sub(am, f)?, bm) } else { (am, sub(bm, f)?) };
+        (nx.a_counter_margin, nx.b_counter_margin) = (ca, cb);
+        let t = crate::bilateral::step_time(t0, x.t.late_daa, x.dispute_period);
+        if other == SIDE_A {
+            nx.a_cooldown = t;
+        } else {
+            nx.b_cooldown = t;
+        }
+        let note = if v > 0 { crate::reserve::NOTE_MIN } else { 0 };
+        let value = sub(sub(sub(held, fc)?, f)?, note)?;
+        let after = TokenPosition { x: nx, ..self.clone() };
+        let h = blake2b(&[p33(&blake2b(&[i9(TOKEN_TAG), x.terms(), p33(&last.h)].concat())), after.moving()].concat());
+        let mut o: Vec<(Out, bool)> = vec![(Out { key: false, to: h, value }, false)];
+        if f + fc > 0 {
+            o.push((Out { key: true, to: key, value: f + fc }, false));
+        }
+        if v > 0 {
+            o.push((Out { key: false, to: self.part_note(v).hash(), value: note }, true));
+        }
+        Outs::with_notes(&o)
+    }
+
+    /// Why `KpfBiStateTokenCut` refuses a step on this position (`None`: it takes it, the signature aside).
+    pub fn step_refusal(&self, t0: i64, said: &[u8], outs: &Outs, stater_key: &[u8; 32], held: i64) -> Option<&'static str> {
+        let x = &self.x;
+        if self.on_249() {
+            return Some("a step of a token position is of the form of both margins in the position: on the 249 form it is not built (docs/DESIGN-H3-H4.md, decision 419)");
+        }
+        if !(0..LOCK_TIME_THRESHOLD).contains(&t0) || t0 % crate::thin::GRID != 0 || !(0..LATE_AGAIN).contains(&x.t.late_daa) {
+            return Some("a time off the members' grid (a multiple of 100 DAA) or out of range");
+        }
+        if said.len() < 116 + 2 * 112 || (said.len() - 116) % 112 != 0 || said.len() > crate::thin::SAID_MAX || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+            return Some("what is said is not of the length and form of a step: a row a leg, the token row last, six at the most");
+        }
+        let Some(tk) = PosWithdraw::read(said) else { return Some("what is said is no statement's") };
+        if tk.side != SIDE_A && tk.side != SIDE_B {
+            return Some("the side said is not 1 or 2");
+        }
+        let other = 3 - tk.side;
+        if t0 < x.time_of(other).unwrap_or(i64::MAX) {
+            return Some("the stater's time has not come");
+        }
+        if x.key_of(other) != Some(*stater_key) {
+            return Some("a step is stated by the other side's own key");
+        }
+        let (k, n) = (tk.cut_k(), tk.rows.len() as i64);
+        if tk.skip != 0 || k < 1 || k >= n {
+            return Some("a step names no leg and cuts a futures leg: k is 1 to the row before the token row");
+        }
+        if !(1..=SCALE_MAX).contains(&tk.cut_scale()) || tk.cut() <= 0 {
+            return Some("a step says a scale of 1 to 10^9 and a cut above nothing");
+        }
+        let Some(want) = self.step_outs(&tk, t0, held) else {
+            return Some("a margin falls below zero at the prices stated, or units are said that the token side's coins make needless, or all of them");
+        };
+        if want.list()[0].value < crate::reserve::NOTE_MIN {
+            return Some("the position as it goes on holds less than a note's least");
+        }
+        if want != *outs {
+            return Some("the outputs are not the position as it goes on, the stater's payment and the part's note, as its end holds them");
+        }
+        None
+    }
+
+    /// `KpfBiAnswerWithdrawToken` of a step (kind 3 that cuts): whether its end is right on this position as the statement
+    /// binds it. The outputs are the statement's to hold (`step_refusal`). `None` where the script fails on either verdict.
+    pub fn step_judged(&self, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64) -> Option<bool> {
+        use crate::bilateral::engine::sub;
+        let x = &self.x;
+        let n = self.count() % MARK;
+        let Some(last) = tk.rows.last().copied().filter(|r| r.g == self.legs_root()) else { return Some(false) };
+        if self.on_249() || tk.rows.len() as i64 != n || n < 2 || last.wa < 0 || last.wb < 0 || held < self.pot() + VAULT_VALUE || (tk.side != SIDE_A && tk.side != SIDE_B) || tk.skip != 0 {
+            return Some(false);
+        }
+        let k = tk.cut_k();
+        if k < 1 || k >= n {
+            return Some(false);
+        }
+        let s = self.stands(tk.side, &last)?;
+        let (u, sc, a) = (tk.cut(), tk.cut_scale(), tk.rows[k as usize - 1].a);
+        let (wu, wv) = (crate::bilateral::worth_checked(u, a, sc)?, crate::bilateral::worth_checked(sub(u, 1)?, a, sc)?);
+        let f1 = self.piece_fee(&s, wu)?;
+        let mut ok = x.key_of(3 - tk.side) == Some(*stater_key) && s.at < s.line && tk.amount == f1;
+        ok &= self.restored(&s, wu)?;
+        ok &= !self.restored(&s, wv)?;
+        let (need, v) = (sub(f1, s.raw)?, Self::step_units(KIND_POSITION_LIQUIDATE, tk));
+        ok &= if need <= 0 {
+            v == 0
+        } else if v <= 0 || tk.side != self.tl.side {
+            false
+        } else {
+            let p = self.tl.p_star(last.a);
+            self.tl.counts(v, p) >= need && self.tl.counts(v - 1, p) < need && self.unit_pays(&last)?
+        };
+        Some(ok)
+    }
+
+    /// The step of `side` that cuts leg `k` by `u` units and pays `v` units at the prices `a` and `p` of `t0`, as the state
+    /// script takes it (a test's lies: its end is not judged). `amount`: the fee said, the piece's where none is given.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_stated(&self, side: i64, k: i64, u: i64, a: &[i64], p: i64, t0: i64, held: i64, amount: Option<i64>, v: Option<i64>) -> Result<(Statement, PosWithdraw)> {
+        if a.len() != self.x.legs.len() {
+            return no("a price for each of the other legs");
+        }
+        if let Some(why) = self.x.cut_refusal(k, u) {
+            return no(why);
+        }
+        let key = self.x.key_of(3 - side).ok_or_else(|| Error::Invalid("a step is of side a (1) or b (2)".into()))?;
+        let over = || Error::Invalid("the step's numbers pass 64 bits".into());
+        let rows = self.trace_cut_at(a, p, t0, k, u);
+        let last = *rows.last().ok_or_else(over)?;
+        let s = self.stands(side, &last).ok_or_else(over)?;
+        let w = self.x.cut_piece_checked(k, u, rows[k as usize - 1].a).ok_or_else(over)?;
+        let fee = match amount {
+            Some(f) => f,
+            None => self.piece_fee(&s, w).ok_or_else(over)?,
+        };
+        let v = v.unwrap_or_else(|| if side == self.tl.side { self.tl.units_for(fee.saturating_sub(s.raw), self.tl.p_star(last.a)) } else { 0 });
+        let mut tk = PosWithdraw::of_cut(side, fee, self.trace_step_at(a, p, t0, k, u, v), k, self.x.legs[k as usize - 1].scale, u);
+        if let Some((h, _)) = &mut tk.leave {
+            h.market[..8].copy_from_slice(&sm8(v));
+        }
+        let outs = self.step_outs(&tk, t0, held).ok_or_else(|| Error::Invalid("the side's coins and tokens do not pay this step, or a margin falls below zero: the whole is liquidated".into()))?;
+        if let Some(why) = self.step_refusal(t0, &tk.said(), &outs, &key, held) {
+            return no(format!("KpfBiStateTokenCut refuses it: {why}"));
+        }
+        let b = self.bound_by(KIND_POSITION_LIQUIDATE, side, t0, &key);
+        Ok((Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_LIQUIDATE, t0, arg: tk.arg(), outs, bond: self.bond_of(3 - side), stater_key: key, held }, tk))
+    }
+
+    /// The least step of `side` on leg `k` at the prices `a` and `p` of `t0`, by the other side's key: refused where the
+    /// side is not below its line, no cut of that leg restores it, or its end would be answered wrong.
+    pub fn step(&self, side: i64, k: i64, a: &[i64], p: i64, t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
+        if a.len() != self.x.legs.len() {
+            return no("a price for each of the other legs");
+        }
+        let u = self.least_step(side, k, &self.trace_at(a, p, t0)).ok_or_else(|| Error::Invalid("the side is not below its maintenance at these prices, its token counted, or no cut of this leg leaves it at its floor: liquidate the whole, or step another leg".into()))?;
+        let (st, tk) = self.step_stated(side, k, u, a, p, t0, held, None, None)?;
+        if self.bound_by(KIND_POSITION_LIQUIDATE, side, t0, &st.stater_key).step_judged(&tk, &st.stater_key, held) != Some(true) {
+            return no("its end would be answered wrong at the prices it states: a unit of the token counts more than the tolerance of the notional, so no step is paid by it");
+        }
+        Ok((st, tk))
+    }
+
+    /// What the other side's tool states on `side` (docs/DESIGN-H3-H4.md, 3.7 and decision 422): the least step of the
+    /// largest leg that has one and leaves the stater on its own line, else the whole. `Ok(None)`: the side is not below
+    /// its line.
+    #[allow(clippy::type_complexity)]
+    pub fn liq_or_step(&self, side: i64, a: &[i64], p: i64, t0: i64, held: i64) -> Result<Option<(Statement, PosWithdraw, Option<TokenEnd>)>> {
+        if a.len() != self.x.legs.len() {
+            return no("a price for each of the other legs");
+        }
+        let rows = self.trace_at(a, p, t0);
+        let Some(s) = rows.last().and_then(|l| self.stands(side, l)) else { return no("the numbers of this position pass 64 bits at these prices") };
+        if s.at >= s.line {
+            return Ok(None);
+        }
+        if !self.on_249() {
+            let mut order: Vec<(i64, i64)> = (0..self.x.legs.len()).map(|i| (rows[i].wa - if i == 0 { 0 } else { rows[i - 1].wa }, i as i64 + 1)).collect();
+            order.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+            for (_, k) in order {
+                let Ok((st, tk)) = self.step(side, k, a, p, t0, held) else { continue };
+                let stays = Self::step_units(KIND_POSITION_LIQUIDATE, &tk) == 0 || self.step_after(&tk, t0).is_some_and(|(n, _)| n.on_its_line(3 - side, a, p, t0));
+                if stays {
+                    return Ok(Some((st, tk, None)));
+                }
+            }
+        }
+        let (st, tk, e) = self.liq(side, a, p, t0, held)?;
+        Ok(Some((st, tk, Some(e))))
+    }
+
+    /// Whether `side` stands at its line or above at the prices `a` and `p` of `t0`.
+    pub fn on_its_line(&self, side: i64, a: &[i64], p: i64, t0: i64) -> bool {
+        self.trace_at(a, p, t0).last().and_then(|l| self.stands(side, l)).is_some_and(|s| s.at >= s.line)
+    }
+
+    /// What a step `tk` of `t0` makes once applied, `self` the position before it or as the statement binds it: the
+    /// position with every leg at its row's price, leg `k` cut and the token leg less the units that go, and the note of
+    /// the part where units go.
+    pub fn step_after(&self, tk: &PosWithdraw, t0: i64) -> Option<(TokenPosition, Option<PartNoteLive>)> {
+        let last = *tk.rows.last()?;
+        let (other, v, k) = (3 - tk.side, Self::step_units(KIND_POSITION_LIQUIDATE, tk), tk.cut_k());
+        if self.x.cut_refusal(k, tk.cut()).is_some() || tk.rows.len() != self.x.legs.len() + 1 {
+            return None;
+        }
+        let (fc, am, bm) = self.step_margins(tk, &last, v)?;
+        let w = Self::said_piece(tk)?;
+        let mut x = self.x.clone();
+        for (l, r) in x.legs.iter_mut().zip(&tk.rows) {
+            l.entry = r.a;
+        }
+        x.legs[k as usize - 1].size -= tk.cut();
+        let mo = if other == SIDE_A { am } else { bm };
+        let f = crate::bilateral::step_paid(mo, last.wa, w, am + bm - crate::reserve::NOTE_MIN, fc);
+        (x.a_margin, x.b_margin) = if other == SIDE_A { (am - f, bm) } else { (am, bm - f) };
+        (x.a_counter_margin, x.b_counter_margin) = self.x.cut_asks(last.wa, w);
+        let t = crate::bilateral::step_time(t0, x.t.late_daa, x.dispute_period);
+        if other == SIDE_A {
+            x.a_cooldown = t;
+        } else {
+            x.b_cooldown = t;
+        }
+        Some((TokenPosition { x, tl: self.leg_after(v)?, ..self.clone() }, (v > 0).then(|| self.part_note(v))))
+    }
+
     // ------------------------------------------------------------ a hand-over (step T3.3, "T3 design")
 
     /// `side` of this token position handed to `to`, the leaver's key and the newcomer's signing (`landed` the position's
@@ -1453,10 +1861,11 @@ impl TokenPosition {
 
     /// `KpfBiAnswerPriceToken`'s verdict of the token row's point 2n - 1 (`before` the row before, `row` the token row):
     /// right where its chain opens with the chain before and the token leg, the price is 0 to the cap, the sums are the
-    /// row before's, and the second chain appends the leg as it is.
-    pub fn token_row_right(&self, before: &Row, row: &Row) -> bool {
+    /// row before's, and the second chain appends the leg as it is, or of a step with the `v` units fewer that go.
+    pub fn token_row_right(&self, before: &Row, row: &Row, v: i64) -> bool {
         let lb = self.tl.bytes();
-        row.g == blake2b(&[&before.g[..], &lb].concat()) && row.a >= 0 && row.a <= self.tl.cap && (row.gain, row.wa, row.wb, row.ea, row.eb) == (before.gain, before.wa, before.wb, before.ea, before.eb) && row.h == blake2b(&[&before.h[..], &lb].concat())
+        let Some(on) = self.leg_after(v) else { return false };
+        row.g == blake2b(&[&before.g[..], &lb].concat()) && row.a >= 0 && row.a <= self.tl.cap && (row.gain, row.wa, row.wb, row.ea, row.eb) == (before.gain, before.wa, before.wb, before.ea, before.eb) && row.h == blake2b(&[&before.h[..], &on.bytes()].concat())
     }
 
     /// Whether the token row's price `a` is right with no citation (2.3): 0, in a close, stated by either side's key.
@@ -1562,6 +1971,8 @@ pub enum TokenObj {
     Pointed { on: TokenPosition, q: crate::thin::Pointed, said: Vec<u8>, u: i64 },
     Vault(VaultLive),
     Note(VaultNoteLive),
+    /// The note of a part of a vault, which a step writes (docs/DESIGN-H3-H4.md, 3.2).
+    Part(PartNoteLive),
     /// An end that stands again, frozen by `KpfStmtHold` (docs/DESIGN-STAKE-CAP.md 5.2; decision 265): the token statement
     /// object it holds, the key F goes back to at a void, and F.
     Frozen { of: Box<TokenObj>, back: [u8; 32], f: i64 },
@@ -1598,6 +2009,7 @@ impl TokenObj {
             TokenObj::Pointed { q, .. } => q.hash(),
             TokenObj::Vault(v) => v.hash(),
             TokenObj::Note(n) => n.hash(),
+            TokenObj::Part(n) => n.hash(),
             TokenObj::Frozen { .. } => self.frozen().map(|f| f.hash()).unwrap_or([0; 32]),
         }
     }
@@ -1609,6 +2021,7 @@ impl TokenObj {
             TokenObj::Pointed { .. } => "disputed token statement",
             TokenObj::Vault(_) => "vault",
             TokenObj::Note(_) => "vault note",
+            TokenObj::Part(_) => "note of a part of a vault",
             TokenObj::Frozen { .. } => "frozen token statement",
         }
     }
@@ -1631,7 +2044,8 @@ impl TokenObj {
 
     /// Kind 1 a token position; 2 an end stated on one (the position, the statement, u, the words); 3 the same disputed
     /// at a point (the disputer's key and the point before u); 4 a vault (the registry's id, the token's id, template
-    /// hash, lengths and extension, the amount); 5 a vault note (the leg, the two keys, u).
+    /// hash, lengths and extension, the amount); 5 a vault note (the leg, the two keys, u); 6 the note of a part (the leg,
+    /// the key, the units).
     pub fn encode(&self) -> Vec<u8> {
         match self {
             TokenObj::Position(t) => [vec![1], token_position_bytes(t)].concat(),
@@ -1639,6 +2053,7 @@ impl TokenObj {
             TokenObj::Pointed { on, q, said, u } => [vec![3], token_position_bytes(on), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), sm8(*u).to_vec(), said.clone()].concat(),
             TokenObj::Vault(v) => [vec![4], v.rid.to_vec(), v.token.id.to_vec(), v.token.tpl.to_vec(), sm8(v.token.pre).to_vec(), sm8(v.token.suf).to_vec(), v.token.ext.to_vec(), sm8(v.amount).to_vec()].concat(),
             TokenObj::Note(n) => [vec![5], n.leg.bytes(), n.to.to_vec(), sm8(n.u).to_vec(), n.owner.to_vec()].concat(),
+            TokenObj::Part(n) => [vec![6], n.leg.bytes(), n.to.to_vec(), sm8(n.v).to_vec()].concat(),
             TokenObj::Frozen { of, back, f } => [vec![crate::hold::HOLD_TAG as u8], back.to_vec(), sm8(*f).to_vec(), of.encode()].concat(),
         }
     }
@@ -1690,6 +2105,10 @@ impl TokenObj {
                 let leg = TokenLeg::read(&rest[..TOKEN_LEG_LEN]).ok_or_else(|| bad("the token leg"))?;
                 let at = TOKEN_LEG_LEN;
                 Ok(TokenObj::Note(VaultNoteLive { leg, to: h32(&rest[at..at + 32]), u: int8(&rest[at + 32..at + 40]), owner: h32(&rest[at + 40..at + 72]) }))
+            }
+            6 if rest.len() == TOKEN_LEG_LEN + 32 + 8 => {
+                let leg = TokenLeg::read(&rest[..TOKEN_LEG_LEN]).ok_or_else(|| bad("the token leg"))?;
+                Ok(TokenObj::Part(PartNoteLive { leg, to: h32(&rest[TOKEN_LEG_LEN..TOKEN_LEG_LEN + 32]), v: int8(&rest[TOKEN_LEG_LEN + 32..]) }))
             }
             _ => Err(bad("unknown kind")),
         }

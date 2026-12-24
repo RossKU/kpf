@@ -25,7 +25,7 @@ use crate::state::sm8;
 use crate::thin::{Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE};
 use crate::thin_artifacts as pinned;
 use crate::thin_build::{hash_spk, token_in, Cited, LibScript, Payer};
-use crate::token::{deposited, deposited_behind, token_leg, TokenEnd, TokenPosition, VaultLive, VaultNoteLive, VAULT_VALUE};
+use crate::token::{deposited, deposited_behind, token_leg, PartNoteLive, TokenEnd, TokenPosition, VaultLive, VaultNoteLive, VAULT_VALUE};
 use crate::tx::{Arg, FeeMode};
 
 fn iv(v: i64) -> Arg {
@@ -330,8 +330,8 @@ pub fn token_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &TokenPosition, sc
     Ok((b, after))
 }
 
-/// `KpfBiStateTokenWithdraw.state` (step T3.1): the withdrawal `st` (kind 2, saying `said`) on the token position of both
-/// margins (input 0); the side's key signs. Output 0 the statement, holding the position's coins and the bond; output 1
+/// `KpfBiStateTokenWithdraw.state` (step T3.1): the withdrawal `st` (kind 2, saying `said`), or the step (kind 3 that cuts,
+/// docs/DESIGN-H3-H4.md, 3.2), on the token position of both margins (input 0); its stater signs. Output 0 the statement, holding the position's coins and the bond; output 1
 /// the copy. Locked to `t0`. Nothing is checked here: what the script refuses is refused when it is run.
 pub fn token_take_state(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
     if blake2b(said) != st.arg {
@@ -360,17 +360,25 @@ pub fn token_withdraw(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &
     Ok((token_take_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
-/// `KpfBiAnswerWithdrawToken.answer`: the point 0 of a disputed withdrawal on `on`, the token position as the statement
+/// The least step (docs/DESIGN-H3-H4.md, 3) of `side` on the futures leg `k` by the other side's key at the prices `a` of
+/// the other legs and `p_tok` of the token, of `t0` (`TokenPosition::step`).
+#[allow(clippy::too_many_arguments)]
+pub fn token_step(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, k: i64, a: &[i64], p_tok: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.step(side, k, a, p_tok, t0, position.value as i64)?;
+    Ok((token_take_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// `KpfBiAnswerWithdrawToken.answer`: the point 0 of a disputed withdrawal or step on `on`, the token position as the statement
 /// binds it. The verdict is the model's (`TokenPosition::take_end_right`); with `force` the one given, for whoever tests
 /// that the script refuses it.
 #[allow(clippy::too_many_arguments)]
 pub fn token_answer_take(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     let q = &obj.s;
     let c = &q.st;
-    if c.arg != tk.arg() || c.kind != crate::thin::KIND_POSITION_WITHDRAW || on.hash() != c.position {
-        return invalid("the statement is not the withdrawal given, on the token position it binds (its stater's time written)");
+    if c.arg != tk.arg() || (c.kind != crate::thin::KIND_POSITION_WITHDRAW && force.is_none() && !on.is_cut(c.kind, tk)) || on.hash() != c.position {
+        return invalid("the statement is not the withdrawal or the step given, on the token position it binds (its stater's time written)");
     }
-    let right = force.unwrap_or_else(|| on.take_end_right(tk, &c.stater_key, c.held));
+    let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.stater_key, &c.outs, c.held));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
@@ -431,20 +439,20 @@ pub fn token_hand_over_as(lib: &[u8; 32], position: &OLive<TokenPosition>, scrip
     d.finish()
 }
 
-/// The script that answers the point 0 of a statement of `kind` on `on`: a withdrawal's (`KpfBiAnswerWithdrawToken`), or
-/// an end's (`close_answer_of`).
-pub fn end_answer_of(on: &TokenPosition, kind: i64) -> &'static str {
-    if kind == crate::thin::KIND_POSITION_WITHDRAW {
+/// The script that answers the point 0 of a statement of `kind` saying `tk` on `on`: a withdrawal's or a step's
+/// (`KpfBiAnswerWithdrawToken`), or an end's (`close_answer_of`).
+pub fn end_answer_of(on: &TokenPosition, kind: i64, tk: &PosWithdraw) -> &'static str {
+    if kind == crate::thin::KIND_POSITION_WITHDRAW || on.is_cut(kind, tk) {
         "KpfBiAnswerWithdrawToken"
     } else {
         close_answer_of(on)
     }
 }
 
-/// The script that states a statement of `kind` on `on`: a withdrawal's (`KpfBiStateTokenWithdraw`), or an end's
-/// (`state_of`).
-pub fn state_of_kind(on: &TokenPosition, kind: i64) -> &'static str {
-    if kind == crate::thin::KIND_POSITION_WITHDRAW {
+/// The source of the script that states a statement of `kind` saying `tk` on `on`: a withdrawal's or a step's
+/// (`KpfBiStateTokenWithdraw`), or an end's (`state_of`).
+pub fn state_of_kind(on: &TokenPosition, kind: i64, tk: &PosWithdraw) -> &'static str {
+    if kind == crate::thin::KIND_POSITION_WITHDRAW || on.is_cut(kind, tk) {
         "KpfBiStateTokenWithdraw"
     } else {
         state_of(on)
@@ -473,6 +481,9 @@ pub fn token_answer_close(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositi
     if c.kind == crate::thin::KIND_POSITION_WITHDRAW {
         return invalid("a withdrawal's end is KpfBiAnswerWithdrawToken's (`token_answer_take`)");
     }
+    if force.is_none() && on.is_cut(c.kind, tk) {
+        return invalid("a step's end is KpfBiAnswerWithdrawToken's (`token_answer_take`)");
+    }
     let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.stater_key, &c.outs, c.held));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
@@ -491,7 +502,12 @@ pub fn token_answer_close_u(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosi
     args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     args.extend([bv(c.outs.bytes()), bv(on.x.legs_root().to_vec()), bv(on.tl.bytes()), iv(u)]);
-    // (The 249 form's twin takes the same arguments: T2.)
+    // (The 249 form's twin takes the same arguments but the legs, which the form of both margins is shown of a
+    // liquidation: the whole's refusal reads them.)
+    if !on.on_249() {
+        let legs = if c.kind == crate::thin::KIND_POSITION_LIQUIDATE { (0..on.x.legs.len()).flat_map(|i| on.x.leg_bytes_at(i)).collect() } else { vec![] };
+        args.push(bv(legs));
+    }
     let (_, lid) = copy_in(&mut d, lib, script, close_answer_of(on), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
@@ -551,7 +567,7 @@ pub fn point_verdict(on: &TokenPosition, tk: &PosWithdraw, kind: i64, stater_key
         return Some(false);
     }
     if at % 2 == 1 {
-        return token.then(|| on.token_row_right(&before, &row));
+        return token.then(|| on.token_row_right(&before, &row, TokenPosition::step_units(kind, tk)));
     }
     if token && on.zero_free(kind, row.a, stater_key) {
         return Some(true);
@@ -659,6 +675,70 @@ pub fn token_pay_vault(lib: &[u8; 32], vault: &OLive<VaultLive>, note: &OLive<Va
     }
     d.fund(std::slice::from_ref(&coin), &p.change_to);
     Ok((d.finish()?, states))
+}
+
+/// The source that a part note's payment and a vault note's are parts of, and what the first wrote: the vault that goes on,
+/// its tokens, and the units its key was paid.
+#[derive(Clone, Debug)]
+pub struct PartPaid {
+    pub vault: VaultLive,
+    pub custody: TokenState,
+    pub paid: TokenState,
+}
+
+/// `KpfBiPayVaultNote.pay` of the note of a part (docs/DESIGN-H3-H4.md, 3.4): anyone pays `note` out of the vault `vault`
+/// (its tokens `tokens`): `v` units to the note's key, the rest staying the vault's, which goes on with them. Inputs as
+/// `token_pay_vault`'s; output 0 the units paid, holding `coins`, 1 the copy, 2 the vault's tokens, 3 the vault.
+#[allow(clippy::too_many_arguments)]
+pub fn token_pay_part(lib: &[u8; 32], vault: &OLive<VaultLive>, note: &OLive<PartNoteLive>, tokens: &OLive<TokenState>, script: &LibScript, coins: u64, p: Payer) -> Result<(OBuilt, PartPaid)> {
+    let (v, n) = (&vault.s, &note.s);
+    let vid = vault.id.ok_or_else(|| Error::Invalid("the vault carries no covenant id".into()))?;
+    let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
+    if n.leg.vault != vid.as_bytes() || note.id.map(|x| x.as_bytes()) != Some(v.rid) || !(1..n.leg.amount).contains(&n.v) {
+        return invalid("the note of a part is of a leg that names this vault, under the id the vault says, and pays 1 unit to all but one");
+    }
+    if n.leg.amount != v.amount {
+        return invalid(format!("the note is of the vault at {} units, and it holds {}: the notes of a vault are paid in the order they were written, an earlier one first", n.leg.amount, v.amount));
+    }
+    if tokens.s.amount != v.amount || tokens.s.owner != vid.as_bytes() || tokens.s.scheme != crate::kob::SCHEME_COVID || tid.as_bytes() != v.token.id {
+        return invalid("the tokens are the vault's: of its token and amount, owned by its id");
+    }
+    let out = PartPaid {
+        vault: VaultLive { amount: v.amount - n.v, ..*v },
+        custody: TokenState::covid(v.amount - n.v, vid, tokens.s.ext),
+        paid: TokenState::p2pk(n.v, n.to, tokens.s.ext),
+    };
+    let b = token_pay_part_as(lib, vault, note, tokens, script, &out, coins, p)?;
+    Ok((b, out))
+}
+
+/// `token_pay_part` with what it writes given (a test's forgeries).
+#[allow(clippy::too_many_arguments)]
+pub fn token_pay_part_as(lib: &[u8; 32], vault: &OLive<VaultLive>, note: &OLive<PartNoteLive>, tokens: &OLive<TokenState>, script: &LibScript, out: &PartPaid, coins: u64, p: Payer) -> Result<OBuilt> {
+    let (v, n) = (&vault.s, &note.s);
+    let vid = vault.id.ok_or_else(|| Error::Invalid("the vault carries no covenant id".into()))?;
+    let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
+    let coin = p.funds.iter().max_by_key(|u| u.amount).ok_or_else(|| Error::Invalid("the note of a part is paid with one coin of the payer's".into()))?.clone();
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let k = &v.token;
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(v.rid.to_vec()), bv(k.id.to_vec()), bv(k.tpl.to_vec()), iv(k.pre), iv(k.suf), bv(k.ext.to_vec()),
+        bv(n.leg.bytes()), bv(n.to.to_vec()), iv(n.v), bv(vid.as_bytes().to_vec()), iv(3),
+    ];
+    slot_in(&mut d, lib, vault, &v.hash(), 1, 0, "vault", 0)?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiPayVaultNote", "pay", args)?;
+    slot_in(&mut d, lib, note, &n.hash(), 1, 1, "note of a part", 0)?;
+    let (ti, _) = token_in(&mut d, tokens, &[out.paid.clone(), out.custody.clone()], None)?;
+    if ti != 3 {
+        return invalid("the place of the tokens is not the one the script is told");
+    }
+    d.out(coins, out.paid.spk(), Some((ti as u16, tid)), "the units owed, to the other side's key", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(tokens.value, out.custody.spk(), Some((ti as u16, tid)), "the vault's tokens that stay", None);
+    d.out(vault.value, hash_spk(lib, &out.vault.hash()), Some((0, vid)), "the vault, with the rest", None);
+    d.fund(std::slice::from_ref(&coin), &p.change_to);
+    d.finish()
 }
 
 /// `KpfBiDeposit.deposit` on a token position (2.5: an addition takes it, its fixed part unopened): anyone adds `delta`

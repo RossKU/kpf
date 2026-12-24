@@ -1150,9 +1150,9 @@ fn d_close_by_both_of_six_legs_asks_no_reserve() {
     let value = m.value as i64;
     let least = m.s.both_least(SIDE_A);
     let f = coin(&w.f, 4_360);
-    let b = eb::close_both_behind_as(&w.lib, &m, &w.script("KpfBiCloseBothLegsBehind"), SIDE_A, 1, least, value - least, 0, w.payer(&w.f, &f)).expect("built");
+    let b = eb::close_both_behind_as(&w.lib, &m, &w.script("KpfBiCloseBothBehind"), SIDE_A, 1, least, value - least, 0, w.payer(&w.f, &f)).expect("built");
     refused("six legs closed by both asking a sompi of a reserve", &b, &w.keys, 1);
-    let (b, note) = eb::close_both_behind(&w.lib, &m, &w.script("KpfBiCloseBothLegsBehind"), SIDE_A, 0, least, value - least, 0, w.payer(&w.f, &f)).expect("asking nothing");
+    let (b, note) = eb::close_both_behind(&w.lib, &m, &w.script("KpfBiCloseBothBehind"), SIDE_A, 0, least, value - least, 0, w.payer(&w.f, &f)).expect("asking nothing");
     let sg = ok("six legs closed by both asking nothing", &b, &w.keys);
     println!("six legs closed by both: KpfBiCloseBothLegsBehind {} bytes, stack {}, {} bytes", eb_len("KpfBiCloseBothLegsBehind"), w.stack_of("KpfBiCloseBothLegsBehind", &sg), sg.mass.size);
     let nl = find(&w, &sg, &note.hash(), note, 7_000);
@@ -1189,10 +1189,10 @@ fn d_ir6_3_newcomer_behind_refused() {
     assert!(p.s.offer_taken(&note.s, xk(&w.c), rc.r.s.sid, 0, 6_000, 6_200, p.value as i64, note.value as i64).is_err(), "the model refuses the taking");
     // At the scripts: each run for C in the position, its output written with C's reserve at B's side.
     let f = late_coin(&w.c, 4_406);
-    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
+    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script(p.s.hand_over_by(SIDE_B)), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     refused("a hand-over that writes the newcomer's reserve", &rewritten(&w, &b, &h.position.hash(), &behind.hash()), &w.keys, 1);
-    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
+    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script(p.s.offer_take_by(note.s.side)), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..t.position.x.clone() }, ..t.position.clone() };
     refused("a taking that writes the newcomer's reserve", &rewritten(&w, &b, &t.position.hash(), &behind.hash()), &w.keys, 1);
     // The plain form: B closes at 10, its note applied; C enters by a match behind its reserve against A's new order.

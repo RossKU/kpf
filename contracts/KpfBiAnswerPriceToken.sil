@@ -215,11 +215,23 @@ contract KpfBiAnswerPriceToken(byte[37] CITE_SPK, int init_version) {
         if (at % 2 == 1) {
             // The token row. Its price is not above the cap, its sums are the
             // row before's, and its second chain is the one before with the
-            // token leg as it is: a token leg moves no entry.
+            // token leg as it is: a token leg moves no entry. Of a step, a
+            // liquidation that cuts a leg, the units that go are said at
+            // 25..33, and the leg goes on with them less.
             require(lg.length == 144);
             if (a > pm) { ok = 0; }
             if (row.slice(8, 48) != before.slice(8, 48)) { ok = 0; }
-            if (row.slice(80, 112) != byte[](blake2b(before.slice(80, 112) + lg))) { ok = 0; }
+            byte[] on = lg;
+            if (kind == 3 && int(byte[8](said.slice(108, 116))) != 0) {
+                int v = int(byte[8](said.slice(25, 33)));
+                int units = int(byte[8](lg.slice(85, 93)));
+                if (v < 0 || v >= units) {
+                    ok = 0;
+                    v = 0;
+                }
+                on = lg.slice(0, 85) + byte[]((units - v) as byte[8]) + lg.slice(93, 144);
+            }
+            if (row.slice(80, 112) != byte[](blake2b(before.slice(80, 112) + on))) { ok = 0; }
         } else {
             // A price. A futures price is above zero. A token price of 0 in a
             // close stated by either side's key is right as it is.

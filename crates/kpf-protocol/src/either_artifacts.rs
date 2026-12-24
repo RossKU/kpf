@@ -44,12 +44,12 @@ use silverscript_abi::SilAbiArtifact;
 /// (whose address the match holds), the match (the order's placement and cancel are the bilateral family's since one
 /// book a market, docs/DESIGN-ONE-BOOK.md: `KpfOrderPlace`, `KpfOrderCancel`), the statement, its two answers, the
 /// payer, the owner's withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of
-/// several legs the statement's, the two answers' and the close by both's twins, the payer of several legs, the merge
+/// several legs the statement's and the two answers' twins, the payer of several legs, the merge
 /// and the net; then of a holding fee (`FEE_TWINS_BEHIND`) the price's answer, the payer, the merge and the net; then the two of a hand-over and an offered side (`HAND_OVER_BEHIND`), the
 /// pay of a called reserve (`CALL_BEHIND`) and the two of a mark (`MARK_BEHIND`), the apply after the companion of a mark
 /// with both sides behind (`SETTLE_BEHIND`), whose address it holds; then the apply of a mark of several legs
 /// (`LEGS_BEHIND`).
-pub const EITHER: [&str; 21] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
+pub const EITHER: [&str; 20] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
 
 /// The apply of a mark of several legs behind a reserve (docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build
 /// LEGS"): two to four legs, one a market, one side behind and the other in the position. A library written before it
@@ -84,7 +84,7 @@ pub const CALL_BEHIND: [&str; 1] = ["KpfResCallPayBilateral"];
 pub const FEE_TWINS_BEHIND: [&str; 3] = ["KpfBiAnswerPriceHoldingFeeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 21] = [
+const TEXTS: [(&str, &str); 20] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfResTakeLeg", include_str!("../../../contracts/artifacts/either/KpfResTakeLeg.json")),
     ("KpfOrderMatchBehind", include_str!("../../../contracts/artifacts/either/KpfOrderMatchBehind.json")),
@@ -94,7 +94,6 @@ const TEXTS: [(&str, &str); 21] = [
     ("KpfBiCloseBothBehind", include_str!("../../../contracts/artifacts/either/KpfBiCloseBothBehind.json")),
     ("KpfBiAnswerCloseLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerCloseLegsBehind.json")),
     ("KpfBiAnswerPriceLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerPriceLegsBehind.json")),
-    ("KpfBiCloseBothLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiCloseBothLegsBehind.json")),
     ("KpfBiMergeBehind", include_str!("../../../contracts/artifacts/either/KpfBiMergeBehind.json")),
     ("KpfBiNetBehind", include_str!("../../../contracts/artifacts/either/KpfBiNetBehind.json")),
     ("KpfBiAnswerPriceHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerPriceHoldingFeeBehind.json")),

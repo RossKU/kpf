@@ -793,14 +793,14 @@ fn x_named_taker_refused_for_a_side_behind() {
     };
     assert!(p.s.offer_taken(&note.s, xk(&w.c), rc.r.s.sid, 0, 6_000, 6_200, p.value as i64, note.value as i64).is_err(), "the model refuses C behind its reserve");
     let f = coin(&w.c, 1_007);
-    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
+    let (b, t) = eb::offer_take_behind(&w.lib, &p, &note, &w.script(p.s.offer_take_by(note.s.side)), xk(&w.c), None, 0, w.payer(&w.c, &f)).expect("a taking in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..t.position.x.clone() }, ..t.position.clone() };
     let mut forged = b.clone();
     let k = forged.tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&w.lib, &t.position.hash())).unwrap();
     forged.tx.outputs[k].script_public_key = hash_spk(&w.lib, &behind.hash());
     refused("the offer to C taken with C behind its reserve", &forged, &w.keys, 1);
     // The hand-over to C by name.
-    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
+    let (b, h) = eb::hand_over_behind(&w.lib, &p, &w.script(p.s.hand_over_by(SIDE_B)), SIDE_B, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over in the position");
     let behind = Either { sid_b: rc.r.s.sid, x: Bilateral { b_margin: 0, ..h.position.x.clone() }, ..h.position.clone() };
     let mut forged = b.clone();
     let k = forged.tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&w.lib, &h.position.hash())).unwrap();

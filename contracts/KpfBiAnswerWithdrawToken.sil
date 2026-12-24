@@ -1,14 +1,17 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiAnswerWithdrawToken answers the point 0 of a withdrawal (kind 2) on a
-// position of both margins with a token leg, the end of the trace. It is
+// KpfBiAnswerWithdrawToken answers the point 0, the end of the trace, of a
+// change after which a position of both margins with a token leg goes on: a
+// withdrawal (kind 2), or a step, a liquidation (kind 3) that cuts a leg. It is
 // KpfBiAnswerWithdraw of such a position. The token is margin of its side: it
-// counts for staying, never for leaving. The side keeps its floor in coins.
-// Neither side is left below its line, a token side's tokens counted in its
-// standing at the token row's price held to the cap, less the haircut. Where
-// the token leg leaves, the side keeps its whole floor in coins, uncapped.
+// counts for staying, never for leaving. A withdrawing side keeps its floor in
+// coins. Neither side is left below its line, a token side's tokens counted in
+// its standing at the token row's price held to the cap, less the haircut.
+// Where the token leg leaves, the side keeps its whole floor in coins,
+// uncapped. A step is the least cut that leaves the side at its floor. What the
+// side's coins do not pay of its loss and the fee is paid in its least units.
 // The outputs are held by KpfBiStateTokenWithdraw, the one script that states
-// a withdrawal on this form, so this answer judges the rule.
+// these changes on this form, so this answer judges the rule.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
@@ -23,7 +26,8 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiStateTokenWithdraw).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.1.
+// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.1, and
+// docs/DESIGN-H3-H4.md, 3.
 // Rationale: docs/spec/scripts/KpfBiDepositToken.md.
 contract KpfBiAnswerWithdrawToken(int init_version) {
     int version = init_version;
@@ -33,6 +37,9 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
     // Where the terms hold the maintenance rate and the tolerance g.
     int constant MMR_AT = 10;
     int constant G_AT = 19;
+    // Where the terms hold the liquidation rate, and the least fee of a step.
+    int constant LIQFEE_AT = 28;
+    int constant FEE_MIN = 1960000;
     // The mark in the count of legs.
     int constant MARK = 1000;
     // What every operation leaves in the copy it used. KpfFeeSweep and
@@ -86,17 +93,25 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
         return r;
     }
 
-    // What the token leg's units count at the price a, held to its cap and
-    // not below zero: their worth, rounded down, less the haircut. Split so
-    // that no product passes 64 bits.
-    function counts(byte[] tl, int a) : int {
+    // The rate in basis points of w, rounded down.
+    function rated(int w, int rate) : int {
+        return (w / BPS) * rate + ((w % BPS) * rate) / BPS;
+    }
+
+    // What x units are worth at the price p and the scale sc, rounded down.
+    // Split so that no product passes 64 bits.
+    function worthOf(int x, int sc, int p) : int {
+        int m = x % sc;
+        return (x / sc) * p + m * (p / sc) + (m * (p % sc)) / sc;
+    }
+
+    // What x units of the token leg count at the price a, held to its cap and
+    // not below zero: their worth, rounded down, less the haircut.
+    function counts(byte[] tl, int x, int a) : int {
         int p = a;
         if (p > iAt(tl, 76)) { p = iAt(tl, 76); }
         if (p < 0) { p = 0; }
-        int sc = iAt(tl, 67);
-        int x = iAt(tl, 85);
-        int m = x % sc;
-        int w = (x / sc) * p + m * (p / sc) + (m * (p % sc)) / sc;
+        int w = worthOf(x, iAt(tl, 67), p);
         int hc = BPS - iAt(tl, 103);
         int r = (w / BPS) * hc + ((w % BPS) * hc) / BPS;
         return r;
@@ -194,8 +209,9 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
         require(said.length >= 116);
         byte[] rows = said.slice(116, said.length);
 
-        // The kind. A withdrawal.
-        require(kind == 2);
+        // The kind. A withdrawal, or a liquidation that cuts: a step.
+        require(kind == 2 || kind == 3);
+        require(kind == 2 || iAt(said, 108) != 0);
 
         // The point. The object holds the change with a point disputed by dkey,
         // c0 the change as the dispute marked it. The point answered is the one
@@ -238,9 +254,91 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
         int side = iAt(said, 0);
         if (side != 1 && side != 2) { ok = 0; }
 
-        // The rule, of a trace of the position. Its numbers are of this
-        // paragraph alone.
-        if (ok == 1) {
+        // A step names no leg, and cuts one below the token row.
+        int kc = iAt(said, 100);
+        if (kind == 3) {
+            if (iAt(said, 16) != 0 || kc < 1 || kc >= n) { ok = 0; }
+        }
+
+        // The rule of a step, of a trace of the position.
+        if (ok * kind == 3) {
+            // The sides. `raw` is the side's margin and its gain, `mine` what
+            // of it the pot pays, and `lack` what it owes beyond its coins. Its
+            // standing is its coins, and of the token's side what its tokens
+            // count, less what it owes. The other side's key states.
+            int pot = iAt(mv, 67) + iAt(mv, 76);
+            int raw = iAt(mv, 58 + 9 * side) + iAt(row, 8) * (3 - 2 * side);
+            int mine = raw;
+            int lack = 0;
+            int extra = iAt(row, 24 + 8 * side);
+            if (raw < 0) {
+                lack = 0 - raw;
+                mine = 0;
+            }
+            if (raw > pot) {
+                extra = extra - (raw - pot);
+                mine = pot;
+            }
+            if (extra < 0) { extra = 0; }
+            int ts = iAt(tl, 94) - 70;
+            int a = iAt(row, 0);
+            int stands = mine;
+            if (side == ts) { stands = mine + counts(tl, iAt(tl, 85), a) - lack; }
+            if (mv.slice(67 - 33 * side, 99 - 33 * side) != byte[](stater)) { ok = 0; }
+
+            // The line. The side is below its maintenance less the tolerance.
+            int worth = iAt(row, 8 + 8 * side);
+            int lo = iAt(tb, MMR_AT) - iAt(tb, G_AT);
+            if (lo < 0) { lo = 0; }
+            if (stands >= up(worth, lo) + extra) { ok = 0; }
+
+            // The pieces and their fees. `wu` is the cut u at row k's price and
+            // `wv` a unit less. The fee of a piece is its liquidation rate
+            // rounded down, FEE_MIN at the least and the whole's at the most.
+            int u = iAt(said, 108);
+            int sc = iAt(said, 91);
+            int x = iAt(said, 4 + 112 * kc);
+            int wu = worthOf(u, sc, x);
+            int wv = worthOf(u - 1, sc, x);
+            int liq = iAt(tb, LIQFEE_AT);
+            int wk = worth;
+            if (iAt(row, 32 - 8 * side) > wk) { wk = iAt(row, 32 - 8 * side); }
+            wk = rated(wk, liq);
+            int f1 = rated(wu, liq);
+            if (f1 < FEE_MIN) { f1 = FEE_MIN; }
+            if (f1 > wk) { f1 = wk; }
+            int f0 = rated(wv, liq);
+            if (f0 < FEE_MIN) { f0 = FEE_MIN; }
+            if (f0 > wk) { f0 = wk; }
+
+            // The least cut. After its fee the side stands at its floor, the
+            // maintenance and the tolerance of what stays, and a unit less does
+            // not leave it there. The amount is the fee.
+            int hi = iAt(tb, MMR_AT) + iAt(tb, G_AT);
+            if (iAt(said, 8) != f1) { ok = 0; }
+            if (stands - f1 < up(worth - wu, hi) + extra) { ok = 0; }
+            if (stands - f0 >= up(worth - wv, hi) + extra) { ok = 0; }
+
+            // The units that go, said at 25..33: the least that count what the
+            // side's coins do not pay of its loss and the fee, or none. A unit
+            // that counts more than the tolerance of the notional pays none.
+            int need = f1 - raw;
+            int v = iAt(said, 25);
+            if (need <= 0) {
+                if (v != 0) { ok = 0; }
+            } else {
+                if (v <= 0 || side != ts) {
+                    ok = 0;
+                } else {
+                    if (counts(tl, v, a) < need || counts(tl, v - 1, a) >= need) { ok = 0; }
+                    if (counts(tl, 1, a) > rated(iAt(row, 16), iAt(tb, G_AT))) { ok = 0; }
+                }
+            }
+        }
+
+        // The rule of a withdrawal, of a trace of the position. Its numbers are
+        // of this paragraph alone.
+        if (ok * kind == 2) {
             // The side, its notional and what it keeps whole beside it. A's
             // gain has moved to A's margin, B's is the rest of the pot, and
             // `due` is what A is owed, between zero and the pot. The side's
@@ -280,14 +378,13 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
             int ask = iAt(mv, 139 - 9 * side);
             int w = worth;
             if (u != 0) {
-                int kc = iAt(said, 100);
                 if (kc < 1 || kc >= n) {
                     ok = 0;
                     kc = 1;
                 }
                 int x = iAt(said, 4 + 112 * kc);
                 int sc = iAt(said, 91);
-                int wu = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+                int wu = worthOf(u, sc, x);
                 int nw = iAt(row, 16);
                 int k = nw / 2147483648 + 1;
                 int nk = nw / k;
@@ -321,7 +418,7 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
             // liquidate, a part of it too. A token side's tokens count in its
             // standing where they stay. What each keeps whole is less what the
             // pot or A's margin could not pay it.
-            int tk = counts(tl, iAt(row, 0));
+            int tk = counts(tl, iAt(tl, 85), iAt(row, 0));
             int cut = 0 - iAt(mv, 67) - gain;
             if (side != SIDE_A) { cut = iAt(mv, 67) + gain - pot; }
             int ox = iAt(row, 48 - 8 * side);

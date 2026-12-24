@@ -3352,7 +3352,7 @@ mod tests {
         // A's side, behind, to C in the position, who brings 30 KAS; A paid 2 KAS into its reserve, which is shown and
         // holds what its owner's withdrawal keeps. B, behind, signs.
         let r_on = OLive { value: (r.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: r, id: Some(id), op: op(605), daa: 6_000 };
-        let (bh, h) = eb::hand_over_behind(&lib, &p1, &script("KpfBiHandOverBehind"), SIDE_A, xk(&c), Some(&r_on), 30 * KAS, 2 * KAS, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
+        let (bh, h) = eb::hand_over_behind(&lib, &p1, &script(p1.s.hand_over_by(SIDE_A)), SIDE_A, xk(&c), Some(&r_on), 30 * KAS, 2 * KAS, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
         let lra = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
@@ -3362,7 +3362,7 @@ mod tests {
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n: m, legs, .. }) if *m == n && *legs == x.x.legs)), "A's note with the leg: {made:?}");
         // Side A, C's in the position, to A in the position: no backing changes.
         let p2 = on(&h.position, 602, h.value as u64);
-        let (bh, h2) = eb::hand_over_behind(&lib, &p2, &script("KpfBiHandOverBehind"), SIDE_A, xk(&a), None, 0, 0, 0, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 3) }])).expect("a hand-over");
+        let (bh, h2) = eb::hand_over_behind(&lib, &p2, &script(p2.s.hand_over_by(SIDE_A)), SIDE_A, xk(&a), None, 0, 0, 0, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 3) }])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
         let made = made_of(&sg.tx, &loaded(&p2), &[], &[]).expect("its spender is read");
@@ -3371,7 +3371,7 @@ mod tests {
         let p3 = on(&h2.position, 603, h2.value as u64);
         let o = p3.s.offered(SIDE_A, KAS, 0, ei::NONE, 0).expect("an offer");
         let note = OLive { value: o.least() as u64, s: o, id: Some(id), op: op(604), daa: 6_000 };
-        let (bt, t) = eb::offer_take_behind(&lib, &p3, &note, &script("KpfOfferTakeBehind"), xk(&c), None, KAS, payer(xk(&c), &[KeyUtxo { daa: 6_400, ..coin(xk(&c), 4) }])).expect("a taking");
+        let (bt, t) = eb::offer_take_behind(&lib, &p3, &note, &script(p3.s.offer_take_by(note.s.side)), xk(&c), None, KAS, payer(xk(&c), &[KeyUtxo { daa: 6_400, ..coin(xk(&c), 4) }])).expect("a taking");
         let st = bt.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&st.tx, &st.entries).is_ok(), "the taking is taken");
         let made = made_of(&st.tx, &loaded(&p3), &[], &[]).expect("its spender is read");
