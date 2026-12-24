@@ -106,6 +106,7 @@ mod hold;
 mod answer;
 pub(crate) use answer::Defender;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
+pub(crate) use token::{beside_by as token_beside, deposited_of as token_deposited, made_by as token_made};
 pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
@@ -162,7 +163,7 @@ const WALKED_FIRST: [&str; 9] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 18] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort", "no-price", "freeze", "void", "thaw", "charge", "decide"];
+const JOBS: [&str; 19] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "days", "sort", "no-price", "freeze", "void", "thaw", "charge", "decide", "deposit-token"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -679,13 +680,17 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // counterparty become one, so that there is one statement and one ticket a market a counterparty, and the sort's
         // fewer positions rest on it: docs/DESIGN-SORT-LIVE.md 11 and "As built, the merge by default". Off by an
         // explicit `--jobs` that names neither.)
+        // (The day's duties and the liquidation, on by default (docs/GOAL-COVERAGE.md, H6): a day note the chain lacks is
+        // written, and the other side of a position one of the loop's own keys is a side of is stepped or liquidated,
+        // which nobody but that key may do. Where no key of --keys is given by --key, `liquidate` is left out below. A
+        // stranger's position is never liquidated: naming the job changes nothing of that.)
         // (The participant's own statement of no price where its exit waits on a silent committee: on by default,
         // docs/DESIGN-SILENCE.md, decision 159.)
-        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net", "no-price", "freeze", "void", "thaw", "charge", "decide"],
+        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net", "no-price", "freeze", "void", "thaw", "charge", "decide", "days", "liquidate"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
-        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle", "close-both", "sort"].contains(j)) {
+        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle", "close-both", "sort", "deposit-token"].contains(j)) {
             return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order, marks, signs a close by both or takes its participant out of the middle (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16; docs/DESIGN-SORT-LIVE.md 12.4), so --jobs {j} is not its"));
         }
         if a.has("reoffer") || a.has("withdraw-surplus") || a.has("withdraw-first") {
@@ -727,6 +732,16 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let f = crate::cmds::funder_and_keys(a, true)?.expect("a funder");
     // (Live run 39: --keys names whose positions are watched, --key what the loop signs with. A liquidation is signed by
     // the watched side's own key, so with none of --keys given by --key, job liquidate would pass every position by.)
+    let mut jobs = jobs;
+    if !a.has("jobs") && jobs.contains(&"liquidate") && !me.iter().any(|k| f.keys.has(k)) {
+        println!("NOTE: no key of --keys is given by --key: the job liquidate, on by default, is left out (it signs with the watched side's own key)");
+        jobs.retain(|j| *j != "liquidate");
+    }
+    // (H2: what the job deposit-token may sign for, said at the start.)
+    let accepted: Vec<crate::partial::Accepted> = a.all("accept-token").iter().map(|s| crate::partial::Accepted::parse(s)).collect::<R<Vec<_>>>()?;
+    if jobs.contains(&"deposit-token") == accepted.is_empty() {
+        return Err("the job deposit-token signs the other side's deposits of the tokens --accept-token TOKEN=CAP:HAIRCUT:DEPTH[:SCALE] names, and nothing else: give both or neither".into());
+    }
     if jobs.contains(&"liquidate") && !delegate && !me.iter().any(|k| f.keys.has(k)) {
         return Err("REFUSED: the job liquidate signs with the watched side's own key, and no key of --keys is given by --key: give --key KEY (the file of a key of --keys); nothing would be liquidated".into());
     }
@@ -3362,6 +3377,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 8c: the counterparty's close by both (job close-both, the participant's own loop; docs/DESIGN-EXIT-ONE.md
     // 2.8, "As built, the exit's leftovers").
+    if w.jobs.contains(&"deposit-token") {
+        if let Err(x) = token_deposits(w, node, &all) {
+            alarms.push(format!("a deposit of the other side's tokens was not signed: {x}"));
+        }
+    }
     if w.jobs.contains(&"close-both") {
         if let Err(x) = close_both(w, node, &all, now) {
             alarms.push(format!("a close by both was not signed: {x}"));
@@ -3372,6 +3392,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // (docs/DESIGN-SORT-LIVE.md, "As built, the merge by default" and "As built, the corrections of review IR22").
     if w.jobs.contains(&"merge") || w.jobs.contains(&"net") {
         merge_net(w, &mut state, &all, &pool, now, &mut alarms, &mut unfinished);
+        // (And of the positions with one side behind its reserve, one act a round of the two: docs/GOAL-COVERAGE.md, H5.)
+        if let Err(x) = unpanicked(|| either::merge_net(w, &mut state, &all, &pool, now, &mut alarms, &mut unfinished)) {
+            alarms.push(format!("the merge of positions facing a reserve stopped on {x}: it is looked at again a round later"));
+        }
+        took(w);
     }
     // (Statements the jobs sent and did not wait for, a step, a withdrawal or a close among them: looked at from the next
     // round on, killed there past their time. Review T36-3.)
@@ -4561,7 +4586,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     let budget = if w.a.has("exit-bonds") { crate::cmds::price(&w.a, "exit-bonds")? } else { EXIT_BONDS_DEFAULT };
     // (Review IR14-7: the budget is of the bonds staked at once, the funder's exits of other keys' tickets not yet
     // applied counted, not of a round's.)
-    let mut bonds = staked_on_exits(w, all) + opt::staked_on_exits(w);
+    let mut bonds = staked_on_exits(w, all) + opt::staked_on_exits(w) + token::staked_on_exits(w);
     let mut failed: Vec<String> = vec![];
     // (The positions a statement of this round spends, a close or a part; of them, those closed whole. A part leaves the
     // position, and the side's other tickets on it, one a market, stand: docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
@@ -4743,7 +4768,15 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     // (The tickets on option positions of both margins, a futures ticket a merge with options kept among them: executed,
     // never spent as dead, and a side's futures leg with none given one below (decision 282 of docs/DESIGN-SPLIT.md).)
     let paths: Vec<(String, ExitNote)> = tickets.iter().map(|(t, n)| (t.path.clone(), *n)).collect();
-    let on_options = opt::ticket_exits(w, &paths, &levels, &base, &mut bonds, budget, now);
+    let mut on_options = opt::ticket_exits(w, &paths, &levels, &base, &mut bonds, budget, now);
+    // (And on token positions of both margins, a ticket placed before the tokens entered among them: docs/GOAL-COVERAGE.md,
+    // H1. As built each round spent such a ticket as dead.)
+    let on_tokens = token::ticket_exits(w, &paths, &levels, &base, &mut bonds, budget, now);
+    on_options.live.extend(on_tokens.live);
+    on_options.spent.extend(on_tokens.spent);
+    on_options.failed.extend(on_tokens.failed);
+    on_options.wanted.extend(on_tokens.wanted);
+    on_options.stand.extend(on_tokens.stand);
     failed.extend(on_options.failed);
     spent.extend(on_options.spent);
     // (b) What moves of the participant's own tickets: the dead ones (of no live position side of the folder: its position
@@ -4857,11 +4890,11 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     for (n, coins, id, path) in on_options.wanted {
         let (had, renewed) = counts.get(&id).copied().unwrap_or((false, 0));
         if had && renewed >= RENEWALS_IN_A_ROW {
-            alarmed.push(format!("the ticket of side {} of the option position {path} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (review IR14-1)", side_word(n.side)));
+            alarmed.push(format!("the ticket of side {} of the position {path} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (review IR14-1)", side_word(n.side)));
             continue;
         }
         counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
-        println!("exits: side {} of the option position {path} has no live ticket on leg {}: one at the market's levels kept in {}", side_word(n.side), n.k, xc::LEVELS_FILE);
+        println!("exits: side {} of the position {path} has no live ticket on leg {}: one at the market's levels kept in {}", side_word(n.side), n.k, xc::LEVELS_FILE);
         news.push((n, coins));
         // (Any file of the library: a ticket of the folder, or a copy of its scripts.)
         lib_file.get_or_insert(path);
@@ -5086,6 +5119,127 @@ fn close_both(w: &Watch, node: &mut N, all: &[Entry], now: i64) -> R<()> {
     }
 }
 
+/// The job deposit-token (docs/GOAL-COVERAGE.md, H2): of each position a key of the loop's is a side of, the deposit of
+/// tokens its other side signed and asked (`position deposit-token --ask-counterparty`, read from the chain, or a file of
+/// it in the folder) is signed and landed where it is within one `--accept-token` its owner named: that token, no higher
+/// cap, no lower haircut, no more units than are worth its depth at the cap, that scale. Every other check is `key
+/// sign`'s own (`partial::terms_held`): the position as the folder holds it now, one script, the reference program, the
+/// position's own committee, and no coin of the owner's.
+fn token_deposits(w: &Watch, node: &mut N, all: &[Entry]) -> R<()> {
+    let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
+    let positions: Vec<(&Entry, [u8; 32], [u8; 32])> = all
+        .iter()
+        .filter_map(|en| {
+            let p = crate::exit_cmds::pos_of(&en.l.obj)?;
+            let x = p.x();
+            let other = if mine(&x.a_key) && !w.me.contains(&x.b_key) {
+                x.b_key
+            } else if mine(&x.b_key) && !w.me.contains(&x.a_key) {
+                x.a_key
+            } else {
+                return None;
+            };
+            Some((en, other, p.hash()))
+        })
+        .collect();
+    if positions.is_empty() {
+        return Ok(());
+    }
+    let mut failed: Vec<String> = vec![];
+    if let Some(n) = node.as_mut() {
+        let users: Vec<([u8; 32], [u8; 32])> = positions.iter().map(|(_, k, h)| (*k, *h)).collect();
+        if let Err(x) = asks_read(&w.dir, w.net, n, &w.me, &users) {
+            failed.push(format!("the carriers were not read from the chain: {x}"));
+        }
+    }
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return Ok(()) };
+    let mut files: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(crate::exit_cmds::TOKEN_ASK) && n.ends_with(".json"))).collect();
+    files.sort();
+    let accepted: Vec<crate::partial::Accepted> = w.a.all("accept-token").iter().map(|s| crate::partial::Accepted::parse(s)).collect::<R<Vec<_>>>()?;
+    let mut took: Vec<TransactionOutpoint> = vec![];
+    for f in files {
+        let path = f.display().to_string();
+        let Ok(v) = read_json(&path) else { continue };
+        // (Said once: a deposit out of the terms stays in the folder, for its owner to look at.)
+        let not_signed = |why: &str| {
+            let line = format!("deposit-token: {path} is NOT signed: {why}");
+            if w.rt.merge_held.borrow_mut().insert(line.clone()) {
+                println!("{line}");
+            }
+        };
+        let Some((en, ..)) = positions.iter().find(|(_, _, h)| v["position"].as_str() == Some(to_hex(h).as_str())) else { continue };
+        if took.contains(&en.l.f.op) || w.rt.spent.borrow().contains(&en.l.f.op) {
+            continue;
+        }
+        let part: kpf_protocol::oracle_build::OPartial = match serde_json::from_value(v["partial"].clone()) {
+            Ok(p) => p,
+            Err(x) => {
+                not_signed(&format!("not read: {x}"));
+                continue;
+            }
+        };
+        if !part.tx.inputs.iter().any(|i| i.previous_outpoint == en.l.f.op) {
+            not_signed("it does not spend the position as it stands now");
+            continue;
+        }
+        // (The leg and its token, as the file says them: `key sign` holds the transaction to them.)
+        let states = match crate::partial::states_of(&v, &path) {
+            Ok(s) => s,
+            Err(x) => {
+                not_signed(&x);
+                continue;
+            }
+        };
+        let leg = states.iter().find_map(|s| if let crate::partial::Seen::Tok(kpf_protocol::token::TokenObj::Position(t)) = s { Some(t.tl) } else { None });
+        let ids: Vec<[u8; 32]> = part.entries.iter().filter_map(|x| x.covenant_id.map(|h| h.as_bytes())).collect();
+        let Some(tl) = leg else {
+            not_signed("it writes no token position");
+            continue;
+        };
+        let Some(t) = accepted.iter().find(|t| ids.contains(&t.token) && t.refusal(&t.token, &tl).is_none()) else {
+            let why = accepted.iter().filter(|t| ids.contains(&t.token)).find_map(|t| t.refusal(&t.token, &tl)).unwrap_or_else(|| "its token is none that --accept-token names".into());
+            not_signed(&why);
+            continue;
+        };
+        println!("deposit-token: {path}, of {}: within the terms named for its token: signed last (`key sign`, sent with --submit)", en.path);
+        let mut b = w.a.with_only(&["node", "network", "submit", "out-dir", "no-save"]);
+        b.command = "key sign".into();
+        b.set("tx", &path);
+        for k in w.a.all("key") {
+            b.add("key", k);
+        }
+        if let Some(f) = w.a.get("funder").filter(|f| Path::new(f).is_file()) {
+            b.add("key", f);
+        }
+        b.set("lib", &to_hex(&en.l.lib));
+        b.set("lib-unchecked", "");
+        b.set("token", &to_hex(&t.token));
+        b.set("cap", &format!("{}s", t.cap));
+        b.set("haircut", &t.haircut.to_string());
+        b.set("depth", &format!("{}s", t.depth));
+        b.set("scale", &t.scale.to_string());
+        if node.is_none() {
+            b.set("inputs-unchecked", "");
+        }
+        match crate::bilateral_cmds::cosign_cmd(&b) {
+            Ok(()) => {
+                took.push(en.l.f.op);
+                if w.a.has("submit") {
+                    if let Some(name) = f.file_name() {
+                        let _ = std::fs::rename(&f, w.dir.join("spent").join(name));
+                    }
+                }
+            }
+            Err(x) => not_signed(&x),
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
+    }
+}
+
 /// The partials of the folder `dir`: files of a partly signed bilateral transaction that name the position they close.
 fn asks_in(dir: &Path) -> Vec<(String, Value)> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
@@ -5215,6 +5369,15 @@ pub(crate) fn asks_read<T: crate::node::Transport>(dir: &Path, net: Network, n: 
         if !me.contains(&note.counterparty) || !users.iter().any(|(k, h)| *h == note.position && note.part.entries.iter().any(|e| kpf_protocol::tx::p2pk_key(&e.script_public_key) == Some(*k))) {
             continue;
         }
+        // (A deposit of tokens asked of this side, docs/GOAL-COVERAGE.md, H2: a file of its own, for the job
+        // deposit-token; whichever of the two jobs reads the chain writes both kinds.)
+        if crate::exit_cmds::is_token_ask(&note) {
+            let f = dir.join(format!("{}{}.json", crate::exit_cmds::TOKEN_ASK, &id[..16.min(id.len())]));
+            write_json(&f, &crate::exit_cmds::deposit_file_of(&note, "position deposit-token", net)?)?;
+            println!("deposit-token: a deposit of the other side's tokens read from the chain, carried by {id}: {}", f.display());
+            wrote += 1;
+            continue;
+        }
         let v = crate::exit_cmds::ask_file_of(&note, &t.tx, net)?;
         let pid = &to_hex(&note.position)[..16];
         let f = dir.join(crate::exit_cmds::ask_file_name(pid, &id));
@@ -5323,6 +5486,17 @@ pub(crate) fn hold_candidates(obj: &BilateralObj, args: Option<&[Vec<u8>]>) -> V
         }
         _ => vec![],
     }
+}
+
+/// The position a taking of an offered side of `x` (`KpfOfferTakeBilateral`, its arguments `p`) writes: the newcomer's key
+/// and the side's time as a hand-over's, from the position's landing, and what it adds in the side's margin. Of a
+/// position of futures, of options or with a token leg alike: the taking opens no leg.
+pub(crate) fn side_taken(x: &Bilateral, p: &[Vec<u8>], landed: i64) -> Option<Bilateral> {
+    let (side, delta, n) = (num(p.get(5)?)?, num(p.get(11)?)?, <[u8; 32]>::try_from(&p.get(12)?[..]).ok()?);
+    let mut y = x.passed(side, n, landed, i64::MAX, i64::MAX).ok()?;
+    let m = if side == SIDE_A { &mut y.a_margin } else { &mut y.b_margin };
+    *m = m.saturating_add(delta);
+    Some(y)
 }
 
 pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: &[(TransactionId, u64)]) -> Result<(&'static str, Vec<BilateralObj>), String> {
@@ -5494,16 +5668,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
             }
             "KpfOfferTakeBilateral" => {
                 let p = args_of("KpfOfferTakeBilateral").ok_or("its arguments are not read")?;
-                if let (Some(side), Some(delta), Some(n)) = (p.get(5).and_then(|b| num(b)), p.get(11).and_then(|b| num(b)), p.get(12).and_then(|b| <[u8; 32]>::try_from(&b[..]).ok())) {
-                    if let Ok(mut y) = x.passed(side, n, landed, i64::MAX, i64::MAX) {
-                        if side == SIDE_A {
-                            y.a_margin = y.a_margin.saturating_add(delta);
-                        } else {
-                            y.b_margin = y.b_margin.saturating_add(delta);
-                        }
-                        cands.push(BilateralObj::Position(y));
-                    }
-                }
+                cands.extend(side_taken(x, &p, landed).map(BilateralObj::Position));
             }
             _ => {}
         },

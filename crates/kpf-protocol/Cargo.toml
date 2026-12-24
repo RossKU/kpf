@@ -746,3 +746,7 @@ path = "tests/auditSP_split.rs"
 [[test]]
 name = "auditA24C_reserves"
 path = "tests/auditA24C_reserves.rs"
+
+[[test]]
+name = "auditA24D_committee"
+path = "tests/auditA24D_committee.rs"

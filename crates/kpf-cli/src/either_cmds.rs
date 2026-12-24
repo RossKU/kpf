@@ -23,6 +23,7 @@ use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::thin_build::Payer;
 use serde_json::Value;
 
+use crate::partial::Seen;
 use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
 use crate::bilateral_cmds::{self as bc, Made2};
 use crate::cmds::{connect, e, int_or, price, R};
@@ -143,26 +144,32 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond the most each leg's
                    other side can gain (a short leg at its market's limit) and thirty days of every fee it pays, while
                    it owes nothing (no gain of its own is counted). Nobody states anything on such a reserve
-  position merge --position P --with Q [--alone | --both]   two positions of the same two keys and reserves made
+  position merge --position P --with Q [--alone | --both [--partial FILE]]   two positions of the same two keys and reserves made
                    one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge; with a holding fee
                    both sign (KpfBiMergeHoldingFeeBehind); refused where two legs of one market and one direction
                    would stand in it (docs/DESIGN-LAYOUT-W3.md, STEP-LEGS: no mark, part or step takes them and no
-                   net joins them: keep the two apart); with both sides behind, both sign (--both)
+                   net joins them: keep the two apart); with both sides behind, both sign (--both). Two people:
+                   --partial FILE, the other signs last (`key sign --agree-merge`). The loop merges positions with one
+                   side behind by default (job merge), and nets them where the job net is named
   leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
                    (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid
                    at the net); the note of the two pieces is applied with `reserve apply-note`
-  position hand-over --position P --side a|b --to KEY [--margin KAS] [--paid KAS] [--leaver-reserve R]
+  position hand-over --position P --side a|b --to KEY [--margin KAS] [--paid KAS] [--leaver-reserve R] [--partial FILE]
                    the side to a newcomer in the position; both keys sign (--key); a leaver behind is paid into its
                    reserve by its note (--paid). A leaver behind shows its reserve (--leaver-reserve, written again as
                    it was) and hands over only where it holds what its owner's withdrawal keeps; otherwise it closes
                    and the newcomer enters. A newcomer behind a reserve does not take a side by hand-over (rebuild D):
                    the leaver closes and the newcomer enters by a match
   offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY]   a side offered (KpfOfferPlaceBilateral)
-  offer take --offer O --position P [--delta KAS] [--leaver-reserve R]   the side taken by a newcomer in the
+                   Two or three people: --partial FILE, the newcomer first (with --lib and --registry: the side is
+                   another's to sell), then the leaver (`key sign --price KAS`, --out NEXT where the side that stays signs
+                   after it) and, of a leaver behind, the side that stays (`key sign --least-margin KAS`)
+  offer take --offer O --position P [--delta KAS] [--leaver-reserve R] [--partial FILE]   the side taken by a newcomer in the
                    position (KpfOfferTakeBehind): the leaver paid the price, the margin added since and the note's
                    coins less the gift, into its reserve where it is behind, which is shown (--leaver-reserve) and
                    holds what its owner's withdrawal keeps; a fee owed so far is shown, and taken over. A newcomer
-                   behind a reserve does not take an offered side (rebuild D): the leaver closes and it enters by a match
+                   behind a reserve does not take an offered side (rebuild D): the leaver closes and it enters by a match.
+                   Of a leaver behind the side that stays signs too: --partial FILE, and it signs last
   A reserve of this form is called by the note it cannot pay: a note that asks more than it holds free of its
                    floors and its claims is paid its legs' floors at once, the rest a claim, and the reserve is called
                    (no price is said for a whole reserve: `reserve call`, `call-close` and `call-end` are not of
@@ -179,7 +186,7 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve back --reserve R   anyone writes a called reserve not called where it holds what its claims ask and its
                    floors, and no share was paid (KpfResWithdrawBilateral.back, after its owner's `reserve deposit`);
                    its claims then count whole and are paid whole by `reserve apply-note`
-  Not built, refused: a mark of several legs; a key apart, a refund of such an order; a write-off of what
+  Not built, refused: a mark of several legs with both sides behind; a key apart, a refund of such an order; a write-off of what
                    claims owe a reserve (`reserve forgo`, `reserve withdraw --forgo`: gone, review IR1-1); at the command
                    line a lapse and a dismiss (the loop sends them).
   LIMITS (docs/DESIGN-IR-CORRECTIONS.md, section 6), told again before every entry of this form is signed:
@@ -2417,11 +2424,29 @@ fn by_flags(a: &Args, p: &Either, keys: &kpf_protocol::tx::KeySet) -> R<kpf_prot
     })
 }
 
+/// The position with `f` of each key in its place (`thin_build::sign_apart`'s twin).
+fn keyed(p: &Either, f: kpf_protocol::thin_build::Swap) -> Either {
+    Either { x: kpf_protocol::bilateral::Bilateral { a_key: f(p.x.a_key), b_key: f(p.x.b_key), ..p.x.clone() }, ..p.clone() }
+}
+
+/// What a leaver's side sold writes beside the position, as `key sign` is given it: the leaver's note, and its reserve as
+/// it was.
+fn sold_states(p: &Either, h: &kpf_protocol::either::Handed, lr: Option<&(Got, Reserve, [u8; 32])>) -> Vec<Seen> {
+    let mut v = vec![Seen::Bil(BilateralObj::Either(EitherObj::Position(p.clone()))), Seen::Bil(BilateralObj::Either(EitherObj::Position(h.position.clone())))];
+    if let Some((n, _)) = h.note {
+        v.push(Seen::Bil(BilateralObj::Either(EitherObj::Note { n, legs: p.x.legs.clone(), fees: p.x.fees.clone() })));
+    }
+    if let Some((_, r, seed)) = lr {
+        v.push(Seen::Bil(BilateralObj::Either(EitherObj::Reserve { r: *r, seed: *seed })));
+    }
+    v
+}
+
 /// `position merge --position P --with Q` of two positions of this form of the same two keys and reserves
 /// (`KpfBiMergeBehind`): one of several legs, by nobody's signature where neither side stated on them, by a side's key
 /// alone (`--alone`) or both (`--both`) as a bilateral merge asks. Each side behind's second least is paid back to its key.
 fn merge(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "with", "alone", "both", "script"])?;
+    let net = net_of(a, &["position", "with", "alone", "both", "script", "partial"])?;
     let mut node = connect(a)?;
     let (g1, p1) = position_at(a.need("position")?, &mut node, net)?;
     let (g2, p2) = position_at(a.need("with")?, &mut node, net)?;
@@ -2435,17 +2460,31 @@ fn merge(a: &Args) -> R<()> {
     let name = if fee { "KpfBiMergeHoldingFeeBehind" } else { "KpfBiMergeBehind" };
     let s = bc::script_in(a, &g1.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let (b, one) = if fee {
-        if !(keys.has(&p1.x.a_key) && keys.has(&p1.x.b_key)) {
-            return Err("REFUSED: a merge of a position with a holding fee is signed by both keys (KpfBiMergeHoldingFeeBehind): give each (--funder, --key)".into());
+    // (Two people, docs/GOAL-COVERAGE.md, H2: --partial writes it signed by one side, for the other to sign last.)
+    if a.has("partial") && !fee && !a.has("both") {
+        return Err("REFUSED: --partial is of a merge both sides sign: give --both (a merge by nobody's signature or one side's is sent whole)".into());
+    }
+    let by = if fee || a.has("partial") {
+        if !a.has("partial") && !(keys.has(&p1.x.a_key) && keys.has(&p1.x.b_key)) {
+            return Err("REFUSED: a merge of a position with a holding fee is signed by both keys (KpfBiMergeHoldingFeeBehind): give each (--funder, --key), or --partial FILE for the other to sign last".into());
         }
-        eb::merge_behind_fee(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, pay).map_err(|x| format!("REFUSED: {x}"))?
+        kpf_protocol::either::By::Both
     } else {
-        let by = by_flags(a, &p1, &keys)?;
-        eb::merge_behind(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, by, pay).map_err(|x| format!("REFUSED: {x}"))?
+        by_flags(a, &p1, &keys)?
     };
+    let r = rate(a)?;
+    let build = |f: kpf_protocol::thin_build::Swap| {
+        let funds = kpf_protocol::thin_build::swap_funds(&fu, f);
+        let pay = Payer { funds: &funds, change_to: f(fk), rate: r };
+        let (x1, x2) = (g1.live(keyed(&p1, f)), g2.live(keyed(&p2, f)));
+        if fee { eb::merge_behind_fee(&g1.lib, &x1, &x2, &s, pay) } else { eb::merge_behind(&g1.lib, &x1, &x2, &s, by, pay) }.map_err(|x| format!("REFUSED: {x}"))
+    };
+    let (b, one) = build(&|k| k)?;
     println!("one position of {} legs; A's margin {} KAS, B's {} KAS; each side behind's second least back to its key{}", one.x.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128), if fee { "; each leg keeps its fee and its clock" } else { "" });
+    let states: Vec<Seen> = [&p1, &p2, &one].into_iter().map(|p| Seen::Bil(BilateralObj::Either(EitherObj::Position(p.clone())))).collect();
+    if crate::partial::written(a, "position merge", &|f| build(f).map(|t| t.0), &keys, net, &g1.lib, &states, "--agree-merge")? {
+        return Ok(());
+    }
     let sg = b.sign(&keys).map_err(e)?;
     done(a, &format!("position merge ({name})"), &sg, net, &mut node, &g1.lib, &[Made::Position(0, one)], &[Made2::Script(1, name)]).map(|_| ())
 }
@@ -2529,7 +2568,7 @@ fn stayer_told(p: &Either, side: i64) {
 /// `position hand-over --position P --side a|b --to KEY [--margin KAS] [--paid KAS] [--price KAS]` of a position of this
 /// form (`KpfBiHandOverBehind`) to a newcomer in the position: both keys sign (`--funder`, `--key`); the newcomer funds.
 fn hand_over(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0", "leaver-reserve"])?;
+    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0", "leaver-reserve", "partial", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -2557,12 +2596,16 @@ fn hand_over(a: &Args) -> R<()> {
     let s = bc::script_in(a, &g.lib, "KpfBiHandOverBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
-    if !keys.has(&leaver) || !keys.has(&to) {
-        return Err("REFUSED: a hand-over is signed by the side's key and the newcomer's: give each (--funder, --key)".into());
+    let apart = a.has("partial");
+    if !apart && (!keys.has(&leaver) || !keys.has(&to)) {
+        return Err("REFUSED: a hand-over is signed by the side's key and the newcomer's: give each (--funder, --key), or --partial FILE for the others to sign after you".into());
+    }
+    if !keys.has(&leaver) {
+        crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
     }
     let stayer = p.x.key_of(3 - side).ok_or("a side is a or b")?;
     if p.backing_changes(side, false) {
-        if !keys.has(&stayer) {
+        if !keys.has(&stayer) && !apart {
             if a.has("close-at") {
                 return plain_close(a, side);
             }
@@ -2571,14 +2614,23 @@ fn hand_over(a: &Args) -> R<()> {
         stayer_signs(a, &p, side, margin)?;
     }
     let lr = leaver_reserve_of(a, &p, side, &mut node, net)?;
-    let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(*r));
-    let (b, h) = eb::hand_over_behind(&g.lib, &g.live(p.clone()), &s, side, to, lr_live.as_ref(), margin, paid, price_beside, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let rt = rate(a)?;
+    let build = |f: kpf_protocol::thin_build::Swap| {
+        let funds = kpf_protocol::thin_build::swap_funds(&fu, f);
+        let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(Reserve { owner: f(r.owner), ..*r }));
+        eb::hand_over_behind(&g.lib, &g.live(keyed(&p, f)), &s, side, f(to), lr_live.as_ref(), margin, paid, price_beside, Payer { funds: &funds, change_to: f(fk), rate: rt }).map_err(|x| format!("REFUSED: {x}"))
+    };
+    let (b, h) = build(&|k| k)?;
     println!("side {} handed to {}: in the position with {} KAS; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, &to_hex(&to)[..16], fmt_kas(h.position.margin_of(side) as i128), fmt_kas(h.value as i128));
     if let Some((n, v)) = h.note {
         println!("the leaver was behind its reserve: it is paid into it (RE-5), by its note that takes the legs out at their entries and holds {} KAS (the side's least and {} KAS paid); apply it with `reserve apply-note`", fmt_kas(v as i128), fmt_kas(paid as i128));
         let _ = n;
     } else if h.to_leaver + price_beside > 0 {
         println!("the leaver, in the position, is paid {} KAS at its key", fmt_kas((h.to_leaver + price_beside) as i128));
+    }
+    let last = format!("--price {} (the leaver){}", fmt_kas((if p.behind(side) { paid } else { h.to_leaver + price_beside }) as i128), if p.backing_changes(side, false) { "; --least-margin KAS (the side that stays)" } else { "" });
+    if crate::partial::written(a, "position hand-over", &|f| build(f).map(|t| t.0), &keys, net, &g.lib, &sold_states(&p, &h, lr.as_ref()), &last)? {
+        return Ok(());
     }
     let sg = b.sign(&keys).map_err(e)?;
     let at = |x: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, x));
@@ -2817,7 +2869,7 @@ fn offer_place(a: &Args) -> R<()> {
 /// `offer take --offer O --position P [--delta KAS]` of a position of this form (`KpfOfferTakeBehind`): the funder, a
 /// newcomer in the position, signs alone.
 fn offer_take(a: &Args) -> R<()> {
-    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark", "leaver-reserve"])?;
+    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark", "leaver-reserve", "partial", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let l = bc::load(a.need("offer")?, &mut node, net)?;
     let BilateralObj::Offer(o) = l.obj else { return Err("--offer is not the file of the note of an offered side".into()) };
@@ -2846,8 +2898,14 @@ fn offer_take(a: &Args) -> R<()> {
         println!("{l}");
     }
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
+    if a.has("partial") {
+        if !p.backing_changes(o.side, false) {
+            return Err("REFUSED: --partial is of a taking the side that stays signs too (its leaver behind a reserve): this one you sign alone".into());
+        }
+        crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
+    }
     if p.backing_changes(o.side, false) {
-        if !keys.has(&p.x.key_of(3 - o.side).ok_or("a side is a or b")?) {
+        if !keys.has(&p.x.key_of(3 - o.side).ok_or("a side is a or b")?) && !a.has("partial") {
             return Err(plain_form(o.side, "taking of an offered side"));
         }
         stayer_signs(a, &p, o.side, p.margin_of(o.side) + delta)?;
@@ -2855,10 +2913,22 @@ fn offer_take(a: &Args) -> R<()> {
     let s = bc::script_in(a, &g.lib, "KpfOfferTakeBehind", &mut node, net)?;
     let note = OLive { s: o, value: l.f.amount, id: Some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) };
     let lr = leaver_reserve_of(a, &p, o.side, &mut node, net)?;
-    let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(*r));
-    let (b, h) = eb::offer_take_behind(&g.lib, &g.live(p.clone()), &note, &s, fk, lr_live.as_ref(), delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let rt = rate(a)?;
+    let build = |f: kpf_protocol::thin_build::Swap| {
+        let funds = kpf_protocol::thin_build::swap_funds(&fu, f);
+        let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(Reserve { owner: f(r.owner), ..*r }));
+        let pf = keyed(&p, f);
+        let of = kpf_protocol::bilateral::BilateralOffer { h: pf.offer_hash(o.side).map_err(e)?, key: f(o.key), to: if o.anyone() { o.to } else { f(o.to) }, ..o };
+        eb::offer_take_behind(&g.lib, &g.live(pf), &OLive { s: of, ..note.clone() }, &s, f(fk), lr_live.as_ref(), delta, Payer { funds: &funds, change_to: f(fk), rate: rt }).map_err(|x| format!("REFUSED: {x}"))
+    };
+    let (b, h) = build(&|k| k)?;
     let pay = p.offer_pay(&o, l.f.amount as i64).unwrap_or(0);
     println!("taken: side {} is yours, in the position with {} KAS; the leaver is paid {} KAS {}", if o.side == SIDE_A { "A" } else { "B" }, fmt_kas(h.position.margin_of(o.side) as i128), fmt_kas(pay as i128), if h.note.is_some() { "into its reserve, by its note (apply it with `reserve apply-note`)" } else { "at its key" });
+    let mut states = sold_states(&p, &h, lr.as_ref());
+    states.push(Seen::Bil(BilateralObj::Offer(o)));
+    if crate::partial::written(a, "offer take", &|f| build(f).map(|t| t.0), &keys, net, &g.lib, &states, &format!("--least-margin {}", fmt_kas(h.position.margin_of(o.side) as i128)))? {
+        return Ok(());
+    }
     let sg = b.sign(&keys).map_err(e)?;
     let at = |x: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, x));
     let mut made = vec![Made::Position(0, h.position.clone())];

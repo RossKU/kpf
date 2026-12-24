@@ -3018,6 +3018,13 @@ pub(crate) fn candidates(tx: &Transaction, l: &OLoaded) -> Result<(&'static str,
                     }
                 }
             }
+            // (A side taken from a note, docs/GOAL-COVERAGE.md, H1: as a futures position's is read.)
+            "KpfOfferTakeBilateral" => {
+                let a = args_of(name).ok_or("its arguments are not read")?;
+                if let Some(y) = super::side_taken(&p.x, &a, landed) {
+                    cands.push(OptionObj::Position(OptionBilateral { x: y, ..p.clone() }));
+                }
+            }
             _ => {}
         },
         OptionObj::Statement { on, st, said } => {

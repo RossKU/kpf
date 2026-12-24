@@ -39,9 +39,9 @@ two forms, and a third family is legacy, each script once under "Map":
   porting its features to the form of 249 bytes), in which side A is always the side in the position and side B
   always the side behind a reserve: its positions (`KpfBacked*` but `KpfBackedDeposit`), its reserves (`KpfRes*`
   but those of a switch a side), its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`,
-  `KpfOfferTakePart`, `KpfOfferCancel`). It had what the form with a switch a side has not yet: options, token legs,
-  bids, marks, and parts (a position split, an offer or a bid taken in part); none of them is built on the live forms
-  until rebuilt on the 249 form. No command makes or works an object of it.
+  `KpfOfferTakePart`, `KpfOfferCancel`). Of what it had, options, token legs, marks and parts are built on the live
+  forms since (the map below lists their scripts; what each combination still lacks: `docs/GOAL-COVERAGE.md`); bids are
+  not, the one book's orders having taken their place, nor an offer taken in part. No command makes or works an object of it.
 
 Some scripts are of no one family: the statement and its dispute (`KpfStmt*`: the 171-byte family stated with
 `KpfStmtState`, and the live forms' statements share some of its answers, its application and its void, as

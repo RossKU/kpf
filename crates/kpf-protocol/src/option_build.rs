@@ -469,12 +469,25 @@ pub fn option_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBilateral,
     crate::thin_build::stated_void_shown(lib, obj, &on.shown(), script, ender, p)
 }
 
+/// The script that adds coins to a side of the option position `p`.
+pub fn deposit_of(p: &OptionBilateral) -> &'static str {
+    if p.behind() {
+        "KpfBiDepositBehind"
+    } else {
+        "KpfBiDeposit"
+    }
+}
+
 /// `KpfBiDeposit.deposit` of an option position (docs/DESIGN-OPTIONS.md 3.2: it takes the marked fixed part unopened, as
 /// `bilateral_build::bilateral_deposit` takes an unmarked one): anyone adds `delta` to `side`'s margin. The payer's coin
 /// (or the position's own input) shows the position cooldown. Output 0 the option position, holding `delta` more; its
-/// legs and base as they were (the loop's coins before the day less T, "As built, O1", decision 38).
+/// legs and base as they were (the loop's coins before the day less T, "As built, O1", decision 38). With a side behind
+/// its reserve (249 bytes) the copy is of `KpfBiDepositBehind` (`deposit_of`), which adds to the side in the position alone.
 pub fn option_deposit(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, OptionBilateral)> {
     let a = &position.s;
+    if (side == crate::cross::SIDE_A && a.holder_behind()) || (side == crate::cross::SIDE_B && a.writer_behind()) {
+        return invalid("a side behind its reserve keeps no margin in the position: its owner adds to the reserve");
+    }
     let f = landed_at_or_after(a.x.cooldown, position.daa, p.funds, 2)?;
     let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
     let next = OptionBilateral { x: a.x.added(side, delta, position.daa as i64, f_landed as i64)?, ..a.clone() };
@@ -482,7 +495,7 @@ pub fn option_deposit(lib: &[u8; 32], position: &OLive<OptionBilateral>, script:
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "option position", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDeposit", "deposit", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, deposit_of(a), "deposit", args)?;
     d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "option position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);

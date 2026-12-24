@@ -1390,8 +1390,8 @@ artifacts match a fresh compile.
 
 ### Not built
 
-- Several legs, in every cell (3.8): a twin of the statement, the end and the apply of several legs, and the
-  companion's.
+- Several legs with both sides behind (3.8), the companion's twin among it. With one side behind, two to four legs, one a
+  market, are built since (`KpfBiStateLegsBehind`, `KpfBiApplyWithdrawLegsBehind`: docs/DESIGN-LAYOUT-W3.md, build LEGS).
 - A mark signed by both sides (question 7 of section 9: not now).
 - Parts with a side behind (P2): built since, on these scripts (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form
   (P2)": the four scripts changed, the apply's stack unchanged at 185).

@@ -23,6 +23,8 @@
 //! - `sizes_and_masses`: the two scripts' bytes and the deepest stack each asked; the masses.
 //! - `a_hand_over_of_a_token_position` (step T3.3): `KpfBiHandOver` hands A's side to C, its tokens with it; C's close
 //!   at 8.5 pays B 15 units and C the 85 left. B's side handed to C: C faces A's tokens.
+//! - `h1_a_token_side_offered_and_taken` (docs/GOAL-COVERAGE.md, H1): either side of a token position offered and taken by
+//!   `KpfOfferTakeBilateral`; the token leg changed on the way, or the leaver paid less, refused; the vault pays the taker.
 //! - `ir26_2_joined_the_sweep_of_token_withdrawals` and `ir26_5_joined_a_token_withdrawal_said_capped` (review IR26 joined
 //!   to T3.1): a withdrawal's end judged as its script counts it, held to the engine at the edges of 64 bits; `said`
 //!   held to six rows.
@@ -766,4 +768,50 @@ fn ir26_5_joined_a_token_withdrawal_said_capped() {
     assert_eq!(padded.len(), 900);
     let why = d.pos.s.take_refusal(T0, &padded, &st.outs, &st.stater_key, held).expect("refused");
     assert!(why.contains("six at the most"), "{why}");
+}
+
+/// H1: either side of a token position offered and taken by C alone. The token side's tokens go with it (C's close pays B
+/// 15 units and C the 85 left, from the vault); a token leg of fewer tokens, another cap or another vault written in its
+/// place, and the leaver paid a sompi less, are refused; a note of the plain position it was before the deposit is not of
+/// it.
+#[test]
+fn h1_a_token_side_offered_and_taken() {
+    use kpf_protocol::side;
+    let w = world();
+    for s in [SIDE_A, SIDE_B] {
+        let before = pos183(&w, 10 * KAS, 10 * KAS);
+        let stale = before.s.offered(s, KAS, 0, [0; 32], 90_000).expect("an offer before the deposit");
+        let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+        assert!(!side::is_offer_of(&d.pos.s, &stale), "a deposit of tokens ends the notes placed before it");
+        let leaver = if s == SIDE_A { &w.a } else { &w.b };
+        let o = side::offered(&d.pos.s, s, 4 * KAS, 0, xk(&w.c), 90_000).expect("offered");
+        let anchor: kpf_protocol::thin_build::Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(w.k()), daa: 6_000 };
+        let f = w.coin(leaver);
+        let sg = w.ok("a token's side offered", &tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, KAS as u64, w.payer(leaver, &f)).expect("placed"));
+        let note = nth(&sg, 0, o, 6_150);
+        let f = vec![fund_at(xk(&w.c), w.k(), 6_300)];
+        let p = w.payer(&w.c, &f);
+        let (b, next) = side::offer_take(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, p).expect("a taking");
+        let sg = w.ok("a token's side taken", &b);
+        assert_eq!((next.tl, next.x.key_of(s)), (d.pos.s.tl, Some(xk(&w.c))));
+        let as_ = |what: &str, y: &TokenPosition, paid: i64| {
+            let b = side::offer_take_as(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, y, d.pos.value, paid, 3, p).expect("built");
+            assert!(!w.takes(&b), "{what}: ACCEPTED");
+        };
+        as_("the leaver paid a sompi less", &next, 5 * KAS - 1);
+        for (what, tl) in [("fewer tokens", TokenLeg { amount: 99, ..next.tl }), ("another cap", TokenLeg { cap: CAP * 2, ..next.tl }), ("another vault", TokenLeg { vault: [9; 32], ..next.tl })] {
+            as_(what, &TokenPosition { tl, ..next.clone() }, 5 * KAS);
+        }
+        // (Another taker than the note names.)
+        let f2 = vec![fund_at(xk(&w.f), w.k(), 6_300)];
+        assert!(side::offer_take(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.f), 0, w.payer(&w.f, &f2)).is_err());
+        let after = nth(&sg, 0, next, 6_310);
+        let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("A's side closes");
+        let ss = w.ok("the side's close after the taking", &state(&w, &after, &st, &tk, e.u));
+        let sa = applied(&w, &ss, &st);
+        let on = after.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
+        let (states, _) = vault_paid(&w, &d, &sa, &on, e.u);
+        let owners: Vec<(i64, [u8; 32])> = states.iter().map(|t| (t.amount, t.owner)).collect();
+        assert_eq!(owners, if s == SIDE_A { vec![(15, xk(&w.b)), (85, xk(&w.c))] } else { vec![(15, xk(&w.c)), (85, xk(&w.a))] });
+    }
 }

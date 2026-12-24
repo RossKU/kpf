@@ -259,22 +259,39 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   of the same two keys one (one market, or both marked; margins summed; no price; nobody signs where neither side ever
   stated on them), and `kpf leg net --position FILE [--legs I,J] [--alone | --both]` sets two legs of one market off. The
   loop does both by default for positions of both margins in the position (jobs `merge`, `net`); each ends the exit
-  tickets of the positions it takes, which the loop places again. A position with a side behind is merged and netted by
-  hand. Both keys sign for a merge with a holding fee or with both sides behind; a holding fee is netted by
+  tickets of the positions it takes, which the loop places again. It merges positions with one side behind too, those of
+  one counterparty and one reserve, where the one position still takes a mark (one leg a market, four at the most) and,
+  across markets, where every order was marked; it sets off two legs of one market there only where you name the job
+  `net`, since the margin that stood behind them stays in the position until you withdraw it. With both sides behind
+  nothing is merged but by hand, and both sign: `--both --partial FILE`, the other last (`key sign --agree-merge`). Both keys sign for a merge with a holding fee or with both sides behind; a holding fee is netted by
   `KpfBiNetHoldingFee`.
 - Hand your side on: the newcomer `kpf position hand-over --position FILE --side a|b --to KEY --price KAS --partial FILE`,
-  you `kpf key sign --tx FILE --lib GENESIS --key YOURS --price KAS --node URL --submit` (refused below the price:
-  T29-5). It waits for your side cooldown; additions can hold it (T29-8). Or offer the side by a note, which additions
+  its key by `--funder KEY` (whose coins) and by `--key KEY` (who signs), you `kpf key sign --tx FILE --lib GENESIS --key YOURS --price KAS --node URL --submit` (refused below the price:
+  T29-5). With a side behind its reserve the side that stays signs too where the leaver is the one behind: the newcomer
+  writes the file (`--partial`, with `--lib` and `--registry`: it reads whose library and registry it buys in), the
+  leaver signs it on (`key sign --price KAS --out NEXT.json`), the side that stays lands it (`key sign --least-margin KAS`,
+  the least the newcomer brings beside what the leaver owes). It waits for your side cooldown; additions can hold it (T29-8). Or offer the side by a note, which additions
   do not end: `kpf offer place --position FILE --price KAS [--gift KAS] [--to KEY]`, taken by `offer take --offer FILE
   --position FILE --committee FILE ...`, ended by `offer cancel` (you) or `offer refund` (anyone, after its expiry).
 - Apply what stood its period: `kpf statement apply --statement FILE` (anyone).
-- Token collateral (both margins in the position only; docs/DESIGN-TOKEN-LIVE.md): `kpf token create --amount N [--to
+- An option's side (both margins in the position): `offer place`, `offer take`, `position hand-over`, `position close
+  --both --to-a KAS --to-b KAS [--partial FILE]` and `position deposit` take its file. The buyer's `offer take` asks
+  `--price KAS`, `--committee FILE`, `--lib` and `--registry`, and says before it signs: each leg's day, strike and kind,
+  whether the side HOLDS or WROTE it, that the premium is paid, both margins, where each side stands against its line, and
+  the price. An option whose day has come, or a side below its line, is refused unless `--force`.
+- Token collateral (docs/DESIGN-TOKEN-LIVE.md): `kpf token create --amount N [--to
   KEY]` makes a token of KOB's reference KCC-20 program, its whole supply one holding; `kpf token send --tokens FILE
   --amount N --to KEY` splits a holding. `kpf position deposit-token --position FILE --tokens FILE --amount N --cap KAS
-  --haircut BP --depth KAS [--side a|b]` (both keys sign) enters a side's tokens as a token leg counted for its standing
-  alone: no coin leaves against it. Close or liquidate it with `--token-price KAS` beside `--price`, and `kpf vault pay
-  --vault FILE --note FILE --tokens FILE` (anyone) pays the vault note its end writes. A token position is not withdrawn
-  from, merged, netted, handed over, exited, closed by both or sorted, and the loop takes none and says so each round.
+  --haircut BP --depth KAS [--side a|b]` (both sides sign) enters a side's tokens as a token leg counted for its standing
+  alone: no coin leaves against it; facing a reserve, the tokens of the side in the position. Two people: `--partial FILE`
+  and the other side's `key sign --token ID --cap KAS --haircut BP --depth KAS`, its own terms; or `--ask-counterparty`,
+  carried on chain, signed by the other side's loop (`--jobs ...,deposit-token --accept-token
+  TOKEN=CAP:HAIRCUT:DEPTH`). DEPTH is what that token's market pays for the units: name what you could sell. Close or liquidate it with `--token-price KAS` beside `--price`, and `kpf vault pay
+  --vault FILE --note FILE --tokens FILE` (anyone) pays the vault note its end writes. With both margins
+  in the position a token position is withdrawn from and parted (`position withdraw [--cut N] [--token-out]`), its side
+  offered, taken and handed over, and given a ticket (`position exit --stop KAS`, which closes the whole, so of one futures leg alone); facing a
+  reserve its side is handed over. None is merged, netted, closed by both or sorted. The loop judges, disputes, answers,
+  applies and pays them, and liquidates one whole (`--feed-log TOKEN-MARKET=FILE` is its token's log).
 
 **The watch.** A statement on your position must be seen and judged within its dispute period. By hand:
 1. Seeing it: `kpf registry sync --dir DIR ...` writes each statement on the chain as a file; or `kpf node status --object
@@ -307,7 +324,11 @@ too; voids late ones; lapses unanswered points in the round they may be, docs/DE
 dismisses late disputes; applies the notes that pay your keys or your
 reserves), `watch` (disputes the other side's wrong statements, answers disputes of your own), `take` (an order behind a
 reserve that your key faces and that is worth more than the tolerance and `--margin-bps`, matched within `--take-budget`),
-`exits` (executes tickets), `settle`, `merge` and `net`, and the hold's `freeze`, `void`, `thaw`, `charge` and `decide`
+`exits` (executes tickets), `settle`, `merge` and `net`, `days` (a series' order ended at its expiry; three minutes after
+an option's day, a day note nobody wrote written, which keeps 1 KAS of the funder's for good; with `--committee`, the
+committee rolled in the day's epoch where nobody has), `liquidate` (the other side of a position that one of the loop's own
+keys is a side of stepped or liquidated: nobody but that key may, so without this job a loser in your position is left to
+run; the bond comes back at the apply), and the hold's `freeze`, `void`, `thaw`, `charge` and `decide`
 (`docs/DESIGN-STAKE-CAP.md` 8: a statement that stands again on your position, the other side's and WRONG at the feed,
 frozen at once with F of its bond (judged at your feed alone, never at the committee's price it stood on:
 docs/DESIGN-STAKE-CAP.md, decision 254); the members that signed it charged, the heaviest first, each only where a free
@@ -336,9 +357,11 @@ exit is charged, or where the loop knows none an alarm (decision 258). `market r
 --judge-stake` counts a free stake alone and says a contest's receipt apart, as the loop's first round says each
 `--judge-stake` file it cannot contest with (decision 250). A delegate's loop runs `keep`, `watch`, `exits` and the hold's
 five.
-`liquidate`, `offers` (`--reoffer`), `close-both` and `sort` are yours to name. A `--jobs` list is the whole list, so
+A loop given no key of its `--keys` (`--key`) leaves `liquidate` out and says so; one that names `liquidate` without a key
+is refused. Positions of strangers are never liquidated: only a side's own key can, and naming the job changes nothing of
+it. `offers` (`--reoffer`), `close-both`, `deposit-token` (`--accept-token`) and `sort` are yours to name. A `--jobs` list is the whole list, so
 one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one (of both
-margins in the position), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
+margins in the position, or facing one reserve), and each ends the exit tickets of the positions it takes, which the loop places again. A merge
 is not made where it would end a ticket the loop would not place again (one placed without `--dir`, one with a time, or
 the job `exits` off). A
 delegate never liquidates, offers, sets off, takes or marks. The loop judges a price at the feed's line of the statement's
@@ -401,7 +424,7 @@ or kill them past their time; so its disputes past the last time to dispute.
 - **Positions of any kind**: no key of the position is needed to dispute; the bond is the stater's (section 3, the watch).
   A watcher given the participant's public keys and a copy of its folder runs `kpf executor run --dir DIR --watch-for
   KEY[,KEY] --begin-from DIR0 --feed-log M.json=FEED --bond-max KAS --node URL --funder KEY --submit` (jobs `keep`, `watch`
-  and `exits` unless it names others; `liquidate`, `offers`, `take`, `settle`, `close-both` and `sort` are refused). By
+  and `exits` unless it names others; `liquidate`, `offers`, `take`, `settle`, `close-both`, `deposit-token` and `sort` are refused). By
   hand: `kpf statement dispute --statement FILE --point N | --price KAS`; then `kpf statement answer --statement FILE --at N`
   for a wrong end or row (half the stater's bond, a race), or `kpf statement lapse --statement FILE` after a period where
   nobody cited (both bonds back). On a position with a side behind, `lapse`, `dismiss` and `kill` are not at the command
