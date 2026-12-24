@@ -256,7 +256,7 @@ time is proof against the member"). A third of the weight so paid, no disputed p
 `a_forged_post_paid_to_a_member_silences_nobody`.
 
 **The same command twice** (docs/LIVE-61.md, finding 7): the second says `ALREADY SENT`, waiting or landed, and sends
-nothing. Test: `the_same_command_twice_says_that_it_was_already_sent`.
+nothing. Inside a loop, and of a `--next-grid` statement, it is not asked: their seconds count. Test: `the_same_command_twice_says_that_it_was_already_sent`.
 
 Not run on a node: all of it is held by tests on a test's node. The rate a real node gives transactions at, on which the
 two costs of A24D-5 rest, is not measured.

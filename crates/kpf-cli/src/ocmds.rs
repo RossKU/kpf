@@ -575,7 +575,7 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         // is; a file it did not write, its process stopped, is written.)
         // (Inside a loop it is not asked: a loop keeps what it sent, and a dispute waits for no request more; nor of a
         // statement of the next grid time, whose seconds count and which is another transaction each time.)
-        if !in_round() && !a.has("next-grid") && crate::sending::waits(n, &sg.tx) {
+        if !in_round() && !crate::next_grid::given() && crate::sending::waits(n, &sg.tx) {
             println!("{}", crate::sending::again_said(&sg.tx));
             crate::next_grid::accepted();
             if !a.has("no-save") && !out_dir(a, false).join(format!("{}-tx.json", &sg.tx.id().to_string()[..8])).exists() {
