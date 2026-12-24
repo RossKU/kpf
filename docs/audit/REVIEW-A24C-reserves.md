@@ -253,7 +253,7 @@ So a leg that closes after it has its floor whole, and beyond that what the clai
 close back meanwhile: an answer RIGHT waits 1,200 DAA and a lapse 1,800 (decisions 352 and 353), at the cost of a bond
 where the close is right. In `a24c_3_what_a_later_close_is_left_by_back` R holds 900 KAS and owes gains of 120 and 1,000:
 the first has all of its 120 where it is counted whole before the other's note lands, and some 20 where it is not; the
-other has its floor of 220 at once either way. Until now one could keep a claim from being counted whole by paying it a part
+other has its floor of 220 at once either way, and 781.6 against 881.6 in all. Until now one could keep a claim from being counted whole by paying it a part
 first, which is the lock of A24C-3 seen from the other side; it held only while nobody brought the reserve back sooner,
 which the claimant could do in the block of its own note. To count open legs at more than their floors needs their price,
 and no script says one for a whole reserve. Nothing here has an age: no wait of a statement closes `back`, and what a
@@ -335,3 +335,7 @@ Eight seeds of 1,500 acts passed (184 s): 1,307 matches, 561 closes by one side 
 liquidations, 110 marks, 94 parts and 72 by a ticket (30 more given back), 393 merges, 153 nets, 929 notes, 42 calls,
 160 shares, 24 reserves brought back. **No option leg and no token leg was added**: the options and the tokens of the 183
 form have the walks of review A24B, and those of the 249 form have none.
+
+**The whole workspace**, once after the last change of code, with the fixes of audits A24A and A24D merged: 234 suites, 1,960
+passed, 0 failed, 0 ignored. The long walk above ran before that merge; at its 150 acts it is in the whole run. Nothing of
+this has run on a node.
