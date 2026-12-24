@@ -907,7 +907,7 @@ fn a24d_3_a_dispute_behind_another_is_posted_for_by_nobody() {
     for m in &w.members {
         w.sign(m, 33_520);
         let out = w.answer(m, 33_540, &[]);
-        assert!(!out.contains("DAA 33500"), "A24D-3: a member posts for the dispute behind: {out}");
+        assert!(!out.contains("price post:"), "A24D-3: a member posts for the dispute behind: {out}");
     }
     assert!(posts(&w.submitted()).is_empty());
     // The control.

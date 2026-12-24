@@ -335,7 +335,8 @@ a thaw 2,929 and 5,499.
 | `KpfStmtHold` | 1,812 | 1,925 | +113 |
 
 **After A24A-3** (the same day; decisions 360 to 363 there): 336,826 bytes, 64 more. The close with no cut is asked in the
-ticket's closes too, which asked nothing; the plain closes lose the test of the kind.
+ticket's closes too, which asked nothing; the plain closes lose the test of the kind. A ticket's close executed is 3,717 bytes and 7,387 of compute mass, from 3,700
+and 7,370.
 
 | Script | Before | After | |
 |---|---|---|---|
