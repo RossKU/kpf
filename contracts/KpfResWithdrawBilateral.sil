@@ -20,11 +20,10 @@ pragma silverscript ^0.1.0;
 //       the places of the inputs counted from the last. The reserve goes on
 //       holding the rest.
 //   back(who, ageb, slotLen, terms, rh, gbook, moving)
-//       Anyone, signing nothing: a called reserve of which no share was paid,
-//       holding at least what its claims ask and its floors, is not called
-//       again. Its claims then count whole: the asks counted whole are what
-//       it owes, the floors of claims not counted whole nothing, and its
-//       count of calls brought back one more (4.4).
+//       Anyone, signing nothing: a called reserve holding at least what its
+//       claims are still owed and its floors. Every claim of it then counts
+//       whole (4.4). Where no share of the call was paid, it is not called
+//       again. Where one was, it stays called until its claims are paid whole.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -172,27 +171,36 @@ contract KpfResWithdrawBilateral(int init_version) {
         require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
         require(mv.slice(103, 111) == z8);
 
-        // Brought back. It is called, no share of this call was paid and no
-        // claim written off (both counts nothing), and it holds at least what
-        // its claims ask and its floors. Anyone writes it not called, signing
-        // nothing. Its claims stay, each counted whole and paid whole by the
-        // payer: the asks counted whole (45) are what it owes, the floors of
-        // claims not counted whole (37) nothing, and the count of its calls
-        // brought back (61) one more, so that a claim of this call counts
-        // whole under any later call.
+        // Brought back. It is called, and it holds its floors and at least what
+        // its claims are still owed: what they ask, less what the call has paid
+        // them (10) and what they wrote off (28). Anyone counts every claim of
+        // it whole at once, signing nothing, so that the order in which they
+        // are paid changes nothing. The asks counted whole (45) are what they
+        // ask less what they wrote off, the floors of claims not counted whole
+        // (37) nothing, and the count of its calls brought back (61) one more,
+        // so that a claim of this call counts whole under any later call.
+        // Where nothing was paid or written off it is not called again, and
+        // the payer pays its claims. A claim that was paid a part is read by
+        // KpfResCallPayBilateral alone, so the reserve then stays called, and
+        // the last claim paid ends the call. That takes a claim not counted
+        // whole yet, so that nobody writes the same again and again.
         require(mv.slice(130, 138) != z8);
-        require(gb.slice(10, 18) == z8);
-        require(gb.slice(28, 36) == z8);
-        int owed = int(byte[8](mv.slice(76, 84)));
-        require(int(byte[8](mv.slice(67, 75))) >= owed + int(byte[8](gb.slice(19, 27))));
-        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + byte[](0x20) + z8 + byte[](owed as byte[8]) + z8 + byte[]((int(byte[8](gb.slice(61, 69))) + 1) as byte[8]) + p33(blake2b(gb.slice(9, 36))))));
+        int off = int(byte[8](gb.slice(28, 36)));
+        int due = int(byte[8](mv.slice(76, 84))) - off;
+        require(int(byte[8](mv.slice(67, 75))) - int(byte[8](gb.slice(19, 27))) >= due - int(byte[8](gb.slice(10, 18))));
+        byte[] call = z8;
+        if (gb.slice(10, 18) + gb.slice(28, 36) != z8 + z8) {
+            require(int(byte[8](gb.slice(45, 53))) != due);
+            call = mv.slice(130, 138);
+        }
+        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + byte[](0x20) + z8 + byte[](due as byte[8]) + z8 + byte[]((int(byte[8](gb.slice(61, 69))) + 1) as byte[8]) + p33(blake2b(gb.slice(9, 36))))));
 
         // The reserve goes on, the one output of its id, holding what it held.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fx) + mv.slice(0, 130) + z8 + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fx) + mv.slice(0, 130) + call + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value);
         goesOn();
     }

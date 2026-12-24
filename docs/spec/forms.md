@@ -474,8 +474,10 @@ the low level fires where `lo > 0`, `a <= lo (10,000 - g/2)` and keepLo is kp, t
 amount is the fee. A level that keeps nothing, and the time, take leg k out of a position of several legs where a leg
 out is built (the 183 form; behind a reserve, `KpfBiStateLegsBehind` with one side behind and two to four legs), and a
 close through the note is refused there; elsewhere (one leg; both sides behind; five or six legs) they close the whole.
-The statement writes the note again as it was (review IR14-1): the fee is paid only at the
-apply of what it stated.
+The statement writes the note again (review IR14-1): the fee is paid only at the
+apply of what it stated. The note keeps its coins but where the side is behind a reserve on the 249 form: the fee is then
+taken of them into the statement, less what the position holds beyond its margins and leasts (decision A24C-F1). A token
+position is closed through a ticket only where it has one futures leg (decision A24C-F6).
 
 The note's state does not say k or the keeps. The tool's placement, renewal and replace of a ticket that names a leg
 other than 1 or keeps units carry them in the transaction's payload: `kpf ticket 1`, then for each such ticket its note
@@ -667,7 +669,7 @@ amount, `asked`, the bond and the one output as a mark of one leg, the position'
 (docs/DESIGN-LEG-OUT.md) names leg k at 16..24 and takes it out whole, as on the 183 form (no piece least, the count
 one less); of one leg left, the position after's fixed part is `blake2b(terms + push(root))`, without `i9(34)`, and it
 goes on under `KpfBiStateBehind`. By the side in the position (any amount up to what is above its floor on what stays),
-by the side behind (nothing; through its ticket the fee, paid out of its reserve at the apply), or by anyone through a
+by the side behind (nothing; through its ticket the fee, out of the ticket's own coins), or by anyone through a
 side's ticket where a level that keeps nothing or the time fires. Its end is
 `KpfBiAnswerWithdrawBehind` (up to six rows), its rows the shared row answers, its prices `KpfBiAnswerPriceLegsBehind`
 (`KpfBiAnswerPriceHoldingFeeBehind` of a fee leg). A ticket's part of leg k is stated through the side's note, as of one
@@ -687,7 +689,7 @@ leg. It is applied by `KpfBiApplyWithdrawLegsBehind`, with the reserve behind:
   and a row the leg leaves with no unit is written as the empty row, its entries nothing, as a payer leaves it; a row
   that keeps a unit keeps its own head (review IR23-2 and IR23-3). Whole where the last row states A's whole gain and
   the second chain of the legs at their new entries (leg k cut), the reserve is not called and holds what it owes and
-  `F` after it, a side behind's ticket fee out of it: else the position is given back as of one leg. The test, where the
+  `F` after it: else the position is given back as of one leg. The test, where the
   reserve pays: every row with none of the legs (either side) and the rest of each leg's row on that leg's side, `x`,
   each its net's part of what its legs were entered at rounded up, would ask `x G / (sum we + 1)` of free coins, G the
   reserve's loss by the prices, or beyond the legs' floor its whole loss less the lesser of the fees' bound and the
@@ -748,7 +750,7 @@ the rest a claim; once no row has a unit a part below a note's least ends its cl
 and the claim is counted whole, the last not counted whole, or thirty days old with the reserve (a claim to a reserve also at thirty days, where its payee alone owes the reserve: review
 IR4-1), and the last claim ends the call. Three or more called reserves that owe each other in a ring stay called while
 no claim's part reaches a note's least: what they keep is under a note's least a claim and each claim's own least
-(bounded, branch par/script). `KpfResWithdrawBilateral.back` uncalls a called reserve that holds what its claims ask, no share paid.
+(bounded, branch par/script). `KpfResWithdrawBilateral.back` counts every claim of a called reserve whole where it holds its floors and what they are still owed, and uncalls it where no share was paid (decision A24C-F4).
 No price is said for a whole reserve; `KpfResStateShortBilateral` and `KpfResCallCloseBehind`, which said one, are in
 `contracts/legacy/`.
 

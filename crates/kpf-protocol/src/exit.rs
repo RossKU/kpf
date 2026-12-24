@@ -9,7 +9,7 @@
 //! | `h` | the ticket (docs/DESIGN-LAYOUT-W3.md, 4.2): `blake2b(terms(90) + i9(T) [+ push(sid)] + birth(9) + legK[0..84] + legK[93..102] + keepLo + keepHi)` |
 //! | `key`, `side` | the user's key and side |
 //! | `base`, `price` | `lo` and `hi`: anyone may close the side at a stated price at or below `lo (1 - g/2)`, or at or above `hi (1 + g/2)`; 0 for none |
-//! | `gift` | the fee F, paid to whoever executes it, out of the side's own share, when the close is applied |
+//! | `gift` | the fee F, paid to whoever executes it, out of the owner's own coins (its margin in the position, the ticket's coins where it is behind: review A24C-4), when the close is applied |
 //! | `to` | `EXIT_MARK` (24 bytes) and `after` (8 bytes): from grid time `after` anyone may close at the market; 0 for never |
 //! | `expiry` | 0: refunded by anyone only after ninety idle days, and the tool renews it before |
 //! | its coins | the user's own: written again by an execution, back to the user at a cancel or a `replace` (1 KAS by default, so that its storage mass is 40,000 grams) |
@@ -23,12 +23,12 @@
 //! many.
 //!
 //! As corrected after review IR14 (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14"): an execution
-//! spends the note and writes it again as it was, and the fee is the note's `gift`, paid out of the side's own share
-//! when the close is applied. A failed execution (voided, answered wrong, lapsed) so moves nothing of the user's: the
-//! position comes back as it was and the ticket stands.
+//! spends the note and writes it again, and the fee is the note's `gift`, paid when the close is applied. A side in the
+//! position pays it out of its own share, so a failed execution (voided, answered wrong, lapsed) moves nothing of its.
+//! A side behind a reserve pays it out of the ticket's coins, which the statement holds (review A24C-4, decision
+//! A24C-F1): a failed one leaves the fee in the position, and the next execution takes it there before the ticket's.
 
 use crate::bilateral::{Bilateral, BilateralOffer, NOTE_MIN, PAY_MIN};
-use crate::either::BEHIND_LEAST;
 use crate::committee::blake2b;
 use crate::cross::{SIDE_A, SIDE_B};
 use crate::either::Either;
@@ -50,10 +50,6 @@ pub const EXIT_FEE_DEFAULT: i64 = NOTE_MIN;
 /// is two storage units, so it weighs 4 x 10^12 / v grams: 40,000 at 1 KAS against 200,000 at 0.2, and a block's storage
 /// mass takes nine tickets of 1 KAS in one `placeMany` where it took two of 0.2.
 pub const TICKET_VALUE_DEFAULT: i64 = 100_000_000;
-
-/// The most fee a side behind a reserve pays out of what its end's note brings its reserve: the least a side behind
-/// holds in the position, less what the reserve's apply keeps (`KpfBiAnswerCloseBehind`).
-pub const BEHIND_FEE_MAX: i64 = BEHIND_LEAST - NOTE_MIN;
 
 /// The first 24 bytes of `blake2b("kpf exit note 1")`: with any 8 bytes after it, `to` is no key anyone holds, so no take
 /// of an exit note passes (`KpfOfferTakeBilateral`, `KpfOfferTakeBehind`: the newcomer signs as `to` where it is not
@@ -158,7 +154,7 @@ pub struct ExitNote {
     pub after: i64,
     /// From this DAA anyone refunds the note; 0 for none (the tool's: it renews before ninety idle days).
     pub expiry: i64,
-    /// The fee, the note's `gift`: paid to whoever executes it, out of the side's own share, when the close or the part
+    /// The fee, the note's `gift`: paid to whoever executes it, out of the owner's own coins, when the close or the part
     /// is applied; never on another end. A payment: `PAY_MIN` or more.
     pub fee: i64,
     /// The leg the ticket names, 1 to the legs: its trigger reads row k's price, and its part cuts leg k.

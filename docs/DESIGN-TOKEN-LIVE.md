@@ -242,10 +242,10 @@ and F's entry where an executor states it: four.
   the end, where tokens pay it. The built mark (one leg) refuses a token position; on 183 kind 2 of a token position
   is a twin of `KpfBiAnswerWithdraw` and the state twin's kind 2 (about 2,600 / 3,800 bytes, e), in T3; on 249 the
   mark of several legs, not built, passes the token leg through.
-- **The exit and its TP/SL ticket** (`par/exit`, `DESIGN-EXIT-ONE.md` 2.1-2.3). The ticket binds the fixed part, which
-  a deposit changes (as designed; since build L a ticket binds the side's time and birth, which a deposit leaves, so it
-  lives on: audit A24B-2): a deposit ends both sides' tickets, and since both sign it neither ends the other's alone; the
-  tool replaces both. The executor's close of a token position is the token state script's (the note at its place,
+- **The exit and its TP/SL ticket** (`par/exit`, `DESIGN-EXIT-ONE.md` 2.1-2.3). The ticket binds the
+  side's time and birth and what its leg is (build L), and a deposit moves none of them: a ticket placed before the
+  tokens lives on, and closes the position where it has that one futures leg and no other (review A24B-2, decision
+  A24C-F6 of `docs/audit/REVIEW-A24C-reserves.md`). The executor's close of a token position is the token state script's (the note at its place,
   the trigger on the first row, a futures row; F last); another key's exit of a side below its line, TK counted, is
   WRONG on both forms. An executor that is neither side's key states the committee's token price (2.3).
 - **The holding fee.** A token leg pays and earns no fee: it is margin, not a leg between the two. The fee owed beyond

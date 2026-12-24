@@ -12,11 +12,12 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   pay(who, ageb, slotLen, rid, token, tpl, pre, suf, ext, leg, to, u, owner,
-//       ti, po, qo)
+//       ti)
 //       Anyone pays it, and no key signs. The first place of `who` is the
 //       vault the leg names and the second the vault note, an input under
-//       the id the vault says. `ti` is the vault's tokens' input, `po` the
-//       output of the units to `to` and `qo` the output of the rest.
+//       the id the vault says. `ti` is the vault's tokens' input. The
+//       first output of tokens is at the vault's place and a second at the
+//       vault note's. The inputs are five, the last a plain coin of a key.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -73,7 +74,7 @@ contract KpfBiPayVaultNote(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, byte[144] leg, byte[32] to, int u, byte[32] owner, int ti, int po, int qo) {
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, byte[144] leg, byte[32] to, int u, byte[32] owner, int ti) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -134,16 +135,25 @@ contract KpfBiPayVaultNote(int init_version) {
         require(byte[32](tin.slice(80, 112)) == ext);
         require(int(byte[8](tin.slice(1, 9))) == amount);
 
-        // The payments. Output `po` is the token's, holding u owned by `to`
-        // (scheme 0), with borrowing off, where u is something. Output `qo` is
-        // the token's, holding the rest owned by `owner`, where the rest is
-        // something. They are two outputs where both are.
+        // Alone. The inputs are the vault, the vault note, the tokens, this
+        // copy and a plain coin of a key, which asks nothing of the outputs. An
+        // output that another script of the transaction asked for the same key,
+        // another vault's or an order's for the token, would answer both.
+        require(tx.inputs.length == 5);
+        require(tx.inputs[4].scriptPubKey.length == 36);
+
+        // The payments, each at the place of an object. The output at the
+        // vault's is the token's, holding u owned by `to` (scheme 0), with
+        // borrowing off, where u is something. The rest, where it is something,
+        // is the token's too, owned by `owner`, at the vault note's place, or
+        // at the vault's where u is nothing.
         if (u > 0) {
-            require(OpOutputCovenantId(po) == token);
-            require(tx.outputs[po].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[](u as byte[8]) + byte[](0x20) + byte[](to) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+            require(OpOutputCovenantId(j) == token);
+            require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[](u as byte[8]) + byte[](0x20) + byte[](to) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
         }
         if (u < amount) {
-            require(qo != po || u == 0);
+            int qo = j;
+            if (u > 0) { qo = n; }
             require(OpOutputCovenantId(qo) == token);
             require(tx.outputs[qo].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[]((amount - u) as byte[8]) + byte[](0x20) + byte[](owner) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
         }

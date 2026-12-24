@@ -870,6 +870,9 @@ impl TokenPosition {
         if exit && kind != KIND_POSITION_CLOSE {
             return Some("an exit note is spent by a close of its side alone");
         }
+        if exit && x.legs.len() != 1 {
+            return Some("a ticket names one futures leg, and the close of a token position ends every leg: a ticket closes a token position of one futures leg alone (review A24B-2)");
+        }
         let o = outs.list();
         let nv = o.len() as i64 - 1 - exit as i64;
         if o.len() < 2 || o.len() > 4 || nv < 1 {

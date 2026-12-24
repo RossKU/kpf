@@ -146,6 +146,15 @@ not built).
 | CS26 | A fill checked on both sides gives the filler the tolerance less the safety | a filler | the spread must exceed 34 bp | PAPER N5 medium to high | checked on one side | |
 | CS27 | A reserve by rule: choosers fill their own requests; entries a max delay apart lock out withdraws | a chooser | 0.436 bp a look; every withdrawal | PAPER W2, W3 high | quiet dispute periods; the next feed reading (SERV 2.3) | model `research_passive_reserve.rs` (not corrected to its review) |
 
+Of the 249 form (reviews A24B and A24C, 24 December 2026; decisions A24C-F1 to F6 in `docs/audit/REVIEW-A24C-reserves.md`):
+
+| # | The act | Who | What it takes, from whom | State | Answer proposed | Exercised |
+|---|---|---|---|---|---|---|
+| CS28 | An owner's ticket pays its fee out of its reserve, or out of what its reserve won at a close | a reserve's owner | every gain beyond its floor of every side facing the reserve | PREVENTED (`KpfBiStateBehind` and its twin, the three applies, the two answers: the fee is the ticket's own coins; F1) |  | engine `a24c_4_...` |
+| CS29 | A reserve opened with a false count of what it is owed, or an odd push byte | whoever opens it | a claimant's rest, while the reserve is still owed | PREVENTED (`KpfResOpenBilateral` holds the moving part byte for byte; F2) |  | engine `a24c_2_...` |
+| CS30 | A claimant takes one part and keeps a solvent reserve called | a side with a claim | the owner's withdrawal and entries; other claimants' time | PREVENTED (`KpfResWithdrawBilateral.back` counts every claim whole after a part too; F4) |  | engine `a24c_3_...` |
+| CS31 | Two reserves of one owner, one hedging the other, closed by both with a friend at nothing | an owner and its friend | the gain that would have come to the reserve; the sides facing it keep their floors and what it holds | OPEN-DESIGN (no gain of a reserve is counted for anyone: DESIGN-RESERVE-SOUND 4.3) |  | read |
+
 ### 3.2 The bilateral position
 
 | # | The act | Who | What it takes, from whom | State | Answer proposed | Exercised |
@@ -179,6 +188,9 @@ not built).
 | TW27 | A stater shields its own lie: it disputes a right point of it as it lands and answers it RIGHT, so that nobody disputes the lie any more (review A24A-1, critical) | either side; with an exit note any key | the other side's margin, or what the note asks of its reserve, for 0.725 of a bond | PREVENTED (STAKE-CAP 352 to 354, a new library; BUILT, NOT RUN): a RIGHT waits 1,200 DAA and a WRONG nothing; a price nobody answered is disputed once more and lapses. **Open**: a position priced from two places (two markets, a token leg, an ended option beside a live leg), one of them silent at that time while the other is not | a mark a price; `--market-only` | engine `auditA24A_statements.rs`; the loops `posts_cli.rs` `a_lie_shielded_*` |
 | TW28 | A stater freezes its own statement with a bond that comes back to it, again and again (review A24A-2, high) | either side | the other side's margin and gain held thirty days a round without end | PREVENTED (STAKE-CAP 354 to 356; BUILT, NOT RUN): F burned at the thaw, one freeze a statement, none while its price is open. Left: thirty days once a statement, for about 2.45 bonds | | engine `a24a_2_a_stater_holds_the_position_once_and_burns_its_bond` |
 | TW29 | A stater says a cut near -(2^63 - 1), which no answer can compute with: no point of its lie is answered (review A24A-3, critical) | either side; with an exit note any key | the whole pot by a close; the leg of the position after by a part of a token position | PREVENTED (STAKE-CAP 360 to 363, a new library; BUILT, NOT RUN); OPEN in every library written before | | engine `a24a_3_*` (`auditA24A_statements.rs`, `auditTK3_token.rs`, `auditL_layout.rs`, `auditO1_statements.rs`, `auditO3_options_249.rs`) |
+| TW30 | One output of tokens pays a vault note and another debt: a second vault note, or a KOB bid of the same key | anyone | the tokens the note gives back, or their price | PREVENTED (`KpfBiPayVaultNote`: each payment at its object's place, five inputs, the fifth a plain coin; F3) |  | engine `a24c_1_...`, `a24b_1_...` |
+| TW31 | One output of coins pays a KPF payment counted from the last output and a foreign script's (a KOB bid's refund) | anyone | the lesser of the two, from whoever is owed both | PREVENTED (the 44 sources of `split::ALONE` take no input but their id's objects, the library's copies and up to four plain coins; F5). An order's or an offer's refund is at its own input's index, which a script of another project could ask too: none of KOB's does (read) |  | engine `a24b_3_...`; `refused_beside_a_stranger` on all 44 |
+| TW32 | A ticket of one leg closes every leg of a token position | anyone, its trigger holding | legs their owner did not name | PREVENTED (`KpfBiStateToken`: one futures leg; F6) |  | engine `a24b_2_...` |
 
 ### 3.3 The book and orders
 

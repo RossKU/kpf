@@ -3,38 +3,38 @@
   "contracts": {
     "KpfBiAnswerClose": {
       "artifact": "KpfBiAnswerClose.json",
-      "artifact_sha256": "6fa873c45442febac84b8f5e2d6230a23eea89f509b4cc93d4bf5f6817f9d163",
-      "script_len": 2671,
+      "artifact_sha256": "70705c248b43490d4ab15871506a6f41586894f4a97c18c97194cf549d9398ae",
+      "script_len": 2747,
       "source": "contracts/KpfBiAnswerClose.sil",
-      "source_sha256": "347b7ff6bd281aa868e88ed4f7be280e0b3927078a23e2f4f4ec2efea1e0d374"
+      "source_sha256": "5cca5be4b4ed7e1c4021cdf59393fa81b532b5f083a8da78c5a24dee2b601def"
     },
     "KpfBiAnswerPrice": {
       "artifact": "KpfBiAnswerPrice.json",
-      "artifact_sha256": "2c0ce54a046026c85f42980f7960a820b6f59e8637613bff5cee5b50bcb16bf4",
-      "script_len": 1309,
+      "artifact_sha256": "35190c8a00017be5c3d4864d6fba2d25cfb29e0331446f19327652c980ebfed1",
+      "script_len": 1385,
       "source": "contracts/KpfBiAnswerPrice.sil",
-      "source_sha256": "924625b7e249bd4ee8fad151e46d10e81f1ae534eb99a766673b4e876db2ee1e"
+      "source_sha256": "2c215a8bcbf21b22ed690fe1f4a43e8270ba53b10a3f03e69cd83df028a1ecec"
     },
     "KpfBiAnswerPriceHoldingFee": {
       "artifact": "KpfBiAnswerPriceHoldingFee.json",
-      "artifact_sha256": "01cae6cbf3c486b7b001006336a2cbbd2ce6f4eee5bf52516966eb1b56c1768b",
-      "script_len": 1310,
+      "artifact_sha256": "372257d06cae15145f2b0de3ab85fe7caddd930d6d89d7490686c1a9368ece78",
+      "script_len": 1386,
       "source": "contracts/KpfBiAnswerPriceHoldingFee.sil",
-      "source_sha256": "215b2ec117d93c6ab81750f76d67f90fb69f37a5f212d6c5c81e0f4c1031f165"
+      "source_sha256": "9862c12affbcd42fc002b54a6166ccc79a13a600184515312e25ad92697a1714"
     },
     "KpfBiAnswerRowHoldingFee": {
       "artifact": "KpfBiAnswerRowHoldingFee.json",
-      "artifact_sha256": "4bcbb04440aef1ab2961c95eec421c59c6377a50c25647d893521d01e5542dae",
-      "script_len": 1642,
+      "artifact_sha256": "575141a13a598ca2a441434c72b0a1a2cc74a4199ca49739022a7866b3194ef5",
+      "script_len": 1718,
       "source": "contracts/KpfBiAnswerRowHoldingFee.sil",
-      "source_sha256": "2d4999ea4f667cd12858318c9a6bb8a349d71828354c20647e31e4f357e33dc0"
+      "source_sha256": "a7ac30e10e247be52edafa2c7d2f302f53ee8891b357ceefedd1de5fe02c75a7"
     },
     "KpfBiAnswerWithdraw": {
       "artifact": "KpfBiAnswerWithdraw.json",
-      "artifact_sha256": "ee34901c8070986522bec5bd7c61bd4819e6ecc073f1e827f15cc3a522e33405",
-      "script_len": 2446,
+      "artifact_sha256": "9adaf9ab98df419eaf272a1dd3991b69931aeb08b7287c411fdbde650b2cd61d",
+      "script_len": 2522,
       "source": "contracts/KpfBiAnswerWithdraw.sil",
-      "source_sha256": "d4086d99d58dd588afc2eebd048414a665dd6ca3d78ac59727bb6ada85e0f79d"
+      "source_sha256": "7ab82c5a50c524200d49db5b29ba86752c29ad1e9443f0f86e168f0d9d43b259"
     },
     "KpfBiCloseBoth": {
       "artifact": "KpfBiCloseBoth.json",
@@ -73,17 +73,17 @@
     },
     "KpfBiNet": {
       "artifact": "KpfBiNet.json",
-      "artifact_sha256": "1b2fe58dd14b02ea214ee7beb7d24ece1c8eb817feba53c824077eb486f8c9f1",
-      "script_len": 2166,
+      "artifact_sha256": "c576446fbd92b3ff3aae54cdb5f511a8b627eb52dd3c31cdc7c443758a622c63",
+      "script_len": 2239,
       "source": "contracts/KpfBiNet.sil",
-      "source_sha256": "857e608e9461cec8ebb35f42bdba5f4968614ddd3157f18de79f3a60bbd0f38d"
+      "source_sha256": "dd4fdaeb386811f45b0f7a09dbaa490d6aa528f13cf61fe812950bbbc69bc625"
     },
     "KpfBiNetHoldingFee": {
       "artifact": "KpfBiNetHoldingFee.json",
-      "artifact_sha256": "8ccf18bc73ffa66950c627e5eb1d909f57200ea388734b82064408a750a9199c",
-      "script_len": 3718,
+      "artifact_sha256": "a9ed2870a59a0b1adeb1e0ea0c94c7fa200f2ee02150b83ae477c37d5c49d78c",
+      "script_len": 3791,
       "source": "contracts/KpfBiNetHoldingFee.sil",
-      "source_sha256": "91a9975e3ffe0fcac12b26bcb53c4d7f5931447a12d3ddda6caebd1f73af66e2"
+      "source_sha256": "f74e52c6443fdbf0aba5cef68b3e4652409e230204939f1db9d3e19604d48c33"
     },
     "KpfBiOut": {
       "artifact": "KpfBiOut.json",
@@ -94,10 +94,10 @@
     },
     "KpfOfferTakeBilateral": {
       "artifact": "KpfOfferTakeBilateral.json",
-      "artifact_sha256": "4e77940eadbc95d845dda16b35b4b37eae8ea65faf89cd94895897cf839ad3c5",
-      "script_len": 830,
+      "artifact_sha256": "b6fe91fda2c8203fcb1394e43d1f56d2771db119a63af0e7fc270882bfd09a8b",
+      "script_len": 906,
       "source": "contracts/KpfOfferTakeBilateral.sil",
-      "source_sha256": "8a8915cb5ab7858afd98e3a3b0c7a8473dba3165f19d0187ac5410caba035a7f"
+      "source_sha256": "d6e2c315364d049984c1b748bf8d4b7793d421a291a8129473f27e34aff0739a"
     },
     "KpfOrderMatch": {
       "artifact": "KpfOrderMatch.json",

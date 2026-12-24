@@ -68,7 +68,10 @@ and owns the tokens (scheme 4, borrowing off) in an output of 1 KAS; the positio
 holding 1 KAS more, its position cooldown written as `KpfBiDeposit` writes it.
 
 `KpfBiPayVaultNote` is `KpfBackedPayVaultNote` of the vault note of tag 36: anyone pays it, u units to `to` and the
-rest to `owner`, one output where either is nothing; the vault and the note end.
+rest to `owner`, one output where either is nothing; the vault and the note end. The first output of tokens is at the
+vault's place and a second at the vault note's, and the transaction's inputs are five: the vault, the note, the tokens,
+the copy and a plain coin of a key (reviews A24C-1 and A24B-1, decision A24C-F3). So no second vault note and no order
+for the token is answered by the output that pays this one.
 
 ## What else takes a token position
 

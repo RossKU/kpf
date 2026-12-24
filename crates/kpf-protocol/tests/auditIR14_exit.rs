@@ -714,10 +714,10 @@ fn point_zero_249(w: &W, live: &OLive<Statement>, on: &Either, tk: &PosWithdraw,
     assert!(!refused(w, &forced).is_empty(), "the other verdict is refused");
 }
 
-/// IR14-1 corrected on the 249 form: the fee comes out of the side's own share. P249-1's B (behind its reserve, short):
-/// its stop's note brings B's reserve the fee less, A's due as it is. Both behind: A's take-profit (A won) has the
-/// loser's note ask A's gain less the fee and hold the fee less, so that B pays nothing of it; A's stop (A lost) has A's
-/// note hold the fee less. Each answered RIGHT at point 0, WRONG refused; B's stop applied, the fee to the stater.
+/// IR14-1 corrected on the 249 form, and A24C-4: the fee comes out of the owner's own coins. P249-1's B (behind its
+/// reserve, short), and A with both sides behind, winning and losing: the end is any close's, and the fee the ticket's
+/// coins, which the statement holds and the ticket written again holds less. Each answered RIGHT at point 0, WRONG
+/// refused; B's stop applied, the fee to the stater.
 #[test]
 fn ir14_1_the_fee_out_of_the_sides_share_on_249() {
     ir14_1_the_fee_out_of_the_sides_share_on_249_in(&world());
@@ -734,10 +734,11 @@ fn ir14_1_the_fee_out_of_the_sides_share_on_249_in(w: &W) {
     let f = coin(&w.f, 2_011);
     let (b, st, tk, en) = eb::exit_behind(&w.lib, &pos, &note, &script, SIDE_B, &[hi_line], T0, xk(&w.f), None, w.payer(&w.f, &f)).expect("a stranger's stop of B, behind");
     let plain = e.ended(KIND_POSITION_CLOSE, SIDE_B, 1, &tk.rows, &xk(&w.f), pos.value as i64).expect("the close's end");
-    assert_eq!(en.note_value, plain.note_value - FEE, "B's reserve pays the fee: its note brings it the fee less");
+    assert_eq!(en.note_value, plain.note_value, "B's reserve pays no fee (review A24C-4): its note brings it what any close does");
     assert_eq!((en.due, en.note.asked), (plain.due, plain.note.asked), "A's due and what the note asks, as they are");
     let sg = ok(w, "a stranger's stop of a side behind", &b);
-    assert_eq!(find(w, &sg, &note.s.hash(), note.s, LANDED).value, note.value, "the ticket written again");
+    assert_eq!(find(w, &sg, &note.s.hash(), note.s, LANDED).value, note.value - FEE as u64, "the ticket written again, its fee less");
+    assert_eq!(st.held, pos.value as i64 + FEE, "the statement holds the fee beside the position's coins");
     let live = nth(&sg, 0, st.clone(), LANDED);
     let on = e.bound_by(KIND_POSITION_CLOSE, SIDE_B, T0, &xk(&w.f));
     point_zero_249(w, &live, &on, &tk, &w.b, true, 2_012);
@@ -769,14 +770,8 @@ fn ir14_1_the_fee_out_of_the_sides_share_on_249_in(w: &W) {
         let shown = (plain.note.asked > held).then(|| if plain.note.side == SIDE_A { &rae } else { &rbe });
         let f = coin(&w.f, n + 1);
         let (b, st, tk, en) = eb::exit_behind(&w.lib, &both, &note, &script, SIDE_A, &[at], T0, xk(&w.f), shown, w.payer(&w.f, &f)).expect("a stranger's exit, both behind");
-        assert_eq!(en.note_value, plain.note_value - FEE, "the note holds the fee less");
-        if won {
-            assert_eq!(en.note.side, SIDE_B, "A won: the note is B's");
-            assert_eq!(en.note.asked, plain.note.asked - FEE, "and asks A's gain less the fee: B pays nothing of it");
-        } else {
-            assert_eq!(en.note.side, SIDE_A, "A lost: the note is A's");
-            assert_eq!(en.note.asked, plain.note.asked, "it asks B's gain whole: A's reserve pays the fee");
-        }
+        assert_eq!((en.note_value, en.note), (plain.note_value, plain.note), "the note is any close's: the ticket's coins pay the fee (review A24C-4)");
+        assert_eq!(en.note.side, if won { SIDE_B } else { SIDE_A }, "the note is the loser's");
         let sg = ok(w, "a stranger's exit, both behind", &b);
         let live = nth(&sg, 0, st, LANDED);
         let on = both.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.f));

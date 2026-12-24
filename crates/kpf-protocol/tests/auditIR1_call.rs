@@ -730,7 +730,7 @@ fn ir1_c_doors_that_held() {
     assert!(pos.s.closed_by_anyone(SIDE_A, &[P13], T0, pos.value as i64, xk(&w.f), &rl.s).is_err(), "the model refuses a stranger's close of a side in the position");
     let f = coin(&w.f, 7_521);
     refused("a stranger's close of the side in the position", &eb::state_behind_shown(&w.lib, pos, &w.script("KpfBiStateBehind"), &st4f, &tk4.said(), e4.note.side, e4.note.asked, Some(&rl), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    // R's rows emptied by anyone's close; B's claim paid its share; R not brought back after it, even made whole.
+    // R's rows emptied by anyone's close; B's claim paid its share; R stays called after it, even made whole, its claims counted whole.
     let ff = coin(&w.f, 7_522);
     let (b, st, _, en) = eb::close_by_anyone(&w.lib, pos, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], T0, xk(&w.f), w.payer(&w.f, &ff)).unwrap();
     let sg = ok("anyone's close", &b, &w.keys);
@@ -745,7 +745,8 @@ fn ir1_c_doors_that_held() {
     let sd = ok("R's owner adds 100 KAS", &bd, &w.keys);
     let rl = find(&w, &sd, &added.hash(), added, 7_100);
     assert!(rl.s.held >= rl.s.owed && rl.s.claims.paid1 > 0);
-    assert!(brought_back(&rl.s).is_err(), "the model: a share was paid");
+    // (Review A24C-3: its claims count whole, and it stays called until they are paid.)
+    assert_eq!(brought_back(&rl.s).ok(), Some(rl.s.with_level(0, rl.s.owed - rl.s.claims.paid2, rl.s.calls() + 1)), "the model: a share was paid, so it stays called");
     let unpaid = Reserve { claims: kpf_protocol::reserve::Claims { paid1: 0, ..rl.s.claims }, ..rl.s };
     assert_eq!(brought_back(&unpaid).ok(), Some(Reserve { called: 0, ..unpaid }.with_level(0, rl.s.owed, rl.s.calls() + 1)), "the model: the same reserve, no share paid, is brought back");
     let f = coin(&w.f, 7_527);

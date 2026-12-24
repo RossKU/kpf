@@ -132,6 +132,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (A script that pays at an output counted from the last refuses it beside a script it does not know: A24C-F5.)
+        b.refused_beside_a_stranger(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -648,7 +650,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_804)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_880)]);
     let w = world();
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);

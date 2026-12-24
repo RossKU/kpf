@@ -1730,9 +1730,9 @@ is not the leg's makes the next row WRONG.
 | `give back` and `apply` of a stood mark | yes: `first` counts from the standing again, the apply is open a grid step sooner to the stater |
 | the ending of a statement of no price by a later price | yes for the position. **Low, left**: a stater whose statement was false saves half its bond where nobody showed a price of the first 1,800 DAA before it cites a later one itself |
 | a claim ended or counted whole; the end of a call | yes: a part is final only where the level cannot rise (every row empty and the last claim, or thirty days), the level never falls, and a call ends only on what is asked |
-| **a part of a claim paid before anyone brings the reserve back** | **no**: `back` is open only while no share was paid, and anyone may pay one first (found at the engine by `docs/audit/REVIEW-A24C-reserves.md`, A24C-3, medium; not closed here) |
+| **a part of a claim paid before anyone brings the reserve back** | yes: `back` counts every claim whole after a part too (found by `docs/audit/REVIEW-A24C-reserves.md`, A24C-3; closed there, decision A24C-F4) |
 | a claim ended by its own key | yes: its own loss |
-| a ticket placed, replaced, cancelled | yes: its side's key alone; a fired one is a statement, disputed as any (now also 354). What a ticket's own fee and legs may do is another matter: A24C-4 and A24B-2, not closed here |
+| a ticket placed, replaced, cancelled | yes: its side's key alone; a fired one is a statement, disputed as any (now also 354). What a ticket's own fee and legs may do: A24C-4 and A24B-2, closed in `docs/audit/REVIEW-A24C-reserves.md`, "The fixes, as built" |
 | an order's cancel, refund, end; an offer's refund | yes: the owner's or from the expiry; an order behind a reserve is firm |
 | `drop` of an option leg | yes since decision 216 |
 | a contest of one's own charge, a charge of oneself | closed by decisions 330 to 350 for a committee of `--struck`; of the older ones known (CJ18) |

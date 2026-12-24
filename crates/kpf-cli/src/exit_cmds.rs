@@ -541,8 +541,8 @@ pub(crate) fn ticket_told(pos: &Pos, side: i64, n: &ExitNote, coins: i64, cap: i
     } else if n.after > 0 {
         v.push(format!("CLOSE BY ANYONE from DAA {} ({}): from then anyone may close side {} at the market; no bond of yours. Watch one dispute period (600 DAA) after it, or have a delegate's loop watch: a price in the counterparty's favour stands unless disputed", n.after, if n.after <= now { "now" } else { "later" }, side_word(side)));
     }
-    v.push(format!("THE FEE: {} KAS, the ticket's gift, paid to whoever executes it out of your side's own share (your due; behind a reserve, what the close's note brings your reserve) when its close is applied, and on no other end: a void, a wrong answer or a lapse pays it to nobody and moves nothing of yours. At most what a late execution costs a stranger on this position's bond, {} KAS (review IR14-1), and 0.1 KAS at the least", fmt_kas(n.fee as i128), fmt_kas(cap as i128)));
-    v.push(format!("THE TICKET'S COINS: {} KAS, yours: an execution writes the ticket again as it was, and they come back to you at a cancel or a --replace. At 1 KAS a ticket weighs 40,000 grams of a block's storage mass (a ticket is an output under a covenant), and its transactions pay that mass at the relay floor's rate, so they rank with every other (review IR14-5)", fmt_kas(coins as i128)));
+    v.push(format!("THE FEE: {} KAS, the ticket's gift, paid to whoever executes it {} At most what a late execution costs a stranger on this position's bond, {} KAS (review IR14-1), and 0.1 KAS at the least", fmt_kas(n.fee as i128), if pos.behind(side) { "out of the ticket's own coins (no reserve pays one) when its close is applied, and on no other end: a void, a wrong answer or a lapse pays it to nobody, and the coins it took of the ticket stay in the position, where its next execution takes them first." } else { "out of your side's own share, your due, when its close is applied, and on no other end: a void, a wrong answer or a lapse pays it to nobody and moves nothing of yours." }, fmt_kas(cap as i128)));
+    v.push(format!("THE TICKET'S COINS: {} KAS, yours: an execution writes the ticket again (less its fee behind a reserve), and they come back to you at a cancel or a --replace. At 1 KAS a ticket weighs 40,000 grams of a block's storage mass (a ticket is an output under a covenant), and its transactions pay that mass at the relay floor's rate, so they rank with every other (review IR14-5)", fmt_kas(coins as i128)));
     v.push("THE LEVELS ARE PUBLIC: anyone reads the note. The price that decides is the committee's reading, which nobody moves by trading with you".into());
     v.push("WHAT ENDS IT: every act of your own key on your side (its statements, a part or a close among them, its hand-over or offer taken): your own operations take priority; a merge (a new birth); a net that moves leg k. NOT the counterparty's parts, marks, withdrawals or hand-over, a part another key executes through the ticket, an addition by anyone, or a statement of the counterparty's that comes back (docs/DESIGN-LAYOUT-W3.md, 4.1). A level whose keep is at or above leg k's units cuts nothing. Your loop (`executor run --keys`, job exits) spends a dead ticket at once and places the market's levels again".into());
     v.push("TIMES (an idle chain; under load each transaction waits its turn at the fee it pays): an Executor states it within a grid time or two of the crossing (100 DAA each, about 10 s); the coins come about 75 s after its time, once it stands its dispute period (600 DAA) undisputed; disputed, about 40 s more with the committee's note; the members silent, its point lapses at t0 + 2,500 DAA (about 4.2 min), and your own close follows at once".into());
@@ -560,21 +560,17 @@ fn fmt_units(u: i64, scale: i64) -> String {
 }
 
 /// The fee said (`--fee KAS`: 0.2, or the bound where that is less, by default), held to 0.1 KAS and `exit::fee_cap` of
-/// the side's bond (what a late execution costs a stranger on this position: review IR14-1), and on a side behind a
-/// reserve to `exit::BEHIND_FEE_MAX`; and the ticket's coins (`--ticket-coins KAS`, 1 by default), its fee and a note's
+/// the side's bond (what a late execution costs a stranger on this position: review IR14-1); and the ticket's coins (`--ticket-coins KAS`, 1 by default), its fee and a note's
 /// least at the least. Returns the fee, its bound and the coins.
 fn fee_of(a: &Args, pos: &Pos, side: i64) -> R<(i64, i64, i64)> {
     let bond = pos.x().bond_of(side);
-    let mut cap = exit::fee_cap(bond);
-    if pos.behind(side) {
-        cap = cap.min(exit::BEHIND_FEE_MAX);
-    }
+    let cap = exit::fee_cap(bond);
     let fee = if a.has("fee") { price(a, "fee")? } else { exit::EXIT_FEE_DEFAULT.min(cap) };
     if fee < kpf_protocol::bilateral::PAY_MIN {
         return Err(format!("REFUSED: --fee {} KAS is below a payment, 0.1 KAS: the fee is an entry of the close", fmt_kas(fee as i128)));
     }
     if fee > cap {
-        return Err(format!("REFUSED: --fee {} KAS is above what a late execution costs a stranger on this position, {} KAS (a quarter of the bond {} KAS less 0.1, 0.1 at the least; review IR14-1){}. Nothing is sent", fmt_kas(fee as i128), fmt_kas(cap as i128), fmt_kas(bond as i128), if pos.behind(side) { "; behind a reserve 0.8 KAS at the most" } else { "" }));
+        return Err(format!("REFUSED: --fee {} KAS is above what a late execution costs a stranger on this position, {} KAS (a quarter of the bond {} KAS less 0.1, 0.1 at the least; review IR14-1). Nothing is sent", fmt_kas(fee as i128), fmt_kas(cap as i128), fmt_kas(bond as i128)));
     }
     let coins = if a.has("ticket-coins") { price(a, "ticket-coins")? } else { exit::TICKET_VALUE_DEFAULT };
     if coins < fee + kpf_protocol::bilateral::NOTE_MIN {

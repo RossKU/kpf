@@ -41,6 +41,19 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
     // of it.
     int constant ENDER_PAY = 10000000;
 
+    // Alone. Every input is an object of `id`, a copy of the library,
+    // one of the `more` the caller holds to its script, or a plain coin of a
+    // key, the coins last and four at the most. So no other script of the
+    // transaction asks an output, which would answer its payment and one
+    // counted here at once.
+    function alone(byte[32] id, int more) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex)) - more;
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -92,6 +105,7 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
         // committee's id whose script holds the hash of the committee, the
         // market, the day and the price, spread and band shown.
         int tc = dday;
+        int day = 0;
         if (tx.inputs[u].scriptPubKey == byte[](CITE_SPK)) {
             require(asked == 0);
             require(OpInputCovenantId(u) == OpInputCovenantId(this.activeInputIndex));
@@ -100,6 +114,7 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
             require(OpTxInputScriptSigSubstr(u, 99, 100) == byte[](0x08));
             tc = int(byte[8](OpTxInputScriptSigSubstr(u, 100, 108)));
         } else {
+            day = 1;
             require(OpInputCovenantId(u) == byte[32](said.slice(58, 90)));
             byte[32] note = blake2b(i9(DAY_NOTE_TAG) + said.slice(57, 90) + said.slice(24, 57) + i9(dday) + i9(dp) + i9(dspread) + i9(dlo) + i9(dhi));
             require(tx.inputs[u].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](note) + byte[](NOTE_SUF))));
@@ -134,6 +149,7 @@ contract KpfBiAnswerNoPrice(byte[37] CITE_SPK, byte[2] NOTE_PRE, byte[168] NOTE_
         // the one before. A true one pays ENDER_PAY to `rkey` there and the
         // rest to its stater.
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(id, day);
         require(m - 1 >= tx.inputs.length);
         int pay = bond / 2;
         byte[] to = said.slice(90, 122);

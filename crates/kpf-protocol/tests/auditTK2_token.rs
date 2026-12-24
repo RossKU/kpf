@@ -142,6 +142,8 @@ impl W {
     }
     /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
     fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        // (A script that pays at an output counted from the last refuses it beside a script it does not know: A24C-F5.)
+        b.refused_beside_a_stranger(&self.keys).unwrap_or_else(|e| panic!("{what}: {e}"));
         let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
@@ -913,7 +915,7 @@ fn random_books_249() {
 #[test]
 fn sizes_and_masses_249() {
     let w = world();
-    let sizes = [("KpfBiDepositTokenBehind", 1_237), ("KpfBiStateTokenBehind", 1_656), ("KpfBiAnswerCloseTokenBehind", 2_158)];
+    let sizes = [("KpfBiDepositTokenBehind", 1_237), ("KpfBiStateTokenBehind", 1_656), ("KpfBiAnswerCloseTokenBehind", 2_234)];
     assert_eq!(sizes.len(), kpf_protocol::token_artifacts::TOKEN_BEHIND.len());
     let total: usize = sizes.iter().map(|(n, len)| {
         assert_eq!(kpf_protocol::split::most_len(n), *len, "{n}'s size as pinned");

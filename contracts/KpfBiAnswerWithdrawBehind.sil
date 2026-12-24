@@ -68,6 +68,18 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
     // answer any point of the statement wrong.
     int constant RIGHT_AGE = 1200;
 
+    // Alone. Every input is an object of `id`, a copy of the library or
+    // a plain coin of a key, the coins last and four at the most. So no other
+    // script of the transaction asks an output, which would answer its payment
+    // and one counted here at once.
+    function alone(byte[32] id) {
+        int k = tx.inputs.length - OpCovInputCount(id) - OpCovInputCount(OpInputCovenantId(this.activeInputIndex));
+        require(k <= 4);
+        for (i, 0, k, 4) {
+            require(tx.inputs[tx.inputs.length - 1 - i].scriptPubKey.length == 36);
+        }
+    }
+
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
@@ -109,6 +121,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
         int m = tx.outputs.length - 1 - 4 * j;
+        alone(OpInputCovenantId(j));
         if (verdict == 1) {
             // Right. The statement stands again as c0, holding the stater's
             // bond and the disputer's less ANSWER_PAY, which goes to whoever
@@ -307,11 +320,12 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // The gain. `gp` is the gain of the side p at the price stated. `mp`
         // is its margin after it where it is in the position, less the amount
         // where it states, and its margin as it is where both are behind. `pa`
-        // is what the position pays of the amount. That is the side said's own
-        // where it is in the position, and a side behind's fee is its
-        // reserve's, at the apply. It is read only of a trace found right so
-        // far, as the row is: the state scripts hold a step's amount only
-        // beside the row's gain.
+        // is the amount, which the position pays: out of the side said's
+        // margin where it is in the position, and a side behind's fee out of
+        // its ticket's coins, which the position holds beside its margins and
+        // its leasts. It is read only of a trace found right so far, as the
+        // row is: the state scripts hold a step's amount only beside the row's
+        // gain.
         int g = int(byte[8](row.slice(8, 16)));
         int gp = g;
         if (p == SIDE_B) { gp = 0 - g; }
@@ -319,10 +333,11 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         if (both == 1) { moved = 0; }
         int mp = int(byte[8](mv.slice(58 + 9 * p, 66 + 9 * p))) + moved;
         int due = mp;
-        int pa = 0;
+        int pa = amount * ok;
         if (side == p) {
-            pa = amount * ok;
             mp = mp - pa;
+        } else {
+            if (held - pa < int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84))) + BEHIND_LEAST + BEHIND_LEAST * both) { ok = 0; }
         }
         if (mp < 0) { ok = 0; }
         int f = 0;

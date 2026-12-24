@@ -791,8 +791,8 @@ fn sizes_and_masses() {
     let len = |n: &str| kpf_protocol::split::most_len(n);
     let sizes: Vec<(&str, usize)> = ["KpfBiStateNoPriceOne", "KpfBiStateNoPriceLegs", "KpfBiStateNoPriceOneBehind", "KpfBiStateNoPriceLegsBehind", "KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice"].iter().map(|n| (*n, len(n))).collect();
     println!("the four's bytes: {sizes:?}; KpfStmtVoid {}", len("KpfStmtVoid"));
-    assert_eq!(sizes, vec![("KpfBiStateNoPriceOne", 1_699), ("KpfBiStateNoPriceLegs", 4_085), ("KpfBiStateNoPriceOneBehind", 1_833), ("KpfBiStateNoPriceLegsBehind", 3_244), ("KpfBiStateNoPriceOptionBehind", 1_264), ("KpfBiAnswerNoPrice", 949)]);
-    assert_eq!(len("KpfStmtVoid"), 1_051);
+    assert_eq!(sizes, vec![("KpfBiStateNoPriceOne", 1_699), ("KpfBiStateNoPriceLegs", 4_085), ("KpfBiStateNoPriceOneBehind", 1_833), ("KpfBiStateNoPriceLegsBehind", 3_244), ("KpfBiStateNoPriceOptionBehind", 1_264), ("KpfBiAnswerNoPrice", 1_043)]);
+    assert_eq!(len("KpfStmtVoid"), 1_127);
     assert_eq!(tb::bilateral_lib_copy_least(1), 13 * KAS as u64);
     // The typical transactions, each within the standard compute mass (`ok` holds them to it).
     let x = pos_m(&w, 10 * SC, 6 * KAS);
