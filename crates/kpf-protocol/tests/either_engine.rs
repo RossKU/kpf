@@ -1077,7 +1077,7 @@ fn the_library_of_the_live_forms() {
 
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
-const EITHER_MANIFEST: &str = "81ba53fd61c836fdcc652aea9982c80f022a0320fc97313b14bd30284bba6b35";
+const EITHER_MANIFEST: &str = "e5fffc293b169837e858b4adda75888c2dccf136ff8127a63e11ee74d7d875ba";
 const SPLIT_MANIFEST: &str = "04432e39e91c8888ffb1e0105248ffa029da7be1a997525d681c4a6f7fabd085";
 const LIB_ALL: &str = "a751e2e10c226651abb3fe5497887dd599fe11acf09581b9d686de2366d9e43b";
 const LIB_GENESIS: &str = "2acdac81d07e01c9cb8f383518056ef3903134fbf7ac6b588c42be646f8e5d4d";
@@ -1124,7 +1124,7 @@ const BACKED_MANIFEST: &str = "e35fb667be53333f1c9851db8f93c2e1ef4ddb12af76cb866
 // a7efdfbd. The corrections of review IR24 (KpfBiState holds the scale said and the cut): it was 3948b8cd. The
 // corrections of review IR25 (KpfBiAnswerWithdraw and KpfBiAnswerClose read no number of a trace not the position's):
 // it was ec81744e. The corrections of review IR26 (KpfBiState holds what is said to six rows): it was b4d3f623.)
-const BILATERAL_MANIFEST: &str = "b9dedf1bc0d88f3779eeda73f958a0a0f495dfc40e7b3bbfff058385b7942f8e";
+const BILATERAL_MANIFEST: &str = "bd8c8c90cbab8b7e5a03f8996ee40b166a6878886e66526d5f1f4aa9d2ad7784";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

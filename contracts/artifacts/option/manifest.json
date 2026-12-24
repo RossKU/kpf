@@ -13,7 +13,7 @@
       "artifact_sha256": "46903085c4aa76537850a9be7f7cdf18af299c904308796a6746a163524fe8b2",
       "script_len": 1759,
       "source": "contracts/KpfBiAnswerPriceOption.sil",
-      "source_sha256": "1bf6323f5b74de78b8c3a456ed11c83a210544d33a96e6b54f2e99697972e9ef"
+      "source_sha256": "69180d760e94cedd525475165564f255ac600c5ec1c83bf48dc62b1915d449d3"
     },
     "KpfBiAnswerRowOption": {
       "artifact": "KpfBiAnswerRowOption.json",

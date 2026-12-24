@@ -1616,8 +1616,8 @@ testnet-10.**
      a statement in an option's line counts (`KpfBiRiskOption`) and what a committee's epoch is held above. An answer RIGHT
      has the 600 DAA between the two, the time a watch is given for a dispute everywhere else.
 354. **A statement that stands again with no price answered is disputed once more, at the price of its first row (point 2)
-     alone.** The mark beside the max delay counts: an answer by a price note writes two, any other one (a token's row and
-     its price of nothing among them), a dismiss two; `dispute` takes one mark at point 2 and refuses more. Within that
+     alone.** The mark beside the max delay counts: an answer by a price note writes two, any other answer one (a token's
+     row and its price of nothing among them), a dismiss two; `dispute` takes one mark at point 2 and refuses more. Within that
      dispute any point is answered WRONG. Why the age of 352 alone is not enough: **it asks the committee to speak within
      120 s.** A stater's own tool can leave the position's legs out of its statement, and then no member knows which market
      to post; a time can have no quorum; the committee can be silent (CJ4), and it need not be a liar for it. In each the
@@ -1674,23 +1674,24 @@ testnet-10.**
 | `freeze` before others | closed here (354 to 356); a void beside a record does not ask who froze |
 | `give back` and `apply` of a stood mark | yes: `first` counts from the standing again, the apply is open a grid step sooner to the stater |
 | the ending of a statement of no price by a later price | yes for the position. **Low, left**: a stater whose statement was false saves half its bond where nobody showed a price of the first 1,800 DAA before it cites a later one itself |
-| a claim paid, ended or counted whole; the end of a call; `back` of a called reserve | yes: a part is final only where the level cannot rise (every row empty and the last claim, or thirty days), the level never falls, and a call ends only on what is asked |
+| a claim ended or counted whole; the end of a call | yes: a part is final only where the level cannot rise (every row empty and the last claim, or thirty days), the level never falls, and a call ends only on what is asked |
+| **a part of a claim paid before anyone brings the reserve back** | **no**: `back` is open only while no share was paid, and anyone may pay one first (found at the engine by `docs/audit/REVIEW-A24C-reserves.md`, A24C-3, medium; not closed here) |
 | a claim ended by its own key | yes: its own loss |
-| a ticket placed, replaced, cancelled | yes: its side's key alone; a fired one is a statement, disputed as any (now also 354) |
+| a ticket placed, replaced, cancelled | yes: its side's key alone; a fired one is a statement, disputed as any (now also 354). What a ticket's own fee and legs may do is another matter: A24C-4 and A24B-2, not closed here |
 | an order's cancel, refund, end; an offer's refund | yes: the owner's or from the expiry; an order behind a reserve is firm |
 | `drop` of an option leg | yes since decision 216 |
 | a contest of one's own charge, a charge of oneself | closed by decisions 330 to 350 for a committee of `--struck`; of the older ones known (CJ18) |
 | a roll or a retire of an epoch's tables | yes: a roll reaches one epoch back, a retire waits one; the limit above |
 
-By reading, but for the first four, which the tests above run.
+By reading, but for the dismiss, the lapse and the freeze, which the tests above run.
 
 ### What stays open
 
 - **Legs of several markets.** Where the committee spoke of one leg's market at `t0` and not of another's, a stater lies on
   the silent one, disputes the other's right price and answers it: two marks, and nobody can answer the lie WRONG. It needs a
   position whose prices come from two places (two markets; a token leg, whose market is always another; an ended option,
-  priced by its day, beside a live leg) and a time at which exactly one is silent. A mark for each price would close it (some 24 bytes an
-  answer, by estimate, and a dispute a price to stall with); `--market-only` avoids it.
+  priced by its day, beside a live leg) and a time at which exactly one is silent. A mark for each price would close it
+  (some 24 bytes an answer, by estimate, and a dispute a price to stall with); `--market-only` avoids it for futures.
 - The three shared answers no live library holds (`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) and
   `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
 
