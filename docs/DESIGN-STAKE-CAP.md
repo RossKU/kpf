@@ -6,7 +6,8 @@ decisions 217 to 226), the committee's record and the tool are built ("As built,
 decisions 227 to 235), 10.5 is run on testnet-10 (`docs/LIVE-56.md`, `docs/LIVE-57.md`, `docs/LIVE-58.md`) and what
 the runs found is built ("As built, after live run 56", decisions 236 to 245; "As built, after live run 57", 246 to 249;
 "As built, after live run 58", 250 to 254; "As built, after live run 59", 255 to 261; "As built, after live run 60",
-262 to 265). **The record as first built could be escaped by any liar** (`docs/DESIGN-PQ.md` 2.3): it now hangs on the
+262 to 265; "As built, after review A24A", 352 to 359). **The record as first built could be escaped by any liar**
+(`docs/DESIGN-PQ.md` 2.3): it now hangs on the
 verdict, in a new committee family ("As built, the record on the verdict", decisions 330 to 340, numbered there). Where
 5.3, 5.8, 9 and the older "As built" sections say that only a slash that empties a member writes a record, that section
 holds.
@@ -56,16 +57,16 @@ second. A **round trip** is one close of a faced position and its entry again.
    note moves a coin goes through a statement that stands again, once the option leg's drop asks for a statement
    (1.2), so:
    1. a statement that stands again is applied no sooner than its position's dispute period after it stood, and is
-      not disputed again **[R7, R10]**;
-   2. in that period anyone **freezes** it with a bond F of at least the statement's bond; frozen, it waits W_max =
-      **30 days** (25,920,000 DAA) **[R5]**;
+      not disputed again **[R7, R10]** (but at its price, once, where no price was answered: decision 354);
+   2. in that period anyone **freezes** it, once, with a bond F of at least the statement's bond; frozen, it waits
+      W_max = **30 days** (25,920,000 DAA) **[R5; decisions 355, 356]**;
    3. **every refuted charge** ends its member's place and writes a **struck record** under the committee's id: the
       charged market, the charged price's time t_first and t_end, the last time the member's signature counts (decision
       261); a contest of a charge brings at least what the member joined with **[R4, R12; decisions 330 to 340]**;
    4. anyone **voids** a frozen statement of a position with a leg of that committee and market whose time lies in
       [t_first, t_end]: the position as it was, the stater's bond to the stater, **the kept bond to the side the
       statement was against**, F to the freezer **[R1]**;
-   5. with no record a frozen statement **thaws** at W_max and is applied, F to the stater;
+   5. with no record a frozen statement **thaws** at W_max and is applied, F burned (decision 355);
    6. an answer RIGHT pays 0.1 KAS to whoever answers and keeps the rest of the disputer's bond in the statement; at
       the apply a quarter of the bond goes to the stater and the rest to the copy, as built less the answerer's
       quarter; at a void all of it to the side the statement was against **[R1, R9]**;
@@ -84,7 +85,8 @@ second. A **round trip** is one close of a faced position and its entry again.
    later, and the freezers' bonds; (iv) under a speaking committee, a side's own shield of 1.2, as built **[R3]**.
 6. **What the honest pay**: a statement disputed and answered RIGHT waits up to one dispute period more (60 s; nothing
    more where the answer landed early, as built) **[R10]**; a griefer holds an honest winner 30 days for its dispute
-   bond and a freeze bond, both then the winner's or the copy's; a side that freezes a lie has its bond locked 13 to
+   bond and a freeze bond, the first then the winner's and the copy's, the second burned; a side that freezes a lie has
+   its bond locked 13 to
    25 hours.
 7. **What a participant is shown**: `market risk` rebuilt for the live forms (as built it is refused whole with the
    171 family): the quorum's fewest members and least stake, the judge block's aged stake now against what emptying
@@ -117,7 +119,7 @@ second. A **round trip** is one close of a faced position and its entry again.
 | The path | Who | What it takes | Bounded by |
 |---|---|---|---|
 | A side states a close, a liquidation or a mark at the false price; the other side disputes its price point; the side answers with the false note, RIGHT; the statement stands again and is applied at once where the answer landed past `t0 + lateness + disputePeriod`, after a period where it landed before (`KpfStmtApply.sil` 111-115) | an accomplice that is a side | P183: the other side's margin (10 KAS); P249: the note asks the reserve behind the other side, up to all it holds (`either.rs` 1040-1055, no cap on what a note asks; ECONOMICS row 7) | the pot; the reserve |
-| **The shield**: the same side disputes a right row of its own statement at once and answers it RIGHT by arithmetic just before the last time to dispute. The other side cannot dispute meanwhile (one dispute at a time); it can answer the price point WRONG while that dispute is open (an answer may answer another point WRONG: `KpfBiAnswerPrice.sil` 168-172), but only with a true price, which a lying quorum does not sign. The statement stands again with no price answered | the same | the same | the same; as built under a speaking committee the other side's remedy is that WRONG answer (`docs/DESIGN-IR-CORRECTIONS.md`, item 2 of its last list: the shield stays as built) **[R3]** |
+| **The shield**: the same side disputes a right row of its own statement at once and answers it RIGHT by arithmetic, in the next block if it likes (as this paper first had it, "just before the last time to dispute": review A24A-1; no sooner than 1,200 DAA since decision 352). The other side cannot dispute meanwhile (one dispute at a time); it can answer the price point WRONG while that dispute is open (an answer may answer another point WRONG), but only with a true price, which a lying quorum does not sign and a silent one does not either. The statement stands again with no price answered, and its price is then disputed once more (decision 354) | the same | the same | the same; as built under a speaking committee the other side's remedy is that WRONG answer (`docs/DESIGN-IR-CORRECTIONS.md`, item 2 of its last list: the shield stays as built) **[R3]** |
 | A right statement of an honest side, disputed by anyone and answered WRONG with the false note | anyone | half its bond to whoever answers (`KpfBiAnswerPrice.sil` 109-119); the statement ended | the bond |
 | A statement of no price answered with a false price (`KpfBiAnswerNoPrice`) | anyone | half its bond | the bond |
 | An option closed at its day, its price answered with a false day note (`KpfBiAnswerPriceOption`) | an accomplice that is a side | as a close | as a close |
@@ -212,6 +214,9 @@ judge.
 
 ### 5.1 A statement that stands again waits a dispute period, and is not disputed again
 
+(Changed by review A24A: an answer RIGHT waits 1,200 DAA, and a statement no price of which was answered is disputed once
+more, at its price. "As built, after review A24A" holds where this section differs.)
+
 As built a statement that stands again waits `ageb >= disputePeriod` where its answer landed before `t0 + lateness +
 disputePeriod`, and is applied at once where it landed after (`KpfStmtApply.sil` 111-115; `KpfBiApplyWithdrawBehind.sil`
 108-111, and its legs and option twins). A price answer lands about 40 s after a dispute (`docs/LIVE-26.md`): 45 to 75
@@ -222,9 +227,10 @@ an answer that landed late **[R10]**.
 And **a change that carries the mark is not disputed again** (`KpfStmtDisputePoint.dispute`, which as built takes one
 that stood again before its last time, 146-148). With the kept bond in the object (5.6), a second dispute's lapse, a
 WRONG answer or a dismiss would leave the first disputer's bond in the position's pot, where the next statement's
-`held` (`KpfBiState.sil` 223, 327) lets it be claimed **[R7]**. What is lost: a second dispute after the shield's
-answer, which the shield lands just before the last time to dispute anyway (R3); the other side's remedy stays the
-WRONG answer while the shield's dispute is open.
+`held` (`KpfBiState.sil` 223, 327) lets it be claimed **[R7]**. What was lost with it: a second dispute after the shield's
+answer. This paper said that the shield lands that answer just before the last time to dispute anyway (R3). It did not
+have to: answered in the next block it left the other side neither a dispute nor the time for the WRONG answer (review
+A24A-1).
 
 The spenders of a change that stands again are then the four applying scripts, their `back` entries ("one grid step
 after the statement could first be applied", `KpfBiApplyWithdrawBehind.sil` 446-479 and its twins) and the freeze.
@@ -237,8 +243,9 @@ without it is refused**, so that a fresh statement is disputed and not held 30 d
 at least the statement's bond (the change's `bond`), is added; the output is the object again under
 `blake2b(push8(HOLD_TAG) + push(change) + push(back) + push8(F))`, holding everything. `back` is the key the freezer
 names for F alone **[R1]**. No upper time is checked (a script proves only that the present is past a time): the freeze
-and the apply race, and the apply waits the period of 5.1. A liar that freezes its own statement first only holds itself:
-the kept bond does not follow `back` (5.4).
+and the apply race, and the apply waits the period of 5.1. A stater that freezes its own statement holds the other
+side too, which can do nothing on the position meanwhile (review A24A-2; "only holds itself" stood here): so F is burned
+at the thaw and a statement is frozen once (decisions 355, 356). The kept bond does not follow `back` (5.4).
 
 ### 5.3 The struck record
 
@@ -289,8 +296,8 @@ fallback close after Q.
 
 ### 5.5 The thaw
 
-`KpfStmtHold.thaw`: anyone, at an age of W_max: the change written again as it stood (so 5.1's period again), F to the
-stater. It may be frozen again, for another F.
+`KpfStmtHold.thaw`: anyone, at an age of W_max: the change written again (so 5.1's period again), F burned. It is not
+frozen again (decisions 355, 356; F to the stater and any number of freezes until review A24A).
 
 ### 5.6 The disputer's bond, kept
 
@@ -360,7 +367,7 @@ after they left.
 | (iii) | a judge the liars outweigh | everything faced, 30 days later, and the freezers' bonds | in every design; the end state's price carried in blocks is what changes it |
 | (iv) | a right statement answered WRONG with the false note (X-10) | half its bond, once a position (decision 208) | holding a WRONG answer would hold every honest exit; bounded by the bond |
 | (v) | a statement of no price answered with a false price | half its bond | the same |
-| (vi) | **the shield under a speaking committee** (1.2): no false note, so no record; a freeze only delays it 30 days | the other side's margin or reserve, where its WRONG answer does not land while the shield's dispute is open | as built (`DESIGN-IR-CORRECTIONS.md`, item 2); not a committee's lie **[R3]** |
+| (vi) | **the shield under a speaking committee** (1.2): no false note, so no record; a freeze only delays it 30 days | closed by decisions 352 and 354 for a position of one market; of several markets, a leg's price of which the committee said nothing while it spoke of another's | not a committee's lie **[R3; review A24A]** |
 
 ## 6. The numbers with the design
 
@@ -405,11 +412,12 @@ No script reads any of it.
 ## 9. Attacks and limits
 
 1. **A griefer freezes an honest statement.** It disputes it (its bond kept: a quarter to the stater, the rest to the
-   copy at the apply), then freezes (F, paid to the stater at the thaw). The winner waits 30 days; its time is worth
-   0.25 KAS on 10 KAS at 30 % a year against a freeze of 2 (c). Each further 30 days costs another F. Meanwhile the
+   copy at the apply), then freezes (F, burned at the thaw). The winner waits 30 days, once, and is paid a quarter of a
+   bond for each dispute; its time is worth 0.25 KAS on 10 KAS at 30 % a year (c). Meanwhile the
    position is the frozen object: no addition, no close by both, no hand-over, and the other side is not paid for it
    **[R12]**.
-2. **A liar freezes its own statement**: frozen is frozen; any record voids it, and the kept bond goes to the side the
+2. **A stater freezes its own statement**, a liar or not: it costs it F, burned, and once (review A24A-2: until then F
+   came back to it and it froze again without end). Frozen is frozen; any record voids it, and the kept bond goes to the side the
    statement was against, not to `back` **[R1]**.
 3. **A forged record**: refused by the covenant id (the leg's committee) and the pinned template. **A bought record**:
    it costs what a member joined with, nine tenths burned (eight, of a stake of 10 KAS), the least stake at the least,
@@ -514,7 +522,7 @@ voids. The thaw is run at the engine only (30 days).
 | 200 | Is the gross a committee prices capped or counted by a script? | **No**: by time, not by size. No counter, no tickets, no allotments; STAKE "Decided" 4 closed for this threat |
 | 201 | When is a statement that stands again applied? | **No sooner than its position's dispute period after it stood**, in the four applying scripts and their `back` entries |
 | 202 | Who freezes, with what, and what? | **Anyone, with F at least the statement's bond, naming a key `back` for F alone; only a change with the mark** |
-| 203 | How long does a frozen statement wait without a record? | **W_max = 25,920,000 DAA (30 days)**; then anyone thaws it, F to the stater; it may be frozen again (as reviewed: R5) |
+| 203 | How long does a frozen statement wait without a record? | **W_max = 25,920,000 DAA (30 days)**; then anyone thaws it (as reviewed: R5). Since review A24A F is burned and it is frozen once (355, 356; F to the stater, and again, before) |
 | 204 | What does a refuted charge leave that a script reads? | **A `KpfStruck` under the committee's id, only where the slash empties the member: market, t_first (cut to t_end less W_max), t_end (the last time its signature counts: decision 261)**; 1 KAS of what it burns; read and copied as `KpfDayNote`, kept for good (as reviewed: R4, R12) |
 | 205 | What does a record void? | **Every frozen statement of a position with a leg of that committee and market, t0 (an option leg: its day) in [t_first, t_end]**: the position back, the stater's bond to the stater, the kept bond to the side the statement was against, F to `back`; nothing burned, nobody paid (as reviewed: R1) |
 | 206 | What happens to the disputer's bond at an answer RIGHT? | **0.1 KAS to whoever answers; the rest kept**; at the apply a quarter of the bond to the stater and the rest to the copy; at a void all of it to the side the statement was against (24 answers; as reviewed: R9) |
@@ -526,7 +534,7 @@ voids. The thaw is run at the engine only (30 days).
 | 212 | Is W_max tied to the judge? | **Yes: the judge's longest age, 30 days**; the tool opens all-in so that verdicts come at 13 or 25 h |
 | 213 | Testnet | **The operator stands judge stake under the live committees' block, aged a week before 10.5** |
 | 214 | What is built? | **The library of 91 and a new committee, together**; the present committees and libraries stay as they are, uncovered |
-| 215 | Is a statement that stands again disputed again? | **No** (`KpfStmtDisputePoint`), so that a kept bond never reaches a pot (as reviewed: R7) |
+| 215 | Is a statement that stands again disputed again? | **No** (`KpfStmtDisputePoint`), so that a kept bond never reaches a pot (as reviewed: R7). Since review A24A: once more, at its first price, where no price of it was answered (354) |
 | 216 | May a day note drop an option leg with no statement? | **No**: `drop` takes only a leg a withdrawal at or after its day entered again, marked in its line; if the line's readers cannot take the mark, `drop` is taken out of the library (as reviewed: R2) |
 
 ## 12. Not known
@@ -1580,3 +1588,166 @@ exit too). A record a standing member buys (CJ19), and one bought on another's e
 buyer now risks what that member joined with, and the member's own loop answers where it still runs with aged judge stake.
 A day table no loop knows. An answer is only as good as the feed the loop reads: a loop whose feed is wrong spends up to
 its cap on the wrong side. A charge of a plain or a day committee is not answered by a loop: it has no seal to find it by.
+
+## As built, after review A24A (24 December 2026)
+
+`docs/audit/REVIEW-A24A-statements.md` found that a stater could make its own lie final a second after it landed (critical)
+and hold a position for good with a freeze whose bond came back to it (high). Both are closed in 24 answers,
+`KpfStmtDisputePoint` and `KpfStmtHold`. A new library; positions of the older ones keep the holes. **Not run on
+testnet-10.**
+
+| | What closes it | Decision | Test (`auditA24A_statements.rs`, at the engine) |
+|---|---|---|---|
+| A24A-1 | an answer RIGHT waits 1,200 DAA, a WRONG one nothing, at any point | 352 | `a24a_1_*`: the shield refused 2 and 1,199 DAA after it; the lie answered WRONG a DAA after the shield's dispute (both forms) |
+| A24A-1 where nobody has a price of that time | the price is disputed once more after the shield, and lapses | 354 | the same three: the position again, holding what it held, both bonds back |
+| A24A-2 | F burned at the thaw, one freeze a statement, none while the price is open | 354 to 356 | `a24a_2_a_stater_holds_the_position_once_and_burns_its_bond` |
+| the times | a DAA before and at each, every point, both kinds of answer, every answer's source | 352, 353 | `edges_every_point_waits_alike`, `edges_every_answer_waits` |
+| the loops | a shield answered WRONG at the wrong price; a second dispute in a silence; RIGHT when due | 357, 358 | `crates/kpf-cli/tests/posts_cli.rs`: `a_lie_shielded_*`, `a_right_close_disputed_at_its_row_is_answered_when_due_and_its_note_written_before` |
+
+### Decisions 352 to 359
+
+352. **An answer RIGHT asks the dispute to be 1,200 DAA old** (`RIGHT_AGE`, a number of the library, in each of the 24
+     live answers); an answer WRONG, at the point disputed or another, asks no age. The slowest measured price note took 69
+     s from the dispute to its answer (`RESEARCH-COMMITTEE-ONCHAIN.md` 3): 51 s are left for a watch that polls.
+353. **Every disputed point lapses at 1,800 DAA** (`P_PRICE`, or the period where that is longer), whichever it is. 2,400
+     was the starting value, and the numbers refuse it: a statement disputed at its last time (`t0 + 700`) must lapse before
+     its stater may state again (`t0 + 2,601`: `KpfBiState` and ten more scripts write that time), or the stater states
+     again as its lapse lands and the other side never has its turn. 1,800 gives `t0 + 2,500`; it is also what the life of
+     a statement in an option's line counts (`KpfBiRiskOption`) and what a committee's epoch is held above. An answer RIGHT
+     has the 600 DAA between the two, the time a watch is given for a dispute everywhere else.
+354. **A statement that stands again with no price answered is disputed once more, at the price of its first row (point 2)
+     alone.** The mark beside the max delay counts: an answer by a price note writes two, any other answer one (a token's
+     row and its price of nothing among them), a dismiss two; `dispute` takes one mark at point 2 and refuses more. Within that
+     dispute any point is answered WRONG. Why the age of 352 alone is not enough: **it asks the committee to speak within
+     120 s.** A stater's own tool can leave the position's legs out of its statement, and then no member knows which market
+     to post; a time can have no quorum; the committee can be silent (CJ4), and it need not be a liar for it. In each the
+     shield of a right row stood, and the lie with it, where a price disputed and unanswered lapses. The kept bond of the
+     first dispute goes to the copy at the lapse, not to the pot (R7's reason for 215).
+355. **A thaw burns F.** Whoever freezes loses F where no record comes, as before; what changes is that no stater has it
+     back. The stater a griefer freezes is no longer paid F for its thirty days; it has a quarter of a bond for each dispute.
+356. **A statement is frozen once, and not while its price is open.** The thaw adds four marks, which `freeze` refuses. The
+     thaw then leaves one thing to do, the apply, a dispute period later; a void is before it alone. While the price is
+     open its dispute is the remedy: a freeze there would take a true statement's price past the thirty days in which a note
+     of its time can be cited, and a lie's past its judge. So a frozen or thawed statement always ends: a void, or the
+     thaw and the apply.
+357. **The loops judge a disputed statement at every point**, on every form: whoever disputed it and whichever point it
+     named, it is answered WRONG at the point it is wrong at, a price by the committee's note, which the loop writes from
+     the posts. A member's loop posts upon a dispute of any point of a statement on a position, for each leg of its market.
+     (It read no statement of an option position with a side behind, so no price of one was ever posted: it does now.)
+     While another point of the loop's own statement is disputed, it writes the notes of its prices, so that a second
+     dispute is answered while the epoch tables of that time stand.
+358. **The loop sends its RIGHT when it is due and not before**, and wakes for it; `statement answer` refuses one sooner.
+359. **`statement answer --at N` of options and tokens too**, and of a price that is not the point disputed.
+
+### A24A-3: a point nobody can answer (critical; found on paper in `docs/DESIGN-H3-H4.md` 4.1, decisions 418 and 423, and by its search)
+
+A row's answer marked a cut out of its bounds wrong, then took it from the leg's size all the same: `size - u` of a cut
+near -(2^63 - 1) passes 64 bits, and the script fails whichever verdict it is given. Two ways to state such a cut:
+
+- **A part of a token position** (`KpfBiStateTokenWithdraw`): the scale -(2^63 - 1) / 7 and the cut -(2^63 - 1) make a
+  piece of 7 units. Its end is RIGHT and its row nobody's, and that row writes the leg of the position after: units and
+  entry of the stater's choosing. Taken at the engine.
+- **A close of a position of any live form without a token** (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`,
+  `KpfBiStateOption`, `KpfBiStateOptionBehind`): it named no leg and said a cut, which was left to its answers. With a gain
+  near 2^63 in the same row the end failed too. The price, true, was answered RIGHT, and the statement paid what its
+  stater wrote: 39.5 of 40 KAS. Taken at the engine on the form of both margins; on the other four by reading.
+
+An age or a second dispute (352, 354) helps against neither: there is no WRONG to send.
+
+360. **The scale said is 1 to 1,000,000,000 and the cut above nothing in `KpfBiStateTokenWithdraw`** (decision 418, the guard
+     of review IR24-1 the other five state scripts have).
+361. **A close, or a liquidation of the whole, that names no leg says no cut**, in the five state scripts, a ticket's
+     close too. It was stated and answered WRONG; no tool writes one.
+362. **`size - u` is computed only of a cut in its range**, in `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee` and
+     `KpfBiAnswerRowOption` (decision 423). After 360 and 361 no state script takes a cut below 1, so none of the three needs
+     it today. All three have it: it costs next to nothing, and a state script written later cannot open the hole again.
+363. **A statement every point of which can be answered: held where it is stated, not at the RIGHT** (354 is unchanged). No
+     script sees all points: an answer opens one row by its leg, and a RIGHT would have to open them all. Whoever wants the
+     lie also acts first. So the rule is two halves: a state script bounds each number a later script computes with, and an
+     answer of a row fails on nothing but what the row before it says.
+
+**Why every false statement then has a point that is WRONG** (by reading; the first line by the test below on the form of
+both margins). Take the first wrong row. The rows before it are right, so its sums start from bounded numbers, its leg is
+one the match bounded, its price is held to the leg's limit before any product, and its cut is 362's: its answer gives
+WRONG. If every row is right, the end's numbers are sums of at most six bounded legs, and its answer gives a verdict. A
+last row whose chain is not the legs' root is read by no end answer, which is WRONG (IR26-3); a row before it whose chain
+is not the leg's makes the next row WRONG.
+
+| Numbers | Written by | Bounded where |
+|---|---|---|
+| side, `t0`, the rows' count, the max delay | the stater | each `KpfBiState*`: 1 or 2; the grid, 0 to the lock limit; six rows; below `LATE_AGAIN` |
+| the amount | the stater | a payment or nothing where the state script computes with it; an end's is compared with the fee alone |
+| the scale and the cut | the stater | `KpfBiState`, `...Behind`, `...LegsBehind`, `...Option`, `...OptionBehind` (IR24-1, 361), `...TokenWithdraw` (360); `...Token`, `...TokenBehind` take none |
+| a leg out's units | the stater | not in the state script; compared with the leg's at the row before any is used |
+| rows: prices, gains, notionals | the stater | not in the state script; the row's answer (above); an end reads a last row of the root's chain alone |
+| what a note asks, a token's units to the other side | the stater | not below nothing; `KpfBiStateToken*`: 0 to the leg's amount |
+| `KpfBiStateNoPrice*`: leg, day, market | the stater | shown with every leg: compared, nothing left to an answer but the silence |
+| units, limit, margin, tip, counter margins, min fill, expiry, fee | an order's owner | `KpfOrderPlace`, and again at each `KpfOrderMatch*` (an object anyone can write) |
+| a new leg: units, scale, limit, strike, day | the two orders, the terms | each `KpfOrderMatch*`: scale 1 to 10^9, limit to `PRICE_CAP`, `n / sc` within `MARGIN_MAX / limit`, an eighth of it with a fee |
+| margins after a merge, a deposit, a taking; a net's or a leg out's new leg | its parties | `MARGIN_MAX`; `KpfBiNet*`, `KpfBiOut`: the limit and the notional, as at a match |
+| an offer's base, price, gift, expiry; what a taker adds | the offerer, the taker | `KpfOfferPlaceBilateral`, `KpfOfferTake*`: 0 to `MARGIN_MAX` |
+
+| | Test, at the engine |
+|---|---|
+| the token part, eleven scales and cuts | `auditTK3_token.rs` `a24a_3_a_part_whose_cut_passes_64_bits` |
+| the close with a cut | `auditA24A_statements.rs` `a24a_3_a_close_*`; `steplegs_w3.rs` `the_whole_of_several_legs`; `auditO1_statements.rs` and `auditO3_options_249.rs` `a24a_3_a_close_says_no_cut_of_an_option` |
+| the three rows, whatever the cut | the token's and the option's above; `auditL_layout.rs` `a24a_3_a_fee_legs_row_is_answered_whatever_the_cut` |
+| what `KpfBiState` takes of a close, a part and a step, 12 fields at 16 edges with every cut: some point WRONG, or all RIGHT | `a24a_3_whatever_is_stated_is_answered` (6 with no answer before; one leg, no fee) |
+
+### The times, by numbers (DAA after `t0`, at a max delay of 100 and a period of 600)
+
+| | Before | Now |
+|---|---|---|
+| A right row or end disputed: applied, at the soonest, after the dispute | 600 | 1,800 |
+| A right price disputed | 980 to 1,290 (the note, then the period) | 1,800 |
+| Disputed twice (a row, then the price) | not possible | 3,600 (six minutes) |
+| The latest lapse of a first dispute | 1,300; of a price 2,500 | 2,500 |
+| The latest lapse of a second | | 4,300 |
+| The stater states again | 2,601 | 2,601 |
+
+- **A side that holds off its own liquidation** disputes it itself: 1,800 DAA (three minutes) for 0.725 of a bond, and
+  3,600 for 1.45, where the statement is answered. It wins nothing by it: the statement keeps the price of its time. The
+  freeze adds thirty days for one bond more, burned, once: 2.45 bonds, 9.8 KAS on a position of 20 KAS a side.
+- **A stater that holds its own position** past its own next time (4,300 against 2,601) pays 0.725 of a bond every seven
+  minutes, and only where nobody answers its price.
+- **Reserves**: a note is written at the apply, so a call and its claims come later by the same; no window of theirs counts
+  a statement's life (a claim's thirty days count from the claim). A mark's grid step counts from when it stood.
+- **Options at their day**: a price at or after the day is answered by the day's note, which stands for thirty days. The
+  line's life counts 2,500, the latest lapse of a first dispute.
+- **Congestion**: a RIGHT that misses its 60 s can be raced by a lapse, both bonds back, the statement made again; a WRONG
+  that misses its 120 s has the second dispute. The error that costs a margin has the longer time.
+- **A second price dispute** can land 2,500 DAA after `t0` and its note later than an epoch: the tables of `t0` may be
+  retired by then. The stater's loop has the note written in the first dispute (357); a hand must do it too.
+
+### The same pattern elsewhere: an act that closes others' remedy, done early by whoever gains by it
+
+| Act | Holds? |
+|---|---|
+| `dismiss` of one's own late dispute | yes: it lands after the last time to dispute, when nobody else could; the statement may still be frozen |
+| `lapse` of one's own dispute | yes: 1,800 DAA, in which anyone answers either way; both bonds back is the known price of a silence |
+| `void` of one's own late or early statement | yes: anyone may at once, and the split is the same whoever sends it |
+| `freeze` before others | closed here (354 to 356); a void beside a record does not ask who froze |
+| `give back` and `apply` of a stood mark | yes: `first` counts from the standing again, the apply is open a grid step sooner to the stater |
+| the ending of a statement of no price by a later price | yes for the position. **Low, left**: a stater whose statement was false saves half its bond where nobody showed a price of the first 1,800 DAA before it cites a later one itself |
+| a claim ended or counted whole; the end of a call | yes: a part is final only where the level cannot rise (every row empty and the last claim, or thirty days), the level never falls, and a call ends only on what is asked |
+| **a part of a claim paid before anyone brings the reserve back** | yes: `back` counts every claim whole after a part too (found by `docs/audit/REVIEW-A24C-reserves.md`, A24C-3; closed there, decision A24C-F4) |
+| a claim ended by its own key | yes: its own loss |
+| a ticket placed, replaced, cancelled | yes: its side's key alone; a fired one is a statement, disputed as any (now also 354). What a ticket's own fee and legs may do: A24C-4 and A24B-2, closed in `docs/audit/REVIEW-A24C-reserves.md`, "The fixes, as built" |
+| an order's cancel, refund, end; an offer's refund | yes: the owner's or from the expiry; an order behind a reserve is firm |
+| `drop` of an option leg | yes since decision 216 |
+| a contest of one's own charge, a charge of oneself | closed by decisions 330 to 350 for a committee of `--struck`; of the older ones known (CJ18) |
+| a roll or a retire of an epoch's tables | yes: a roll reaches one epoch back, a retire waits one; the limit above |
+
+By reading, but for the dismiss, the lapse and the freeze, which the tests above run.
+
+### What stays open
+
+- **Legs of several markets.** Where the committee spoke of one leg's market at `t0` and not of another's, a stater lies on
+  the silent one, disputes the other's right price and answers it: two marks, and nobody can answer the lie WRONG. It needs a
+  position whose prices come from two places (two markets; a token leg, whose market is always another; an ended option,
+  priced by its day, beside a live leg) and a time at which exactly one is silent. A mark for each price would close it
+  (some 24 bytes an answer, by estimate, and a dispute a price to stall with); `--market-only` avoids it for futures.
+- The three shared answers no live library holds (`KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) and
+  `KpfStmtAnswerWithdrawTwoLegs` are as they were: they ask no age.
+
+Sizes: `docs/SIZE-V23.md`, "After review A24A": the library is 336,762 bytes, from 336,887; with A24A-3's 336,826.

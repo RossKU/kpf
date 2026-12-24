@@ -2,13 +2,14 @@
 //! "As built"): `KpfStmtHold`'s freeze, void and thaw, and the committee's record of a refuted price (`KpfStruck`)
 //! that a void reads. The model holds each to the script's arithmetic; the builders write what the script asks.
 //!
-//! - **The freeze** (decision 202): anyone, with F at least the statement's bond, of a statement that stands again; the
-//!   object holds F more under `Frozen::hash`, `back` the key F goes back to at a void.
+//! - **The freeze** (decisions 202, 355 and 356): anyone, with F at least the statement's bond, of a statement that
+//!   stands again, that nobody disputes any more and that was not frozen before; the object holds F more under
+//!   `Frozen::hash`, `back` the key F goes back to at a void.
 //! - **The void** (decision 205): beside a record (`Struck`) of the committee and market of a leg of the statement's
 //!   trace, whose window holds the statement's time (an option leg's day where the statement is at or after it): the
 //!   position as the change binds it, the stater's bond to the stater, F to `back`, and the kept bond to the side the
 //!   statement was against (`against`).
-//! - **The thaw** (decision 203): `W_MAX` after the freeze, the change as it stood again, F to the stater.
+//! - **The thaw** (decisions 203 and 355): `W_MAX` after the freeze, the change again, frozen no more, F burned.
 
 use kaspa_consensus_core::tx::ScriptPublicKey;
 use silverscript_abi::ArtifactValue;
@@ -183,6 +184,12 @@ pub fn freeze_tx(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, bac
     if !c.stands_again() {
         return invalid("the statement does not stand again: a fresh statement is disputed, not frozen (decision 202 of docs/DESIGN-STAKE-CAP.md)");
     }
+    if c.price_open() {
+        return invalid("the statement stands again with no price answered: its price is disputed once more, not frozen (decision 354 of docs/DESIGN-STAKE-CAP.md)");
+    }
+    if !c.may_freeze() {
+        return invalid("the statement thawed from a hold: it is frozen once (decision 356 of docs/DESIGN-STAKE-CAP.md)");
+    }
     if f < c.bond {
         return invalid(format!("F is {f} sompi: at least the statement's bond, {}", c.bond));
     }
@@ -204,8 +211,8 @@ pub fn freeze_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, bac
     Ok((d.finish()?, fr))
 }
 
-/// `KpfStmtHold.thaw`: anyone, `W_MAX` after the freeze: the statement stands again as it stood, holding F less, F to
-/// the stater at the last output. Output 0 the statement, 1 the copy.
+/// `KpfStmtHold.thaw`: anyone, `W_MAX` after the freeze: the statement stands again (`Statement::thawed`), holding F
+/// less, F burned at the last output. Output 0 the statement, 1 the copy.
 pub fn thaw_tx(lib: &[u8; 32], obj: &OLive<Frozen>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     thaw_at(lib, obj, script, W_MAX, p)
 }
@@ -219,10 +226,10 @@ pub fn thaw_at(lib: &[u8; 32], obj: &OLive<Frozen>, script: &LibScript, age: i64
     let mut args = stated_head(age.max(0) as u64, c, false);
     args.extend([bv(fr.back.to_vec()), iv(fr.f)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfStmtHold", "thaw", args)?;
-    d.out(obj.value - fr.f as u64, hash_spk(lib, &c.hash()), Some((0, id)), "statement", None);
+    d.out(obj.value - fr.f as u64, hash_spk(lib, &c.thawed().hash()), Some((0, id)), "statement", None);
     keep_out_with(&mut d, script, 1, lid, 0)?;
     d.fund(p.funds, &p.change_to);
-    d.last(fr.f, &c.stater_key, "F, to the stater", &p.change_to);
+    d.last_script(fr.f as u64, crate::lock::burn_spk(), "F, burned", &p.change_to);
     d.finish()
 }
 

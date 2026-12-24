@@ -760,7 +760,7 @@ fn ir13_3_a_side_filling_its_own_address_hides_nothing() {
     let out = w.round(&w.b, &wb, 33_710, &["--submit"]);
     assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market") && !out.contains("== price legs"), "{out}");
     w.mine(33_712);
-    let out = w.round(&w.b, &wb, 33_720, &["--submit"]);
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
     assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "THE CORRECTION: the right close is answered: {out}");
 }
 
@@ -810,7 +810,7 @@ fn ir13_4_a_hint_alone_makes_no_member_post() {
     w.block(33_620, vec![d]);
     w.sign(&w.members[2], 33_520);
     let out = w.answer(&w.members[2], 33_630, &[]);
-    assert!(out.contains("disputes a price whose market is not read (its hint names the market") && out.contains("a hint alone is not believed, and no post is paid on it"), "THE CORRECTION: {out}");
+    assert!(out.contains("is of a statement whose market is not read (its hint names the market") && out.contains("a hint alone is not believed, and no post is paid on it"), "THE CORRECTION: {out}");
     // (m) What the post cost member 1, from its journal; the posts its default budget of 1 KAS a day a market pays.
     let j = std::fs::read_to_string(format!("{}.posted.jsonl", w.members[1])).unwrap();
     let fee: u64 = j.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["fee"].as_u64()).sum();

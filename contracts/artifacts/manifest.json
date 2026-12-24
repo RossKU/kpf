@@ -87,10 +87,10 @@
     },
     "KpfStmtAnswerRow": {
       "artifact": "KpfStmtAnswerRow.json",
-      "artifact_sha256": "811ca99db73fd833114f3907a8e3818525e71bebb54ef6d11c246f74fb8f6caa",
-      "script_len": 1730,
+      "artifact_sha256": "dcdde68958d7dd633875fa208ec6a6b666903ec35e1b73fa537f76fd7c1d74d6",
+      "script_len": 1722,
       "source": "contracts/KpfStmtAnswerRow.sil",
-      "source_sha256": "e64c271b1e4334ff7d841142083479d3ab79ae912d53b523a3d44436c2433834"
+      "source_sha256": "07b94acfe9a5f2f4e86f202e3bba714b2a02b8c1399f81607f4b1878bbb7b3e9"
     },
     "KpfStmtAnswerWithdraw": {
       "artifact": "KpfStmtAnswerWithdraw.json",

@@ -350,7 +350,9 @@ The least fee does not bind on P183: its fee at the line is 0.098 to 0.448 KAS, 
 and answer it WRONG.
 
 - So each of them `require`s that a liquidation says no cut. It then cannot be used against a step.
-- A close (kind 4) that says a cut (16..24 nothing, 108..116 something) is answered WRONG by them, not refused. Refused
+- A close (kind 4) that says a cut (16..24 nothing, 108..116 something) is not stated since review A24A-3 (decision 361 of
+  `docs/DESIGN-STAKE-CAP.md`): row k's answer reads the cut of its leg, and a cut far below nothing passed 64 bits there.
+  Were one stated it is answered WRONG by them, not refused. Refused
   by every end answer, its point 0 would be answered by nobody and lapse, the stater's bond back: a free hold of the
   position (found in build STEP).
 - The two withdrawal answers take kind 3 only with a cut.
@@ -2039,7 +2041,8 @@ The principle of 4.1 against what a step writes (2.1, "L's time and L's tickets"
   few basis points it would leave a position neither stepped nor liquidated.
 - **Below a payment, the fee goes into W's margin** (2.1). The brief put the fee and W's margin on the cut in one entry;
   a fee of a small book (0.0196 KAS) is below an entry's least (0.1 KAS) where W's margin on the cut is small too.
-- **A close that says a cut is answered WRONG, not refused** (2.2, found in the build).
+- **A close that says a cut is answered WRONG, not refused** (2.2, found in the build). Since 24 December 2026 it is not
+  stated at all (review A24A-3).
 - **The tool steps the largest leg whose step restores**, not the leg of the least cut: every leg's least cut is the same
   notional to a unit, and a smaller leg may be L's hedge.
 - **R6's fee is retired** in `KpfBiAnswerClose` and the model: a whole that stands is one no step of the largest leg

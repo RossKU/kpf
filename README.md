@@ -6,7 +6,7 @@ covenant scripts.
 - **One position, one margin.** A position holds several legs (futures of several markets) and is asked for what
   they can lose together.
 - **Any counterparty.** A side changes hands on a book of orders and offered sides, in one transaction, without
-  the party that stays. Three kinds of position: both margins in the position, one side behind its own reserve, or
+  the party that stays (who signs only where a side kept behind its reserve is sold). Three kinds of position: both margins in the position, one side behind its own reserve, or
   both; a reserve stands behind its owner's sides, and the other side of each is paid as far as the reserve holds.
 - **Prices from a staked committee, read only where one is disputed.** A change is stated with a bond and
   stands for a dispute period; no script reads a price for a trade.

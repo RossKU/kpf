@@ -39,6 +39,8 @@ struct Shared {
     submits: Vec<u64>,
     mini: Option<Mini>,
     sent_at: Vec<u64>,
+    /// Transactions the mempool still gives, by the address of what they spend, before a score.
+    lingers: Vec<(u64, String, Transaction)>,
 }
 
 /// A node of a chain (`Shared::mini`): its chain blocks, each with the DAA score it landed at and the transactions it
@@ -255,7 +257,12 @@ impl Wire for FakeNode {
                 json!({ "entries": entries })
             }
             "subscribe" | "unsubscribe" => json!({"id": 1}),
-            "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            // (A transaction given as waiting before the score `until`, though the chain holds it: `lingers`.)
+            "getMempoolEntriesByAddresses" => {
+                let asked: Vec<String> = v["params"]["addresses"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+                let entries: Vec<Value> = st.lingers.iter().filter(|(until, a, _)| st.daa < *until && asked.contains(a)).map(|(_, a, t)| json!({"address": a, "sending": [{"fee": 1, "isOrphan": false, "transaction": kpf_protocol::tx::rpc_json(t)}], "receiving": []})).collect();
+                json!({ "entries": entries })
+            }
             "getFeeEstimate" => json!({"estimate": {"priorityBucket": {"feerate": 700.4, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": 400.0, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": 115.0, "estimatedSeconds": 900.0}]}}),
             "submitTransaction" => {
                 let t = kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap();
@@ -605,6 +612,33 @@ fn t37_2_a_dispute_that_failed_is_sent_again_soon() {
     }
 }
 
+/// docs/LIVE-61.md, finding 2. A's ticket of the time, its loop's first round at 31,091: nine DAA of the grid time
+/// 31,000's max delay are left, and the execution is refused. A round soon executes it at the next reading (31,100, written
+/// at 31,112). Before: the next round was the slow one, 200 DAA later, as late in its own grid time, and so on for good.
+#[test]
+fn a_ticket_refused_late_in_a_grid_time_is_executed_at_the_next_reading() {
+    let mut m = made("late-ticket");
+    let place = m.h.obj(&m.lib, "script-KpfOfferPlaceBilateral", 30_050);
+    let anchor = m.h.objs(&m.lib, "bilateral-anchor", 30_050).pop().unwrap();
+    let (dd, _) = m.h.build_at(&m.a, 30_900, &["position", "exit", "--position", &m.position, "--side", "a", "--after", "31000", "--anchor", &anchor, "--registry", &m.registry, "--script", &place]);
+    let ticket = m.h.obj(&dd, "offered-side", 30_910);
+    let (mut table, _) = outputs(&m);
+    let o = ObjFile::load(&ticket).unwrap();
+    let at = p2sh_address(&o.redeem, Network::Testnet10);
+    table.insert(at.clone(), vec![json!({"address": at, "outpoint": {"transactionId": o.op.transaction_id.to_string(), "index": o.op.index}, "utxoEntry": {"amount": o.amount, "blockDaaScore": 30_910, "covenantId": o.covenant_id.to_string()}})]);
+    std::fs::copy(&ticket, format!("{}/ticket.json", m.w)).unwrap();
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    std::fs::write(&m.feed, format!("{}\n", json!({"tick": 31_000, "t": ms, "p": 10}))).unwrap();
+    let next = json!({"tick": 31_100, "t": ms, "p": 10}).to_string();
+    let st = Rc::new(RefCell::new(Shared { daa: 31_091, end: 31_500, outputs: table, writes: vec![(31_112, m.feed.clone(), next)], ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--jobs", "keep,exits", "--exit-bonds", "100", "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "100", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let s = st.borrow();
+    let first = s.submits.first().copied().expect("the ticket executed");
+    assert!((31_112..=31_170).contains(&first), "at the next reading of the grid: {:?}", s.submits);
+}
+
 /// Review T37-13. The dispute is funded by a coin of a funding file that says no landing (DAA 0) and that the node does
 /// not list: past the last time to dispute its kill is not sent now ("kill it once that transaction lands"), and the
 /// loop keeps it to look at again. Before: it was forgotten, and the later kill never came.
@@ -725,6 +759,25 @@ fn a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again() 
     assert!(!undone.iter().any(|n| n.ends_with("-bilateral-statement.json") && !n.contains("-disputed-")), "the lie, accepted again, not undone: {undone:?}");
     let _ = &lie_at;
     drop(m.h);
+}
+
+/// docs/LIVE-61.md, finding 4. B's lie lands at 31,010 and the node's mempool still gives it as waiting to the round that
+/// its landing wakes: the position is gone, the lie's copy listed. The next rounds read it from the chain and dispute it.
+/// Before: the loop's place had moved past the copy, its spender was found by no walk, and nothing was disputed.
+#[test]
+fn a_lie_that_landed_while_the_mempool_still_gives_it_is_disputed() {
+    let mut m = made("lingers");
+    let (lie, _) = the_lie(&mut m);
+    let (table, at) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.sends.push((31_010, lie.clone()));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_300, mini: Some(mini), lingers: vec![(31_012, at, lie.clone())], ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let id = lie.id();
+    let disputes: Vec<u64> = subs_of(&st).iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id)).map(|(d, _)| *d).collect();
+    assert!(disputes.first().is_some_and(|d| *d < 31_060), "read from the chain and disputed soon: {disputes:?}");
 }
 
 /// Live run 44: as the test before, the loop sharing its folder with another loop. Both read the dispute in the same

@@ -410,3 +410,15 @@ path = "tests/record_cli.rs"
 [[test]]
 name = "auditSC2_loop_cli"
 path = "tests/auditSC2_loop_cli.rs"
+
+[[test]]
+name = "h1_sides_cli"
+path = "tests/h1_sides_cli.rs"
+
+[[test]]
+name = "h2_signers_cli"
+path = "tests/h2_signers_cli.rs"
+
+[[test]]
+name = "auditA24D_loops_cli"
+path = "tests/auditA24D_loops_cli.rs"

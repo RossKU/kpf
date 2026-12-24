@@ -607,12 +607,12 @@ const AFTER_STATE: usize = 2_202;
 /// payment and least (review IR19-2, IR19-3); 2,861 before build STEP; 3,858 before build OUT; 3,948 before the
 /// corrections of review IR23; 3,964 before those of review IR25 (a trace not the position's read no further); 3,972
 /// before the library compiled for size (docs/SIZE-V23.md).
-const AFTER_ANSWER: usize = 2_532;
+const AFTER_ANSWER: usize = 2_522;
 /// The deepest stacks of `ir16_sizes_and_stacks`'s paths (122 and 121 before the part's payment and least, review IR19-2
 /// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 127 and 121 before build STEP; 131 and
 /// 125 before build OUT, docs/DESIGN-LEG-OUT.md).
 const STACK_STATE: usize = 40;
-const STACK_ANSWER: usize = 55;
+const STACK_ANSWER: usize = 54;
 
 // ---------------------------------------------------------------- checked
 

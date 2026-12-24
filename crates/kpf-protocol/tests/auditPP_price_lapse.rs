@@ -2,8 +2,8 @@
 //! and its "As built, P_PRICE and the roll one epoch back"). Every transaction is built by the library's builders,
 //! signed and run in the rusty-kaspa engine (`verify::verify`); a refusal is a built transaction a test changed.
 //!
-//! A. `KpfStmtDisputePoint.lapse`: a disputed price point (kinds 2 to 4, an even point above 0) lapses once the dispute
-//!    is `max(disputePeriod, P_PRICE)` old; a row point, an end and the kinds 5 and up at the period, as before. What
+//! A. `KpfStmtDisputePoint.lapse`: a disputed point lapses once the dispute is `max(disputePeriod, P_PRICE)` old: a price
+//!    point as first built, every point of every kind since decision 353 of docs/DESIGN-STAKE-CAP.md. What
 //!    counts a statement's life from the period still holds: an undisputed statement applies at the period, and the
 //!    stater's next statement waits for the time its statement wrote, which every lapse comes before.
 //! B. `KpfCommittee.roll`: the epoch tables it writes serve `[nf - E, nf + E)`, so a roll that jumps past a time's
@@ -287,22 +287,22 @@ fn pp1_a_price_point_lapses_only_at_p_price() {
     }
 }
 
-/// A row point and the end of the same statements lapse at the period, as before: taken at 600, refused at 599. And
-/// every kind the dispute takes (2 to 15 but 6) at every point from 0 to 5, built by hand at a period of 600 and of
-/// 2,000: the wait is the greater of the period and `P_PRICE` for an even point above 0 of kinds 2 to 4 alone, and the
-/// period for every other (the kinds 5 and up at their period, their stater's bond half burned, as before).
+/// A row point and the end of the same statements lapse at `P_PRICE` as a price does (decision 353): taken at 1,800,
+/// refused at 1,799. And every kind the dispute takes (2 to 15 but 6) at every point from 0 to 5, built by hand at a
+/// period of 600 and of 2,000: the wait is the greater of the period and `P_PRICE` for every one.
 #[test]
-fn pp2_a_row_an_end_and_the_kinds_five_and_up_lapse_at_the_period() {
+fn pp2_every_point_of_every_kind_lapses_at_one_time() {
     let w = world();
     let pos = w.base();
     for (k, (what, st, tk)) in three_kinds(&pos).into_iter().enumerate() {
         let s = w.stated(&pos, &st, &tk.said());
         for point in [0, 1] {
             let q = w.pointed(&s, point);
-            assert_eq!(q.s.lapse_age(), PERIOD, "{what}: point {point} waits the period");
+            assert_eq!(q.s.lapse_age(), P_PRICE, "{what}: point {point} waits P_PRICE");
             let b = w.lapse(&q, 70 + 2 * k as u32 + point as u32);
-            ok(&format!("{what}: point {point} lapsed at the period"), &b, &w.keys);
-            refused_at(&format!("{what}: point {point} lapsed a DAA before the period"), &told_age(&b, PERIOD - 1), &w.keys, 1);
+            ok(&format!("{what}: point {point} lapsed at P_PRICE"), &b, &w.keys);
+            refused_at(&format!("{what}: point {point} lapsed a DAA before"), &told_age(&b, P_PRICE - 1), &w.keys, 1);
+            refused_at(&format!("{what}: point {point} lapsed at the period"), &told_age(&b, PERIOD), &w.keys, 1);
         }
     }
     let outs = Outs::of(&[Out { key: true, to: xk(&w.a), value: 10 * KAS }]).expect("an entry");
@@ -313,7 +313,7 @@ fn pp2_a_row_an_end_and_the_kinds_five_and_up_lapse_at_the_period() {
                 let st = Statement { position: [0x61; 32], dispute_period: period, max_delay: LATE, kind, t0: T0, arg: [0x62; 32], outs, bond: 2 * KAS, stater_key: xk(&w.a), held: 30 * KAS };
                 let q = OLive { s: Pointed { st, disputer: xk(&w.w), point }, value: (30 * KAS + 4 * KAS) as u64, id: Some(w.oid), op: op(n), daa: DISPUTED };
                 let price = (2..=4).contains(&kind) && point > 0 && point % 2 == 0;
-                let wait = if price { period.max(P_PRICE) } else { period };
+                let wait = period.max(P_PRICE);
                 assert_eq!((is_price_point(kind, point), q.s.lapse_age()), (price, wait), "kind {kind}, point {point}, period {period}");
                 let b = w.lapse(&q, n);
                 n += 1;
@@ -404,10 +404,10 @@ fn pp4_the_next_statement_comes_when_it_did() {
 
 /// A griefer holds a right liquidation no longer where members answer. B's right liquidation of A at 8.2 KAS, its
 /// price disputed by a key of A's: the lapse at the period, which the griefer could send itself where the answer came
-/// later than 60 s, is refused; the members' note answers it RIGHT on arrival, and the statement, standing again, is
-/// applied a period after the answer (`t0 + 690` where the answer lands 80 DAA after the dispute). Where it was
+/// later than 60 s, is refused; the members' note answers it RIGHT at `RIGHT_AGE` (decision 352: on arrival, before),
+/// and the statement, standing again, is applied a period after the answer (`t0 + 1,820`). Where it was
 /// lapsed at the period, B stated again no sooner than its time, `t0 + 2,601`. A second dispute, of an even point beyond
-/// the trace (it waits `P_PRICE` too), is answered RIGHT at once by anyone (`KpfStmtAnswerRow`), no member asked.
+/// the trace, is refused.
 #[test]
 fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let w = world();
@@ -427,16 +427,16 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 111)), None).expect("the answer");
     assert!(right, "the liquidation's price is the committee's");
     let sg = ok("the price answered RIGHT", &b, &w.keys);
-    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.again().hash()), "the statement stands again");
-    let answered = DISPUTED + 80;
-    let again = nth(&sg, 0, st.again(), answered);
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &q.s.stood(true).hash()), "the statement stands again");
+    let answered = DISPUTED + kpf_protocol::thin::RIGHT_AGE as u64;
+    let again = nth(&sg, 0, q.s.stood(true), answered);
     // It is applied a period after the answer, as any statement that stands again in time.
     let ab = tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 112))).expect("applied");
     ok("the liquidation applied a period after the answer", &ab, &w.keys);
     refused_at("applied a DAA sooner", &told_age(&ab, PERIOD - 1), &w.keys, 1);
     let applied = answered as i64 + PERIOD;
     let restated = on.b_cooldown;
-    assert_eq!((applied, restated), (T0 + 20 + 80 + 600, T0 + 2_601));
+    assert_eq!((applied, restated), (T0 + 20 + 1_200 + 600, T0 + 2_601));
     assert!(applied < restated, "answered, the liquidation applies sooner than a lapse and a new statement");
     // A second dispute (an even point beyond the trace): refused, by the builder and by the engine (decision 215 of
     // docs/DESIGN-STAKE-CAP.md: a statement that stands again is not disputed again).
@@ -499,8 +499,8 @@ fn a_behind(w: &W, k: u32) -> OLive<Either> {
 }
 
 /// On the 249 form (`KpfBiStateBehind`): B's close of its side (the position's side A, in the position) at the entry
-/// price, which asks A's reserve nothing, its price disputed by A's key, lapses at `P_PRICE` and not at the period; its
-/// row at the period. The position comes back with B's time written, `t0 + 2,601`, after the latest lapse; B states
+/// price, which asks A's reserve nothing, its price disputed by A's key, lapses at `P_PRICE` and not at the period, and
+/// so does its row. The position comes back with B's time written, `t0 + 2,601`, after the latest lapse; B states
 /// again at `t0 + 2,700` on it, and not at `t0 + 2,600`.
 #[test]
 fn pp6_on_the_249_form_a_price_point_lapses_at_p_price() {
@@ -511,7 +511,7 @@ fn pp6_on_the_249_form_a_price_point_lapses_at_p_price() {
     let (b, st, _, _) = eb::end_behind_at(&w.lib, &pos, &script, KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, w.payer(&w.b, &coin(&w.b, 5_610))).expect("B's close");
     let live = nth(&ok("B's close", &b, &w.keys), 0, st, LANDED);
     let bound = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
-    for (point, wait, n) in [(2, P_PRICE, 5_611u32), (1, PERIOD, 5_613)] {
+    for (point, wait, n) in [(2, P_PRICE, 5_611u32), (1, P_PRICE, 5_613)] {
         let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), point, w.payer(&w.a, &coin(&w.a, n))).expect("A disputes");
         let q = OLive { daa: st.last_dispute() as u64, ..nth(&ok("A disputes", &bp, &w.keys), 0, q, DISPUTED) };
         assert_eq!(q.s.lapse_age(), wait);

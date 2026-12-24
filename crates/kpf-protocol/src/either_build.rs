@@ -858,11 +858,18 @@ pub fn apply_mark_legs_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Ei
 /// asks one.
 #[allow(clippy::too_many_arguments)]
 pub fn answer_price_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    answer_price_behind_at(lib, obj, on, tk, script, cite, obj.s.point, rkey, p, force)
+}
+
+/// `answer_price_behind` of the price point `at`, which may be another point than the one disputed: then answered
+/// WRONG alone.
+#[allow(clippy::too_many_arguments)]
+pub fn answer_price_behind_at(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), at: i64, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let i = (q.point / 2) as usize;
-    if q.point % 2 != 0 || i == 0 || i > tk.rows.len() || tk.rows.len() != on.x.legs.len() {
+    let i = (at / 2) as usize;
+    if at % 2 != 0 || i == 0 || i > tk.rows.len() || tk.rows.len() != on.x.legs.len() {
         return invalid("the price of row i, a row a leg, is the point 2i");
     }
     let (l, nt) = (&on.x.legs[i - 1], &cite.1.note);
@@ -878,11 +885,14 @@ pub fn answer_price_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
         None if prev != before_g => false,
         None => nt.verdict(l, tk.rows[i - 1].a, on.x.t.g_bps, crate::thin::stater_favours_up(&c.stater_key, &on.x.a_key, &on.x.b_key, l)).ok_or_else(|| Error::Invalid(crate::thin::NEITHER.into()))?,
     };
+    if at != q.point && right && force.is_none() {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind)];
-    args.extend(point_args(q, tk.said(), q.point, rkey, right));
+    args.extend(point_args(q, tk.said(), at, rkey, right));
     args.extend([bv(prev.to_vec()), bv(on.x.leg_bytes_at(i - 1))]);
     let (_, lid) = copy_in(&mut d, lib, script, price_twin_of(on, i - 1), "answer", args)?;
     let (cat, _) = crate::thin_build::cite_in(&mut d, lib, cite.0, cite.1)?;

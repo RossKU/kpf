@@ -336,6 +336,16 @@ impl ODraft {
         self.ins.push(DIn { op, entry, plan, label: label.into(), seq });
         self.ins.len() - 1
     }
+    /// The object at input 0 held to the age `age`, and its script at input 1 told it: `ageb`, its second argument (an
+    /// answer right: `thin::RIGHT_AGE`).
+    pub(crate) fn held_to(&mut self, age: i64) {
+        if let Some(x) = self.ins.first_mut() {
+            x.seq = age.max(0) as u64;
+        }
+        if let Some(DIn { plan: OPlan::Contract { args, .. }, .. }) = self.ins.get_mut(1) {
+            args[1] = Arg::V(silverscript_abi::ArtifactValue::Bytes(crate::state::sm8(age).to_vec()));
+        }
+    }
     /// The script public key input `i` spends, and what it was labelled.
     pub(crate) fn spk_in(&self, i: usize) -> Result<ScriptPublicKey> {
         self.ins.get(i).map(|x| x.entry.script_public_key.clone()).ok_or_else(|| Error::Invalid(format!("no input {i}")))

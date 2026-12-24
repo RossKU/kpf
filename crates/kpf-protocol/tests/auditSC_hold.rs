@@ -3,7 +3,7 @@
 //! (decision 206); a statement that stands again is applied a dispute period after it stood again, its kept bond shared
 //! (a quarter of the bond to the stater, the rest to the copy: 201, 206), and is not disputed again (215);
 //! `KpfStmtHold` freezes it (202), voids it beside a record of an emptied member (`KpfStruck`, written here under the
-//! committee's id as a slash writes it: 204, 205) and thaws it after `W_MAX` (203). Every transaction is the builders';
+//! committee's id as a slash writes it: 204, 205) and thaws it after `W_MAX` (203; F burned, frozen once: 355, 356). Every transaction is the builders';
 //! a forgery is the same with one rule broken.
 //!
 //! - `answer_right_keeps_the_bond_and_the_apply_shares_it`: the writer of P183-O withdraws 1 KAS, the holder disputes
@@ -13,7 +13,7 @@
 //!   (the position as the change binds it, the stater's bond, F to `back`, the kept bond to the holder, the side it was
 //!   against); a record of another committee, another market, a window that misses t0, or another script refused;
 //!   the accomplice's own freeze naming itself paid F alone; thawed a DAA short of `W_MAX` refused, at `W_MAX` taken
-//!   (F to the stater), and applied a dispute period after.
+//!   (F burned), and applied a dispute period after.
 //! - `hold_sizes`: the transactions' sizes and compute masses, printed.
 
 #![allow(dead_code)]
@@ -176,6 +176,13 @@ struct Stood {
     again: OLive<Statement>,
 }
 
+/// `stood`, as if a price note had answered it: two marks, so that it is frozen (decision 354). Its object holds the same.
+fn stood_priced(w: &W) -> Stood {
+    let s = stood(w);
+    let st = s.fresh.s.marked(2);
+    Stood { again: OLive { s: st, ..s.again.clone() }, ..s }
+}
+
 /// P withdraws 1 KAS at 10 at `T0` (side B, the writer); Q disputes its end (point 0); `w.c` answers it RIGHT.
 fn stood(w: &W) -> Stood {
     let pos = p183o(w);
@@ -218,7 +225,7 @@ fn answer_right_keeps_the_bond_and_the_apply_shares_it() {
     let s = stood(&w);
     let st = s.again.s;
     assert!(st.stands_again());
-    // Decision 215: not disputed again.
+    // Decisions 215 and 354: not disputed again but at its first price.
     let f = w.coin(T0 as u64 + 40);
     assert!(tb::bilateral_point(&w.lib, &s.again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 0, w.payer(&f)).is_err(), "the model refuses a second dispute");
     let (b, _) = thb::point_dispute_as(&w.lib, &s.again, &w.script("KpfStmtDisputePoint"), xk(&w.q), 0, &[], w.payer(&f)).expect("the forged dispute");
@@ -249,7 +256,7 @@ fn answer_right_keeps_the_bond_and_the_apply_shares_it() {
 #[test]
 fn freeze_void_thaw() {
     let w = world();
-    let s = stood(&w);
+    let s = stood_priced(&w);
     let st = s.again.s;
     let bond = st.bond;
     let script = w.script("KpfStmtHold");
@@ -317,25 +324,27 @@ fn freeze_void_thaw() {
     let sg = w.ok("the void of the stater's own freeze", &b);
     assert_eq!((paid_to(&sg, &xk(&w.p)), paid_to(&sg, &xk(&w.q))), (2 * bond, kept), "P its bond and F, Q the kept bond");
 
-    // Decision 203: the thaw at W_MAX, F to the stater; then the apply a dispute period after.
+    // Decisions 203 and 355: the thaw at W_MAX, F burned; then the apply a dispute period after.
     let f = w.coin(T0 as u64 + W_MAX as u64);
     let b = hold::thaw_at(&w.lib, &frozen, &script, W_MAX - 1, w.payer(&f)).expect("the thaw");
     w.refused("thawed a DAA short of W_MAX", &b);
     let b = hold::thaw_tx(&w.lib, &frozen, &script, w.payer(&f)).expect("the thaw");
     let sg = w.ok("the thaw", &b);
     assert_eq!(b.refused_beside_a_stranger(&w.keys).unwrap(), 1, "nor beside another script (A24C-F5)");
-    assert_eq!((sg.tx.outputs[0].value as i64, paid_to(&sg, &xk(&w.p))), (s.again.value as i64, bond), "the statement as it stood again, F to the stater");
-    let thawed = nth(&sg, 0, st, T0 as u64 + W_MAX as u64 + 60);
+    assert_eq!((sg.tx.outputs[0].value as i64, paid_to(&sg, &xk(&w.p))), (s.again.value as i64, 0), "the statement again, nothing of F to the stater");
+    assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::lock::burn_spk() && o.value as i64 == bond), "F burned");
+    let thawed = nth(&sg, 0, st.thawed(), T0 as u64 + W_MAX as u64 + 60);
     let f = w.coin(T0 as u64 + W_MAX as u64 + 700);
     let b = thb::stated_apply_at(&w.lib, &thawed, &w.script("KpfStmtApply"), 599, w.payer(&f)).expect("the apply");
     w.refused("applied before a dispute period after the thaw", &b);
     let b = thb::stated_apply(&w.lib, &thawed, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply");
     let sg = w.ok("the apply after the thaw", &b);
     assert_eq!(paid_to(&sg, &xk(&w.p)), KAS + bond + bond / 4, "P: its 1 KAS, its bond and a quarter of the kept bond");
-    // Frozen again after a thaw: another F.
+    // Decision 356: frozen once.
     let f = w.coin(T0 as u64 + W_MAX as u64 + 100);
-    let (b, _) = hold::freeze_tx(&w.lib, &thawed, &script, xk(&w.c), bond, w.payer(&f)).expect("the freeze");
-    w.ok("frozen again after the thaw", &b);
+    assert!(hold::freeze_tx(&w.lib, &thawed, &script, xk(&w.c), bond, w.payer(&f)).is_err());
+    let (b, _) = hold::freeze_as(&w.lib, &thawed, &script, xk(&w.c), bond, w.payer(&f)).expect("the freeze");
+    w.refused("frozen again after the thaw", &b);
 }
 
 /// Decision 265 of docs/DESIGN-STAKE-CAP.md: an option statement that stands again, frozen as an object of its own
@@ -346,7 +355,7 @@ fn freeze_void_thaw() {
 fn decision_265_an_option_statement_frozen_as_its_object() {
     use kpf_protocol::option_stmt::OptionObj;
     let w = world();
-    let s = stood(&w);
+    let s = stood_priced(&w);
     let st = s.again.s;
     let script = w.script("KpfStmtHold");
     let f = w.coin(T0 as u64 + 40);

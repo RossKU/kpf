@@ -71,11 +71,11 @@ const BUDGET: usize = 230;
 // 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
 // to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
 const STATE_LEN: usize = 2_202;
-const ANSWER_LEN: usize = 2_532;
-const CLOSE_LEN: usize = 2_756;
+const ANSWER_LEN: usize = 2_522;
+const CLOSE_LEN: usize = 2_747;
 const STATE_B_LEN: usize = 2_362;
-const ANSWER_B_LEN: usize = 2_702;
-const CLOSE_B_LEN: usize = 2_318;
+const ANSWER_B_LEN: usize = 2_692;
+const CLOSE_B_LEN: usize = 2_309;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -473,14 +473,14 @@ fn the_close_answers_refuse_a_step() {
         let b = tb::bilateral_answer_by(&w.lib, &q2, &on, &tk2, &w.script("KpfBiAnswerWithdraw"), false, xk(&w.c), w.payer(&w.c, &fc), v).unwrap();
         assert!(!w.takes(&b), "KpfBiAnswerWithdraw answers no whole liquidation ({v})");
     }
-    // A close that says a cut (16..24 nothing, 108..116 something): answered WRONG by KpfBiAnswerClose, not refused, so
-    // that its point 0 is answered (refused by every end answer it would lapse, its stater's bond kept).
+    // A close that says a cut (16..24 nothing, 108..116 something): not stated since review A24A-3 (row k's answer would
+    // read the cut of its leg). Were one stated, KpfBiAnswerClose answers it WRONG.
     let (cst, ctk, _) = pos.s.leave(SIDE_A, &[1_050_000_000], T0, held).expect("a close");
     let cut = PosWithdraw::of_cut(SIDE_A, 0, pos.s.trace_cut_at(&[1_050_000_000], T0, 1, SC), 1, SC, SC);
     let cst2 = Statement { arg: cut.arg(), ..cst };
     assert!(!pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0).end_right(KIND_POSITION_CLOSE, &cut, &cst2.stater_key, &cst2.outs, held), "the model: wrong");
-    let sg4 = w.ok("a close that says a cut, stated", &state(&w, &pos, &cst2, &cut));
-    let q4 = disputed(&w, &sg4, cst2, &w.b);
+    assert!(!w.takes(&state(&w, &pos, &cst2, &cut)), "a close that says a cut is not stated");
+    let q4 = OLive { s: Pointed { st: cst2, disputer: xk(&w.b), point: 0 }, value: (cst2.held + 2 * cst2.bond) as u64, id: pos.id, op: op(w.k()), daa: T0 as u64 + 20 };
     let on4 = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
     for v in [false, true] {
         let fc = coin(&w.c, w.k());

@@ -23,6 +23,8 @@
 //! - `sizes_and_masses`: the two scripts' bytes and the deepest stack each asked; the masses.
 //! - `a_hand_over_of_a_token_position` (step T3.3): `KpfBiHandOver` hands A's side to C, its tokens with it; C's close
 //!   at 8.5 pays B 15 units and C the 85 left. B's side handed to C: C faces A's tokens.
+//! - `h1_a_token_side_offered_and_taken` (docs/GOAL-COVERAGE.md, H1): either side of a token position offered and taken by
+//!   `KpfOfferTakeBilateral`; the token leg changed on the way, or the leaver paid less, refused; the vault pays the taker.
 //! - `ir26_2_joined_the_sweep_of_token_withdrawals` and `ir26_5_joined_a_token_withdrawal_said_capped` (review IR26 joined
 //!   to T3.1): a withdrawal's end judged as its script counts it, held to the engine at the edges of 64 bits; `said`
 //!   held to six rows.
@@ -532,6 +534,62 @@ fn the_points_of_a_withdrawal() {
     w.ok("the part's row answered", &b);
 }
 
+/// Review A24A-3 on a token position (docs/DESIGN-H3-H4.md 4.1). A's part says the cut -(2^63 - 1) and the scale
+/// -(2^63 - 1) / 7, whose piece is 7 units, and writes in its row's second chain a leg of its own: 3 units entered at 1.
+/// As the scripts were, `KpfBiStateTokenWithdraw` took it and its row was answered by neither verdict: the position after
+/// was of A's own writing. Now it is not stated, nor any part whose scale or cut is out of its bounds; and stated all the
+/// same, the row of each is answered WRONG.
+#[test]
+fn a24a_3_a_part_whose_cut_passes_64_bits() {
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+    let pos = &d.pos;
+    let held = pos.value as i64;
+    let put = |said: &mut Vec<u8>, at: usize, v: i64| said[at..at + 8].copy_from_slice(&kpf_protocol::state::sm8(v));
+    let (honest, tk) = forged(pos, SIDE_A, 0, 10 * KAS, CAP, 1, 7 * SC, false);
+    let on = pos.s.bound_by(honest.kind, SIDE_A, T0, &honest.stater_key);
+    // Whether it is stated; its row (WRONG, RIGHT); its end (WRONG, RIGHT).
+    let run = |outs: Outs, said: &[u8]| {
+        let st = Statement { arg: kpf_protocol::committee::blake2b(said), outs, ..honest };
+        let tk = PosWithdraw::read(said).expect("read");
+        let f = w.coin(&w.a);
+        let stated = w.takes(&tkb::token_take_state(&w.lib, pos, &w.script("KpfBiStateTokenWithdraw"), &st, said, w.payer(&w.a, &f)).expect("built"));
+        let at = |point: i64| OLive { s: Pointed { st, disputer: xk(&w.c), point }, value: (st.held + 2 * st.bond) as u64, id: pos.id, op: op(w.k()), daa: LANDED + 10 };
+        let f = w.coin(&w.f);
+        let row = [false, true].map(|v| w.takes(&tb::bilateral_answer_row(&w.lib, &at(1), &tk, 1, &[0; 32], &pos.s.x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.f), w.payer(&w.f, &f), Some(v)).expect("built").0));
+        let end = [false, true].map(|v| w.takes(&tkb::token_answer_take(&w.lib, &at(0), &on, &tk, &w.script("KpfBiAnswerWithdrawToken"), xk(&w.f), w.payer(&w.f, &f), Some(v)).expect("built").0));
+        (stated, row, end)
+    };
+    let real = run(honest.outs, &tk.said());
+    assert_eq!(real, (true, [false, true], [false, true]), "the honest part");
+    // The leg of A's own writing, the outputs as the script asks them of it.
+    let mut leg = pos.s.x.legs[0];
+    (leg.size, leg.entry) = (3 * SC, KAS);
+    let h1 = kpf_protocol::committee::blake2b(&[&[0u8; 32][..], &kpf_protocol::thin::leg_bytes(&leg)].concat());
+    let h2 = kpf_protocol::committee::blake2b(&[&h1[..], &pos.s.tl.bytes()].concat());
+    let mut said = tk.said();
+    said[196..228].copy_from_slice(&h1);
+    said[308..340].copy_from_slice(&h2);
+    let outs = pos.s.take_outs(&PosWithdraw::read(&said).expect("read"), T0, held).expect("the outputs");
+    put(&mut said, 91, -(i64::MAX / 7));
+    put(&mut said, 108, -i64::MAX);
+    let raid = run(outs, &said);
+    println!("the raid: stated, its row (WRONG, RIGHT), its end: {raid:?}");
+    let mut open = vec![];
+    for (sc, u) in [(-SC, -7 * SC), (-1, -7), (-(i64::MAX / 7), -i64::MAX), (i64::MAX / 7, i64::MAX), (-(1 << 60), -7 * (1 << 60)), (SC * 10 + 1, 7 * (SC * 10 + 1)), (0, 7), (SC, 0), (SC, -7 * SC), (SC, i64::MAX), (SC, -i64::MAX)] {
+        let mut x = tk.said();
+        put(&mut x, 91, sc);
+        put(&mut x, 108, u);
+        let got = run(honest.outs, &x);
+        println!("scale {sc}, cut {u}: {got:?}");
+        if got.0 || (u != 0 && got.1 != [true, false]) {
+            open.push((sc, u));
+        }
+    }
+    assert_eq!((raid.0, raid.1), (false, [true, false]), "the raid is not stated, and its row is WRONG");
+    assert!(open.is_empty(), "stated, or its row not WRONG: {open:?}");
+}
+
 /// Over random books (margins 1 to 30 KAS, a price of 5 to 15, a token of 0 to 1 KAS): the most a side takes out is the
 /// same at any token price (no coin leaves on the token); each withdrawal the tool states is right where it is bound and
 /// accounts every coin (the margins after, the amount and what a part pays the other side are the pot); the token leg
@@ -592,7 +650,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = kpf_protocol::token_artifacts::TOKEN_WITHDRAW.iter().map(|n| (*n, kpf_protocol::token_artifacts::script(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_623), ("KpfBiAnswerWithdrawToken", 1_889)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenWithdraw", 1_638), ("KpfBiAnswerWithdrawToken", 1_880)]);
     let w = world();
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);
@@ -712,4 +770,50 @@ fn ir26_5_joined_a_token_withdrawal_said_capped() {
     assert_eq!(padded.len(), 900);
     let why = d.pos.s.take_refusal(T0, &padded, &st.outs, &st.stater_key, held).expect("refused");
     assert!(why.contains("six at the most"), "{why}");
+}
+
+/// H1: either side of a token position offered and taken by C alone. The token side's tokens go with it (C's close pays B
+/// 15 units and C the 85 left, from the vault); a token leg of fewer tokens, another cap or another vault written in its
+/// place, and the leaver paid a sompi less, are refused; a note of the plain position it was before the deposit is not of
+/// it.
+#[test]
+fn h1_a_token_side_offered_and_taken() {
+    use kpf_protocol::side;
+    let w = world();
+    for s in [SIDE_A, SIDE_B] {
+        let before = pos183(&w, 10 * KAS, 10 * KAS);
+        let stale = before.s.offered(s, KAS, 0, [0; 32], 90_000).expect("an offer before the deposit");
+        let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+        assert!(!side::is_offer_of(&d.pos.s, &stale), "a deposit of tokens ends the notes placed before it");
+        let leaver = if s == SIDE_A { &w.a } else { &w.b };
+        let o = side::offered(&d.pos.s, s, 4 * KAS, 0, xk(&w.c), 90_000).expect("offered");
+        let anchor: kpf_protocol::thin_build::Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(w.k()), daa: 6_000 };
+        let f = w.coin(leaver);
+        let sg = w.ok("a token's side offered", &tb::bilateral_offer_place(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &o, KAS as u64, w.payer(leaver, &f)).expect("placed"));
+        let note = nth(&sg, 0, o, 6_150);
+        let f = vec![fund_at(xk(&w.c), w.k(), 6_300)];
+        let p = w.payer(&w.c, &f);
+        let (b, next) = side::offer_take(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, p).expect("a taking");
+        let sg = w.ok("a token's side taken", &b);
+        assert_eq!((next.tl, next.x.key_of(s)), (d.pos.s.tl, Some(xk(&w.c))));
+        let as_ = |what: &str, y: &TokenPosition, paid: i64| {
+            let b = side::offer_take_as(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.c), 0, y, d.pos.value, paid, 3, p).expect("built");
+            assert!(!w.takes(&b), "{what}: ACCEPTED");
+        };
+        as_("the leaver paid a sompi less", &next, 5 * KAS - 1);
+        for (what, tl) in [("fewer tokens", TokenLeg { amount: 99, ..next.tl }), ("another cap", TokenLeg { cap: CAP * 2, ..next.tl }), ("another vault", TokenLeg { vault: [9; 32], ..next.tl })] {
+            as_(what, &TokenPosition { tl, ..next.clone() }, 5 * KAS);
+        }
+        // (Another taker than the note names.)
+        let f2 = vec![fund_at(xk(&w.f), w.k(), 6_300)];
+        assert!(side::offer_take(&w.lib, &d.pos, &note, &w.script("KpfOfferTakeBilateral"), xk(&w.f), 0, w.payer(&w.f, &f2)).is_err());
+        let after = nth(&sg, 0, next, 6_310);
+        let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("A's side closes");
+        let ss = w.ok("the side's close after the taking", &state(&w, &after, &st, &tk, e.u));
+        let sa = applied(&w, &ss, &st);
+        let on = after.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
+        let (states, _) = vault_paid(&w, &d, &sa, &on, e.u);
+        let owners: Vec<(i64, [u8; 32])> = states.iter().map(|t| (t.amount, t.owner)).collect();
+        assert_eq!(owners, if s == SIDE_A { vec![(15, xk(&w.b)), (85, xk(&w.c))] } else { vec![(15, xk(&w.c)), (85, xk(&w.a))] });
+    }
 }

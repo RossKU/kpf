@@ -1833,6 +1833,9 @@ impl Either {
         if kind != KIND_POSITION_LIQUIDATE && kind != KIND_POSITION_CLOSE {
             return Some("a statement on a position of this form is a mark (2), a liquidation (3) or a close (4)");
         }
+        if tk.skip == 0 && tk.cut() != 0 {
+            return Some(crate::bilateral::CLOSE_CUTS);
+        }
         if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
             return Some("its time is of the price grid, below 500,000,000,000");
         }

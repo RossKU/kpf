@@ -80,6 +80,8 @@ them); kinds 3 and 4 are of the whole as built (a first flag of 1). The most sta
 
 ## A part (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 183 form (P1)")
 
+**No cut in a close** (review A24A-3). A close, or a liquidation of the whole, that names no leg says nothing at 108..116.
+
 **The cut in `said`.** A withdrawal's units at 108..116 (side B's units of a leg that leaves, which a withdrawal leaves
 nothing) are the cut u; the leg's place at 16..24 stays nothing, so no row answer takes the leg as one that leaves.
 

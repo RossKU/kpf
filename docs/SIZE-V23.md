@@ -297,6 +297,59 @@ nine scripts longer by 2 to 19 bytes, listed there. Those of the transactions ab
 position's withdrawal with both margins in it 2,926 and 6,226; its apply, and an option's apply of a close, 1,805 and
 4,625; the apply of a close of futures 1,770 and 4,580. A trade of one futures leg, entry to exit, is 8,043 bytes.
 
+**After review A24A** (24 December 2026; `docs/DESIGN-STAKE-CAP.md`, "As built, after review A24A"): the library's 132
+scripts are 336,762 bytes, from 336,887. An answer's age is one product in place of a test, and its mark a sum in place of
+a branch. The transactions that moved, bytes and compute mass: an answer of the end with both margins 4,261 and 6,921, of an
+option's beside the companion 7,590 and 10,820, a dispute 1,420 and 3,520 (an option's 1,419 and 3,519), a price 6,302 bytes from 6,305;
+a thaw 2,929 and 5,499.
+
+| Script | Before | After | |
+|---|---|---|---|
+| `KpfBiAnswerClose` | 2,680 | 2,671 | -9 |
+| `KpfBiAnswerCloseBehind` | 2,270 | 2,260 | -10 |
+| `KpfBiAnswerCloseLegsBehind` | 3,004 | 2,994 | -10 |
+| `KpfBiAnswerCloseOption` | 1,921 | 1,911 | -10 |
+| `KpfBiAnswerCloseOptionBehind` | 1,831 | 1,822 | -9 |
+| `KpfBiAnswerCloseOptionLegs` | 1,907 | 1,898 | -9 |
+| `KpfBiAnswerCloseToken` | 2,418 | 2,408 | -10 |
+| `KpfBiAnswerCloseTokenBehind` | 2,167 | 2,158 | -9 |
+| `KpfBiAnswerPrice` | 1,312 | 1,309 | -3 |
+| `KpfBiAnswerPriceBehind` | 1,312 | 1,309 | -3 |
+| `KpfBiAnswerPriceHoldingFee` | 1,313 | 1,310 | -3 |
+| `KpfBiAnswerPriceHoldingFeeBehind` | 1,338 | 1,335 | -3 |
+| `KpfBiAnswerPriceLegsBehind` | 1,320 | 1,317 | -3 |
+| `KpfBiAnswerPriceOption` | 1,761 | 1,759 | -2 |
+| `KpfBiAnswerPriceToken` | 1,484 | 1,492 | +8 |
+| `KpfBiAnswerRowHoldingFee` | 1,643 | 1,633 | -10 |
+| `KpfBiAnswerRowOption` | 1,883 | 1,874 | -9 |
+| `KpfBiAnswerWithdraw` | 2,456 | 2,446 | -10 |
+| `KpfBiAnswerWithdrawBehind` | 2,582 | 2,572 | -10 |
+| `KpfBiAnswerWithdrawOption` | 2,593 | 2,583 | -10 |
+| `KpfBiAnswerWithdrawOptionBehind` | 2,484 | 2,475 | -9 |
+| `KpfBiAnswerWithdrawOptionLegs` | 2,593 | 2,583 | -10 |
+| `KpfBiAnswerWithdrawToken` | 1,813 | 1,804 | -9 |
+| `KpfStmtAnswerRow` | 1,654 | 1,644 | -10 |
+| `KpfStmtDisputeDismiss` | 723 | 697 | -26 |
+| `KpfStmtDisputeLapse` | 702 | 663 | -39 |
+| `KpfStmtDisputeOpen` | 478 | 477 | -1 |
+| `KpfStmtHold` | 1,812 | 1,925 | +113 |
+
+**After A24A-3** (the same day; decisions 360 to 363 there): 336,826 bytes, 64 more. The close with no cut is asked in the
+ticket's closes too, which asked nothing; the plain closes lose the test of the kind. A ticket's close executed is 3,717 bytes and 7,387 of compute mass, from 3,700
+and 7,370.
+
+| Script | Before | After | |
+|---|---|---|---|
+| `KpfBiStateTokenWithdraw` | 1,623 | 1,638 | +15 |
+| `KpfStmtAnswerRow` | 1,644 | 1,646 | +2 |
+| `KpfBiAnswerRowHoldingFee` | 1,633 | 1,642 | +9 |
+| `KpfBiAnswerRowOption` | 1,874 | 1,876 | +2 |
+| `KpfBiStateClose`, `...CloseBehind`, `...CloseLegsBehind`, `...CloseOption`, `...CloseHeldOption`, `...CloseWrittenOption` | 1,012; 1,517; 1,521; 1,030; 1,500; 1,514 | 1,006; 1,511; 1,515; 1,024; 1,494; 1,508 | -6 each |
+| `KpfBiStateTicketClose` | 1,474 | 1,491 | +17 |
+| `KpfBiStateTicketCloseBehind` | 1,950 | 1,969 | +19 |
+| `KpfBiStateTicketLegsBehind` | 2,825 | 2,848 | +23 |
+| `KpfBiStateTicketOption` | 2,434 | 2,447 | +13 |
+
 **After the fixes of audits A24B and A24C** (24 December 2026; `docs/audit/REVIEW-A24C-reserves.md`, "Bytes"): a script
 that pays at an output counted from the last asks what its transaction's other inputs are, 73 to 77 bytes in each. The
 library's 132 scripts are 340,969 bytes, from 336,887. Bytes and compute mass: the answer of an end 4,346 and 7,006; an

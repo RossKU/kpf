@@ -51,9 +51,11 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
     int constant PAY_MIN = 10000000;
     // A max delay of this or more marks a statement that stands again after a
     // point of it was answered right. It was held to its time when it was
-    // disputed, and it is not held to it again. The max delay itself is what is
-    // above the mark.
+    // disputed, and it is not held to it again.
     int constant LATE_AGAIN = 499999999999;
+    // The least age of a dispute that is answered right. Until then anyone may
+    // answer any point of the statement wrong.
+    int constant RIGHT_AGE = 1200;
 
     // Alone. Every input is an object of `id`, a copy of the library or
     // a plain coin of a key, the coins last and four at the most. So no other
@@ -185,7 +187,7 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
         byte[32] position = blake2b(p33(blake2b(i9(TOKEN_TAG) + tb + p33(root))) + mv);
 
         require(version == 1);
-        require(int(ageb) >= 0);
+        require(int(ageb) >= verdict * RIGHT_AGE);
 
         // The object. The first place of `who` names the input that holds it.
         int j = int(byte[8](who.slice(0, 8)));
@@ -210,8 +212,7 @@ contract KpfBiAnswerWithdrawToken(int init_version) {
         if (at == 0) {
             byte[] cp = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
             require(blake2b(i9(POINT_TAG) + p33(blake2b(cp + i9(maxDelay) + i9(held))) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-            int again = maxDelay;
-            if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
+            int again = maxDelay + LATE_AGAIN;
             c1 = blake2b(cp + i9(again) + i9(held));
         }
 

@@ -270,10 +270,16 @@ pub enum OptionPriceSource<'a> {
 /// refused where it proves neither, unless `force` asks one.
 #[allow(clippy::too_many_arguments)]
 pub fn option_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, source: OptionPriceSource, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    option_answer_price_at(lib, obj, on, tk, script, source, obj.s.point, rkey, p, force)
+}
+
+/// `option_answer_price` of the price point `at`, which may be another point than the one disputed: then answered WRONG
+/// alone.
+#[allow(clippy::too_many_arguments)]
+pub fn option_answer_price_at(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, source: OptionPriceSource, at: i64, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_option(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let at = q.point;
     if at < 2 || at % 2 != 0 {
         return invalid("a price is the point 2i");
     }
@@ -309,6 +315,9 @@ pub fn option_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBila
         Some(v) => v,
         None => crate::option_stmt::price_verdict(on, tk, &c.stater_key, i - 1, lo, hi, spread).ok_or_else(|| Error::Invalid(crate::thin::NEITHER.into()))?,
     };
+    if at != q.point && right && force.is_none() {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
     let mut args = head(0);
@@ -342,36 +351,24 @@ pub fn option_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBila
 fn point_ends_with(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], extra: impl FnOnce(&mut ODraft) -> Result<()>, p: Payer) -> Result<()> {
     let q = &obj.s;
     let c = &q.st;
-    let (half, quarter) = (c.bond / 2, c.bond / 4);
-    let split = right && quarter >= crate::thin_build::ANSWER_PAY_MIN;
+    let half = c.bond / 2;
     if right {
-        // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object.)
+        // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object. Decision
+        // 352: no sooner than RIGHT_AGE. The price's answer, by a citation or a day note, writes two marks.)
         let pay = crate::thin_build::answer_pay(c.bond);
-        d.out(obj.value - pay as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "option statement", None);
+        d.held_to(crate::thin::RIGHT_AGE);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(script.s == "KpfBiAnswerPriceOption").hash()), Some((0, id)), "option statement", None);
         keep_with(d, script, lid, 0)?;
         extra(d)?;
         crate::thin_build::right_pay(d, pay, &rkey, &p);
         return Ok(());
     }
-    if right {
-        d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "option statement", None);
-    } else {
-        d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "option position", None);
-    }
-    keep_with(d, script, lid, if split { c.bond - 2 * quarter } else { c.bond - half })?;
+    d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "option position", None);
+    keep_with(d, script, lid, c.bond - half)?;
     extra(d)?;
     d.fund(p.funds, &p.change_to);
-    if right {
-        if split {
-            d.last(quarter, &rkey, "a quarter of the bond lost, to who answered", &p.change_to);
-            d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
-        } else {
-            d.last(half, &c.stater_key, "half of the bond lost, to the stater", &p.change_to);
-        }
-    } else {
-        d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
-        d.payout(half, &rkey, "half of the bond lost, to who answered");
-    }
+    d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
+    d.payout(half, &rkey, "half of the bond lost, to who answered");
     Ok(())
 }
 
@@ -472,12 +469,25 @@ pub fn option_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBilateral,
     crate::thin_build::stated_void_shown(lib, obj, &on.shown(), script, ender, p)
 }
 
+/// The script that adds coins to a side of the option position `p`.
+pub fn deposit_of(p: &OptionBilateral) -> &'static str {
+    if p.behind() {
+        "KpfBiDepositBehind"
+    } else {
+        "KpfBiDeposit"
+    }
+}
+
 /// `KpfBiDeposit.deposit` of an option position (docs/DESIGN-OPTIONS.md 3.2: it takes the marked fixed part unopened, as
 /// `bilateral_build::bilateral_deposit` takes an unmarked one): anyone adds `delta` to `side`'s margin. The payer's coin
 /// (or the position's own input) shows the position cooldown. Output 0 the option position, holding `delta` more; its
-/// legs and base as they were (the loop's coins before the day less T, "As built, O1", decision 38).
+/// legs and base as they were (the loop's coins before the day less T, "As built, O1", decision 38). With a side behind
+/// its reserve (249 bytes) the copy is of `KpfBiDepositBehind` (`deposit_of`), which adds to the side in the position alone.
 pub fn option_deposit(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, OptionBilateral)> {
     let a = &position.s;
+    if (side == crate::cross::SIDE_A && a.holder_behind()) || (side == crate::cross::SIDE_B && a.writer_behind()) {
+        return invalid("a side behind its reserve keeps no margin in the position: its owner adds to the reserve");
+    }
     let f = landed_at_or_after(a.x.cooldown, position.daa, p.funds, 2)?;
     let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
     let next = OptionBilateral { x: a.x.added(side, delta, position.daa as i64, f_landed as i64)?, ..a.clone() };
@@ -485,7 +495,7 @@ pub fn option_deposit(lib: &[u8; 32], position: &OLive<OptionBilateral>, script:
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "option position", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDeposit", "deposit", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, deposit_of(a), "deposit", args)?;
     d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "option position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);

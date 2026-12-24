@@ -376,10 +376,14 @@ contract KpfBiStateLegsBehind(int CASE, int init_version) {
                 step = 1;
             }
         }
-        if (CASE == CLOSE) { require(kind == 4 || iAt(said, 16) != 0 || iAt(said, 108) == 0); }
         int mark = 0;
         if (CASE == MARK) { mark = 1; }
         if (CASE == TICKET) { mark = (4 - kind) / 2; }
+
+        // A close and a whole liquidation say no cut where they name no leg.
+        // Row k's answer would read it of the leg.
+        if (mark == 0) { require(iAt(said, 16) != 0 || iAt(said, 108) == 0); }
+
         if (mark == 1) {
             // A mark of several legs (docs/DESIGN-LAYOUT-W3.md, 3.3), of up to
             // four, a row a leg, naming no leg. The side `o` is in the position

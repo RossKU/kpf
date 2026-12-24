@@ -3,6 +3,9 @@
 `docs/GOAL.md` and `docs/PRINCIPLES.md`, line by line, against `contracts/*.sil` and the tool's source at `1566af1e`
 (24 December 2026). Read on paper: nothing was compiled or run for it. Bytes marked (e) are estimates.
 
+**Since then H1, H2, H5 and H6 are built in the tool, with no script changed** (the same day), and the tables below say
+what is there now; what each is, is in "The holes". None of it has run on testnet-10.
+
 **183**: both margins in the position. **249-1**: one side behind its own reserve. **249-2**: both sides behind.
 **Script / Command / Engine / Node**: a script path; a command or a loop's job; a test at the engine; a run on testnet-10
 (`docs/LIVE-N.md`). `H1` to `H22` are the holes, in "The holes". Every run cited is of an earlier library (55 to 91
@@ -11,35 +14,36 @@ names). No run of the library of 132 names, and nothing of live run 61, is recor
 ## The answer
 
 1. Futures give all five rows in the main path, with the holding fee or without.
-2. Options and tokens enter, are counted, are liquidated and end. They do not leave by a sale at the command line: an
-   option's side stays until its day (H1), and two people cannot sign a token deposit (H2).
-3. Six things are worth building now. Four are the tool's alone. Two need scripts, so the next library.
+2. Options and tokens enter, are counted, are liquidated and end. With both margins in the position a side of either is
+   sold at the command line before its end (H1), and two people sign a token deposit (H2). Facing a reserve an option's
+   side stays until its day, and a token's leaves by a hand-over alone (H3).
+3. Two things are worth building now, and both need scripts, so the next library (H3, H4).
 4. A reserve does not give rows 1, 4 and 5 as `GOAL.md` says it does ("Sentences that contradict").
 
 ## What a user should get
 
 | Row, as amended | Script | Command | Engine | Node | Holes |
 |---|---|---|---|---|---|
-| 1. One risk number, within a position | futures yes; options with futures on 183; a token counts for its side | yes; the loop merges 183 alone | yes | 35, 38, 49 to 51 | H5, H9, H12, H13, H14, H18 |
+| 1. One risk number, within a position | futures yes; options with futures on 183; a token counts for its side | yes; the loop merges 183 and 249-1 | yes | 35, 38, 49 to 51 | H9, H12, H13, H14, H18 |
 | 1. A market at a time, by few positions | `KpfBiOut`: 183, one leg, no fee | `position out`, job `sort` | yes | 51 | H10 |
 | 1. Behind a reserve | futures netted by market; an option's row apart; no token | yes | yes | 37, 53 | H18, H19 |
 | 2. Entering | one book, every cell of futures; options but both behind | yes | yes | 37, 53 | H15 |
-| 2. Leaving | futures yes; options and tokens in part | futures yes | in part | 34, 36, 41 | **H1, H2, H3** |
+| 2. Leaving | futures yes; options and tokens on 183 | the same | yes | 34, 36, 41 | **H3** |
 | 3. One price, as amended | statement, citation, note | yes | yes | 37, 39, 44 | none |
 | 4. Gains usable, 183 | withdrawal by a statement: futures, options, token | yes | yes | 35, 41, 49 | none |
 | 4. Gains usable, 249 | a mark: futures, a written option's holder; not a token position | yes | yes | 38, 53 | H7, H17, H20 |
-| 5. Default in steps | futures and options yes; a token position is liquidated whole | yes, where `liquidate` is named | yes | 38, 44 | **H4**, H6 |
+| 5. Default in steps | futures and options yes; a token position is liquidated whole | yes, by default for the loop's own positions | yes | 38, 44 | **H4** |
 
 ## The form on Kaspa
 
 | Service | Built as written? | Holes |
 |---|---|---|
 | One position, one risk number | yes: one to six futures legs, or two to five with options | H9, H12, H13 |
-| Any counterparty | futures on 183 yes; on 249 a leaver behind needs the staying side's signature | H1, H2, H3 |
+| Any counterparty | futures on 183 yes; on 249 a leaver behind needs the staying side's signature | H3 |
 | A leg moves between positions | in part: the middle of two positions of one leg goes out; no leg of several moves | H10 |
 | One price | yes, as amended: the signed price is read where a statement is disputed | none |
 | Gains are usable | yes but for tokens on 249 | H7 |
-| Spot as margin | the discount yes; "a spot purchase and a futures sale in one transaction" **no** | H2, H8, H14 |
+| Spot as margin | the discount yes; "a spot purchase and a futures sale in one transaction" **no** | H8, H14 |
 | Default in steps | another form: the other side's key cuts a leg and the units end; nothing is handed to a liquidator | H4, H21 |
 | One bond behind many positions | a reserve backs many positions and is spent at each take, mark and end; the capital saving is deferred | deferred |
 
@@ -50,8 +54,8 @@ names). No run of the library of 132 names, and nothing of live run 61, is recor
 | Work 1, one bond | deferred by the founder's decision |
 | Work 2, gains and steps | built; tokens in part (H4, H7) |
 | Work 3, more legs | built on 183 and 249-1; 249-2 holds, nets and ends them without marks (H17) |
-| Work 4, spot tokens | built as margin; not entered by two people at the command line (H2), nor by an order (H8) |
-| Work 5, options | built on 183 and 249-1; not sold before the day at the command line (H1); not 249-2 (H15) |
+| Work 4, spot tokens | built as margin; entered by two people (H2), not by an order (H8) |
+| Work 5, options | built on 183 and 249-1; sold before the day on 183 (H1), not on 249-1 (H3); not 249-2 (H15) |
 | Not goals: funding rate, insurance fund, shared pool, admin key, a middle by role | none found in the scripts or the tool. Shared by all: the library's copies and the anchors, which are replicated, and one copy of `KpfPriceWrite` (`DESIGN-SPLIT.md`, decision 282) |
 | Principles 1, 2, 4, 5, 6 | hold: no script names a fourth party, a kind of counterparty or a size; a fee is one signed number |
 | Principle 3, two switches | holds for futures in every combination; options and tokens are not in every one (matrix) |
@@ -60,8 +64,8 @@ names). No run of the library of 132 names, and nothing of live run 61, is recor
 
 ## Every combination
 
-`y` script, command and engine; a number after it is the newest run. `s` script alone, no command. `2k` a command that
-asks two people's keys in one process. `-` no script. `n/a` does not arise.
+`y` script, command and engine; a number after it is the newest run. `2p` a command two or three people sign, one after
+the other, by a file (`--partial`, then `key sign`). `-` no script. `n/a` does not arise.
 
 | Futures | 183 | 183, fee | 249-1 | 249-1, fee | 249-2 | 249-2, fee |
 |---|---|---|---|---|---|---|
@@ -73,10 +77,10 @@ asks two people's keys in one process. `-` no script. `n/a` does not arise.
 | The same, several legs; a leg out | y | y | y, two to four legs | y | - H17 | - H17 |
 | Part | y 38 | y | y 38 | y | y, one leg | y, one leg |
 | Ticket (stop, take, time) | y 38 | y | y | y | y, whole | y, whole |
-| Hand-over | y 34 | y | 2k H2 | 2k H2 | 2k, three keys | 2k, three keys |
-| Offered side, taken alone | y 36 | y | y; leaver behind 2k | the same | 2k H2 | 2k H2 |
-| Merge | y 35 | y, both sign | y 38, by hand H5 | 2k | 2k | 2k |
-| Net | y 35 | y | y, by hand H5 | y | y, by hand | y |
+| Hand-over | 2p 34 | 2p | 2p | 2p | 2p, three sign | 2p, three sign |
+| Offered side, taken alone | y 36 | y | y; leaver behind 2p | the same | 2p | 2p |
+| Merge | y 35 | 2p | y 38, the loop too | 2p | 2p | 2p |
+| Net | y 35 | y | y, the loop where named | y | y, by hand | y |
 | Out of the middle | y 51 | - H10 | - H10 | - | - | - |
 | Close by both | y 35 | y | y | y | y | y |
 | No price | y | y | y | y | y | y |
@@ -93,21 +97,21 @@ asks two people's keys in one process. `-` no script. `n/a` does not arise.
 | Liquidation, step | y 44 | y | n/a | - |
 | Withdraw or mark | y 51 | y 52, the writer's | y 53, the holder's | - |
 | Ticket | y | - | - | - |
-| Hand-over, offered side | **s** H1 | **-** H3 | **-** H3 | - |
-| Close by both | **s** H1 | **-** H3 | **-** H3 | - |
-| Add coins | **s** H1; the loop adds before the day | **s** H1 | **s** H1 | - |
+| Hand-over, offered side | y | **-** H3 | **-** H3 | - |
+| Close by both | 2p | **-** H3 | **-** H3 | - |
+| Add coins | y; the loop adds before the day | y | y | - |
 | With futures or more options | y 51 | - H13 | - H13 | - |
 | No price | y | y | y | - |
 
 | Token as margin (never with a fee: H11) | 183 | 249-1 | 249-2 |
 |---|---|---|---|
-| Enter | 2k 41 H2 | 2k 40 H2 | n/a: a reserve holds no token |
+| Enter | 2p 41 | 2p 40 | n/a: a reserve holds no token |
 | Close, whole liquidation | y 39 | y 40 | n/a |
 | Step | **-** H4 | **-** H7 | n/a |
 | Withdraw, part, token leaving | y 41 | - H7 | n/a |
-| Hand-over | 2k 41 H2 | 2k H2 | n/a |
-| Offered side | **s** H1 | **-** H3 | n/a |
-| Ticket | **s** H1 | - H7 | n/a |
+| Hand-over | 2p 41 | 2p | n/a |
+| Offered side | y | **-** H3 | n/a |
+| Ticket | y | - H7 | n/a |
 | Merge, net, out | - H12 | - H12 | n/a |
 | No price | y | y | n/a |
 
@@ -115,14 +119,10 @@ asks two people's keys in one process. `-` no script. `n/a` does not arise.
 
 | | Hole | Row | Scripts | Next library? | Reason |
 |---|---|---|---|---|---|
-| 1 | **H1** An option's side, and a token's, sold through the built scripts | 2 | none | no | a holder or writer cannot leave before the day, and the scripts already allow it |
-| 2 | **H2** Two people sign what two must sign | 2, spot | none | no | spot as margin works today only where one process holds both keys |
-| 3 | **H3** On 249 the side in the position sells an option's or a token's side; an option closed by both | 2 | one replaced, two new, about 1,500 bytes more (e) | **yes** | without it the counterparty's reserve decides whether a side can leave |
-| 4 | **H4** A step of a token position, on 183 first | 5 | two new, one changed, about 4,500 bytes (e) | **yes** | the one instrument still liquidated whole |
-| 5 | **H5** The loop merges and nets positions of 249 | 1 | none | no | positions facing one reserve otherwise stay separate margins until merged by hand |
-| 6 | **H6** `liquidate` and `days` in the loop's default jobs | 5 | none | no | a participant's default loop steps nobody and writes no day note |
+| 1 | **H3** On 249 the side in the position sells an option's or a token's side; an option closed by both | 2 | one replaced, two new, about 1,500 bytes more (e) | **yes** | without it the counterparty's reserve decides whether a side can leave |
+| 2 | **H4** A step of a token position, on 183 first | 5 | two new, one changed, about 4,500 bytes (e) | **yes** | the one instrument still liquidated whole |
 
-3 and 4 go into one library: a new library is a new genesis, and a position does not move between libraries. There is
+H1, H2, H5 and H6, ranked here before, are built. H3 and H4 go into one library: a new library is a new genesis, and a position does not move between libraries. There is
 room for about 18 more outputs at 13 KAS a copy (443,017 of 500,000 grams, some 3,077 an output).
 
 | Later | Drop |
@@ -133,7 +133,9 @@ room for about 18 more outputs at 13 KAS a copy (443,017 of 500,000 grams, some 
 
 Built and tested at the engine, with no recorded run: a mark of one leg on 249-1; a mark on 249-2; a holding fee with a
 side behind; a hand-over, an offered side and a net on 249; a leg out; a called reserve; the statement of no price; a
-liquidation of merged options; a hand-over of a token's side on 249; tickets on options. The first five serve goal
+liquidation of merged options; a hand-over of a token's side on 249; tickets on options; and all that H1, H2, H5
+and H6 brought: an option's or a token's side sold, an option closed by both, a file two people sign, a deposit of tokens
+the other side's loop signs, the loop's merge facing a reserve, its two new default jobs. The first five serve goal
 rows directly and come first. A step of a leg with a fee on 183 also lacks a test at the engine: the scripts take it by
 reading (the end reads no leg, and the fee's row answer writes a cut).
 
@@ -145,29 +147,38 @@ reading (the end reads no leg, and the fee's row answer writes a cut).
 
 Each: what a participant cannot do; whether the goal needs it; what it takes; the recommendation.
 
-**H1. An option's or a token's side is not sold at the command line (183).**
-- *Cannot*: hand over, offer, close by both or add coins to an option position (`option_cmds.rs`, `route`). A close
-  before the day is wrong at the option's row (`KpfBiAnswerRowOption.sil` 256 to 261), so nothing else ends it early. A
-  token's side cannot be offered or given a ticket (`token_cmds.rs`, `route`).
-- *Goal*: needed (row 2). `DESIGN-OPTIONS.md` 5 says "before its day an option side's way out is its sale".
-- *Takes*: no script. `KpfBiHandOver`, `KpfOfferTakeBilateral`, `KpfBiDeposit` and `KpfBiCloseBoth` take the fixed part
-  by its hash and open no leg. Builders, commands, the loops' and the Indexer's reading of the result, and engine tests:
-  no test shows an option's side handed over or taken. The ticket of a token position has its builder and its test
-  (`auditTK1_token::an_exit_of_a_token_position`).
-- *Keep refused*: a close by both of a token position. `KpfBiCloseBoth` writes no vault note, so the tokens would stay
+**H1. An option's or a token's side sold at the command line (183). Built.**
+- *Was*: no command handed over, offered, closed by both or added coins to an option position, and a token's side had no
+  offer and no ticket. An option's holder or writer could not leave before the day.
+- *Commands*: `position hand-over`, `offer place`, `offer take`, `position close --both` and `position deposit` of an option
+  position (the last beside a reserve too); `offer place`, `offer take` and `position exit` of a token position; `book
+  --series` lists the option sides offered.
+- *What a buyer sees* before it signs: each leg's day, strike and kind, whether the side holds or wrote it, that the premium
+  is paid and not owed again, the holder's line, both margins, the due of each side against its line at a price, the price
+  asked; of tokens their count, cap and haircut, and the vault looked up at the node.
+- *What a seller cannot pass*: a position under a library or a registry whose genesis the buyer did not read; a note of
+  another option or of an earlier state; a side below its line, or an option whose day has come (both `--force`).
+- *Read by*: the loop (a taking as a hand-over; a token's ticket executed, where before each round spent it as dead) and
+  the Indexer (options; token positions from their deposit on, their vaults, and tickets on either).
+- *A token's ticket* is placed and executed on a position of one futures leg alone: the script closes every leg by it, the
+  legs it does not name among them (audit A24B-2). One placed before the tokens entered lives on; the loop says so.
+- *Stays refused*: a close by both of a token position. `KpfBiCloseBoth` writes no vault note, so the tokens would stay
   with the vault for good.
-- **Now.**
+- *Tests*: `auditO1_statements`, `auditO3_options_249` and `auditTK3_token` (`h1_*`), `h1_sides_cli`.
 
-**H2. Two people cannot sign one transaction in five commands.**
-- *Cannot*: `position deposit-token` (both forms), a token's `position hand-over`, and on 249 `position hand-over`,
-  `offer take` from a leaver behind (three keys) and a merge both must sign. Each refuses unless every key is given to
-  one process, and none takes `--partial` (`token_cmds.rs` 319 to 324 and 532; `either_cmds.rs` 2402, 2439, 2559 to
-  2567, 2848). The 183 form has `--partial` for a hand-over, a merge and a net.
-- *Goal*: needed (row 2, "Spot as margin"). The runs passed because one operator held every key.
-- *Takes*: no script. The partly signed file of the 183 form for these five. For the token, also a job of the loop that
-  signs the other side's deposit where the token, the cap and the haircut are within what its owner named, as
-  `close-both` signs a close. Without it a token holder still waits for a person.
-- **Now.**
+**H2. Two people sign one transaction in the five commands. Built.**
+- *Was*: `position deposit-token` (both forms), a token's `position hand-over`, and on 249 `position hand-over`, `offer
+  take` from a leaver behind and a merge both sign, each asked every key in one process.
+- *Commands*: each takes `--partial FILE`; `key sign` reads the file, looks every input up at the node, says in words what
+  it does to the signer and signs only within the signer's terms: `--price` (a side left, an option ended),
+  `--least-margin` (what backs the side against it changes), `--agree-merge`, `--token --cap --haircut --depth [--scale]`
+  (tokens as a margin against it), `--spend` (a coin of its own). A file holds signatures and no key.
+- *What the scripts do not hold and the signer's tool does*: the token leg's committee (the script takes any: one of the
+  token side's own would sign its price), the token's program (the script takes any template), the scale.
+- *The loop*: job `deposit-token` with `--accept-token TOKEN=CAP:HAIRCUT:DEPTH[:SCALE]` signs what `--ask-counterparty`
+  carried on chain. The depth is asked beside the token, the cap and the haircut: without it any amount of a token nobody
+  buys would stand as margin.
+- *Tests*: `h2_signers_cli`.
 
 **H3. On 249 an option's or a token's side in the position cannot be sold.**
 - *Cannot*: sell an option's side facing a reserve, in either cell; offer a token's side; close such an option by both.
@@ -182,7 +193,7 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
     `KpfBiCloseBothBehind` (542): about 620 (e).
   - To check in review: the hand-over no longer reads what the position must hold, only that it holds no less after.
   - The side behind leaves an option by the close by both, or at the day.
-- **Now, in the next library.**
+- **Now, in the next library.** Designed: `DESIGN-H3-H4.md`, 2.
 
 **H4. A token position has no step.**
 - *Cannot*: be reduced part by part. `KpfBiStateToken` takes kinds 3 and 4 whole; `KpfBiAnswerWithdrawToken` requires
@@ -191,22 +202,23 @@ Each: what a participant cannot do; whether the goal needs it; what it takes; th
 - *Takes*: a statement of a cut (about 1,900, e), its end (about 2,200, e), and in `KpfBiAnswerCloseToken` the refusal of
   a whole liquidation where a step restores (about 400 more, e). The step is paid from the side's coins. Where those do
   not cover it, the whole liquidation stays, which pays in tokens.
-- **Now, on 183, in the next library.** On 249 with H7, which needs the same apply.
+- **Now, on 183, in the next library.** On 249 with H7, which needs the same apply. Designed: `DESIGN-H3-H4.md`, 3, where a
+  step also pays in tokens what the side's coins do not pay.
 
-**H5. The loop merges and nets 183 positions alone.**
-- *Cannot*: have its positions facing one reserve in several markets counted as one without `position merge` by hand
-  (`bwatch.rs`, `merge_net`, reads `BilateralObj::Position` alone).
-- *Goal*: needed (row 1 within a position).
-- *Takes*: no script (`KpfBiMergeBehind`, `KpfBiNetBehind`). The guards the loop has on 183: tickets placed again, one
-  send at a time, `--bond-max`. None with both sides behind, where a merged position takes no mark.
-- **Now.**
+**H5. The loop merges and nets positions of 249. Built, with one side behind.**
+- *What it does*: the job `merge` makes one of two positions with one counterparty and one reserve, by nobody's signature
+  or the key's own, one act a round with the 183 form's, on a coin of its own.
+- *What a merge must keep*, or it is not made: the market-only mark; one leg a market and four at the most, so that the one
+  position still takes a mark, a part and a step; a ticket the loop would not place again; an offered side; `--bond-max`.
+- *The net* is made only where the job is named, as a net of 183 that leaves a surplus is: here every net leaves one. So by
+  default two legs of one market facing a reserve stay two positions, said once. None with both sides behind.
+- *Tests*: `h2_signers_cli::the_loop_merges_positions_facing_a_reserve`.
 
-**H6. The default jobs leave out `liquidate` and `days`.**
-- *Cannot*: rely on the default loop to step the other side in time, or to write a missing day note (`bwatch.rs` 646).
-  `RUNBOOK.md` says `liquidate` is the participant's to name, so this is a choice made and not a slip.
-- *Goal*: row 5 rests on somebody doing it, and only the other side's key may.
-- *Takes*: two words in the default list where the loop holds `--key`, and its line at the start.
-- **Now.**
+**H6. `liquidate` and `days` in the default jobs. Built.**
+- `days` is on by default in a participant's own loop. So is `liquidate`, for positions one of the loop's own keys is a side
+  of; with no such key it is left out and said. A stranger's position is never liquidated, whatever is named: the scripts
+  take the other side's key alone. `RUNBOOK.md` 3 says both.
+- *Tests*: `h2_signers_cli::the_default_jobs`.
 
 **H7. A token position on 249 has no withdrawal, mark, step or ticket.**
 - *Cannot*: take a gain, or its tokens, out without closing.
@@ -316,30 +328,20 @@ Not a hole: bids. The one book's orders took their place.
 
 ## Sentences that contradict what is built
 
+Those of the other documents are corrected (`README.md`, `contracts/README.md`, the gap section of `PRINCIPLES.md`,
+`RUNBOOK.md`, `DESIGN-TOKEN-LIVE.md`, `DESIGN-MARK-LIVE.md`, `DESIGN-OPTIONS.md`, `ECONOMICS-AS-BUILT.md`, `docs/README.md`).
+`GOAL.md` is the founder's page, and these stand for the founder to change:
+
 | Where | It says | What is built |
 |---|---|---|
 | `GOAL.md` 31 | the rows as first written "are what a reserve gives, except the third" | row 1: a reserve holds no token and counts an option apart from futures (H18, H19). Row 4: its gain is not withdrawn while legs are open (H20). Row 5: a side behind is never stepped; its reserve is called |
 | `GOAL.md` 47 | legs are "handed to a liquidator one at a time, at a discount" | the other side's key cuts a leg at the stated price for a fee; the units end (H21) |
 | `GOAL.md` 46 | "a spot purchase and a futures sale in one transaction" | no script (H8) |
 | `GOAL.md` 43 | one transaction moves a leg from one position into another | only out of the middle of two one-leg positions (H10) |
-| `README.md` 8 | a side changes hands "without the party that stays" | on 249 a leaver behind needs the staying side's signature |
-| `contracts/README.md` 42 to 44 | options, token legs, marks and parts: "none of them is built on the live forms" | all four are; its own Map lists them |
-| `PRINCIPLES.md` 101 to 103 | parts on 183 with "no holding fee"; "of several legs not" | a part of any leg (`auditP1_part::a_part_of_any_leg_is_made`; a leg with a fee in the model there), and behind a reserve of two to four legs |
-| `PRINCIPLES.md` 107 | marks of several legs "are not" built | built with one side behind, two to four legs (`KpfBiApplyWithdrawLegsBehind`) |
-| `PRINCIPLES.md` 145 | on 249 no withdrawal but a mark or part "of one leg" | the same, and a leg out |
-| `PRINCIPLES.md` 154 | the 249 form is "not run on testnet-10 yet (run W3)" | runs 37, 38, 40, 52 to 60 |
-| `RUNBOOK.md` 271 to 279 | tokens are for "both margins in the position only"; a token position is not withdrawn from or handed over, and the loop takes none | T2 and T3 are built and the loop has duties on them (runs 39 to 41) |
-| `DESIGN-TOKEN-LIVE.md` 417, 837, 992, 1113, 1260 | "Not run on testnet-10" | runs 39, 40, 41 |
-| `DESIGN-MARK-LIVE.md`, "Not built" | several legs, "in every cell" | built with one side behind |
-| `DESIGN-OPTIONS.md`, decision 21 of O1 | an exit of an option position is refused at the command line | built on 183 (`DESIGN-SPLIT.md`, decisions 278 and 282) |
-| `ECONOMICS-AS-BUILT.md` 254 | on 249 the side in the position "withdraws nothing either (not built)" | it marks and withdraws |
-| `docs/README.md` 19, 64 | the runs are `LIVE-1` to `LIVE-31`; `contracts/*.sil` is "the thin form" | the runs go to 60; the folder holds the 183 and 249 forms |
-
-`GOAL.md` and `PRINCIPLES.md` are the founder's pages: their rows here are for the founder to change.
 
 ## What was not checked
 
-- No test was run: "Engine" means a test of that case exists and was read by its name or its body. In the fee columns it
+- No test was run for the first reading: "Engine" means a test of that case exists and was read by its name or its body. In the fee columns it
   is a test of the same script on a leg with a fee, not always of that exact cell.
 - The arithmetic of the scripts was read only where a row or a hole rests on it; this is no security review.
 - The byte estimates start from the present artifacts' sizes of the nearest script. None was compiled.

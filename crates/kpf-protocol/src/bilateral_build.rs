@@ -728,19 +728,19 @@ pub fn bilateral_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdr
 }
 
 /// How the answer of a point ends (`ends` of the answering twins), as `thin_build`'s: right, the statement stands
-/// again, of the disputer's bond a quarter is the stater's and a quarter `rkey`'s (half the stater's where a
-/// quarter is below 0.1 KAS); wrong, the position as bound again, the disputer's bond back and half the stater's to
+/// again, whoever answered paid `ANSWER_PAY` of the disputer's bond and the rest of it kept; wrong, the position as bound again, the disputer's bond back and half the stater's to
 /// `rkey`. `cite`: a citing copy's output, between the script's and the funding.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], cite: Option<(&LibScript, usize)>, p: Payer) -> Result<()> {
     let q = &obj.s;
     let c = &q.st;
-    let (half, quarter) = (c.bond / 2, c.bond / 4);
-    let split = right && quarter >= crate::thin_build::ANSWER_PAY_MIN;
+    let half = c.bond / 2;
     if right {
-        // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object.)
+        // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object. Decision
+        // 352: no sooner than RIGHT_AGE.)
         let pay = crate::thin_build::answer_pay(c.bond);
-        d.out(obj.value - pay as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "bilateral statement", None);
+        d.held_to(crate::thin::RIGHT_AGE);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(cite.is_some()).hash()), Some((0, id)), "bilateral statement", None);
         keep_with(d, script, lid, 0)?;
         if let Some((copy, at)) = cite {
             crate::thin_build::cite_out(d, copy, at, lid)?;
@@ -748,27 +748,14 @@ pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, s
         crate::thin_build::right_pay(d, pay, &rkey, &p);
         return Ok(());
     }
-    if right {
-        d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "bilateral statement", None);
-    } else {
-        d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "bilateral position", None);
-    }
-    keep_with(d, script, lid, if split { c.bond - 2 * quarter } else { c.bond - half })?;
+    d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "bilateral position", None);
+    keep_with(d, script, lid, c.bond - half)?;
     if let Some((copy, at)) = cite {
         crate::thin_build::cite_out(d, copy, at, lid)?;
     }
     d.fund(p.funds, &p.change_to);
-    if right {
-        if split {
-            d.last(quarter, &rkey, "a quarter of the bond lost, to who answered", &p.change_to);
-            d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
-        } else {
-            d.last(half, &c.stater_key, "half of the bond lost, to the stater", &p.change_to);
-        }
-    } else {
-        d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
-        d.payout(half, &rkey, "half of the bond lost, to who answered");
-    }
+    d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
+    d.payout(half, &rkey, "half of the bond lost, to who answered");
     Ok(())
 }
 

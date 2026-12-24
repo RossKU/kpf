@@ -676,6 +676,79 @@ fn a24c_3_a_reserve_short_by_a_sompi_is_not_brought_back() {
     }
 }
 
+/// A24C-3, what `back` does not promise. It counts the floors of the open legs and no gain of theirs, as it did before a
+/// part was paid: a leg whose close lands after it has its floor whole and, beyond it, what is left once the claims
+/// before it are whole. C (its claim 115) and A (long 20 at 220, the price at 270, due 1,000) face an R of 900 KAS. Where
+/// A's note is applied before anyone brings R back, both have the same multiple of their floors; where a dispute held A's
+/// close (an answer RIGHT waits 1,200 DAA, a lapse 1,800) and C's claim was counted whole meanwhile, C has it whole. The
+/// same coins leave R either way, A's floor is untouched, and nothing A does or fails to do closes `back` to anyone.
+#[test]
+fn a24c_3_what_a_later_close_is_left_by_back() {
+    let run_with = |a_first: bool| {
+        let w = world();
+        let rb = open(&w, &w.b, 900 * KAS, 100);
+        let (p0, p1, p2) = (10 * P10, 22 * P10, 27 * P10);
+        let long = place(&w, &order(&w, &w.c, None, 1, SC, p0, 20 * KAS, true), 101);
+        let short = place(&w, &order(&w, &w.b, Some(&rb), 2, SC, p0, 0, true), 102);
+        let e1 = enter(&w, &long, &short, None, Some(&rb), SC, p0);
+        let rb = Opened { r: e1.rb.clone().unwrap(), seed: rb.seed };
+        let long = place(&w, &order(&w, &w.a, None, 1, 20 * SC, p1, 500 * KAS, true), 103);
+        let short = place(&w, &order(&w, &w.b, Some(&rb), 2, 20 * SC, p1, 0, true), 104);
+        let e2 = enter(&w, &long, &short, None, Some(&rb), 20 * SC, p1);
+        let mut r = e2.rb.clone().unwrap();
+        let held = r.s.held;
+        let (nc, _, _) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, p1, 105);
+        let (na, _, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_A, p2, 107);
+        let (sg, a) = apply(&w, &r, &nc, Some(&w.tpl().leg(SC, p0)), 109);
+        let (mut c, mut got_a) = (a.to_key, 0);
+        r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_000);
+        let (cn, _) = a.claim.unwrap();
+        let mut claims = vec![(find(&w, &sg, &cn.hash(), cn, 7_000), true)];
+        let mut n = 110;
+        for step in if a_first { [0, 1] } else { [1, 0] } {
+            n += 2;
+            if step == 0 {
+                let (sg, a) = apply(&w, &r, &na, Some(&w.tpl().leg(20 * SC, p1)), n);
+                got_a += a.to_key;
+                assert!(a.to_key >= 220 * KAS, "A's floor at once");
+                r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_000);
+                let (cn, _) = a.claim.unwrap();
+                claims.push((find(&w, &sg, &cn.hash(), cn, 7_000), false));
+            } else if let Ok(next) = brought_back(&r.s) {
+                let f = coin(&w.f, n);
+                let (b, _) = eb::back_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
+                let sg = ok("brought back", &b, &w.keys);
+                r = find(&w, &sg, &next.hash(), next, 7_100);
+                // (Not called: the payer pays C's claim whole before A's note lands.)
+                let (sg, a) = apply(&w, &r, &claims[0].0, None, n + 1);
+                c += a.to_key;
+                claims.clear();
+                r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_100);
+            }
+        }
+        // The rest by the shares.
+        for k in 0..12u32 {
+            let Some(i) = (0..claims.len()).find(|i| share_paid(&r.s, &claims[*i].0.s, claims[*i].0.value as i64).is_ok()) else { break };
+            let f = coin(&w.f, 130 + k);
+            let (b, sp) = eb::call_pay_behind(&w.lib, &r, &claims[i].0, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("a share");
+            let sg = ok("a share", &b, &w.keys);
+            if claims[i].1 { c += sp.paid } else { got_a += sp.paid }
+            r = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 7_200);
+            match sp.again {
+                Some(g) => claims[i].0 = find(&w, &sg, &g.hash(), g, 7_200),
+                None => { claims.remove(i); }
+            }
+        }
+        (c, got_a, held, r.s.held)
+    };
+    let (c1, a1, held, left1) = run_with(true);
+    let (c2, a2, _, left2) = run_with(false);
+    println!("A's note first: C {} A {}; back first: C {} A {}; R held {}", c1 as f64 / 1e8, a1 as f64 / 1e8, c2 as f64 / 1e8, a2 as f64 / 1e8, held as f64 / 1e8);
+    assert_eq!((c2, left2 < KAS, left1 < KAS), (120 * KAS, true, true));
+    assert!(c1 < c2 && a1 > a2 && a2 >= 220 * KAS);
+    assert!(((c1 + a1) - (c2 + a2)).abs() < KAS, "the same coins leave R");
+}
+
 /// B's ticket on `pos` of leg 1, below `lo` keeping `keep` units, its fee `fee`, holding `value`.
 fn ticket(w: &W, pos: &OLive<Either>, side: i64, lo: i64, keep: i64, fee: i64, value: i64, n: u32) -> OLive<kpf_protocol::exit::ExitNote> {
     use kpf_protocol::exit;

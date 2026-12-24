@@ -132,7 +132,7 @@ fn stood_wrong(w: &Watch, obj: &BilateralObj) -> Option<(Bilateral, Statement, S
         BilateralObj::Either(EitherObj::Statement { on, st, said, .. }) => (on.x.clone(), *st, said),
         _ => return None,
     };
-    if !st.stands_again() {
+    if !st.may_freeze() {
         return None;
     }
     let tk = PosWithdraw::read(said)?;
@@ -411,7 +411,7 @@ pub(super) fn held_voids_and_thaws(w: &Watch, node: &mut N, pool: &mut Vec<KeyUt
             let r = (|| -> R<()> {
                 let s = script(w, &lib, "KpfStmtHold", node)?;
                 let coin = coin_of(w, pool)?;
-                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again as it stood, F {} KAS to its stater", h.path, fmt_kas(fr.f as i128));
+                println!("thaw: {} waited {W_MAX} DAA with no record: it stands again, F {} KAS burned", h.path, fmt_kas(fr.f as i128));
                 (h.thaw)(node, &s, landed, &coin)
             })();
             if let Err(x) = r {
@@ -583,7 +583,7 @@ fn off_replaced(mut b: OBuilt, id: &str, coins: &[KeyUtxo]) -> R<OBuilt> {
 /// `--fee-max`, on the funder's coins that one spent where it went on that one's change (decision 238).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sent_c(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64, retry: &mut Vec<u64>, again: bool) -> R<OSigned> {
-    let sg = b.sign(&w.keys).map_err(e)?;
+    let sg = crate::fees::sign_due(&send_args(w), node, b, &w.keys)?;
     // (Decision 257: a send of the committee family whose lock is not passed at the round's present is not sent, said,
     // and sent in the round at that score.)
     if let Some((from, why)) = crate::ocmds::usable_from(&sg.tx, &sg.entries).filter(|(from, _)| node.is_some() && now < *from as i64) {

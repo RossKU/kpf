@@ -732,13 +732,21 @@ fn the_whole_of_several_legs() {
         let (b, _) = eb::answer_close_behind(&w.lib, &q, &s.on, &s.tk, &w.script("KpfBiAnswerCloseLegsBehind"), xk(&w.d), w.payer(&w.d, &f), Some(force)).expect("built");
         refused_at(if force { "a step answered RIGHT by the close answer" } else { "a step answered WRONG by the close answer" }, &b, &w.keys, 1);
     }
-    // A close that cuts is WRONG (not refused): its point 0 is answered.
+    // A close that says a cut is not stated (review A24A-3: row k's answer would read the cut of its leg).
     let up = against(&turned(&specs), 300);
     let (st, tk, e) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &up, T0, held).expect("A closes");
-    let mut cut = PosWithdraw::of_cut(SIDE_A, 0, tk.rows.clone(), 1, SC, 1);
-    cut.amount = tk.amount;
-    let st = Statement { arg: cut.arg(), ..st };
-    assert!(!end_answered(&w, &pos, &st, &cut, e.note.side, e.note.asked, &w.b), "a close that cuts is WRONG");
+    for (u, k) in [(0, 1), (1, 1), (-1, 1), (SC, 2), (i64::MAX, 1), (-i64::MAX, 1), (-i64::MAX, 2)] {
+        let mut cut = PosWithdraw::of_cut(SIDE_A, 0, tk.rows.clone(), k, SC, u);
+        cut.amount = tk.amount;
+        let st = Statement { arg: cut.arg(), ..st };
+        let f = coin(&w.a, w.k());
+        let b = eb::state_behind(&w.lib, &pos, &w.script("KpfBiStateLegsBehind"), &st, &cut.said(), e.note.side, e.note.asked, w.payer(&w.a, &f)).expect("built");
+        if u == 0 {
+            ok("a close that names no leg and no cut", &b, &w.keys);
+        } else {
+            refused_at("a close that says a cut", &b, &w.keys, 1);
+        }
+    }
 }
 
 /// A position of 183 bytes from the model's match: A long 10 at 10 against B, its legs replaced by `legs` (units, scale,
@@ -1121,9 +1129,9 @@ fn random_books_the_refusal_is_sound() {
 /// The five scripts' bytes as built, and the deepest stack each asked over this test's paths (build STEP-LEGS; the
 /// statement 4,789 bytes since the corrections of review IR24, the scale said and the cut held; the two closes 5,204 and
 /// 4,077 bytes before those of review IR25, a trace not the position's read no further).
-const STATE_LEGS_LEN: usize = 2_940;
-const CLOSE_LEGS_LEN: usize = 3_052;
-const CLOSE_LEN: usize = 2_756;
+const STATE_LEGS_LEN: usize = 2_963;
+const CLOSE_LEGS_LEN: usize = 3_043;
+const CLOSE_LEN: usize = 2_747;
 const MERGE_LEN: usize = 2_789;
 const MERGE_FEE_LEN: usize = 2_911;
 
@@ -1213,4 +1221,4 @@ fn sizes_stacks_and_masses() {
 /// The deepest stack each script asked over `sizes_stacks_and_masses`'s paths (build STEP-LEGS; build OUT, docs/DESIGN-LEG-OUT.md:
 /// the statement 126 to 129, the end 120 to 121, the apply 193 to 195; the library compiled for size, docs/SIZE-V23.md:
 /// 129, 121, 195, 121, 122, 192 and 202 to these).
-const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 49), ("KpfBiAnswerWithdrawBehind", 56), ("KpfBiApplyWithdrawLegsBehind", 64), ("KpfBiAnswerCloseLegsBehind", 51), ("KpfBiAnswerClose", 46), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];
+const STACKS: [(&str, usize); 7] = [("KpfBiStateLegsBehind", 50), ("KpfBiAnswerWithdrawBehind", 55), ("KpfBiApplyWithdrawLegsBehind", 65), ("KpfBiAnswerCloseLegsBehind", 49), ("KpfBiAnswerClose", 45), ("KpfBiMergeBehind", 50), ("KpfBiMergeHoldingFeeBehind", 45)];

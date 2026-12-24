@@ -1180,7 +1180,9 @@ outputs at the genesis (the change, a copy each, a second of `KpfPriceCite`, of 
     where A is long in the leg (direction 1, a call A holds, a put A wrote).
 21. **At the command line**, a price before the day (a citation at a node) is answered by the loop, not the command:
     `statement answer` refuses it and says so. A close by both, an addition, a hand-over, an offer and an exit of an
-    option position are refused at the command line in O1, said (the built scripts take them: 3.2).
+    option position are refused at the command line in O1, said (the built scripts take them: 3.2). Built since, with both
+    margins in the position: its ticket (docs/DESIGN-SPLIT.md, decisions 278 and 282), its addition, hand-over, offered
+    side and close by both (docs/GOAL-COVERAGE.md, H1).
 
 **The loop's duties** (8.1; `executor run --dir`, `crates/kpf-cli/src/bwatch_option.rs`), decided while building:
 

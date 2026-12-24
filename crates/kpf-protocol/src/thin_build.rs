@@ -2317,8 +2317,11 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript,
 /// committee, the market and the time whose price the dispute asks, and the position's legs; no script reads it, and a
 /// member holds the legs to the statement's own transaction before it believes them).
 pub fn point_dispute_with(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
-    if obj.s.stands_again() {
-        return invalid("the statement stands again: it is not disputed again (decision 215 of docs/DESIGN-STAKE-CAP.md); freeze it where its price is a lie (`statement freeze`)");
+    if obj.s.price_open() && point != crate::thin::AGAIN_POINT {
+        return invalid("the statement stands again with no price answered: it is disputed once more, at point 2 alone, its first price (decision 354 of docs/DESIGN-STAKE-CAP.md)");
+    }
+    if obj.s.stands_again() && !obj.s.price_open() {
+        return invalid("the statement stands again: it is not disputed again (decisions 215 and 354 of docs/DESIGN-STAKE-CAP.md); freeze it where its price is a lie (`statement freeze`)");
     }
     point_dispute_as(lib, obj, script, disputer, point, hint, p)
 }
@@ -2329,7 +2332,7 @@ pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScri
     if !c.in_time(obj.daa) || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::backed::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
         return invalid("the statement is not one on a position that landed in time, or the point is below zero");
     }
-    if (obj.daa as i64) >= c.last_dispute() {
+    if !c.stands_again() && (obj.daa as i64) >= c.last_dispute() {
         return invalid("the statement was written at or after the last time to dispute it: no dispute of it lands in time");
     }
     let next = Pointed { st: *c, disputer, point };
@@ -2351,7 +2354,7 @@ pub fn point_dispute_as(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScri
 pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
-    if (obj.daa as i64) <= c.last_dispute() {
+    if !q.late(obj.daa) {
         return invalid("the dispute landed by the last time to dispute: it is answered, or lapses");
     }
     let (half, quarter) = (c.bond / 2, c.bond / 4);
@@ -2360,7 +2363,7 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     let mut args = stated_head(0, c, false);
     args.extend([bv(q.disputer.to_vec()), iv(q.point), bv(rkey.to_vec())]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "dismiss", args, 0)?;
-    d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "statement", None);
+    d.out(obj.value - c.bond as u64, hash_spk(lib, &c.marked(2).hash()), Some((0, id)), "statement", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if split {
@@ -2374,13 +2377,14 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     d.finish()
 }
 
-/// `KpfStmtDisputePoint.lapse`: a disputed point nobody answered within the dispute period (a price point within
-/// [`crate::thin::P_PRICE`] where that is longer: `Pointed::lapse_age`): the position again, both bonds back (kinds 5 and
-/// up: at the stater's cost). Only of a dispute that landed by the last time to dispute.
+/// `KpfStmtDisputePoint.lapse`: a disputed point nobody answered within the dispute period, or
+/// [`crate::thin::P_PRICE`] where that is longer (`Pointed::lapse_age`): the position again, holding what it held, both
+/// bonds back (kinds 5 and up: at the stater's cost), and what an earlier answer kept of a bond in the copy. Only of a
+/// dispute that landed by the last time to dispute.
 pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
-    if (obj.daa as i64) > c.last_dispute() {
+    if q.late(obj.daa) {
         return invalid("the dispute landed after the last time to dispute: it is dismissed, and lapses nothing");
     }
     let age = q.lapse_age() as u64;
@@ -2388,7 +2392,8 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
     let mut args = stated_head(age, c, false);
     args.extend([bv(q.disputer.to_vec()), iv(q.point)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "lapse", args, age)?;
-    d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "position", None);
+    let more = obj.value as i64 - 2 * c.bond - c.held;
+    d.out(c.held as u64, hash_spk(lib, &c.position), Some((0, id)), "position", None);
     if c.kind >= crate::thin::KIND_RESERVE_WITHDRAW && c.kind != crate::backed::KIND_C_ENTER {
         // (A point of a withdrawal, of an old leg opening or of a statement on a reserve-backed position that nobody answered: the
         // prices are the stater's to show. Its bond is lost, half to the disputer. A leg opening of the new form is
@@ -2399,7 +2404,7 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
         // (The other half is burned, at the output before the disputer's: neither the copy nor a fee takes it, so no
         // pool pays the committee's members for a silence and no sender takes it as its fee. Step 1; K1, K2, Z8.)
         let burned = lapse_burned(c);
-        keep(&mut d, script, lid)?;
+        keep_with(&mut d, script, lid, more)?;
         d.fund(p.funds, &p.change_to);
         if back > 0 {
             d.last(back, &c.stater_key, "what the statement's note would have held, back to the stater", &p.change_to);
@@ -2410,7 +2415,7 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
         d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the stater's");
         return Ok(d.finish()?);
     }
-    keep(&mut d, script, lid)?;
+    keep_with(&mut d, script, lid, more)?;
     d.fund(p.funds, &p.change_to);
     d.last(c.bond, &c.stater_key, "the stater's bond", &p.change_to);
     d.payout(c.bond, &q.disputer, "the disputer's bond");
@@ -2487,7 +2492,8 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
     if right && answer_keeps(script.s) {
         // (Decision 206: whoever answered has ANSWER_PAY; the rest of the disputer's bond stays in the object.)
         let pay = answer_pay(c.bond);
-        d.out(obj.value - pay as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "statement", None);
+        d.held_to(crate::thin::RIGHT_AGE);
+        d.out(obj.value - pay as u64, hash_spk(lib, &q.stood(cite.is_some()).hash()), Some((0, id)), "statement", None);
         keep_with(d, script, lid, 0)?;
         if let Some((copy, at)) = cite {
             cite_out(d, copy, at, lid)?;

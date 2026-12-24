@@ -45,6 +45,7 @@ struct Fake {
     /// Methods whose next answer is a frame over the client's limit (16 MiB), once each: a reply too long, as a node of
     /// v2.1.0 sent three members of market m-o3b on 17 December 2026 (decision 137).
     oversize: Vec<String>,
+    busy: bool,
 }
 
 impl Fake {
@@ -142,7 +143,11 @@ impl Fake {
             "getBlockDagInfo" => Ok(json!({"network": "testnet-10", "virtualDaaScore": self.daa, "sink": self.chain.last().unwrap().0})),
             "getSinkBlueScore" => Ok(json!({"blueScore": self.daa})),
             "subscribe" | "unsubscribe" => Ok(json!({"id": 1})),
-            "getFeeEstimate" => Ok(json!({"estimate": {"priorityBucket": {"feerate": 100.0, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": 100.0, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": 100.0, "estimatedSeconds": 9.0}]}})),
+            // (`busy`: a node whose floor waits, its normal bucket at 180 sompi a gram.)
+            "getFeeEstimate" => {
+                let (fast, mid, slow, wait) = if self.busy { (600.0, 180.0, 100.0, 90.0) } else { (100.0, 100.0, 100.0, 9.0) };
+                Ok(json!({"estimate": {"priorityBucket": {"feerate": fast, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": mid, "estimatedSeconds": 4.0}], "lowBuckets": [{"feerate": slow, "estimatedSeconds": wait}]}}))
+            }
             "getUtxosByAddresses" => {
                 let want: Vec<&str> = p["addresses"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
                 Ok(json!({"entries": self.outputs().into_values().filter(|(a, _)| want.contains(&a.as_str())).map(|(_, e)| e).collect::<Vec<_>>()}))
@@ -513,9 +518,13 @@ impl W {
     /// The dispute of the price of B's close (point 2) by `who` at the command line, in the chain at `t0 + 30`: its
     /// transaction and the file of the disputed point.
     fn disputed(&mut self, who: &str) -> (Transaction, String) {
+        self.disputed_at(who, "2")
+    }
+    /// The same of the point `point`.
+    fn disputed_at(&mut self, who: &str, point: &str) -> (Transaction, String) {
         let copy = self.script("KpfStmtDisputePoint");
         let stmt = self.stmt.clone();
-        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", point, "--script", &copy]);
         let t = tx_in(&d);
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
@@ -670,8 +679,88 @@ fn a_right_close_disputed_by_a_stranger_is_priced_from_posts() {
     assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS") && out.contains("posts, read from the chain"), "{out}");
     assert_eq!(files(&wb, "-note.json").len(), 1, "{out}");
     w.mine(33_552);
-    let out = w.round(&w.b, &wb, 33_560, &["--submit"]);
-    assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
+    // (Decision 352 of docs/DESIGN-STAKE-CAP.md: RIGHT no sooner than 1,200 DAA after the dispute landed, 33,530.)
+    for daa in [33_560, 34_729] {
+        let out = w.round(&w.b, &wb, daa, &["--submit"]);
+        assert!(out.contains("an answer RIGHT may land from DAA 34730") && !out.contains("== statement answer"), "{out}");
+    }
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
+    assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again") && out.contains("== statement answer"), "{out}");
+}
+
+/// Review A24A-1 at the loops (decisions 352, 354 and 357 of docs/DESIGN-STAKE-CAP.md). B closes at 7 where the market is
+/// at 10, and disputes its own row (point 1), right whatever the price. The members post upon it; A's loop writes the note
+/// from the posts, and answers the price (point 2) WRONG within B's own dispute, long before B may answer RIGHT.
+#[test]
+fn a_lie_shielded_at_its_row_is_answered_wrong_at_its_price() {
+    let mut w = world("shieldrow", "7", 33_500);
+    let b = w.b.clone();
+    let (_, pointed) = w.disputed_at(&b, "1");
+    // B's own answer, by hand: refused before 34,730.
+    let (row, coins) = (w.script("KpfStmtAnswerRow"), w.coins.clone());
+    let early = w.h.run(&["statement", "answer", "--statement", &pointed, "--script", &row, "--daa", "33532", "--funder", &b, "--funding", &coins, "--out-dir", &w.h.p("early")]);
+    assert!(!early.0 && early.2.contains("REFUSED: the point 1 is right, and an answer RIGHT may land from DAA 34730"), "{early:?}");
+    for m in &w.members {
+        w.sign(m, 33_520);
+        let out = w.answer(m, 33_540, &[]);
+        assert!(out.contains("price post: 1 record(s), DAA 33500"), "a row's dispute asks the price: {out}");
+    }
+    w.mine(33_545);
+    let wa = w.folder("a-loop", &pointed, 33_530);
+    let out = w.round(&w.a, &wa, 33_550, &["--submit"]);
+    assert!(out.contains("a SHIELD: the point 1 of a wrong statement is disputed") && out.contains("price write: the committee's price of the market"), "{out}");
+    w.mine(33_552);
+    let out = w.round(&w.a, &wa, 33_560, &["--submit"]);
+    assert!(out.contains("(point 2) by the committee's price note of DAA 33500: WRONG: the position again") && out.contains("== statement answer") && out.contains("SUBMITTED"), "{out}");
+}
+
+/// The same where no member posts: the shield is answered RIGHT at 1,200 DAA, and A's loop disputes the price of the
+/// statement that stands again (point 2), which lapses unanswered 1,800 DAA later, sent by the loop.
+#[test]
+fn a_lie_shielded_in_a_silence_is_disputed_again_at_its_price() {
+    let mut w = world("shieldquiet", "7", 33_500);
+    let b = w.b.clone();
+    let (_, pointed) = w.disputed_at(&b, "1");
+    let (row, coins, o) = (w.script("KpfStmtAnswerRow"), w.coins.clone(), w.h.p("shield.out"));
+    let out = w.h.ok(&["statement", "answer", "--statement", &pointed, "--script", &row, "--daa", "34730", "--funder", &b, "--funding", &coins, "--out-dir", &o]);
+    assert!(out.contains("the point 1 is RIGHT: the statement stands again"), "{out}");
+    let dry = format!("{o}/dry-run");
+    w.block(34_735, vec![tx_in(&dry)]);
+    let again = w.h.obj(&dry, "either-statement", 34_735);
+    let wa = w.folder("a-loop", &again, 34_735);
+    let out = w.round(&w.a, &wa, 34_750, &["--submit", "--jobs", "watch,keep,freeze"]);
+    assert!(out.contains("dispute: the point 2") && out.contains("by DAA 35335") && out.contains("== statement dispute") && out.contains("SUBMITTED"), "{out}");
+    assert!(!out.contains("== statement freeze"), "{out}");
+    w.mine(34_760);
+    let q = files(&wa, "-either-pointed.json").remove(0);
+    let wb = w.folder("a-later", &q, 34_760);
+    let out = w.round(&w.a, &wb, 36_559, &["--submit"]);
+    assert!(!out.contains("== statement lapse"), "{out}");
+    let out = w.round(&w.a, &wb, 36_560, &["--submit"]);
+    assert!(out.contains("lapse: nobody answered the point 2") && out.contains("== statement lapse"), "{out}");
+}
+
+/// Decisions 357 and 358: B's right close disputed at its row by a stranger. B's loop has the note of its price written at
+/// once, for a second dispute, and answers the row RIGHT when it is due.
+#[test]
+fn a_right_close_disputed_at_its_row_is_answered_when_due_and_its_note_written_before() {
+    let mut w = world("rowright", "10", 33_500);
+    let stranger = w.stranger.clone();
+    let (_, pointed) = w.disputed_at(&stranger, "1");
+    for m in &w.members {
+        w.sign(m, 33_520);
+        w.answer(m, 33_540, &[]);
+    }
+    w.mine(33_545);
+    let wb = w.folder("b-loop", &pointed, 33_530);
+    let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
+    assert!(out.contains("an answer RIGHT may land from DAA 34730") && out.contains("price write: the committee's price of the market") && !out.contains("== statement answer"), "{out}");
+    assert_eq!(files(&wb, "-note.json").len(), 1, "{out}");
+    w.mine(33_552);
+    let out = w.round(&w.b, &wb, 34_729, &["--submit"]);
+    assert!(!out.contains("== statement answer") && !out.contains("price write:"), "{out}");
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
+    assert!(out.contains("RIGHT: the statement stands again") && out.contains("== statement answer") && out.contains("SUBMITTED"), "{out}");
 }
 
 /// Item 6: a right close disputed by its own stater's key (B holds the position off): A's loop, the other side's,
@@ -693,6 +782,8 @@ fn a_right_close_disputed_by_its_own_stater_is_priced_from_posts() {
     assert_eq!(files(&wa, "-note.json").len(), 1, "{out}");
     w.mine(33_552);
     let out = w.round(&w.a, &wa, 33_560, &["--submit"]);
+    assert!(out.contains("an answer RIGHT may land from DAA 34730") && !out.contains("== statement answer"), "{out}");
+    let out = w.round(&w.a, &wa, 34_730, &["--submit"]);
     assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
 }
 
@@ -864,7 +955,7 @@ fn a_right_close_griefed_with_no_hint_is_answered_right_from_posts() {
     assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS") && out.contains("from 3 member(s)' posts"), "{out}");
     assert!(!out.contains("== price legs"), "the loop writes no legs: {out}");
     w.mine(33_552);
-    let out = w.round(&w.b, &wb, 33_560, &["--submit"]);
+    let out = w.round(&w.b, &wb, 34_730, &["--submit"]);
     assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
 }
 
@@ -999,7 +1090,7 @@ fn many_disputes_make_one_post_a_round_within_the_budget() {
 
 /// A member outside the table of the time does not post; a post of a key outside the table and a post whose price was
 /// changed are passed over by whoever reads them (`price posts`, `price write --from-chain`); a dispute of an end or a
-/// row asks no post.
+/// row asks a post as a price's does (decision 357 of docs/DESIGN-STAKE-CAP.md), and a time posted is posted once.
 #[test]
 fn outsiders_bad_signatures_ends_and_rows_are_passed_over() {
     let mut w = world("outside", "7", 33_500);
@@ -1048,12 +1139,12 @@ fn outsiders_bad_signatures_ends_and_rows_are_passed_over() {
     let out = w.h.ok(&["price", "write", "--from-chain", "--market", &w.market, "--lib", &w.lib.genesis, "--t0", "33500", "--epoch-table", &w.table, "--node", &w.url, "--dir", &w.h.p("reader"), "--funder", &w.funder, "--funding", &w.coins, "--out-dir", &o]);
     assert!(out.contains("attested from the posts: 10 KAS at DAA 33500, 3 member(s)") && out.contains("== price write --from-chain"), "{out}");
     assert_eq!(files(&format!("{o}/dry-run"), "-note.json").len(), 1, "{out}");
-    // An end and a row disputed: no post asked.
+    // An end and a row disputed: the post asked, made already.
     let end = dispute_like(&d1, &d1, None, Some(0), Some([0x61; 32]));
     let row = dispute_like(&d1, &end, None, Some(1), Some([0x62; 32]));
     w.block(33_560, vec![end, row]);
     let out = w.answer(&w.members[1], 33_570, &[]);
-    assert!(out.contains("disputes an end: it asks no post") && out.contains("disputes a row (point 1): it asks no post"), "{out}");
+    assert!(!out.contains("it asks no post") && out.contains("posted already: its price 10 KAS of DAA 33500"), "{out}");
 }
 
 /// Recommendation 4: an epoch nobody rolled. B's close of 35,900 is disputed at 35,930; member 0 answers at 36,050, past
@@ -1074,6 +1165,27 @@ fn an_epoch_nobody_rolled_is_rolled_by_the_members_loop_before_it_posts() {
     w.mine(36_055);
     let out = w.answer(&w.members[0], 36_060, &["--committee", &w.committee]);
     assert!(!out.contains("== committee roll"), "{out}");
+}
+
+/// docs/LIVE-61.md, finding 5: on a node whose relay floor waits a minute and a half, the roll and the post pay the
+/// cheapest rate estimated to land within half a minute's half. Before: the floor, and no table and no price until then.
+#[test]
+fn a_roll_and_a_post_on_a_busy_node_pay_what_lands_soon() {
+    let mut w = world("roll-busy", "7", 35_900);
+    let a = w.a.clone();
+    let (_, _) = w.disputed(&a);
+    w.sign(&w.members[0], 35_920);
+    w.node.lock().unwrap().busy = true;
+    let out = w.answer(&w.members[0], 36_050, &["--committee", &w.committee]);
+    let paid = |title: &str| -> (f64, f64) {
+        let l = out.split(&format!("== {title}")).nth(1).and_then(|x| x.lines().find(|l| l.contains("fee ") && l.contains("compute mass"))).unwrap_or_else(|| panic!("{title}: {out}")).to_string();
+        let n = |k: &str| l.split(k).nth(1).unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap();
+        (n("fee ") * 1e8, n("compute mass ").max(n("storage mass ")))
+    };
+    for title in ["committee roll (a member's loop)", "price post"] {
+        let (fee, mass) = paid(title);
+        assert!((fee / mass - 180.0).abs() < 1.0, "{title}: {} sompi a gram: {out}", fee / mass);
+    }
 }
 
 /// The kept signature of `key` of the time `t0` in its folder (`posts::kept_name`).
