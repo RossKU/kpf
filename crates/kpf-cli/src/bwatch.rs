@@ -84,7 +84,7 @@ use crate::tcmds::N;
 // (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
 #[path = "bwatch_either.rs"]
 mod either;
-pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, shown_of as either_shown};
+pub(crate) use either::{from_args as either_from_args, match_in as either_match_in, shown_of as either_shown};
 
 // (Token collateral, step T1: its objects and the loop's duties on them. docs/DESIGN-TOKEN-LIVE.md, "As built, the loop's
 // token duties".)
@@ -129,34 +129,37 @@ const CURSOR: &str = "watch-place.json";
 /// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
 /// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
 /// watched. And the hold's (`KpfStmtHold`: a freeze, a void, a thaw of a statement on either form; decision 236 of
-/// docs/DESIGN-STAKE-CAP.md). Fifty-one, kept of one listing of the outputs under the library's id (`snapshot`);
+/// docs/DESIGN-STAKE-CAP.md). And the committee's silence (docs/DESIGN-SILENCE.md; review A24D-1, decision 440: a side's
+/// loop did not see a statement of no price on its own position): the three scripts that state one, on a position of any
+/// family, and its answer. Fifty-five, kept of one listing of the outputs under the library's id (`snapshot`);
 /// `WALKED_249_TOKEN` more where the folder holds an object of the 249 form.
 /// (Names of sources: of one compiled into several scripts, the walk follows a copy of every part, docs/DESIGN-SPLIT.md.)
-const WALKED: [&str; 51] = [
+const WALKED: [&str; 55] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderEndBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
     "KpfStmtHold",
+    "KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice",
 ];
 /// The four of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit; step T3.3: its
 /// hand-over), listed with `WALKED` only where the folder holds a watched object of the 249 form or a token object of it:
-/// the list is then fifty-three (docs/DESIGN-TOKEN-LIVE.md, "As built, T2"). A copy of them a walked transaction spent is
+/// the list is then fifty-nine (docs/DESIGN-TOKEN-LIVE.md, "As built, T2"). A copy of them a walked transaction spent is
 /// followed whatever the list.
 const WALKED_249_TOKEN: [&str; 4] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind", "KpfBiHandOverTokenBehind"];
 /// The two of a withdrawal of a token position of both margins (step T3.1: its statement and its end's answer), listed
-/// with `WALKED` only where the folder holds a token object of that form: the list is then fifty-one or more
+/// with `WALKED` only where the folder holds a token object of that form: the list is then fifty-seven or more
 /// (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"). A copy of them a walked transaction spent is followed whatever the list.
 const WALKED_TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswerWithdrawToken"];
 /// The five of an option position of both margins (step O1: its statement and its four answers; the companion is spent in
 /// an end's answer beside one of them), listed with `WALKED` only where the folder holds an option object: the list is
-/// then fifty-four or more (docs/DESIGN-OPTIONS.md, "As built, O1"). A copy of them a walked transaction spent is
+/// then sixty-five or more (docs/DESIGN-OPTIONS.md, "As built, O1"). A copy of them a walked transaction spent is
 /// followed whatever the list.
 const WALKED_OPTION: [&str; 10] = ["KpfBiStateOption", "KpfBiStateOptionBehind", "KpfBiAnswerCloseOptionBehind", "KpfBiAnswerWithdrawOptionBehind", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption", "KpfBiAnswerCloseOptionLegs", "KpfBiAnswerWithdrawOptionLegs"];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
-const WALKED_FIRST: [&str; 9] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption", "KpfBiStateOptionBehind", "KpfStmtDisputePoint"];
+const WALKED_FIRST: [&str; 12] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfBiStateTokenBehind", "KpfBiStateTokenWithdraw", "KpfBiStateOption", "KpfBiStateOptionBehind", "KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind", "KpfStmtDisputePoint"];
 /// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
 /// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
 /// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.
@@ -5557,10 +5560,9 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
         if matches!(o, kpf_protocol::either::EitherObj::Reserve { .. }) && matches!(name, "KpfResTakeOption" | "KpfOrderMatchBehindOption") {
             let mut items = vec![l];
             items.extend(others.iter().copied());
-            let take = tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeOption").map(|(_, q)| q));
             for i in &tx.inputs {
                 if let Some((_, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, p)| *n == "KpfOrderMatchBehindOption" && p.len() == 12) {
-                    if let Some(m) = opt::behind_made(tx, &p, take.as_deref(), &l.lib, order_landings(tx, &p, &items, walked)) {
+                    if let Some(m) = opt::behind_made(tx, &p, &l.lib, order_landings(tx, &p, &items, walked)) {
                         v.extend(m.objs.into_iter().filter(|x| matches!(x, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }))));
                     }
                 }
@@ -6119,7 +6121,8 @@ fn is_series_order(en: &Entry) -> bool {
     matches!(en.l.obj, BilateralObj::Order(_)) && en.l.v.get("series").is_some()
 }
 
-/// Whether an object of the folder is the watched keys': a position of theirs, a statement on one, a note of theirs.
+/// Whether an object of the folder is the watched keys': a position of theirs, a statement on one (of no price too,
+/// whatever family its position is of: review A24D-1), a note of theirs.
 /// A frozen statement is the statement's (decision 236 of docs/DESIGN-STAKE-CAP.md, live run 56: the loop's own freeze
 /// was never read, so its file had no landing and the loop voided and thawed nothing).
 fn is_watched(w: &Watch, o: &BilateralObj) -> bool {
@@ -6127,6 +6130,7 @@ fn is_watched(w: &Watch, o: &BilateralObj) -> bool {
         BilateralObj::Offer(n) => w.me.contains(&n.key),
         BilateralObj::Frozen { of, .. } => is_watched(w, of),
         BilateralObj::Either(x) => either::watched(w, x),
+        BilateralObj::NoPrice(o) => [SIDE_A, SIDE_B].iter().any(|s| w.me.contains(&o.on.key_of(*s))),
         o => position_of(o).is_some_and(|x| ours(w, x)),
     }
 }
@@ -6376,7 +6380,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             continue;
         }
         if first_look && moved_to(w, &path, "gone") {
-            alarms.push(gone_said(&path, &op, "stood no more at the loop's first reading of the chain and its spender was found neither waiting at the node nor in the walk of the library's copies (spent before the reading began, or older than its place)"));
+            let when = if begun { "spent before the reading began" } else { "the loop's reading goes back to where it stood before, so it was spent since, by a transaction the loop could not find: look at it now" };
+            alarms.push(gone_said(&path, &op, &format!("stood no more at the loop's first reading of the chain and its spender was found neither waiting at the node nor in the walk of the library's copies ({when})")));
         } else {
             whole_spent = false;
             alarms.push(said);
@@ -6539,6 +6544,32 @@ impl<'a> Spent<'a> {
         self.alarms.push(format!("{path} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {why}. Moved to {} and read no more: no blind dispute (3.1); a human reads that transaction and disputes by hand", op.transaction_id, op.index, t.id(), self.w.dir.join("spent").display()));
     }
 
+    /// Review A24D-1: the object of `path` (its file `v`, `f`) spent by a transaction of the committee's silence (stated on
+    /// a position of any family; answered, applied or voided): what that made written, and the object moved to `spent/`.
+    /// Whether the spender was one.
+    #[allow(clippy::too_many_arguments)]
+    fn silence(&mut self, path: &str, f: &crate::files::ObjFile, v: &Value, lib: &[u8; 32], t: &Transaction, daa: u64) -> R<bool> {
+        let read = match unpanicked(|| crate::nprice_cmds::silence_made(t, &f.op, v, f.amount, f.daa, lib, &f.covenant_id)) {
+            Ok(None) => return Ok(false),
+            Ok(Some(r)) => r,
+            Err(x) => Err(format!("reading what it made panicked: {x}")),
+        };
+        match read {
+            Err(x) => self.aside(path, f.op, t, daa, x),
+            Ok(made) => {
+                let w = self.w;
+                let before = follow::Shot::of(&w.dir);
+                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: t.id(), index: *i as u32 }));
+                let n = made.len();
+                let paths = write_bilateral(t, &made.into_iter().map(|(_, m)| m).collect::<Vec<_>>(), lib, w.net, &w.dir)?;
+                token::landed_at(&paths, daa)?;
+                self.done(path, &before, t, daa);
+                println!("read: {path} spent by {} ({}, landed at DAA {daa}): {n} object(s) made", &t.id().to_string()[..8], spender_of(t, &f.op).map(|c| c.0).unwrap_or("?"));
+            }
+        }
+        Ok(true)
+    }
+
     /// A bilateral object gone.
     fn bilateral(&mut self, en: &Entry, others: &[&Loaded]) -> R<()> {
         let w = self.w;
@@ -6554,6 +6585,9 @@ impl<'a> Spent<'a> {
         };
         let Some((daa, t)) = self.of(&en.path, op, unread) else { return Ok(()) };
         let id = t.id();
+        if self.silence(&en.path, &en.l.f, &en.l.v, &en.l.lib, t, daa)? {
+            return Ok(());
+        }
         // (Tokens deposited: the position goes on as a token position, written as `token_cmds` writes one.)
         if let Some(made) = token::deposited_of(t, &en.l) {
             let before = follow::Shot::of(&w.dir);
@@ -6636,6 +6670,9 @@ impl<'a> Spent<'a> {
         let unread = |place: &follow::Place, cut: bool| format!("{} is spent (its output {}:{}) and its spender is not read yet: {}", en.path, op.transaction_id, op.index, place.ahead_said().unwrap_or_else(|| if cut { "the walk of the chain goes on in a round soon (review IR3-5)".to_string() } else { "it was found neither waiting at the node nor in the walk of the library's copies from the loop's place: the object is unread until its file is given".to_string() }));
         let Some((daa, t)) = self.of(&en.path, op, unread) else { return Ok(()) };
         let id = t.id();
+        if self.silence(&en.path, &en.l.f, &en.l.v, &en.l.lib, t, daa)? {
+            return Ok(());
+        }
         // (As a bilateral object's, review IR25-2: read under `unpanicked`, a panic moved aside and said.)
         let read = match unpanicked(|| token::made_of(t, en)) {
             Ok(r) => r,
@@ -6670,6 +6707,9 @@ impl<'a> Spent<'a> {
         let unread = |place: &follow::Place, cut: bool| format!("{} is spent (its output {}:{}) and its spender is not read yet: {}", en.path, op.transaction_id, op.index, place.ahead_said().unwrap_or_else(|| if cut { "the walk of the chain goes on in a round soon (review IR3-5)".to_string() } else { "it was found neither waiting at the node nor in the walk of the library's copies from the loop's place: the object is unread until its file is given".to_string() }));
         let Some((daa, t)) = self.of(&en.path, op, unread) else { return Ok(()) };
         let id = t.id();
+        if self.silence(&en.path, &en.l.f, &en.l.v, &en.l.lib, t, daa)? {
+            return Ok(());
+        }
         // (As a bilateral object's, review IR25-2: read under `unpanicked`, a panic moved aside and said.)
         let read = match unpanicked(|| opt::made_of(t, en)) {
             Ok(r) => r,

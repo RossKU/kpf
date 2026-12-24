@@ -376,7 +376,7 @@ fn the_bond_and_the_built() {
 }
 
 /// The loop's duties (docs/DESIGN-OPTIONS.md 8.1 and 8.2, 3): a member reads the market of a disputed price of an option
-/// statement from the statement's own transaction (`post::state_shown`, `KpfBiStateOption` shown the base and the form
+/// statement from the statement's own transaction (`post::states_shown`, `KpfBiStateOption` shown the base and the form
 /// it builds the marked fixed part from), and holds the legs its payload carries to it (`Shown::holds`, the option's
 /// mark): the leg's committee and market. Legs of another base, or another leg, are not held.
 #[test]
@@ -387,7 +387,7 @@ fn a_members_reading_of_an_option_statement() {
     let f = w.coin(T0 as u64);
     let b = ob::option_stated(&w.lib, &pos, &w.script("KpfBiStateOption"), &s, w.payer(&f)).expect("the statement");
     let sg = w.ok("B's 1 KAS at 9: stated", &b);
-    let shown = kpf_protocol::post::state_shown(&sg.tx).expect("the option statement's own transaction is read");
+    let shown = kpf_protocol::post::states_shown(&sg.tx).pop().expect("the option statement's own transaction is read");
     assert_eq!((shown.script, shown.base, shown.fixed, shown.root), ("KpfBiStateOption", Some(pos.s.base), pos.s.fixed_hash(), pos.s.legs_root()));
     let legs = kpf_protocol::post::legs_in(&sg.tx.payload).expect("the statement carries its legs");
     assert!(shown.holds(&legs), "the legs are the option position's");

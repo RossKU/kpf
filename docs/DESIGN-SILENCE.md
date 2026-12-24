@@ -317,9 +317,10 @@ run's record.
 
 1. **Post for a statement of no price as for a dispute** (K7): read it by the copies of the two state scripts listed
    under the library's id (decision 134), take its committee and market from `said`, and post the kept signature of t0
-   where t0 is no more than 1,800 DAA back, else of the newest grid time it signed (any time at or after t0 answers it)
-   **[S1]**: a member back from an outage posts the silence's end, not its beginning, so its post costs no honest
-   stater its bond. This is part of `member run --answer` itself, with no flag to leave it out **[S5]**.
+   where t0 is no more than 1,800 DAA back, else of a later time it signed, the same for every member (any time at or
+   after t0 answers it; decision 443) **[S1]**: a member back from an outage posts the silence's end, not its beginning, so its post costs no honest
+   stater its bond. This is part of `member run --answer` itself, with no flag to leave it out **[S5]**. While it stands
+   alone, once, and out of a share of `--post-max` of its own (decisions 441 and 442, review A24D-4).
 2. **For "no day note of D"**, post the kept signature of D where it still holds one (decision 138), as each round does.
 3. Nothing more is paid them than now: each answer's copy gains the oracle fee (0.002 KAS) as every operation's.
 
@@ -459,7 +460,7 @@ left to the last phase.
 | `reserve apply-note` | as built |
 | `market create --fallback-daa N` | default 864,000 (now 20); a market above thirty days refused unless forced |
 | `position show`, `book`, `order place`, `buy`, `sell` | 5.3's sentence, the market's Q |
-| `member run --answer` | posts for statements of no price (5.2), always; t0's signature only within 1,800 DAA of it **[S1, S5]** |
+| `member run --answer` | posts for statements of no price (5.2), always; t0's signature only within 1,800 DAA of it **[S1, S5]**; from its place kept in `--dir`, saying where it is behind (decision 444) |
 | `executor run` | 5.1's duties; `--jobs no-price`, `--no-price-after DAA` |
 | `registry sync`, the Indexer | read the two state scripts, the answer and `KpfStmtApply` of kind 6: a statement of no price, its end, its fallback close; the Indexer shows "fallback close at the last strike" |
 
@@ -863,8 +864,8 @@ answer from its own; `kpf-cli`'s unit tests 121, `no_price_exits_cli.rs` 2 (new)
      only the position again.
 185. **The count of S5.** An answer is counted from its own transaction's arguments (`answered_in`: t0, what it says,
      the day note's day). With `--node` (an order of either book, `buy`, `sell`, a match of either book, `show` of a
-     position), every copy of `KpfBiAnswerNoPrice` under the library's id is walked back, at most 96 transactions
-     (`WALK_MAX` twice), the answers counted of the leg's committee and of its market: a library older than the node
+     position), every copy of `KpfBiAnswerNoPrice` under the library's id is walked back, at most 480 transactions
+     a command (`reading::READS_MAX`; older ones left are said), the answers counted of the leg's committee and of its market: a library older than the node
      keeps may be counted short. With no node, an order or a match given `--dir` of a registry's folder counts its
      Indexer's lines; else the line says the tool read no chain. A count above nothing says the members post for these;
      none, that a false statement may stand after Q.
@@ -875,7 +876,7 @@ answer from its own; `kpf-cli`'s unit tests 121, `no_price_exits_cli.rs` 2 (new)
      `market candles` writes the market's newest two hundred to `silence.json`, and the page shows them in a table.
 187. **A token position's silence in the registry.** The registry's folder keeps no token position's file, so a statement
      of no price of a token position is rebuilt from its state transaction alone: the position the copy is shown, read
-     back from its arguments (`shown_in`, `token_of`), its holding the statement's output less its bond. Its answer and
+     back from its arguments (`Stated::on`, `token_of`), its holding the statement's output less its bond. Its answer and
      its void write the token position again as `token_cmds` writes its file; its fallback close writes the vault note
      and, on the 249 form, the note of the side behind. Each is held to its output's script.
 
@@ -888,3 +889,44 @@ answer from its own; `kpf-cli`'s unit tests 121, `no_price_exits_cli.rs` 2 (new)
 - The registry beyond the silence for token positions: a token position's other statements, its hand-over and its
   merges stay unread there, as before.
 - The four positions of folder `run/w3/o1/c` (decision 162).
+
+## As built, after review A24D (24 December 2026)
+
+Review A24D (`docs/audit/REVIEW-A24D-committee.md`) found the scripts right and the loops around them blind. No script and
+no pinned artifact changed. What was done under each finding is in that document; the costs below are computed there.
+
+### Decisions 440 to 447
+
+440. **A side's own loop follows a statement of no price** on its position of any family (A24D-1). The three state scripts
+     and the answer are among those every loop walks (`WALKED`, fifty-five), the state scripts among the first read; a
+     statement of no price on a watched key's position is a watched object (`is_watched`), learnt from the registry's
+     folder too; and what a state, an answer, an apply or a void wrote is rebuilt by one reading (`silence_made`),
+     whatever the position's family. A position the loop held whose spender it cannot find is still put in `gone/`, and
+     the alarm now says that it was spent since the last reading, not before the first.
+441. **A member posts for a statement of no price while it stands, and once** (A24D-4). Its output is asked at the node
+     each round; one answered, applied or voided is let go. Where the members' posts of one time at or after t0 stand in
+     the chain with the quorum's weight, under an epoch table that still stands, nobody posts more for it: whoever answers
+     writes the note from those. Where the table was retired before anybody did, the members post again.
+442. **Two purses.** Of `--post-max` a day a market, a quarter is for the statements of no price and three quarters for the
+     disputes and the days. Neither pays for the other. The journal's lines say which (`for`).
+443. **The members' common time.** Past 1,800 DAA after t0 a member posts its signature of the newest multiple of 1,800
+     DAA it keeps (of 9,000 past the statement's first hour), not of the newest grid time: members whose rounds differ by
+     seconds else post different times, which make no quorum, and each grid time asked another post. A statement nobody
+     can answer so asks 113 posts in Q and not 8,640. Once half the purse is spent, a statement in its first 1,800 DAA is
+     posted for at the next multiple of 1,800 too: one post answers every statement before it.
+444. **A member's place in what it reads** (A24D-5; `reading.rs`). The disputes and the statements of no price are walked
+     back from the copies the node lists, 480 transactions a round at the most; what is left is kept in
+     `DIR/reading-disputes-MARKET8.json` and `DIR/reading-silence-MARKET8.json` and read first in the next round, of this
+     process or the next, the oldest landing first. While anything is left the member says `ALARM: ... BEHIND`, how many
+     and how old. The posts and the notes of a committee are walked as before, but a round counts only what it asks the
+     node for, so the next goes on past it.
+445. **What a user's coins go into is read first** (A24D-6). `order place`, `buy`, `sell` (futures, options, behind a
+     reserve) and `reserve open` take the library's genesis (`--lib`, `lib_of`), the registry's (`--registry`) and the
+     committee's, which the market's file carries (`checked_market`), or refuse. A user who checked one alone says so:
+     `--lib-unchecked` (with an anchor's or a reserve's file), `--registry-unchecked`, `--market-unchecked`; each is
+     warned of. A command on a position one already holds (`offer place`, `position exit`) reads no library again: its
+     coins stand in it.
+446. **Every operation of a transaction is read, each with its own object** (A24D-2, A24D-3). A copy's `who` names its
+     object; an output's covenant binding names the input it goes on from. No reader takes the first of anything.
+447. **A post is the member's by its signature.** A price of the member's key in a payload anybody else sent is not taken
+     for its own (found while closing A24D-4: a coin with a forged post held a member's price back).

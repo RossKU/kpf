@@ -33,7 +33,7 @@ use kpf_protocol::thin_build::Payer;
 use serde_json::Value;
 
 use crate::args::{fmt_kas, parse_amount, Args};
-use crate::bilateral_cmds::{anchor_bilateral_of, copies_spent, fresh_seed, load, live, script_in};
+use crate::bilateral_cmds::{anchor_bilateral_of, copies_spent, fresh_seed, load, live, market_for_money, script_in};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::fees::{sign_bound, Bound};
 use crate::files::{read_json, ObjFile};
@@ -44,8 +44,8 @@ pub const HELP: &str = "
 Options (docs/DESIGN-OPTIONS.md, step O1: European options settled in KAS at the committee's price of their day; a
 series a book of its own; a position of both margins with one option leg, its risk number R computed by a companion)
   order place      --series S.json --market M.json --direction long|short --units N --price KAS --margin KAS
-                   --expiry DAA [--margin-cap-bps 1500] [--counter-margin-bps N] [--anchor FILE | --lib GENESIS-tx.json
-                   --registry REGISTRY-tx.json] [--price-file FILE | --feed-log FILE] [--force]   an order of the
+                   --expiry DAA [--margin-cap-bps 1500] [--counter-margin-bps N] --lib GENESIS-tx.json
+                   --registry REGISTRY-tx.json [--anchor FILE] [--price-file FILE | --feed-log FILE] [--force]   an order of the
                    series' book: long the holder (its premium out of its margin at the match), short the writer; its
                    expiry before the series' day less a statement's life; no fee. A writer's order is held to its line
                    R at a price of the market (--price-file, a file of one price; --feed-log, the feed's newest
@@ -73,7 +73,8 @@ series a book of its own; a position of both margins with one option leg, its ri
                    by its owner's key, all it holds back to it (`order refund`: by anyone from its expiry, as any order
                    that names no reserve); --series where the order's file keeps none, --market held to its terms
   buy | sell       --series S.json --market M.json --dir DIR --units N --price KAS --margin KAS --expiry DAA
-                   [--anchor FILE] [--match-script FILE] [--price-file FILE | --feed-log FILE] [--force]   an order
+                   --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor FILE] [--match-script FILE]
+                   [--price-file FILE | --feed-log FILE] [--force]   an order
                    placed and matched with the best order of the other way in DIR that crosses it; a `sell` (the
                    writer's) held to R at the price given, as `order place --direction short`
                    [--vol-log FILE] [--daa DAA] [--take-script FILE]   (O3c) a `buy` takes a writer's order behind its
@@ -522,7 +523,7 @@ fn series_order_at(path: &str, node: &mut N, net: Network) -> R<(crate::bilatera
 /// statement's life (2.2); a series not of its market's terms; a writer's order below its line at a price of the market
 /// given to it, unless `--force` (`writer_guard`). The holder's cap is 1,500 bp of N_s by default (2.4, 5).
 fn place_cmd(a: &Args) -> R<Option<String>> {
-    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "price-file", "feed-log", "force", "reserve", "takes-behind"])?;
+    let net = opts(a, &["series", "market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "price-file", "feed-log", "force", "reserve", "takes-behind"])?;
     let s = series_of(a)?;
     s.check().map_err(|w| format!("REFUSED: {w}"))?;
     // (S16: a series stands only on a market of a committee that writes day tables; no script tells a committee's
@@ -530,6 +531,7 @@ fn place_cmd(a: &Args) -> R<Option<String>> {
     if crate::ccmds::market_writes_days(a.need("market")?).ok().flatten() != Some(true) {
         return Err("REFUSED: the market's committee writes no day tables, or its file does not say so (`committee create --days`): a series of it could never prove its day (docs/DESIGN-OPTIONS.md 2.2, S16)".into());
     }
+    market_for_money(a)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     if (t, market, committee, scale, price_max) != (s.terms.t, s.terms.market, s.terms.committee, s.terms.scale, s.terms.price_max) {
@@ -1014,7 +1016,7 @@ fn buy_pick(a: &Args, dir: &str, s: &Series, shorts: Vec<(String, kpf_protocol::
 /// `buy` takes a writer's order behind its reserve as `buy_pick` says, its own order facing a reserve
 /// (`--takes-behind`), matched beside a copy of `KpfResTakeOption` (found at the node, or `--take-script`).
 fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa", "take-script"])?;
+    opts(a, &["series", "dir", "units", "price", "margin", "expiry", "market", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa", "take-script"])?;
     let s = series_of(a)?;
     let dir = a.need("dir")?.to_string();
     let net = Network::Testnet10;
@@ -1053,7 +1055,7 @@ fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         return Ok(());
     }
     let mut ma = a.clone();
-    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa"] {
+    for k in ["dir", "price", "margin", "market", "expiry", "units", "counter-margin-bps", "margin-cap-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "match-script", "tip", "min-fill", "small", "market-only", "price-file", "feed-log", "force", "vol-log", "daa"] {
         ma.unset(k);
     }
     if let Some(m) = a.get("match-script") {

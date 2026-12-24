@@ -1,6 +1,6 @@
 //! Review A24D (24 December 2026), the loops and the command line: what the members' loops and a side's loop do of the
 //! transactions of crates/kpf-protocol/tests/auditA24D_committee.rs. Findings: docs/audit/REVIEW-A24D-committee.md. A
-//! test named `a24d_N_...` shows finding N as it is today, and fails once it is closed.
+//! test named `a24d_N_...` holds finding N closed.
 //!
 //! The world and the node are those of `auditIR13_posts_cli.rs` (copied: a test file is its own crate). The node runs no
 //! scripts and checks no signature: that the engine takes the transactions made here is shown in the other file.
@@ -199,6 +199,10 @@ impl Fake {
             "submitTransaction" => {
                 let t = kpf_protocol::tx::tx_from_rpc_json(&p["transaction"]).map_err(|e| e.to_string())?;
                 let id = t.id().to_string();
+                // (One in a block already spent its own inputs: a node takes it for an orphan.)
+                if self.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
+                    return Err(format!("Rejected transaction {id}: transaction {id} is an orphan where orphan is disallowed"));
+                }
                 if !self.waiting.iter().any(|w| w.id() == t.id()) && !self.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
                     self.waiting.push(t.clone());
                     self.submitted.push(t);
@@ -445,7 +449,7 @@ fn world_all(tag: &str, price: &str, t0: u64, topped: bool, far: Option<u64>) ->
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     fake.block(33_100, vec![tx_in(&d)]);
     let ra = h.obj(&d, "either-reserve", 33_100);
-    let (d, _) = h.build(&a, &["order", "place", "--lib-unchecked", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let (d, _) = h.build(&a, &["order", "place", "--lib", &lib.genesis, "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let mut txs = vec![tx_in(&d)];
     let long = h.obj(&d, "either-order", 33_200);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
@@ -726,167 +730,162 @@ fn beside(a: &Transaction, b: &Transaction) -> Transaction {
     t
 }
 
-/// **A24D-1.** A's loop holds A's position in its folder and reads the chain, as RUNBOOK says, with no `--sync-dir` and then with one. B's
-/// false statement of no price lands on the position alone. The loop walks the copies of fifty-one scripts, and the
-/// three that state no price are not among them: it finds no spender, puts the position in `gone/` and answers nothing.
+impl W {
+    /// Every member signs the grid time 33,500 and posts what the disputes and the statements ask, its posts in a block.
+    fn spoken(&self) {
+        for m in &self.members {
+            self.sign(m, 33_520);
+            self.answer(m, 33_530, &[]);
+        }
+        self.mine(33_540);
+        empty_blocks(self, 33_541, 31);
+    }
+    /// Rounds of `run` (at a DAA) until one says a statement of no price is answered by a price of its time, each round's
+    /// transactions in a block after it: that round's output.
+    fn until_answered(&self, what: &str, run: &dyn Fn(u64) -> String) -> String {
+        let mut out = String::new();
+        for k in 0..8 {
+            out = run(33_580 + 40 * k);
+            self.mine(33_590 + 40 * k);
+            empty_blocks(self, 33_591 + 40 * k, 31);
+            if out.contains("answered by a price of its time") {
+                return out;
+            }
+        }
+        panic!("{what}: no answer in eight rounds: {out}");
+    }
+    fn party(&self, key: &str) -> [u8; 32] {
+        kpf_cli::keys::party(key, Network::Testnet10).unwrap()
+    }
+    /// An object of the state `h` standing at the node since DAA 33,300, holding `value`, and its file with `fields`.
+    fn stands(&self, name: &str, h: &[u8; 32], value: u64, fields: Value) -> (TransactionOutpoint, String) {
+        let id = Hash::from_bytes(kpf_protocol::committee::blake2b(name.as_bytes()));
+        let op = TransactionOutpoint { transaction_id: id, index: 0 };
+        let redeem = kpf_protocol::thin_artifacts::kit().object(&self.lib_id(), h);
+        let spk = kpf_protocol::tx::p2sh_spk(&redeem);
+        let at = spk_address(&spk, Network::Testnet10).unwrap();
+        self.node.lock().unwrap().base.push(json!({"address": at, "outpoint": {"transactionId": id.to_string(), "index": 0}, "utxoEntry": {"amount": value, "blockDaaScore": 33_300, "scriptPublicKey": kpf_protocol::tx::spk_hex(&spk), "covenantId": id.to_string()}}));
+        let mut v = kpf_cli::files::ObjFile { op, amount: value, daa: Some(33_300), covenant_id: id, redeem }.to_json(Network::Testnet10);
+        v["library"] = json!(kpf_protocol::error::to_hex(&self.lib_id()));
+        for (k, x) in fields.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        let f = self.h.p(name);
+        std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        (op, f)
+    }
+    /// The other side's (B's) statement of no price of 33,500 on `on`, standing at `op` and holding `value`.
+    fn silent_on(&self, on: Silent, op: TransactionOutpoint, value: u64) -> Transaction {
+        let mut keys = KeySet::new();
+        keys.add_keypair(keypair(&self.b));
+        let me = self.party(&self.b);
+        let f = [KeyUtxo { outpoint: TransactionOutpoint { transaction_id: op.transaction_id, index: 7 }, amount: 1_000 * KAS, daa: 31_000, key: me }];
+        let copy = self.copy(on.script());
+        let (b, ..) = np::no_price_state(&self.lib_id(), &OLive { s: on, value, id: Some(op.transaction_id), op, daa: 33_300 }, &copy, 2, 1, 33_500, Payer { funds: &f, change_to: me, rate: MIN_FEE_RATE }).expect("B's statement");
+        b.sign(&keys).expect("signed").tx
+    }
+}
+
+/// **A24D-1, closed.** A's loop holds A's position (249 bytes: A behind its reserve) in its folder and reads the chain, as
+/// RUNBOOK says, in each of the three ways it is run: its own folder; with the registry's folder beside; one folder for
+/// both. B's false statement of no price lands on the position. The loop follows it, writes the note from the members'
+/// posts and answers it, half the bond to its funder; and it holds the position again.
 #[test]
-fn a24d_1_a_loop_does_not_follow_a_statement_of_no_price() {
-    let mut w = world("unwalked", "10", 33_500);
-    w.standing();
+fn a24d_1_a_loop_follows_a_statement_of_no_price_and_answers_it() {
+    for way in ["alone", "beside", "same"] {
+        let mut w = world(&format!("follow-{way}"), "10", 33_500);
+        w.standing();
+        let folder = w.folder("a-loop", &w.pos.clone(), 33_300);
+        let reg = if way == "same" { folder.clone() } else { w.h.p("registry") };
+        let (t, _) = w.no_price(33_500);
+        let a = w.a.clone();
+        let run = |daa: u64| if way == "alone" { w.round(&a, &folder, daa, &["--submit"]) } else { w.synced(&folder, &reg, daa) };
+        run(33_480);
+        w.block(33_510, vec![t]);
+        w.spoken();
+        let out = w.until_answered(way, &run);
+        assert!(!out.contains("moved to gone/"), "{way}: {out}");
+        assert!(files(&format!("{folder}/gone"), ".json").is_empty(), "{way}: nothing given up");
+        run(33_900);
+        assert_eq!(files(&folder, "-either-position.json").len(), 1, "{way}: the position again: {:?}", files(&folder, ".json"));
+        assert!(!files(&folder, ".json").iter().any(|f| f.contains("no-price")), "{way}: the statement ended");
+    }
+    // The control: the same loop follows B's close, through a script it walked before.
+    let w = world("walked", "10", 33_500);
+    let close = w.node.lock().unwrap().chain.pop().unwrap();
     let folder = w.folder("a-loop", &w.pos.clone(), 33_300);
     let a = w.a.clone();
-    let out = w.round(&a, &folder, 33_480, &[]);
-    assert!(out.contains("1 object(s) of the watched keys"), "{out}");
-    let (t, _) = w.no_price(33_500);
-    w.block(33_510, vec![t]);
+    w.round(&a, &folder, 33_480, &[]);
+    w.node.lock().unwrap().chain.push(close);
     empty_blocks(&w, 33_541, 31);
-    for k in 0..3u64 {
-        let out = w.round(&a, &folder, 33_580 + 40 * k, &[]);
-        if k == 0 {
-            assert!(out.contains("its spender was found neither waiting at the node nor in the walk of the library's copies") && out.contains("moved to gone/"), "A24D-1: {out}");
-        }
-        assert!(!out.contains("price write") && !out.contains("statement answer"), "A24D-1: the loop answers: {out}");
-        empty_blocks(&w, 33_581 + 40 * k, 31);
-    }
-    assert!(!files(&folder, ".json").iter().any(|f| f.contains("no-price")));
-    // With the registry's folder beside (RUNBOOK, 3: `--sync-dir DIR2`), that folder rebuilds the statement and the loop
-    // does not take it: no statement of no price counts as an object of a watched key (`is_watched`).
-    let mut u = world("beside", "10", 33_500);
-    u.standing();
-    let folder = u.folder("a-loop", &u.pos.clone(), 33_300);
-    let reg = u.h.p("registry");
-    u.synced(&folder, &reg, 33_480);
-    let (t, _) = u.no_price(33_500);
-    u.block(33_510, vec![t]);
-    empty_blocks(&u, 33_541, 31);
-    for k in 0..4u64 {
-        let out = u.synced(&folder, &reg, 33_580 + 40 * k);
-        assert!(!out.contains("price write") && !out.contains("statement answer"), "A24D-1: the loop answers: {out}");
-        empty_blocks(&u, 33_581 + 40 * k, 31);
-    }
-    assert!(files(&reg, ".json").iter().any(|f| f.contains("no-price")), "the registry's folder holds it: {:?}", files(&reg, ".json"));
-    assert!(!files(&folder, ".json").iter().any(|f| f.contains("no-price")), "A24D-1: the loop's own does not");
-    // With one folder for both, the loop puts the position in `gone/` before the registry's reading comes to it.
-    let mut u = world("same", "10", 33_500);
-    u.standing();
-    let folder = u.folder("a-loop", &u.pos.clone(), 33_300);
-    u.synced(&folder, &folder, 33_480);
-    let (t, _) = u.no_price(33_500);
-    u.block(33_510, vec![t]);
-    empty_blocks(&u, 33_541, 31);
-    for k in 0..4u64 {
-        let out = u.synced(&folder, &folder, 33_580 + 40 * k);
-        assert!(!out.contains("price write") && !out.contains("statement answer"), "A24D-1: the loop answers: {out}");
-        empty_blocks(&u, 33_581 + 40 * k, 31);
-    }
-    assert!(!files(&folder, ".json").iter().any(|f| f.contains("no-price")), "A24D-1: the one folder holds it");
-    // The control: the same loop follows B's close, through a script it walks.
-    let mut v = world("walked", "10", 33_500);
-    let close = v.node.lock().unwrap().chain.pop().unwrap();
-    let folder = v.folder("a-loop", &v.pos.clone(), 33_300);
-    let a = v.a.clone();
-    v.round(&a, &folder, 33_480, &[]);
-    v.node.lock().unwrap().chain.push(close);
-    empty_blocks(&v, 33_541, 31);
-    let out = v.round(&a, &folder, 33_580, &[]);
-    assert!(!out.contains("moved to gone/"), "the control: {out}");
+    let out = w.round(&a, &folder, 33_580, &[]);
     assert!(files(&folder, "-either-statement.json").len() == 1, "the control: B's close is in the folder: {out}");
-    let _ = &mut v;
 }
 
-/// **A24D-2, the control.** B's false statement of no price alone: the members post, and the loop of an
-/// Executor over the registry's folder writes the note and answers it.
-///
-/// **A24D-4.** The same statement, ended: from 1,800 DAA after its time every member goes on posting a price at every
-/// grid time, for a day, until its day's budget is spent; and then it posts for no dispute.
+/// A24D-1 on the other families: a position of both margins (183 bytes) and one of an option, each in the folder of A's
+/// loop, B's false statement of no price on it followed and answered, and the position's own file written again.
 #[test]
-fn a24d_4_an_ended_statement_of_no_price_spends_every_members_budget() {
-    let mut w = world("budget", "10", 33_500);
-    w.standing();
-    let folder = w.folder("registry", &w.pos.clone(), 33_300);
-    println!("--- first: {}", w.executor(&folder, 33_480));
-    let (t, _) = w.no_price(33_500);
-    w.block(33_510, vec![t.clone()]);
-    for m in &w.members {
-        w.sign(m, 33_520);
-        let out = w.answer(m, 33_530, &[]);
-        assert!(out.contains("price post: 1 record(s), DAA 33500"), "alone it is posted for: {out}");
+fn a24d_1_a_loop_follows_it_on_183_bytes_and_on_options() {
+    for family in ["bilateral", "option"] {
+        let w = world(&format!("follow-{family}"), "10", 33_500);
+        w.standing();
+        let (a, b) = (w.party(&w.a), w.party(&w.b));
+        let m = kpf_protocol::cmarket::CMarket::decode(&kpf_protocol::error::from_hex(read(&w.market)["block"].as_str().unwrap()).unwrap()).unwrap();
+        let t = BilateralTerms { t: kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 }, market: m.id(), committee: m.committee_id, scale: SC, price_max: m.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let lo = BilateralOrder { tpl: t.hash(), owner: a, direction: 1, left: 10 * SC, price: 1_000_000_000, margin: 2_000_000_000, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let (on, hash, value, fields, kind) = if family == "bilateral" {
+            let sh = BilateralOrder { owner: b, direction: 2, ..lo };
+            let x = bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), 10 * SC, 1_000_000_000).expect("a match").position.stamped(match_stamp(33_300, 33_300));
+            let o = kpf_protocol::bilateral::BilateralObj::Position(x.clone());
+            (Silent::of_bilateral(&x), o.hash(), x.pot() as u64, json!({ "kind": o.kind(), "bilateral": kpf_protocol::error::to_hex(&o.encode()) }), "bilateral-position")
+        } else {
+            let day = kpf_protocol::options::next_day_of(&m.id(), 40_000, kpf_protocol::options::DAY_DAA);
+            let s = kpf_protocol::options::Series { terms: t, code: kpf_protocol::options::CALL, strike: 1_000_000_000, day };
+            let lo = BilateralOrder { tpl: s.hash(), price: 50_000_000, margin: 520_000_000, ..lo };
+            let sh = BilateralOrder { owner: b, direction: 2, margin: 1_000_000_000, ..lo };
+            let x = kpf_protocol::options::option_match(&s, &lo, lo.value(), &sh, sh.value(), 10 * SC, 50_000_000, [33_300, 33_299]).expect("a match").position;
+            let o = kpf_protocol::option_stmt::OptionObj::Position(x.clone());
+            (Silent::of_option(&x), o.hash(), x.x.pot() as u64, json!({ "kind": o.kind(), "option": kpf_protocol::error::to_hex(&o.encode()) }), "option-position")
+        };
+        let (op, f) = w.stands(&format!("pos-{kind}.json"), &hash, value, fields);
+        let folder = w.folder("a-loop", &f, 33_300);
+        let who = w.a.clone();
+        let run = |daa: u64| w.round(&who, &folder, daa, &["--submit"]);
+        run(33_480);
+        w.block(33_510, vec![w.silent_on(on, op, value)]);
+        w.spoken();
+        let out = w.until_answered(family, &run);
+        assert!(!out.contains("moved to gone/"), "{family}: {out}");
+        run(33_900);
+        assert_eq!(files(&folder, &format!("{kind}.json")).len(), 1, "{family}: its position again: {:?}", files(&folder, ".json"));
     }
-    w.mine(33_540);
-    empty_blocks(&w, 33_541, 31);
-    let mut said = String::new();
-    for k in 0..8 {
-        said = w.executor(&folder, 33_580 + 40 * k);
-        w.mine(33_590 + 40 * k);
-        empty_blocks(&w, 33_591 + 40 * k, 31);
-        println!("--- the Executor's loop, round {k}: {}", said);
-        if said.contains("answered by a price of its time") {
-            break;
-        }
-    }
-    assert!(said.contains("answered by a price of its time"), "the control: the Executor's loop ends it: {said}");
-    // Ended. From 35,400 on the members sign as ever; nobody disputes anything.
-    let m0 = w.members[0].clone();
-    let before = posts(&w.submitted()).len();
-    let mut n = 0;
-    for k in 0..5u64 {
-        let daa = 35_420 + 100 * k;
-        w.sign(&m0, daa);
-        let out = w.answer(&m0, daa + 5, &[]);
-        assert!(out.contains(&format!("price post: 1 record(s), DAA {}", 35_400 + 100 * k)), "A24D-4: a post for a statement that is gone: {out}");
-        w.mine(daa + 10);
-        n += 1;
-    }
-    assert_eq!(posts(&w.submitted()).len(), before + n);
-    let j = std::fs::read_to_string(format!("{m0}.posted.jsonl")).unwrap();
-    let fees: Vec<u64> = j.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["fee"].as_u64()).collect();
-    let one = *fees.last().unwrap();
-    println!("a post {one} sompi: 1 KAS pays {} posts, {} minutes of grid times", KAS / one, KAS / one / 6);
-    // The budget spent (here one of what was paid): the member posts for nothing more, a dispute's price among it.
-    let spent: u64 = fees.iter().sum();
-    let max = format!("{:.8}", spent as f64 / 1e8);
-    w.sign(&m0, 36_020 - 100);
-    let out = w.answer(&m0, 35_930, &["--post-max", &max]);
-    assert!(out.contains("NOT POSTED") && out.contains("beyond --post-max"), "{out}");
 }
 
-/// **A24D-2.** B's false statement behind one of its own in one transaction: no member posts, and the
-/// Executor's loop that answers it alone (`a24d_4_...`) cannot rebuild it.
+/// **A24D-2, closed.** B's false statement beside one of the attacker's own in one transaction, behind it and before it:
+/// the members post for it, and the Executor's loop over the registry's folder rebuilds it, writes the note and answers.
 #[test]
-fn a24d_2_a_statement_of_no_price_behind_another_is_seen_by_no_loop() {
-    let mut w = world("hidden", "10", 33_500);
-    w.standing();
-    let folder = w.folder("registry", &w.pos.clone(), 33_300);
-    println!("--- first: {}", w.executor(&folder, 33_480));
-    let (t, _) = w.no_price(33_500);
-    let mut own = Own::new();
-    let decoy = own.no_price(&w, &w.copy("KpfBiStateNoPrice"), 33_400);
-    let z = beside(&decoy, &t);
-    assert_eq!(np::stated_in(&z).unwrap().1, 33_400);
-    w.block(33_510, vec![z]);
-    for m in &w.members {
-        w.sign(m, 33_520);
-        let out = w.answer(m, 33_530, &[]);
-        assert!(!out.contains("the statement of no price") && !out.contains("price post"), "A24D-2: a member read it: {out}");
+fn a24d_2_a_statement_of_no_price_beside_another_is_answered() {
+    for way in ["behind", "before"] {
+        let mut w = world(&format!("hidden-{way}"), "10", 33_500);
+        w.standing();
+        let folder = w.folder("registry", &w.pos.clone(), 33_300);
+        w.executor(&folder, 33_480);
+        let (t, _) = w.no_price(33_500);
+        let decoy = Own::new().no_price(&w, &w.copy("KpfBiStateNoPrice"), 33_400);
+        let z = if way == "behind" { beside(&decoy, &t) } else { beside(&t, &decoy) };
+        assert_eq!(np::stated_in(&z).len(), 2);
+        w.block(33_510, vec![z]);
+        w.spoken();
+        assert_eq!(posts(&w.submitted()).len(), 3, "{way}: each member posts once");
+        assert!(posts(&w.submitted()).iter().all(|p| p.records.iter().all(|r| r.sp.t0 == 33_500)), "{way}: for B's time; the decoy names another market");
+        w.until_answered(way, &|daa| w.executor(&folder, daa));
     }
-    assert!(posts(&w.submitted()).is_empty());
-    empty_blocks(&w, 33_541, 31);
-    for k in 0..3u64 {
-        let out = w.executor(&folder, 33_580 + 40 * k);
-        println!("--- the Executor's loop, round {k}:\n{out}");
-        assert!(!out.contains("price write") && !out.contains("statement answer"), "A24D-2: the Executor's loop acts on it: {out}");
-        empty_blocks(&w, 33_581 + 40 * k, 31);
-    }
-    // (The same position and folders with B's statement alone: `a24d_4_...` shows the Executor's loop answer it.)
-    let kinds: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    println!("the folder: {kinds:?}");
-    assert!(!kinds.iter().any(|k| k.contains("no-price")), "A24D-2: the Executor's loop holds the statement: {kinds:?}");
 }
 
-/// **A24D-3.** A disputes the price of B's right close, and in the same transaction, first, the end of a statement of its
-/// own: no member posts. The control is the same dispute alone.
+/// **A24D-3, closed.** A disputes the price of B's right close, and in the same transaction the end of a statement of its
+/// own, first or after: every member posts, as for the dispute alone.
 #[test]
-fn a24d_3_a_dispute_behind_another_is_posted_for_by_nobody() {
+fn a24d_3_a_dispute_beside_another_is_posted_for() {
     let mut w = world("behind", "10", 33_500);
     let (a, copy, stmt) = (w.a.clone(), w.script("KpfStmtDisputePoint"), w.stmt.clone());
     let (d, _) = w.h.build(&a, &["statement", "dispute", "--lib-unchecked", "--registry-unchecked", "--statement", &stmt, "--point", "2", "--script", &copy]);
@@ -902,56 +901,179 @@ fn a24d_3_a_dispute_behind_another_is_posted_for_by_nobody() {
     let f = own.coin();
     let (b, _) = tb::bilateral_point(&lib, &obj, &w.copy("KpfStmtDisputePoint"), own.me, 0, Payer { funds: &f, change_to: own.me, rate: MIN_FEE_RATE }).expect("a dispute");
     let decoy = b.sign(&own.keys).unwrap().tx;
-    let z = beside(&decoy, &t);
-    w.block(33_530, vec![z]);
     for m in &w.members {
         w.sign(m, 33_520);
-        let out = w.answer(m, 33_540, &[]);
-        assert!(!out.contains("price post:"), "A24D-3: a member posts for the dispute behind: {out}");
     }
-    assert!(posts(&w.submitted()).is_empty());
-    // The control.
-    w.node.lock().unwrap().chain.pop();
-    w.block(33_530, vec![t]);
-    let out = w.answer(&w.members[1], 33_541, &[]);
-    assert!(out.contains("price post: 1 record(s), DAA 33500"), "alone it is posted for: {out}");
+    for (m, z) in w.members.iter().zip([beside(&decoy, &t), beside(&t, &decoy), t.clone()]) {
+        w.block(33_530, vec![z]);
+        let out = w.answer(m, 33_540, &[]);
+        assert!(out.contains("price post: 1 record(s), DAA 33500"), "it is posted for: {out}");
+        w.node.lock().unwrap().chain.pop();
+    }
 }
 
-/// **A24D-5.** The members read at most 96 transactions back from the copies of the state scripts, over a day. B's
-/// statement followed by 96 of anybody's through the same copy is read by no member.
+/// **A24D-4, closed.** A statement of no price is posted for while it stands, once; answered, never again; one that stands
+/// though the members' posts answer it is posted for no more; and one whose quorum's posts did not come is posted for
+/// again at the next time every member takes, not at every grid time.
 #[test]
-fn a24d_5_ninety_six_spends_of_a_copy_hide_a_statement() {
+fn a24d_4_a_statement_of_no_price_is_posted_for_once_while_it_stands() {
+    let mut w = world("budget", "10", 33_500);
+    w.standing();
+    let folder = w.folder("registry", &w.pos.clone(), 33_300);
+    w.executor(&folder, 33_480);
+    let (t, _) = w.no_price(33_500);
+    w.block(33_510, vec![t.clone()]);
+    let m0 = w.members[0].clone();
+    let count = |w: &W| posts(&w.submitted()).len();
+    // One member's post alone is no quorum. In the statement's time it is not repeated; past it, once a stretch of 1,800
+    // DAA (the epoch table of 33,000 to 36,000 serves).
+    w.sign(&m0, 33_520);
+    assert!(w.answer(&m0, 33_530, &[]).contains("price post: 1 record(s), DAA 33500"));
+    w.mine(33_535);
+    for daa in [33_620, 33_720, 34_000] {
+        w.sign(&m0, daa);
+        let out = w.answer(&m0, daa + 5, &[]);
+        assert!(out.contains("posted already"), "at {daa}: {out}");
+    }
+    assert_eq!(count(&w), 1);
+    // The others speak: the quorum's posts answer it, and nobody posts more, though it stands still.
+    for m in &w.members[1..] {
+        w.sign(m, 33_520);
+        assert!(w.answer(m, 34_020, &[]).contains("price post: 1 record(s), DAA 33500"));
+    }
+    w.mine(34_030);
+    assert_eq!(count(&w), 3);
+    for m in &w.members {
+        w.sign(m, 35_420);
+        let out = w.answer(m, 35_430, &[]);
+        assert!(out.contains("reach the quorum and answer it: no post more for it") && !out.contains("price post"), "{out}");
+    }
+    // Answered (the test puts the answer's place: the statement's output spent): it is gone from what the member reads.
+    let copy = w.copy("KpfBiAnswerNoPrice");
+    let mut spend = t.clone();
+    spend.inputs.truncate(1);
+    spend.outputs.truncate(1);
+    spend.inputs[0].previous_outpoint = TransactionOutpoint { transaction_id: t.id(), index: 0 };
+    spend.outputs[0] = TransactionOutput { value: 1, script_public_key: kpf_protocol::tx::p2pk_spk(&w.party(&w.a)), covenant: None };
+    spend.finalize();
+    w.block(35_435, vec![spend]);
+    for k in 0..5u64 {
+        w.sign(&m0, 35_520 + 100 * k);
+        let out = w.answer(&m0, 35_525 + 100 * k, &[]);
+        assert!(!out.contains("statement of no price") && !out.contains("price post"), "ended, it asks nothing: {out}");
+    }
+    assert_eq!(count(&w), 3);
+    let _ = copy;
+}
+
+/// A24D-4: the quorum's posts did not come: the same member posts again at the next multiple of 1,800 DAA it keeps, and in
+/// the stretch after it at the next, never in between.
+#[test]
+fn a24d_4_without_a_quorum_it_is_posted_for_again_at_the_next_common_time() {
+    let mut w = world("again", "10", 33_500);
+    w.standing();
+    let (t, _) = w.no_price(33_500);
+    w.block(33_510, vec![t]);
+    let m0 = w.members[0].clone();
+    let mut said = vec![];
+    // (Signing 34,200 and 36,000, multiples of 1,800, among other grid times.)
+    for daa in [33_520, 34_220, 35_320, 35_420, 35_920] {
+        w.sign(&m0, daa);
+        let out = w.answer(&m0, daa + 5, &[]);
+        w.mine(daa + 8);
+        said.extend(out.lines().filter(|l| l.contains("== price post")).map(|l| l.rsplit(' ').next().unwrap().to_string()));
+    }
+    assert_eq!(said, ["33500", "34200"], "its own time, then the common one, and none in between");
+}
+
+/// A24D-4: the two purses. The silence's spent, a statement of no price is not posted for, and a dispute's price is, as
+/// if nothing had been spent; and a post for a dispute takes nothing of the silence's.
+#[test]
+fn a24d_4_statements_of_no_price_spend_nothing_of_the_disputes_share() {
+    let mut w = world("purses", "10", 33_500);
+    let close = w.node.lock().unwrap().chain.pop().unwrap();
+    let (t, _) = w.no_price(33_500);
+    w.block(33_510, vec![t]);
+    let m0 = w.members[0].clone();
+    w.sign(&m0, 33_520);
+    w.answer(&m0, 33_530, &[]);
+    let j = std::fs::read_to_string(format!("{m0}.posted.jsonl")).unwrap();
+    let one: Value = serde_json::from_str(j.lines().next().unwrap()).unwrap();
+    assert_eq!(one["for"], json!("silence"));
+    let fee = one["fee"].as_u64().unwrap();
+    // A second member, whose quarter of the budget holds no post, and whose three quarters hold one.
+    let m1 = w.members[1].clone();
+    let max = format!("{:.8}", (fee * 2) as f64 / 1e8);
+    w.sign(&m1, 33_520);
+    let out = w.answer(&m1, 33_530, &["--post-max", &max]);
+    assert!(out.contains("NOT POSTED") && out.contains("for the statements of no price") && out.contains("beyond --post-max"), "{out}");
+    // The world with B's close in its place: a dispute of it, posted for out of the disputes' purse.
+    w.node.lock().unwrap().chain.pop();
+    w.node.lock().unwrap().chain.push(close);
+    let a = w.a.clone();
+    w.disputed(&a);
+    let out = w.answer(&m1, 33_540, &["--post-max", &max]);
+    assert!(out.contains("price post: 1 record(s), DAA 33500"), "{out}");
+}
+
+/// Found in closing these: a stranger pays a member a coin with a post's payload that says another price of the member's
+/// key at the disputed time, its signature nobody's. The member took it for its own, and held its price back as a second
+/// one ("proof against the member"): a dispute answered by nobody for the price of a coin. It reads the signature now.
+#[test]
+fn a_forged_post_paid_to_a_member_silences_nobody() {
+    let mut w = world("forged", "10", 33_500);
+    let a = w.a.clone();
+    w.disputed(&a);
+    let m = w.members[0].clone();
+    let key = w.party(&m);
+    let sp = kpf_protocol::committee::SignedPrice { key, t0: 33_500, price: 900_000_000, sig: [7; 64] };
+    let forged = Post { committee: w.committee_id(), records: vec![kpf_protocol::post::Record { market: w.market_id(), sp }] };
+    let mut t = w.stmt_tx.clone();
+    t.inputs.truncate(1);
+    t.inputs[0].previous_outpoint = TransactionOutpoint { transaction_id: Hash::from_bytes([0x9a; 32]), index: 0 };
+    t.outputs = vec![TransactionOutput { value: KAS / 5, script_public_key: kpf_protocol::tx::p2pk_spk(&key), covenant: None }];
+    t.payload = forged.payload();
+    t.finalize();
+    w.block(33_531, vec![t]);
+    w.sign(&m, 33_520);
+    let out = w.answer(&m, 33_540, &[]);
+    assert!(out.contains("price post: 1 record(s), DAA 33500") && !out.contains("this key published"), "{out}");
+}
+
+/// **A24D-5, closed.** Six hundred statements of anybody's on other positions, through a copy of the same script, after
+/// B's: more than a round reads. The member says it is behind, keeps its place (each round here is a process of its
+/// own), reads on, the oldest first, and posts for B's.
+#[test]
+fn a24d_5_no_number_of_transactions_hides_a_statement() {
     let mut w = world("flood", "10", 33_500);
     w.standing();
-    // B's statement on a position of 183 bytes would do as well; here the copy B's went through is spent on.
     let (t, _) = w.no_price(33_500);
     let mut own = Own::new();
-    let first = own.no_price(&w, &w.copy("KpfBiStateNoPrice"), 33_400);
-    w.block(33_505, vec![first.clone()]);
+    // (B's on one copy, the others on another, and more of them before it than a round reads: the oldest first.)
+    let (mut copy, mut all) = (w.copy("KpfBiStateNoPrice"), vec![]);
+    for k in 0..600 {
+        let x = own.no_price(&w, &copy, 33_400);
+        copy = LibScript { op: TransactionOutpoint { transaction_id: x.id(), index: 1 }, value: x.outputs[1].value, daa: 33_405, ..copy };
+        assert!(k > 0 || x.outputs[1].covenant.is_some());
+        all.push(x);
+    }
+    w.block(33_405, all);
     w.block(33_510, vec![t.clone()]);
-    w.sign(&w.members[0], 33_520);
-    w.sign(&w.members[1], 33_520);
-    let out = w.answer(&w.members[0], 33_530, &[]);
-    assert!(out.contains("price post: 1 record(s), DAA 33500"), "the control: read among few: {out}");
-    // The statements on the other copy, each of a position of the attacker's own, landed before a member looks again.
-    let (mut copy, mut last) = (w.copy("KpfBiStateNoPrice"), first);
-    let mut all = vec![];
-    let tip = t.id();
-    for i in 0..400 {
-        copy = LibScript { op: TransactionOutpoint { transaction_id: last.id(), index: 1 }, value: last.outputs[1].value, daa: 33_505, ..copy };
-        last = own.no_price(&w, &copy, 33_400);
-        all.push(last.clone());
-        // (This node lists the copies by their transactions' ids, and the reader begins at the last: the last of these is
-        // sent once its id is above that of B's.)
-        if i >= 96 && last.id() > tip {
+    let m = w.members[1].clone();
+    w.sign(&m, 33_520);
+    let (mut rounds, mut out) = (0, String::new());
+    while rounds < 12 {
+        rounds += 1;
+        out = w.answer(&m, 33_530 + 10 * rounds, &[]);
+        if out.contains("price post") {
             break;
         }
+        assert!(out.contains("BEHIND:") && out.contains("read on next round, the oldest first"), "round {rounds}: behind, and says so: {out}");
     }
-    println!("{} statements of the attacker's own after B's", all.len());
-    assert!(last.id() > tip);
-    w.block(33_525, all);
-    let out = w.answer(&w.members[1], 33_535, &[]);
-    assert!(!out.contains(&t.id().to_string()[..16]) && !out.contains("price post"), "A24D-5: read all the same: {out}");
+    println!("read and posted for in round {rounds}");
+    assert!(rounds > 1, "more than a round reads");
+    assert!(out.contains(&format!("the statement of no price {} (t0 33500): its post is of DAA 33500", &t.id().to_string()[..16])) && out.contains("price post: 1 record(s), DAA 33500"), "{out}");
+    assert!(!out.contains("BEHIND:"), "caught up: {out}");
 }
 
 /// The covenant id of the outputs of `t` that carry one, all by the input `auth`, written into them.
@@ -965,12 +1087,13 @@ fn bound_again(t: &mut Transaction, auth: u16) -> Hash {
     id
 }
 
-/// **A24D-6.** A library whose genesis also wrote a coin of the attacker's under its id: whoever spends it can take every
-/// object of the library. `--lib` refuses its genesis. `order place --anchor FILE --registry FILE`, with no `--lib`,
-/// takes the library's id from the anchor's file, checks the registry against it and says that registry is right. And a
-/// market's file that says nothing of how its committee began is taken by the same command.
+/// **A24D-6, closed.** A library whose genesis also wrote a coin of the attacker's under its id: whoever spends it can take
+/// every object of the library. `order place --anchor FILE --registry FILE` with no `--lib` took the library's id from
+/// the anchor's file; it is refused, as is that library's genesis given to `--lib`. And a market's file that says nothing
+/// of how its committee began is refused by an order and by a reserve. Each is taken only where its flag says that the
+/// user checked it, with a warning.
 #[test]
-fn a24d_6_an_order_goes_into_a_false_library_and_a_market_of_an_unproved_committee() {
+fn a24d_6_no_order_goes_into_a_false_library_or_a_market_of_an_unproved_committee() {
     let mut w = world("falselib", "10", 33_500);
     let thief = kpf_cli::keys::party(&w.outsider, Network::Testnet10).unwrap();
     let (g0, r0) = (tx_file(&w.lib.genesis), tx_file(&w.lib.registry));
@@ -1008,10 +1131,52 @@ fn a24d_6_an_order_goes_into_a_false_library_and_a_market_of_an_unproved_committ
     let (ok, _, err) = w.h.run(&["library", "check", "--lib", &gf]);
     assert!(!ok && err.contains("Either whoever can spend it can take every object of this library"), "`library check` refuses the library: {err}");
     let b = w.b.clone();
-    let args = ["order", "place", "--lib-unchecked", "--direction", "short", "--market", &mf, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &af, "--registry", &rf, "--script", &sf];
-    let (d, out) = w.h.build(&b, &args);
-    println!("{out}");
-    let t = tx_in(&d);
-    assert!(t.outputs.iter().any(|o| o.value >= 20 * KAS && o.covenant.is_some_and(|c| c.covenant_id == rid)), "A24D-6: 20 KAS of margin go into an object of the false library");
-    assert!(!out.contains("--lib-unchecked") && !out.contains("genesis facts"), "and nothing says so: {out}");
+    let good = w.market.clone();
+    let place = |market: &str, more: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = ["order", "place", "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &af, "--registry", &rf, "--script", &sf, "--funder", &b].iter().map(|x| x.to_string()).collect();
+        v.extend(more.iter().map(|x| x.to_string()));
+        v
+    };
+    let fund = w.h.funding_at(100_000, 0);
+    let out_dir = w.h.p("refused");
+    let run = |v: &[String]| {
+        let mut a: Vec<&str> = v.iter().map(String::as_str).collect();
+        a.extend(["--funding", &fund, "--out-dir", &out_dir]);
+        w.h.run(&a)
+    };
+    let (ok, _, err) = run(&place(&good, &[]));
+    assert!(!ok && err.contains("REFUSED: your margin goes into the library the anchor's file names, and nobody read its genesis") && err.contains("--lib GENESIS-tx.json"), "{err}");
+    let (ok, _, err) = run(&place(&good, &["--lib", &gf]));
+    assert!(!ok && err.contains("can take every object of this library"), "{err}");
+    let (ok, _, err) = run(&place(&mf, &["--lib-unchecked"]));
+    assert!(!ok && err.contains("carries no genesis facts of its committee") && err.contains("--market-unchecked"), "{err}");
+    let (ok, _, err) = run(&["reserve", "open", "--form", "bilateral", "--market", &mf, "--held", "300", "--lib", &w.lib.genesis, "--anchor", &w.lib.anchors[3], "--registry", &w.lib.registry, "--script", &w.script("KpfResOpenBilateral"), "--funder", &b].map(String::from));
+    assert!(!ok && err.contains("carries no genesis facts of its committee"), "{err}");
+    assert!(files(&format!("{out_dir}/dry-run"), "-tx.json").is_empty(), "nothing built");
+    // Said by the user to be checked: taken, and said.
+    let (ok, out, err) = run(&place(&mf, &["--lib-unchecked", "--market-unchecked"]));
+    assert!(ok && out.contains("of the anchor's file was NOT checked (--lib-unchecked)") && out.contains("(--market-unchecked)"), "{err}{out}");
+}
+
+/// docs/LIVE-61.md, finding 7: the same command sent twice builds the same transaction. The second says that it was sent
+/// already, waiting or landed, and sends nothing.
+#[test]
+fn the_same_command_twice_says_that_it_was_already_sent() {
+    let w = world("twice", "10", 33_500);
+    w.standing();
+    w.at(33_502);
+    let (b, s, out) = (w.b.clone(), w.script("KpfBiStateNoPriceBehind"), w.h.p("sent"));
+    let args = ["position", "no-price", "--position", &w.pos, "--side", "b", "--t0", "33500", "--script", &s, "--force", "--funder", &b, "--funding", &w.coins, "--out-dir", &out, "--node", &w.url, "--submit"];
+    let first = w.h.ok(&args);
+    assert!(first.contains("SUBMITTED: node accepted"), "{first}");
+    let again = w.h.ok(&args);
+    assert!(again.contains("ALREADY SENT: the transaction") && again.contains("nothing new was sent") && !again.contains("SUBMITTED"), "{again}");
+    assert_eq!(w.submitted().len(), 1);
+    let t = w.submitted()[0].clone();
+    w.mine(33_505);
+    // Landed: the transaction itself, sent by hand from its file.
+    let f = files(&out, "-tx.json").pop().expect("its file");
+    let (ok, o, err) = w.h.run(&["node", "submit", "--tx", &f, "--node", &w.url]);
+    assert!(!ok && err.contains("ALREADY SENT: the transaction") && err.contains("landed at DAA 33505") && !o.contains("SUBMITTED"), "{o}{err}");
+    assert!(w.submitted().iter().all(|x| x.id() == t.id()));
 }

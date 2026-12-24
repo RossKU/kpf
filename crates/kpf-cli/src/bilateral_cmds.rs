@@ -78,7 +78,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    kinds and nothing else under its id; the registry, anchors of it and nothing else
   library status   --lib GENESIS-tx.json --node URL   the live copies of each script of the library at the node
   buy | sell       --dir DIR --market M.json --units N --price KAS | --at-market [--slippage 3] --margin KAS
-                   (--lib GENESIS-tx.json | --anchor FILE) --registry REGISTRY-tx.json [--counter-margin-bps N]
+                   --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor FILE] [--counter-margin-bps N]
                    [--margin-cap-bps N] [--dispute-period 600] [--bond-bps 1000] [--market-only] [--committee FILE]
                    [--judge-stake FILE] [--feed-log FILE] [--scripts DIR] [--daa NOW] [--force]
                    [--rest [--tip KAS] [--min-fill N] [--expiry DAA | --days N]]   without `--reserve`: a bilateral
@@ -106,8 +106,10 @@ of both forms read the form from the file; these are the bilateral form's flags
   order place      --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N]
                    [--margin-cap-bps N] [--tip KAS] [--min-fill N] [--expiry DAA | --days N] [--dispute-period 600]
                    [--bond-bps 1000] [--small] [--market-only] [--apart] [--fee-bps N]
-                   --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE [--dir DIR]
-                   [--judge-stake FILE]] [--force]   an order for a bilateral
+                   --registry REGISTRY-tx.json --lib GENESIS-tx.json [--anchor FILE] [--committee FILE [--dir DIR]
+                   [--judge-stake FILE]] [--force]   (the library's genesis, the registry's and the committee's, which
+                   the market's file carries, are read before your coins go in; one you checked yourself is taken
+                   unread with --lib-unchecked, --registry-unchecked, --market-unchecked) an order for a bilateral
                    position, in the funder's name. MARKED by default (direction 31 or 32, 11 or 12 with
                    --coins-only): its position may be merged with every position of this key and the counterparty's,
                    in every market whose orders were marked too; --market-only (10 less) in this market alone; --apart places it from a key of its
@@ -654,6 +656,23 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let made = tb::bilateral_lib_scripts(&tx, 0);
     println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id", to_hex(&id), made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len());
     Ok(id)
+}
+
+/// The market an order's or a reserve's coins are put under (review A24D-6, decision 445): its file must show how its
+/// committee began (`ccmds::checked_market`: a committee that did not begin empty can hold forged epoch tables, and
+/// whoever forged them makes its prices); taken without with `--market-unchecked`.
+pub(crate) fn market_for_money(a: &Args) -> R<()> {
+    let path = a.need("market")?;
+    match crate::ccmds::checked_market(path) {
+        Ok(_) => Ok(()),
+        Err(x) if a.has("market-unchecked") => {
+            // (A file that is no market's at all is refused either way.)
+            crate::ccmds::cmarket_from(path)?;
+            println!("WARNING: {} (--market-unchecked)", x.trim_start_matches("REFUSED: "));
+            Ok(())
+        }
+        Err(x) => Err(format!("{x}. Your coins would be judged by its prices: take the market's file from whoever you trust, or --market-unchecked if you checked its committee yourself. Nothing is sent")),
+    }
 }
 
 /// What a builder returns of a transaction it built: the transaction alone, or first of what it says besides.
@@ -1297,7 +1316,7 @@ pub fn place_cmd(a: &Args) -> R<()> {
 /// `order place`, and the path of the order's file it wrote (none with `--no-save`). `told`: the cell's sentences said
 /// (a `buy` says them once, before its first order).
 fn place(a: &Args, told: bool) -> R<Option<String>> {
-    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps", "coins-only", "takes-behind", "series"])?;
+    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "market-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps", "coins-only", "takes-behind", "series"])?;
     // (Options, step O1, docs/DESIGN-OPTIONS.md, "As built, O1": the match of a series' book is built and pinned beside
     // the library, in no library's genesis; the option position's statement, its answers and its companion are not. A
     // series' order is refused until a position it is matched into can be ended.)
@@ -1316,6 +1335,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         crate::entrance::told(cell).iter().for_each(|s| println!("{s}"));
     }
     crate::ccmds::book_open(a.need("market")?)?;
+    market_for_money(a)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -1673,12 +1693,13 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     if a.has("position") {
         return Err("REFUSED: `buy` and `sell --position FILE` without --reserve (leaving a bilateral position) are not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): offer your side (`offer place --position FILE --price KAS`), or close it alone (`position close --position FILE --side a|b --feed-log FEED`)".into());
     }
-    let net = opts(a, &["dir", "market", "units", "price", "at-market", "slippage", "margin", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "scripts", "committee", "judge-stake", "rest", "tip", "min-fill", "expiry", "days", "small", "force", "fee-bps"])?;
+    let net = opts(a, &["dir", "market", "units", "price", "at-market", "slippage", "margin", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "market-unchecked", "scripts", "committee", "judge-stake", "rest", "tip", "min-fill", "expiry", "days", "small", "force", "fee-bps"])?;
     // (Review T37-10: an order sent and no file of it written could not be cancelled where its match fails.)
     if a.has("no-save") && a.has("submit") {
         return Err("REFUSED: --no-save with --submit: a crossing order sent with no file of it could not be cancelled where its match fails. Drop --no-save".into());
     }
     crate::ccmds::book_open(a.need("market")?)?;
+    market_for_money(a)?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -1914,7 +1935,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     said_between = true;
                 }
                 println!("{level}: your order of {} unit(s) at {} KAS, its least fill all of it, with {} KAS of margin; then the match", units_of(n), fmt_kas(o.price as i128), fmt_kas(m as i128));
-                let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "small", "force"], Some("KpfOrderPlace"));
+                let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "market-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "small", "force"], Some("KpfOrderPlace"));
                 // (An anchor's file is spent by the first order: with a node the next is found there.)
                 if node.is_some() {
                     b.unset("anchor");
@@ -1988,7 +2009,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     said_between = true;
                 }
                 println!("{level}: your order of {} unit(s) at {} KAS, its least fill all of it, with {} KAS of margin; then the match, with the reserve's take (the exposure rule: its rest ended)", units_of(n), fmt_kas(o.price as i128), fmt_kas(m as i128));
-                let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "small", "force"], Some("KpfOrderPlace"));
+                let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "market-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "small", "force"], Some("KpfOrderPlace"));
                 if node.is_some() {
                     b.unset("anchor");
                 }
@@ -2047,7 +2068,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                 return Ok(());
             }
             println!("what is left rests: your order of {} unit(s) at {} KAS (--rest)", units_of(left), fmt_kas(limit as i128));
-            let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "tip", "min-fill", "expiry", "days", "small", "force"], Some("KpfOrderPlace"));
+            let mut b = sub_args(a, "order place", &["market", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "market-unchecked", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "committee", "dir", "judge-stake", "tip", "min-fill", "expiry", "days", "small", "force"], Some("KpfOrderPlace"));
             if node.is_some() && done > 0 {
                 b.unset("anchor");
             }

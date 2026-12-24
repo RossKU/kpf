@@ -341,11 +341,16 @@ fn every_command_on_a_strangers_object() {
     let mst = moved(&w, &st, "st");
     let s = w.s("KpfStmtDisputePoint");
     let dis = |f: &str| -> Vec<String> { ["statement", "dispute", "--statement", f, "--point", "0", "--script", &s].iter().map(|x| x.to_string()).collect() };
-    let d = asks_both(&mut w, &c, "dispute 183", &v(&dis(&st)), &v(&dis(&mst)));
-    let q = w.h.obj(&d, "disputed-bilateral-statement", 31_020);
-    let ans = w.s("KpfBiAnswerClose");
-    let (d, _) = w.h.build(&a, &["statement", "answer", "--statement", &q, "--script", &ans]);
-    let again = w.h.obj(&d, "bilateral-statement", 31_030);
+    asks_both(&mut w, &c, "dispute 183", &v(&dis(&st)), &v(&dis(&mst)));
+    // (One that stands again with a price answered: any other is disputed, not frozen.)
+    let BilateralObj::Statement { on, st: x, said } = obj(&st) else { panic!("a statement") };
+    let o = BilateralObj::Statement { on, st: x.marked(2), said };
+    let mut f = read(&st);
+    let lid: [u8; 32] = from_hex(f["library"].as_str().unwrap()).unwrap().try_into().unwrap();
+    f["bilateral"] = json!(to_hex(&o.encode()));
+    f["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lid, &o.hash())));
+    let again = w.h.p("again.json");
+    std::fs::write(&again, f.to_string()).unwrap();
     let magain = moved(&w, &again, "again");
     let s = w.s("KpfStmtHold");
     let fr = |f: &str| -> Vec<String> { ["statement", "freeze", "--statement", f, "--script", &s].iter().map(|x| x.to_string()).collect() };

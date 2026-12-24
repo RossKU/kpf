@@ -194,7 +194,11 @@ unverified).
    of an existing library.
 2. Orders: `kpf order place --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N]
    [--margin-cap-bps N] [--fee-bps N] [--expiry DAA | --days N] --dispute-period 600 --registry R-tx.json --lib
-   GENESIS-tx.json`. The order is marked by default (its position merges with every position of this key and the
+   GENESIS-tx.json`. The library's genesis, the registry's and the committee's (in the market's file) are read before your
+   coins go in, and one that is missing or false refuses the order: take the three files from whoever you trust, never
+   from the other side (`--lib-unchecked`, `--registry-unchecked`, `--market-unchecked` only for one you checked
+   yourself; the same for `buy`, `sell` and `reserve open`). A command given again on the same coins says `ALREADY SENT`
+   and sends nothing. The order is marked by default (its position merges with every position of this key and the
    counterparty's, across markets whose orders were marked); `--market-only` keeps it to its market. It may face a side
    behind a reserve unless `--coins-only`. Keep the period at 600 or more: below, no citation can answer a price, and the
    other side blocks your withdrawals for fees (TW16, P6). Only `order cancel --order FILE` protects an order whose limit
@@ -465,10 +469,14 @@ or kill them past their time; so its disputes past the last time to dispute.
    (K2; `KpfStmtAnswerPrice.sil`). The dispute is the request (form P, `RESEARCH-COMMITTEE-ONCHAIN.md` 9): run
    `kpf member run ... --answer --lib GENESIS-tx.json --epoch-table T.json --committee R.json --submit`, and the loop
    posts the signature it kept of that `t0` on chain, from a coin of the member's own key (keep a few coins there; at most
-   `--post-max` KAS a day), rolls the committee where no epoch table covers the present, and never posts a second price
+   `--post-max` KAS a day a market: three quarters for the disputes and the days, a quarter for the statements of no
+   price), rolls the committee where no epoch table covers the present, and never posts a second price
    (its journal of posts beside the key, and the chain). By hand: `kpf price post --signed-price FILE --key MEMBER --node
    URL --submit`. The journal beside the key refuses a second price for a time it signed: keep it, or a restart is proof
-   against you (`member forfeit`). Anyone then writes the price note from the posts: a loop does it by itself;
+   against you (`member forfeit`). It posts for a statement of no price (`position no-price`) once, while it stands. Its
+   place in what it reads is in `--dir` (`reading-*.json`): keep that folder too. **`ALARM: the disputes: BEHIND`** says
+   that more landed than a round reads: it reads on by itself, the oldest first; where the age it says nears a dispute's
+   period (1,800 DAA), post by hand for the statements you know of. Anyone then writes the price note from the posts: a loop does it by itself;
    `kpf price posts --market M.json --t0 T0 --epoch-table T.json --node URL` lists them, and `kpf price write
    --from-chain --market M.json --lib GENESIS-tx.json --t0 T0 --epoch-table T.json` writes it (6.1 kB, 20 s with its
    block: LIVE-26).
