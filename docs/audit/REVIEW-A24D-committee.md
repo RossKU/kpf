@@ -85,6 +85,9 @@ off its liquidation so for as long as it likes, while its loss passes its margin
 state script that names the object followed. Until then a side whose dispute stands unasked can dispute nothing better: a
 member's `price post` by hand answers it.
 
+**Since decision 357** (`docs/DESIGN-STAKE-CAP.md`) a dispute of any point is posted for, so the decoy is too, at its own legs
+and time. The dispute behind it is still not read: the hole stands, with a decoy of another time or market.
+
 Tests: `a24d_3_a_dispute_beside_another_asks_no_member` (engine), `a24d_3_a_dispute_behind_another_is_posted_for_by_nobody`.
 
 ## A24D-4 (high): one statement of no price spends every member's posts
