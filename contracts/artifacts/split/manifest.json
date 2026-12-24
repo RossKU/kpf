@@ -44,6 +44,22 @@
       "source": "contracts/KpfBiMergeOption.sil",
       "source_sha256": "b3b6760dbe147f7f474c4ab0a2d4a3f8a14d4d05383e9d4bf847cd4560ac3945"
     },
+    "KpfBiPayVaultPart": {
+      "artifact": "KpfBiPayVaultPart.json",
+      "artifact_sha256": "d968eaec87d416529b77f6dd1c3507ed3915d0ea336269256a2dd74ef915e215",
+      "case": 2,
+      "script_len": 870,
+      "source": "contracts/KpfBiPayVaultNote.sil",
+      "source_sha256": "1a1303de5b554b3e9b18e35f25a363015c7eec42d6f187d2c5e8592d1af885f2"
+    },
+    "KpfBiPayVaultWhole": {
+      "artifact": "KpfBiPayVaultWhole.json",
+      "artifact_sha256": "73a1924e64bcf82f0bc32aad30c9028ec843fc6cd08795b4092337515a00505f",
+      "case": 1,
+      "script_len": 810,
+      "source": "contracts/KpfBiPayVaultNote.sil",
+      "source_sha256": "1a1303de5b554b3e9b18e35f25a363015c7eec42d6f187d2c5e8592d1af885f2"
+    },
     "KpfBiRiskOptionAll": {
       "artifact": "KpfBiRiskOptionAll.json",
       "artifact_sha256": "7e424dcc50b4564fc6fd6187f3111a036779eaf28370f44fe776c025e075afaa",
@@ -276,6 +292,22 @@
       "source": "contracts/KpfBiStateOption.sil",
       "source_sha256": "f431633890159d9cc8de630fae0dbd0473ccdc5889fb3062d7b73627886e2b74"
     },
+    "KpfBiStateTokenCut": {
+      "artifact": "KpfBiStateTokenCut.json",
+      "artifact_sha256": "e9c2c1b532f25b40e48f995a6aa5e5b3251eea133ff2f9e1d2c1ad117383c1f4",
+      "case": 2,
+      "script_len": 1793,
+      "source": "contracts/KpfBiStateTokenWithdraw.sil",
+      "source_sha256": "935705279338ef73bcb8ab10820628bc6503e927a33d0e03eb8588e0eb27e0f4"
+    },
+    "KpfBiStateTokenTake": {
+      "artifact": "KpfBiStateTokenTake.json",
+      "artifact_sha256": "704916b92bca4a28b5041b7e65e846b352315a7cd3a636d44acd051b2f9921f8",
+      "case": 1,
+      "script_len": 1379,
+      "source": "contracts/KpfBiStateTokenWithdraw.sil",
+      "source_sha256": "935705279338ef73bcb8ab10820628bc6503e927a33d0e03eb8588e0eb27e0f4"
+    },
     "KpfBiStateWithdraw": {
       "artifact": "KpfBiStateWithdraw.json",
       "artifact_sha256": "9c62c314a2d8f35ca8d9c6c7aa8b485c84a5958a2269ddf6927c35eb5611be71",
@@ -460,7 +492,7 @@
       ],
       "script_len": 985,
       "source": "contracts/KpfResWithdrawBilateral.sil",
-      "source_sha256": "25da1a5694bed67d704aa3c1b75460e06079462b777e15d710bfd0c6c433d553"
+      "source_sha256": "6c2ce6a66705f7dce5aac7df60bc969fa7a8a02b25ec0b67452af6d4ac3593af"
     },
     "KpfResWithdrawUncall": {
       "artifact": "KpfResWithdrawUncall.json",
@@ -470,7 +502,7 @@
       ],
       "script_len": 564,
       "source": "contracts/KpfResWithdrawBilateral.sil",
-      "source_sha256": "25da1a5694bed67d704aa3c1b75460e06079462b777e15d710bfd0c6c433d553"
+      "source_sha256": "6c2ce6a66705f7dce5aac7df60bc969fa7a8a02b25ec0b67452af6d4ac3593af"
     },
     "KpfStmtApplyPaid": {
       "artifact": "KpfStmtApplyPaid.json",

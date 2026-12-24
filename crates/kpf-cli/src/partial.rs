@@ -425,7 +425,7 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
                 if x.tl.is_some() {
                     return Err(format!("REFUSED: a close by both of a token position leaves its tokens with the vault for good. {NOTHING}"));
                 }
-                signs_inside(&["KpfBiCloseBoth", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind"])?;
+                signs_inside(&["KpfBiCloseBoth", "KpfBiCloseBothBehind"])?;
                 // (A side behind a reserve is paid into it, by the note the close writes.)
                 let mut got = r.paid(&k);
                 for (j, o) in &r.written {
@@ -473,7 +473,7 @@ fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &F
         signs_inside(&["KpfBiHandOver", "KpfOfferTakeBilateral"])?;
     }
     if !(x.futures_183 && y.futures_183) {
-        signs_inside(&["KpfBiHandOver", "KpfBiHandOverBehind", "KpfBiHandOverTokenBehind", "KpfOfferTakeBilateral", "KpfOfferTakeBehind"])?;
+        signs_inside(&["KpfBiHandOver", "KpfBiHandOverBehind", "KpfOfferTakeBilateral", "KpfOfferTakeBehind"])?;
     }
     if keys.has(&leaver) {
         let mut got = r.paid(&leaver);

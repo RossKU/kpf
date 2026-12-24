@@ -16,7 +16,8 @@ transaction.
 
 1. A transaction carries the whole script of each copy it spends, every entry and every branch of it. Of the library's
    91 scripts, 20 held entries or branches that no one transaction runs together, and three more an entry that few run
-   **(m)**. 61 scripts stand in the place of the 20, and the library is of 132 names.
+   **(m)**. 61 scripts stand in the place of the 20, and the library is of 132 names. *(Since
+   docs/DESIGN-H3-H4.md 65 in the place of 22: two sources of tokens more, and two names gone elsewhere: 132 still.)*
 2. The compiler was taken further first (section 2), because it makes every script smaller and costs no script: the
    library's 290,839 bytes were 260,500 with no source changed and 254,866 with three common phrases written shorter
    **(m)**.

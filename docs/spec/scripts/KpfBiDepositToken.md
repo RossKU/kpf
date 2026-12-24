@@ -40,8 +40,7 @@ As `KpfBiAnswerClose`, with these changes:
 - `tlack` is what the token side owes beyond its coins (`lack` where it is A, `owed` where it is B). The token side's
   standing is its coins, TK, less `tlack`; the other side's is its coins.
 - A liquidation's fee is the liquidation rate of the notional that leaves, the side's coins and TK at the most; its
-  coins pay `fc = min(fee, coins)`, the rest is in R. There is no whole's refusal: a token position is liquidated
-  whole, since no step of it is built.
+  coins pay `fc = min(fee, coins)`, the rest is in R. A whole is WRONG where a step can be stated ("A step", below).
 - A close at a token price of 0 by the token side's key, where it owes beyond its coins, stands without the close
   test: every unit goes to the other side. By the other side's key it asks no unit (R is taken as nothing). Either is
   right by construction (`docs/DESIGN-TOKEN-LIVE.md` 2.3).
@@ -104,12 +103,12 @@ which holds no token (`docs/DESIGN-TOKEN-LIVE.md` 2.1, 4.3). A position of both 
   greater notional, `p`'s coins and TK at the most, its coins paying `fc = min(fee, avail)`. `q`'s note holds its least
   and `c = min(loss, m_p) + fc`, and asks `p`'s gain where it won; `p`'s due is the rest of its margin at its key (in the
   note below 0.1 KAS); `R = max(loss - m_p, 0) + fee - fc` is paid in units to `q`'s key as on the 183 form, a token
-  price of 0 in a close by `q`'s key asking none. No whole's refusal: a token position is liquidated whole.
+  price of 0 in a close by `q`'s key asking none. No whole's refusal: no step of the 249 form is built.
 - `KpfBiAnswerPriceToken` and `KpfBiPayVaultNote` serve both forms unchanged; `KpfStmtAnswerRow` answers the futures
   rows by the position's hash; `KpfStmtVoid` voids a late statement shown the 282 bytes, the stake it reads of them the
   position's own bond (the fifth of TK at the cap goes back to the stater).
 - `KpfBiDepositBehind` adds coins to `p`'s margin, its fixed part unopened. `KpfBiStateBehind`, `KpfBiStateLegsBehind`,
-  the end's answers of the 249 form, `KpfBiCloseBothBehind`, `KpfBiCloseBothLegsBehind` and `KpfBiHandOverBehind` open
+  the end's answers of the 249 form, `KpfBiCloseBothBehind` and `KpfBiHandOverBehind` open
   the fixed part from the terms and a root, which the token's mark keeps from opening: they refuse it.
 
 ## A withdrawal (step T3.1)
@@ -121,8 +120,8 @@ takes kinds 2 to 4), and `KpfStmtApply` applies it (a flag-0 position, the payme
 - **The mark of this form.** Every leg is entered again at its row's price, the gain moves to A's margin, the amount
   leaves the side's margin: `KpfBiState`'s withdrawal, of the marked fixed part. The root after is the token row's
   second chain (the token leg as it was), so the mark is kept: `blake2b(push8(35) + terms + push(row n's h))`.
-- **A part** cuts a futures leg alone (`said`'s leg k below the token row), scaled as `KpfBiState` scales one. No step
-  (kind 3 with a cut): a token position is liquidated whole.
+- **A part** cuts a futures leg alone (`said`'s leg k below the token row), scaled as `KpfBiState` scales one. A step
+  is below.
 - **The token leg leaving** is named by `said`'s leg left out (16..24), nothing in every built withdrawal: the token
   row's place n. Only the token side's key states it, cutting nothing. The position after is the plain one (the row
   before's second chain, unmarked, a leg less counted), holding the amount and the vault note's coins less; the vault
@@ -133,19 +132,34 @@ takes kinds 2 to 4), and `KpfStmtApply` applies it (a flag-0 position, the payme
   side's withdrawal is right (it could not liquidate it either), and the side's own part, which takes nothing out, is
   not refused.
 - **Why the answer does not rebuild the outputs.** The statement holds them exactly to what its end computes (as
-  `KpfBiState` does since review T29-6), and it is the one script that writes kind 2 on this form: `KpfBiStateToken`
+  `KpfBiState` does since review T29-6), and it is the one source that writes kind 2, or a cut, on this form: `KpfBiStateToken`
   takes kinds 3 and 4 alone, and no built statement opens the marked fixed part. So the answer judges the rule, and its
   stack stays within the budget (179 of 244 at the engine, against 230 when it rebuilt them).
 - **No ticket.** A withdrawal of a token position spends no exit note; the bond is `KpfBiStateToken`'s.
 
+## A step (docs/DESIGN-H3-H4.md, 3)
+
+`KpfBiStateTokenWithdraw` is compiled into two scripts: `KpfBiStateTokenTake`, a withdrawal that cuts nothing and the token
+leg leaving; `KpfBiStateTokenCut`, a part and a step (kind 3 that names no leg and cuts one), stated by the other side's key.
+
+- **Who pays what.** The side's coins pay its loss and the fee first. What they do not pay goes in its tokens: the least
+  units that count it at the token row's price less the haircut. One unit stays at the least. The other side pays the fee's
+  coins, its margin on the cut and the 0.2 KAS of the part's note out of what is then all its own.
+- **The end** (`KpfBiAnswerWithdrawToken`) holds the cut to the least that leaves the side at its floor (the maintenance and
+  the tolerance of what stays), by its standing before any unit is rounded; the fee to the futures' step's; the units to the
+  least; and a unit to no more than the tolerance of the notional where any go. So the rounding of units puts nobody below
+  its line but where a deep cut leaves less than half the notional, and at one price no second step pays tokens.
+- **The whole's refusal** (`KpfBiAnswerCloseToken`): a whole liquidation is WRONG where the deepest cut of a leg (all but one
+  unit) leaves the side at its floor and can be stated: the other side owes nothing beyond its coins, and where the side's
+  coins may not pay, a unit is left, a unit is small enough, and the other side stands on its line after the note's 0.2 KAS.
+  It is shown the futures legs (`lk`), folded to the chain before the token leg.
+- **Each end answers its own.** `KpfBiAnswerCloseToken` takes no kind 3 with a cut; `KpfBiAnswerWithdrawToken` takes every
+  one, and is WRONG of one that names a leg too; a close with a cut stays WRONG at the first.
+- **The vault goes on** (`KpfBiPayVaultPart`): `docs/spec/forms.md`, "A step of a position of both margins with a token leg".
+
 ## A hand-over (step T3.3)
 
-`KpfBiHandOverTokenBehind` hands the side in the position of a token position of 249 bytes, the token's, to a newcomer
-in the position: `KpfBiHandOverBehind`'s rule for a leaver in the position (the key and the side's time written, the
-margin as it was, the leaver's key and the newcomer's signing), of the marked fixed part (`form`, 266 bytes), the
-position holding the vault note's coins beside its pot. The side behind is not handed over by it: a leaver behind is
-paid into its reserve by a note of the futures legs, and a newcomer at its place would leave a position of the 249 form
-with no side behind and a token, which no token script reads. The side that stays does not sign: its backing, legs and
-margins do not change. On the form of both margins `KpfBiHandOver` takes a token position unopened, either side. The
-side goes with its tokens: the end's vault note pays the key at the side's place, so what the leaver is paid for them
-is the price the newcomer pays it in the same transaction.
+`KpfBiHandOver` hands the side in the position of a token position of 249 bytes, the token's, to a newcomer in the position,
+and either side of one of 183 bytes: `docs/spec/scripts/KpfBiHandOver.md`, "Both forms". The side behind is not handed over
+by it. The side goes with its tokens: the end's vault note pays the key at the side's place, so what the leaver is paid for
+them is the price the newcomer pays it in the same transaction. `KpfOfferTakeBilateral` takes an offered one.

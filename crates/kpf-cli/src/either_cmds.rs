@@ -2180,7 +2180,7 @@ fn close_both(a: &Args) -> R<()> {
         Some((_, d)) => (0, d),
         None => (0, 0),
     };
-    let s = bc::script_in(a, &g.lib, p.named("KpfBiCloseBothBehind"), &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, "KpfBiCloseBothBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&p.x.a_key) || !keys.has(&p.x.b_key) {
         return Err("REFUSED: a close by both is signed by both sides' keys: give each (--funder, --key)".into());
@@ -2188,7 +2188,7 @@ fn close_both(a: &Args) -> R<()> {
     let (b, note) = eb::close_both_behind(&g.lib, &g.live(p.clone()), &s, end.note.side, end.note.asked, end.note_value, to_a, to_b, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("closed by both at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}", fmt_kas(x as i128), if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), if note.payee == NONE { " for the side in the position's key" } else { " into the other side's reserve" }, fmt_kas(end.note_value as i128), end.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()));
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "position close --both", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, p.x.legs.clone(), p.x.fees.clone())], &[Made2::Script(1, p.named("KpfBiCloseBothBehind"))]).map(|_| ())
+    done(a, "position close --both", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, p.x.legs.clone(), p.x.fees.clone())], &[Made2::Script(1, "KpfBiCloseBothBehind")]).map(|_| ())
 }
 
 /// `buy`/`sell --reserve MINE --dir DIR`: the best resting order of tag 32 in DIR that crosses the limit and takes a
@@ -2574,6 +2574,48 @@ fn leaver_reserve_of(a: &Args, p: &Either, side: i64, node: &mut N, net: Network
     Ok(Some((g, r, seed)))
 }
 
+/// The reserve a newcomer would face, `sid`, read before it signs (docs/DESIGN-H3-H4.md, 2.5; review A24F-8): no script
+/// shows it. From the file `facing`, or its file beside the position's; of the library and the registry `of` the position's
+/// own, for anyone writes a reserve of that id under a registry of its own. Not read, or called, it is refused without
+/// --force: what a called one owes beyond a leg's floor is a claim. `None`: no reserve faced, or not read (--force).
+pub(crate) fn faced(a: &Args, sid: &[u8; 32], of: (&[u8; 32], kaspa_consensus_core::Hash), facing: Option<&str>, node: &mut N, net: Network) -> R<Option<Reserve>> {
+    if *sid == NONE {
+        return Ok(None);
+    }
+    let beside = a.get("position").and_then(|p| Path::new(p).parent().map(|d| if d.as_os_str().is_empty() { ".".to_string() } else { d.display().to_string() }));
+    let Some(path) = facing.map(String::from).or_else(|| beside.and_then(|d| reserve_file(&d, sid, node, net))) else {
+        forced(a, format!("the side faces the reserve {}, which owes it its gains, and it was not read: give --facing FILE, its file as it stands now (`registry sync` writes it)", &to_hex(sid)[..16]))?;
+        return Ok(None);
+    };
+    let (g, r, _) = reserve_at(&path, node, net)?;
+    if r.sid != *sid || g.lib != *of.0 || g.f.covenant_id != of.1 {
+        return Err(format!("REFUSED: {path} is not the reserve behind the other side of this position. Nothing is signed"));
+    }
+    println!("the reserve you would face ({path}) holds {} KAS, owes {} KAS, and keeps {} KAS for the floors of its legs: {} KAS free; it is {}", fmt_kas(r.held as i128), fmt_kas(r.owed as i128), fmt_kas(r.floors() as i128), fmt_kas(r.free() as i128), if r.called != 0 { "CALLED" } else { "not called" });
+    if r.called != 0 {
+        forced(a, "the reserve you would face is called: a gain of yours is paid its leg's floor at once and the rest as a claim among others".into())?;
+    }
+    Ok(Some(r))
+}
+
+/// Refused, or with --force said and gone on with.
+pub(crate) fn forced(a: &Args, why: String) -> R<()> {
+    if !a.has("force") {
+        return Err(format!("REFUSED: {why}. Or --force. Nothing is signed"));
+    }
+    println!("WARNING: {why} (--force)");
+    Ok(())
+}
+
+/// Review A24F-8: the gain of the side bought, at `what`, held to what the reserve that owes it pays at once, `free` with
+/// the legs' own floor.
+pub(crate) fn gain_backed(a: &Args, what: &str, gain: i64, free: i64) -> R<()> {
+    if gain > free {
+        forced(a, format!("at {what} the side has gained {} KAS and the reserve that owes it holds {} KAS free: the rest would be a claim", fmt_kas(gain as i128), fmt_kas(free as i128)))?;
+    }
+    Ok(())
+}
+
 /// What the newcomer of `side` takes over of each leg's holding fee to `now` (a fee owed is counted in what a taker is
 /// shown: the clock does not start again at a hand-over).
 fn fees_told(p: &Either, side: i64, now: i64) {
@@ -2596,13 +2638,7 @@ fn newcomer_judged(a: &Args, g: &Got, p: &Either, side: i64, after: i64, word: &
     for v in a.all(word) {
         j.add("price", v);
     }
-    let held = |why: String| -> R<()> {
-        if !a.has("force") {
-            return Err(format!("REFUSED: {why}. Or --force. Nothing is signed"));
-        }
-        println!("WARNING: {why} (--force)");
-        Ok(())
-    };
+    let held = |why: String| forced(a, why);
     let sets = bc::maintenance_prices(&j, &p.x)?;
     let under = match a.get("dir") {
         Some(d) => bc::positions_in(d, node, net)?,
@@ -2613,28 +2649,9 @@ fn newcomer_judged(a: &Args, g: &Got, p: &Either, side: i64, after: i64, word: &
         Err(why) => return Err(format!("REFUSED: {why}. No side under it is bought, and --force does not buy it")),
     }
     let other = 3 - side;
-    let mut free = None;
-    if p.behind(other) {
-        let sid = p.sid_of(other);
-        let beside = a.get("position").and_then(|f| Path::new(f).parent().map(|d| if d.as_os_str().is_empty() { ".".to_string() } else { d.display().to_string() }));
-        match a.get("facing").map(String::from).or_else(|| beside.and_then(|d| reserve_file(&d, &sid, node, net))) {
-            None => held(format!("the other side is behind the reserve {}, which owes this side its gains, and it was not read: give --facing FILE, its file as it stands now (`registry sync` writes it)", &to_hex(&sid)[..16]))?,
-            Some(f) => {
-                let (gr, r, _) = reserve_at(&f, node, net)?;
-                // (Of the position's own registry: anyone writes one of that id under a registry of its own.)
-                if r.sid != sid || gr.lib != g.lib || gr.f.covenant_id != g.f.covenant_id {
-                    return Err(format!("REFUSED: {f} is not the reserve behind the other side of this position. Nothing is signed"));
-                }
-                // (What a close of this side is paid at once and whole: the legs' own floor beside what is free.)
-                let v = r.free() + floors_out(&p.x.t, other, &p.x.legs, &p.fees()).unwrap_or(0);
-                println!("the reserve that answers for the other side ({f}): it holds {} KAS, owes its claims {} KAS and keeps {} KAS for the floors of its legs: {} KAS free for this side's gain; it is {}", fmt_kas(r.held as i128), fmt_kas(r.owed as i128), fmt_kas(r.floors() as i128), fmt_kas(v as i128), if r.called != 0 { "CALLED" } else { "not called" });
-                if r.called != 0 {
-                    held("that reserve is called: a gain of this side is paid its legs' floor at once and the rest as a claim among others".into())?;
-                }
-                free = Some(v);
-            }
-        }
-    }
+    // (What a close of this side is paid at once and whole: the legs' own floor beside what is free.)
+    let floor = floors_out(&p.x.t, other, &p.x.legs, &p.fees()).unwrap_or(0);
+    let free = faced(a, &p.sid_of(other), (&g.lib, g.f.covenant_id), a.get("facing"), node, net)?.map(|r| r.free() + floor);
     if sets.is_empty() {
         held(format!("how the side stands is judged at the market before it is bought: give --{word} KAS (once a market, in the order the legs name them){}", if word == "price" { ", or --feed-log FILE" } else { "" }))?;
     }
@@ -2658,8 +2675,8 @@ fn newcomer_judged(a: &Args, g: &Got, p: &Either, side: i64, after: i64, word: &
                 held(format!("at {what} {who} stands below its line: {}", if s == side { "the other side may liquidate it at a grid time up to a max delay before the taking: bring more margin" } else { "it may not pay all it owes you" }))?;
             }
         }
-        if let Some(v) = free.filter(|v| i == 0 && gain(side) > *v) {
-            held(format!("at {what} the side has gained {} KAS and the reserve that owes it holds {} KAS free: the rest would be a claim", fmt_kas(gain(side) as i128), fmt_kas(v as i128)))?;
+        if let Some(v) = free.filter(|_| i == 0) {
+            gain_backed(a, what, gain(side), v)?;
         }
     }
     Ok(())
@@ -2672,7 +2689,7 @@ fn stayer_told(p: &Either, side: i64) {
 }
 
 /// `position hand-over --position P --side a|b --to KEY [--margin KAS] [--paid KAS] [--price KAS]` of a position of this
-/// form (`KpfBiHandOverBehind`) to a newcomer in the position: both keys sign (`--funder`, `--key`); the newcomer funds.
+/// form (`KpfBiHandOverBehind`, or `KpfBiHandOver` of a leaver in the position) to a newcomer in the position: both keys sign (`--funder`, `--key`); the newcomer funds.
 fn hand_over(a: &Args) -> R<()> {
     let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0", "leaver-reserve", "partial", "committee", "dir", "judge-stake", "facing", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
@@ -2699,7 +2716,8 @@ fn hand_over(a: &Args) -> R<()> {
     let margin = if a.has("margin") { price(a, "margin")? } else { 0 };
     let paid = if a.has("paid") { price(a, "paid")? } else { 0 };
     let price_beside = if a.has("price") { price(a, "price")? } else { 0 };
-    let s = bc::script_in(a, &g.lib, "KpfBiHandOverBehind", &mut node, net)?;
+    let by = p.hand_over_by(side);
+    let s = bc::script_in(a, &g.lib, by, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
     let apart = a.has("partial");
@@ -2747,11 +2765,11 @@ fn hand_over(a: &Args) -> R<()> {
     if let Some((n, _)) = h.note {
         made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
     }
-    let scripts = vec![Made2::Script(1, "KpfBiHandOverBehind")];
+    let scripts = vec![Made2::Script(1, by)];
     if let Some((_, r, seed)) = lr.as_ref() {
         made.push(Made::Reserve(at(&r.hash()).ok_or("the leaver's reserve")?, *r, *seed));
     }
-    done(a, "position hand-over (KpfBiHandOverBehind)", &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ())
+    done(a, &format!("position hand-over ({by})"), &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ())
 }
 
 /// A change of what backs a side, by a hand-over or a taking, without the side that stays (review T40-1): refused, and
@@ -2976,7 +2994,8 @@ fn offer_place(a: &Args) -> R<()> {
     done(a, "offer place (KpfOfferPlaceBilateral)", &sg, net, &mut node, &g.lib, &[], &made).map(|_| ())
 }
 
-/// `offer take --offer O --position P [--delta KAS]` of a position of this form (`KpfOfferTakeBehind`): the funder, a
+/// `offer take --offer O --position P [--delta KAS]` of a position of this form (`KpfOfferTakeBehind`, or
+/// `KpfOfferTakeBilateral` of a leaver in the position): the funder, a
 /// newcomer in the position, signs alone.
 fn offer_take(a: &Args) -> R<()> {
     let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark", "leaver-reserve", "partial", "price", "feed-log", "committee", "dir", "judge-stake", "facing", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
@@ -3020,7 +3039,8 @@ fn offer_take(a: &Args) -> R<()> {
         }
         stayer_signs(a, &p, o.side, p.margin_of(o.side) + delta)?;
     }
-    let s = bc::script_in(a, &g.lib, "KpfOfferTakeBehind", &mut node, net)?;
+    let by = p.offer_take_by(o.side);
+    let s = bc::script_in(a, &g.lib, by, &mut node, net)?;
     let note = OLive { s: o, value: l.f.amount, id: Some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) };
     let lr = leaver_reserve_of(a, &p, o.side, &mut node, net)?;
     let rt = rate(a)?;
@@ -3046,7 +3066,7 @@ fn offer_take(a: &Args) -> R<()> {
     if let Some((n, _)) = h.note {
         made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
     }
-    let scripts = vec![Made2::Script(1, "KpfOfferTakeBehind")];
+    let scripts = vec![Made2::Script(1, by)];
     if let Some((_, r, seed)) = lr.as_ref() {
         made.push(Made::Reserve(at(&r.hash()).ok_or("the leaver's reserve")?, *r, *seed));
     }

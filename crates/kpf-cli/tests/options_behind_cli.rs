@@ -90,6 +90,28 @@ fn an_option_with_the_holder_behind_its_reserve() {
     let q = h.obj(&d, "disputed option statement", 31_020);
     let (_, said) = h.build(&funder, &["statement", "answer", "--statement", &q, "--script", &s(&h, "KpfBiAnswerWithdrawOptionBehind"), "--risk-script", &s(&h, "KpfBiRiskOption")]);
     assert!(said.contains("the point 0 is RIGHT"), "{said}");
+    // H3 (docs/DESIGN-H3-H4.md, 2): the writer's side handed to C, who reads the reserve it would face; the holder's, behind,
+    // not; and the option closed by both, the note applied to A's reserve.
+    let c = h.key("c");
+    let hand = s(&h, "KpfBiHandOver");
+    let args = |side: &'static str, more: &[&str]| -> Vec<String> { [&["position", "hand-over", "--position", &pos, "--side", side, "--to", &c, "--price", "3", "--key", &b, "--key", &c, "--daa", "31000", "--script", &hand][..], more].concat().iter().map(|x| x.to_string()).collect() };
+    let v = args("b", &["--reserve", &ra]);
+    let (d, said) = h.build(&funder, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("side B to") && said.contains("which pays the leaver"), "{said}");
+    let sold = h.obj(&d, "option position", 31_100);
+    assert_eq!(read(&sold)["amount"].as_u64(), Some(16 * KAS));
+    assert_ne!(read(&sold)["option"], read(&pos)["option"]);
+    let v = args("a", &["--reserve", &ra]);
+    let said = h.refused(&funder, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(said.contains("is behind its reserve: that side is not sold"), "{said}");
+    let both = s(&h, "KpfBiCloseBothBehind");
+    let said = h.refused(&funder, &["position", "close", "--both", "--position", &pos, "--to-b", "15.9", "--key", &a, "--key", &b, "--script", &both]);
+    assert!(said.contains("--to-b is 15.8 KAS at the most"), "{said}");
+    let (d, said) = h.build(&funder, &["position", "close", "--both", "--position", &pos, "--to-b", "12", "--key", &a, "--key", &b, "--script", &both]);
+    assert!(said.contains("side B (") && said.contains("is paid 12 KAS, and a note brings side A's reserve 4 KAS"), "{said}");
+    let note = h.obj(&d, "either-note", 31_200);
+    let (_, said) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(said.contains("the reserve pays 0 KAS") && said.contains("takes in 3.8 KAS"), "{said}");
     // The holder behind takes nothing out.
     let said = h.refused(&funder, &["position", "withdraw", "--position", &pos, "--side", "a", "--amount", "1", "--price", "9", "--t0", "31000", "--key", &a, "--script", &state]);
     assert!(said.contains("the writer alone withdraws"), "{said}");
@@ -128,7 +150,11 @@ fn an_option_with_the_writer_behind_its_reserve() {
     let mut h = H::new("o3b");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let genesis = h.p("committee.json");
-    h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let (cd, _) = h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let empty = h.obj(&cd, "committee", 30_000);
+    let m = h.key("member0");
+    let (cd, _) = h.build(&funder, &["member", "join", "--committee", &empty, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &m]);
+    let committee = h.obj(&cd, "committee", 30_010);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
@@ -168,6 +194,23 @@ fn an_option_with_the_writer_behind_its_reserve() {
     assert_eq!(read(&pos)["amount"].as_u64(), Some(12 * KAS / 10), "A's 0.2 and B's least");
     let rb = h.obj(&d, "either-reserve", 30_800);
     let state = s(&h, "KpfBiStateOptionBehind");
+    // H3: the holder's side offered and taken facing B's reserve, and the option closed by both, its row out of the reserve.
+    let c = h.key("c");
+    let (d, said) = h.build(&a, &["offer", "place", "--position", &pos, "--price", "4", "--gift", "1", "--anchor", &anchors[4], "--registry", &registry, "--script", &s(&h, "KpfOfferPlaceBilateral"), "--daa", "30900"]);
+    assert!(said.contains("offered: side A for 4 KAS"), "{said}");
+    let offer = h.obj(&d, "offered side", 30_900);
+    let genesis_tx = lib_tx.clone();
+    let take = s(&h, "KpfOfferTakeBilateral");
+    let base = ["offer", "take", "--offer", &offer, "--position", &pos, "--script", &take, "--daa", "31000", "--committee", &committee, "--lib", &genesis_tx, "--registry", &registry, "--price", "11", "--force"];
+    let (d, said) = h.build(&c, &[&base[..], &["--reserve", &rb]].concat());
+    assert!(said.contains("you HOLD 10 units of a call") && said.contains("THE PRICE ASKED: 4 KAS"), "{said}");
+    assert_eq!(read(&h.obj(&d, "option position", 31_100))["amount"].as_u64(), Some(12 * KAS / 10));
+    let both = s(&h, "KpfBiCloseBothBehind");
+    let (d, said) = h.build(&funder, &["position", "close", "--both", "--position", &pos, "--to-a", "0.2", "--key", &a, "--key", &b, "--script", &both]);
+    assert!(said.contains("is given up by this"), "{said}");
+    let note = h.obj(&d, "written-note", 31_200);
+    let (_, said) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &rb, "--script", &s(&h, "KpfResApplyLeftOptionBilateral")]);
+    assert!(said.contains("its floors 0 KAS"), "{said}");
     // A marks at 12: its gain of 20 asks the reserve more than the bond's other parts, so the reserve is shown.
     let said = h.refused(&funder, &["position", "withdraw", "--position", &pos, "--side", "a", "--price", "12", "--t0", "31000", "--key", &a, "--script", &state]);
     assert!(said.contains("shows the writer's reserve"), "{said}");

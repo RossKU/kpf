@@ -125,7 +125,7 @@ fn a_token_leg_from_deposit_to_vault() {
     let (d3, out) = w.h.build(&w.funder, &["statement", "apply", "--statement", &stmt, "--script", &apply]);
     assert!(out.contains("its vault note pays 15 units"), "{out}");
     let note = w.h.obj(&d3, "vault-note", 31_700);
-    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultNote", 30_050);
+    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultWhole", 30_050);
     let (d4, out) = w.h.build(&w.funder, &["vault", "pay", "--vault", &vault, "--note", &note, "--tokens", &custody, "--script", &pay]);
     assert!(out.contains("15 units to") && out.contains("85 back to"), "{out}");
     let paid: Vec<TokenState> = w.h.objs(&d4, "tokens", 31_800).iter().map(|f| TokenState::decode_redeem(&kpf_protocol::error::from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap()).collect();
@@ -207,7 +207,7 @@ fn the_refusals() {
 fn a_token_position_withdrawn_from() {
     let mut w = world("token-withdraw");
     let (tp, vault, custody, _) = deposited(&mut w);
-    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenWithdraw", 30_050);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenTake", 30_050);
     let funder = w.funder.clone();
     // At 8 A's 20 KAS are gone and it stands on its tokens (35 KAS at 0.5): B takes out all above its floor of 5 KAS.
     let (d, out) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
@@ -234,7 +234,7 @@ fn a_token_position_withdrawn_from() {
     let note = w.h.obj(&d5, "vault-note", 31_700);
     let plain = w.h.objs(&d5, "bilateral-position", 31_700);
     assert_eq!(plain.len(), 1, "the plain position after, a file of the 183 form");
-    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultNote", 30_050);
+    let pay = w.h.obj(&w.lib.dir, "script-KpfBiPayVaultWhole", 30_050);
     let (d6, out) = w.h.build(&funder, &["vault", "pay", "--vault", &vault, "--note", &note, "--tokens", &custody, "--script", &pay]);
     assert!(out.contains("0 units to") && out.contains("100 back to"), "{out}");
     let paid: Vec<TokenState> = w.h.objs(&d6, "tokens", 31_800).iter().map(|f| tokens_state(f)).collect();
@@ -500,7 +500,7 @@ impl H {
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (The genesis, the registry and the seven copies `library create` writes after them: the exit's three, the three
         // applies of a mark and of the 183 form, the sort's out. None of the five of token collateral is copied.)
-        assert_eq!(txs.len(), 23, "the genesis, the registry and the twenty-one copies: {out}");
+        assert_eq!(txs.len(), 26, "the genesis, the registry and the twenty-four copies: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
     }

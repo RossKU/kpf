@@ -1191,7 +1191,7 @@ pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     Ok((close_both_behind_as(lib, position, script, ns, asked, note_value, to_a, to_b, p)?, note))
 }
 
-/// The same, what the note asks not checked (a test's forgeries): the script judges it.
+/// The same, what the note asks not checked (a test's forgeries): the script judges the note written.
 #[allow(clippy::too_many_arguments)]
 pub fn close_both_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, ns: i64, asked: i64, note_value: i64, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
@@ -1211,9 +1211,8 @@ pub fn close_both_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &L
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
-    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), bv(form), iv(ns), iv(asked), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
-    let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiCloseBothBehind"), "close", args)?;
+    args.extend([bv(a.fixed_shown()), bv(a.moving()), iv(ns), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiCloseBothBehind", "close", args)?;
     d.out(note_value as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -1393,7 +1392,7 @@ fn leaver_of<'a>(a: &Either, side: i64, leaver: Option<&'a OLive<Reserve>>) -> R
     Ok(Some(r))
 }
 
-/// `KpfBiHandOverBehind.handOver`: `side` of the position (input 0) handed to `to`, a newcomer in the position, bringing
+/// `KpfBiHandOverBehind.handOver`, or of a leaver in the position `KpfBiHandOver.handOver` (`Either::hand_over_by`): `side` of the position (input 0) handed to `to`, a newcomer in the position, bringing
 /// `margin` where the leaver is behind; a leaver behind is paid `paid` into its reserve's note, a leaver in the position
 /// `price` beside (plain coins, its own output). Both keys sign; the newcomer funds. A leaver behind shows its reserve
 /// (`leaver`, the last input of the id, written again as it was): it hands its side over only where that reserve holds
@@ -1426,9 +1425,13 @@ pub fn hand_over_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &Li
     // (The leaver's reserve, where it is shown, is the last input.)
     let jr = if leaver.is_some() { 2i64 } else { 0 };
     let mut args = vec![bv([0i64, jr, jr].iter().flat_map(|w| sm8(*w)).collect()), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64)];
-    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    args.extend([bv(form), bv(a.moving()), iv(side), bv(to.to_vec()), iv(margin), iv(paid), iv(f), bv(leaver_shown(leaver)), Arg::Sig(leaver_key), Arg::Sig(to), stayer_sig(a, side)?]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiHandOverBehind", "handOver", args)?;
+    if a.behind(side) {
+        let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
+        args.extend([bv(form), bv(a.moving()), iv(side), bv(to.to_vec()), iv(margin), iv(paid), iv(f), bv(leaver_shown(leaver)), Arg::Sig(leaver_key), Arg::Sig(to), stayer_sig(a, side)?]);
+    } else {
+        args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver_key), Arg::Sig(to)]);
+    }
+    let (_, lid) = copy_in(&mut d, lib, script, a.hand_over_by(side), "handOver", args)?;
     let copies = vec![(1usize, script.clone(), lid)];
     let mut under = vec![(h.value as u64, h.position.hash(), "position")];
     if let Some((n, v)) = h.note {
@@ -1449,7 +1452,7 @@ pub fn hand_over_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &Li
     d.finish()
 }
 
-/// `KpfOfferTakeBehind.take`: the side `note` offers of the position (input 0; the note at input 2) taken by `n`, a
+/// `KpfOfferTakeBehind.take`, or of a leaver in the position `KpfOfferTakeBilateral.take` (`Either::offer_take_by`): the side `note` offers of the position (input 0; the note at input 2) taken by `n`, a
 /// newcomer in the position adding `delta`. The newcomer signs alone and funds. The leaver is paid the price, the
 /// margin above the base and the note's coins less the gift: into its reserve's note where it is behind, at the last
 /// output where it is in the position. A leaver behind has its reserve shown (`leaver`, the last input of the id,
@@ -1470,10 +1473,16 @@ pub fn offer_take_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<
     // (The leaver's reserve, where it is shown, is the last input.)
     let jr = if leaver.is_some() { 3i64 } else { 2 };
     let who: Vec<u8> = [0i64, 2, jr].iter().flat_map(|w| sm8(*w)).collect();
-    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(form), bv(a.moving())];
-    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), iv(f), bv(leaver_shown(leaver)), Arg::Sig(n), stayer_sig(a, o.side)?]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOfferTakeBehind", "take", args)?;
+    let behind = a.behind(o.side);
+    let first_arg = if behind { [a.x.terms(), a.x.legs_root().to_vec()].concat() } else { a.fixed().to_vec() };
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(first_arg), bv(a.moving())];
+    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), iv(f)]);
+    if behind {
+        args.extend([bv(leaver_shown(leaver)), Arg::Sig(n), stayer_sig(a, o.side)?]);
+    } else {
+        args.push(Arg::Sig(n));
+    }
+    let (_, lid) = copy_in(&mut d, lib, script, a.offer_take_by(o.side), "take", args)?;
     slot_in(&mut d, lib, note, &o.hash(), 1, 1, "offered side", 0)?;
     let copies = vec![(1usize, script.clone(), lid)];
     let mut under = vec![(h.value as u64, h.position.hash(), "position")];

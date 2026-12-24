@@ -106,7 +106,7 @@ mod hold;
 mod answer;
 pub(crate) use answer::Defender;
 // (What a bilateral registry's folder reads of options with the same code: docs/DESIGN-OPTIONS.md, decisions 49 to 55.)
-pub(crate) use token::{beside_by as token_beside, deposited_of as token_deposited, made_by as token_made};
+pub(crate) use token::{beside_by as token_beside, deposited_of as token_deposited, made_by as token_made, parts_of as token_parts};
 pub(crate) use opt::{behind_made as option_behind_made, beside_of as option_beside, candidates as option_candidates, match_made as option_match_made, note_again, note_read as option_note_read, notes_found_in, NoteHome};
 
 /// Ten DAA a second (testnet-10).
@@ -131,23 +131,24 @@ const CURSOR: &str = "watch-place.json";
 /// watched. And the hold's (`KpfStmtHold`: a freeze, a void, a thaw of a statement on either form; decision 236 of
 /// docs/DESIGN-STAKE-CAP.md). And the committee's silence (docs/DESIGN-SILENCE.md; review A24D-1, decision 440: a side's
 /// loop did not see a statement of no price on its own position): the three scripts that state one, on a position of any
-/// family, and its answer. Fifty-five, kept of one listing of the outputs under the library's id (`snapshot`);
+/// family, and its answer. Fifty-four, kept of one listing of the outputs under the library's id (`snapshot`);
 /// `WALKED_249_TOKEN` more where the folder holds an object of the 249 form.
 /// (Names of sources: of one compiled into several scripts, the walk follows a copy of every part, docs/DESIGN-SPLIT.md.)
-const WALKED: [&str; 55] = [
+const WALKED: [&str; 54] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
-    "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
+    "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderEndBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
     "KpfStmtHold",
     "KpfBiStateNoPrice", "KpfBiStateNoPriceBehind", "KpfBiStateNoPriceOptionBehind", "KpfBiAnswerNoPrice",
 ];
-/// The four of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit; step T3.3: its
-/// hand-over), listed with `WALKED` only where the folder holds a watched object of the 249 form or a token object of it:
-/// the list is then fifty-nine (docs/DESIGN-TOKEN-LIVE.md, "As built, T2"). A copy of them a walked transaction spent is
-/// followed whatever the list.
-const WALKED_249_TOKEN: [&str; 4] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind", "KpfBiHandOverTokenBehind"];
-/// The two of a withdrawal of a token position of both margins (step T3.1: its statement and its end's answer), listed
+/// The three of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit), listed with
+/// `WALKED` only where the folder holds a watched object of the 249 form or a token object of it: the list is then
+/// fifty-seven (docs/DESIGN-TOKEN-LIVE.md, "As built, T2"). A copy of them a walked transaction spent is followed whatever
+/// the list.
+const WALKED_249_TOKEN: [&str; 3] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind"];
+/// The two of what leaves a token position of both margins going on (step T3.1, and a step: its statement and its end's
+/// answer), listed
 /// with `WALKED` only where the folder holds a token object of that form: the list is then fifty-seven or more
 /// (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"). A copy of them a walked transaction spent is followed whatever the list.
 const WALKED_TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswerWithdrawToken"];
@@ -5331,7 +5332,7 @@ fn ask_judged(w: &Watch, en: &Entry, pos: &crate::exit_cmds::Pos, me: i64, v: &V
     let user = x.key_of(3 - me).ok_or("a side")?;
     let script = match pos {
         Pos::Two(_) => "KpfBiCloseBoth",
-        Pos::Either(p) => p.named("KpfBiCloseBothBehind"),
+        Pos::Either(_) => "KpfBiCloseBothBehind",
     };
     let script_spk = tb::bilateral_script_spk(script).map_err(|e| e.to_string())?;
     let (mut at_position, mut copies) = (vec![], vec![]);
@@ -6708,6 +6709,8 @@ impl<'a> Spent<'a> {
                 // which the reserve's owner's loop applies: docs/DESIGN-TOKEN-LIVE.md, "As built, T2".)
                 let beside = token::made_beside(t, en);
                 m.extend(beside.iter().map(|(i, o)| crate::token_cmds::Made::Bil(*i, o.clone())));
+                // (The tokens a vault keeps after the note of a part, which its next payment spends.)
+                m.extend(token::kept_tokens(t, &en.l).into_iter().map(|(i, s)| crate::token_cmds::Made::Tokens(i, s)));
                 let paths = crate::token_cmds::write_made(t, &m, &en.l.lib, w.net, &w.dir)?;
                 token::landed_at(&paths, daa)?;
                 self.done(&en.path, &before, t, daa);

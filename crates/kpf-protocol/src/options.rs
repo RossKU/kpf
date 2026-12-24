@@ -1008,7 +1008,12 @@ impl OptionBilateral {
 
     /// The marked fixed part (2.5).
     pub fn fixed_hash(&self) -> [u8; 32] {
-        blake2b(&[i9(OPTION_MARK), i9(self.base), self.x.terms(), [&[0x20][..], &self.legs_root()[..]].concat()].concat())
+        blake2b(&self.fixed_shown())
+    }
+
+    /// What the fixed part is the hash of, 141 bytes: a close by both on the 249 form shows it.
+    pub fn fixed_shown(&self) -> Vec<u8> {
+        [i9(OPTION_MARK), i9(self.base), self.x.terms(), [&[0x20][..], &self.legs_root()[..]].concat()].concat()
     }
 
     /// The state's hash: the push of the fixed part and the moving part (183 bytes, or 249 with the holder behind).

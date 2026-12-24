@@ -336,7 +336,7 @@ fn a24b_1_two_vault_notes_paid_by_one_output_refused() {
     let (d1, n1) = closed_with_note(&w, w.oid);
     let (d2, n2) = closed_with_note(&w, Hash::from_bytes(OID2));
     // A second copy of the script, which anybody writes with KpfLibCopy.
-    let one = w.script("KpfBiPayVaultNote");
+    let one = w.script("KpfBiPayVaultWhole");
     let f = w.coin(&w.c);
     let sg = w.ok("one more copy", &tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), &one, 1, w.payer(&w.c, &f)).expect("a copy"));
     let at = |i: usize| LibScript { s: one.s, value: sg.tx.outputs[i].value, id: one.id, op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa: 7_000 };
@@ -1318,14 +1318,14 @@ fn a24b_walk_of_options() {
     }
 }
 
-/// The walk of token positions: tokens of either side enter, coins are added, a side is handed over, withdrawals, then an
-/// end by either side at a random price, applied, and its vault note paid. Every unit and every coin is accounted.
+/// The walk of token positions: tokens of either side enter, coins are added, a side is handed over, withdrawals, steps
+/// (docs/DESIGN-H3-H4.md, 3), the note of each part paid out of the vault before the end's, then an end by either side at a random price, applied, and its vault note paid. Every unit and every coin is accounted.
 #[test]
 fn a24b_walk_of_tokens() {
     let w = world();
     let mut r = Rng(0xa24b_70c5);
     let mut done: BTreeMap<&'static str, u32> = BTreeMap::new();
-    for _ in 0..24 {
+    for _ in 0..60 {
         let (am, bm) = (r.range(6, 25) * KAS, r.range(6, 25) * KAS);
         let ts = r.range(1, 2);
         let amount = r.range(1, 150);
@@ -1337,11 +1337,12 @@ fn a24b_walk_of_tokens() {
         let (vault, custody) = (nth(&sg, 2, d.vault, 6_100), nth(&sg, 3, d.custody, 6_100));
         let mut pos = nth(&sg, 0, d.position, 6_100);
         let mut now = 6_500i64;
-        for _ in 0..3 {
+        let mut parts: Vec<OLive<kpf_protocol::token::PartNoteLive>> = vec![];
+        for _ in 0..4 {
             now += r.range(100, 900);
             let f = vec![fund_at(xk(&w.f), w.k(), now as u64)];
             let side = r.range(1, 2);
-            match r.pick(3) {
+            match r.pick(5) {
                 0 => {
                     let Ok((b, x)) = tkb::token_add(&w.lib, &pos, &w.script("KpfBiDeposit"), side, r.range(2, 50) * 10_000_000, w.payer(&w.f, &f)) else { continue };
                     pos = nth(&w.ok("coins added", &b), 0, x, now as u64);
@@ -1352,6 +1353,38 @@ fn a24b_walk_of_tokens() {
                     let Ok((b, x)) = tkb::token_hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), side, n, 0, w.payer(&w.f, &f)) else { continue };
                     pos = nth(&w.ok("a side handed over", &b), 0, x, now as u64);
                     *done.entry("hand over").or_insert(0) += 1;
+                }
+                2 | 3 => {
+                    // A step of the side `side`, at the first price of a scan that asks for one.
+                    let t0 = (now.max(pos.s.x.time_of(3 - side).unwrap()) + 99) / 100 * 100;
+                    let pt = r.range(20, 60) * 1_000_000;
+                    let toward = if (pos.s.x.legs[0].dir == 1) == (side == 1) { -1 } else { 1 };
+                    let from = pos.s.x.legs[0].entry / 1_000_000;
+                    let found = (1..500).find_map(|d| {
+                        let fx = (from + toward * d) * 1_000_000;
+                        if fx <= 0 { return None; }
+                        pos.s.step(side, 1, &[fx], pt, t0, pos.value as i64).ok()
+                    });
+                    let Some((st, tk)) = found else { continue };
+                    let f = vec![fund_at(xk(&w.f), w.k(), t0 as u64)];
+                    let sg = w.ok("a step", &tkb::token_take_state(&w.lib, &pos, &w.script("KpfBiStateTokenWithdraw"), &st, &tk.said(), w.payer(&w.f, &f)).expect("built"));
+                    let live = nth(&sg, 0, st, t0 as u64 + 10);
+                    now = t0 + 1_310;
+                    let f = vec![fund_at(xk(&w.f), w.k(), now as u64)];
+                    let sg = w.ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("an apply"));
+                    let on = pos.s.bound_by(st.kind, side, t0, &st.stater_key);
+                    let (next, note) = on.step_after(&tk, t0).expect("a step goes on");
+                    let coins = paid_to(&sg, &pos.s.x.key_of(3 - side).unwrap());
+                    let part = if note.is_some() { 20_000_000 } else { 0 };
+                    assert_eq!(pos.s.x.pot() + st.bond, next.x.pot() + coins + part, "every coin of a step");
+                    assert_eq!(pos.s.tl.amount, next.tl.amount + note.as_ref().map_or(0, |n| n.v), "every unit of a step");
+                    pos = find(&w, &sg, &next.hash(), next, now as u64);
+                    if let Some(n) = note {
+                        parts.push(find(&w, &sg, &n.hash(), n, now as u64));
+                        *done.entry("step paid in tokens").or_insert(0) += 1;
+                    } else {
+                        *done.entry("step paid in coins").or_insert(0) += 1;
+                    }
                 }
                 _ => {
                     let t0 = (now.max(pos.s.x.time_of(side).unwrap()) + 99) / 100 * 100;
@@ -1373,6 +1406,16 @@ fn a24b_walk_of_tokens() {
                 }
             }
         }
+        // The notes of the parts, oldest first, whoever pays them: the vault goes on with the rest.
+        let (mut vault, mut custody) = (vault, custody);
+        for n in &parts {
+            let f = vec![fund_at(xk(&w.c), w.k(), now as u64 + 50)];
+            let (b, p) = tkb::token_pay_part(&w.lib, &vault, n, &custody, &w.script("KpfBiPayVaultNote"), tkb::part_coins(&n.s, &xk(&w.c)), w.payer(&w.c, &f)).expect("a part's payment");
+            let sg = w.ok("the note of a part paid", &b);
+            assert_eq!(units_to(&sg, n.s.to), n.s.v);
+            (vault, custody) = (nth(&sg, 3, p.vault, now as u64 + 50), nth(&sg, 2, p.custody, now as u64 + 50));
+        }
+        let amount = pos.s.tl.amount;
         // The end, by whichever side may.
         let (fx, pt) = (r.range(880, 1_120) * 1_000_000, r.range(20, 60) * 1_000_000);
         let t0 = (now.max(pos.s.x.a_cooldown).max(pos.s.x.b_cooldown) + 99) / 100 * 100;
@@ -1399,4 +1442,7 @@ fn a24b_walk_of_tokens() {
         *done.entry(["no side ends at once", "one side ends", "either side ends"][left]).or_insert(0) += 1;
     }
     println!("acts: {done:?}");
+    for a in ["step paid in tokens", "step paid in coins", "withdrawal", "hand over", "end"] {
+        assert!(done.contains_key(a), "the walk took no {a}");
+    }
 }

@@ -324,7 +324,7 @@ fn every_command_on_a_strangers_object() {
     let (d, _) = w.h.build(&b, &["offer", "place", "--position", &epos, "--side", "b", "--price", "2", "--daa", "31400", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &place]);
     let note = w.h.obj(&d, "offered-side", 31_400);
     let mnote = moved(&w, &note, "enote");
-    let s = w.s("KpfOfferTakeBehind");
+    let s = w.s("KpfOfferTakeBilateral");
     let take = |n: &str, p: &str| -> Vec<String> { ["offer", "take", "--offer", n, "--position", p, "--daa", "31500", "--script", &s, "--committee", &staked, "--price", "10", "--facing", &facing].iter().map(|x| x.to_string()).collect() };
     asks_both(&mut w, &c, "offer take 249", &v(&take(&note, &epos)), &v(&take(&mnote, &mepos)));
     // A ticket executed, 183 and 249: the stranger posts the bond.

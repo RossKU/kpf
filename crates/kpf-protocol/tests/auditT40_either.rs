@@ -345,7 +345,7 @@ fn t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position() {
     assert_eq!(ask, 5 * KAS);
     assert!(e.pos.s.backing_changes(SIDE_A, false));
     let f = late_coin(&w.c, 4_006);
-    let (b, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), Some(&ra), ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
+    let (b, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script(e.pos.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.c), Some(&ra), ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
     refused("A's side handed to C, B not signing", &unsigned(&b, 1, 13), &w.keys, 1);
     ok("A's side handed to C, B signing", &b, &w.keys);
     // The plain form, which B need not sign: A closes its leg at 5 by its own key, and C enters at the market as anyone
@@ -395,7 +395,7 @@ fn t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry() {
     assert!(e.pos.s.offer_taken(&o, xk(&w.c), oc.r.s.sid, 0, 6_000, 6_000, e.pos.value as i64, note.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
     // The script: a taking by C in the position, its position output written with C's reserve at the side, is refused.
     let f = late_coin(&w.c, 4_106);
-    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), None, 60 * KAS, w.payer(&w.c, &f)).expect("a taking in the position");
+    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script(e.pos.s.offer_take_by(note.s.side)), xk(&w.c), None, 60 * KAS, w.payer(&w.c, &f)).expect("a taking in the position");
     let mut forged = b.clone();
     let behind = Either { sid_a: oc.r.s.sid, ..h.position.clone() };
     let k = forged.tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&w.lib, &h.position.hash())).expect("the position's output");

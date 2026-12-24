@@ -2907,6 +2907,12 @@ pub(super) fn made_of(tx: &Transaction, en: &OEntry) -> Result<Vec<(usize, Optio
 /// its leg and keeps read from the words shown of it (decision 282 of docs/DESIGN-SPLIT.md).
 pub(crate) fn beside_of(tx: &Transaction, l: &OLoaded) -> Vec<(usize, OMade)> {
     if let OptionObj::Position(p) = &l.obj {
+        // (A close by both on the 249 form: the note of the side behind, asking nothing, docs/DESIGN-H3-H4.md 2.3.)
+        if super::spender_of(tx, &l.f.op).is_some_and(|(n, _)| n == "KpfBiCloseBothBehind") {
+            let Ok(n) = kpf_protocol::side::both_note(p) else { return vec![] };
+            let Some(i) = tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&l.lib, &n.hash())) else { return vec![] };
+            return vec![(i, crate::side_cmds::both_made(p, i, n))];
+        }
         return ticket_again(tx, l, p).into_iter().collect();
     }
     let OptionObj::Statement { on, st, said } = &l.obj else { return vec![] };
@@ -3346,6 +3352,76 @@ mod tests {
         let sca = tb::bilateral_apply(&lib, &cs, &script("KpfStmtApply"), pay(9)).expect("an apply").sign(&keys).expect("signed");
         ran(&sca, "the close's apply");
         assert_eq!(made_of(&sca.tx, &entry(&cs, &lib, cstated)), Ok(vec![]));
+    }
+
+    /// H3 (docs/DESIGN-H3-H4.md, 2): in both cells of the 249 form the side in the position handed to C, and offered and taken
+    /// by C, read back as the position with C at its place; and the option closed by both, whose note `beside_of` finds, in
+    /// the form of the reserve it goes to.
+    #[test]
+    fn a_side_sold_and_a_close_by_both_facing_a_reserve_are_read() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..16).map(|n| vec![coin(xk(&f), 70 + n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 13 * KAS as u64, None, pay(0)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| kpf_protocol::split::any(&scripts, n).unwrap_or_else(|| panic!("{n} is not in the library"));
+        let market = CMarket::testnet([0x63; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let terms = kpf_protocol::bilateral::BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let s = Series { terms, code: CALL, strike: 10 * KAS, day: next_day_of(&market.id(), 10_000, DAY_DAA) };
+        let (n, x) = (10 * 100_000_000, KAS / 2);
+        let order = |owner: &Keypair, way: i64, margin: i64, cap: i64, seed: u8| BilateralOrder { tpl: s.hash(), owner: xk(owner), direction: way, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: cap, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [seed; 8] };
+        let (l, r) = (order(&a, 1, 520_000_000, 1_500, 1), order(&b, 2, 10 * KAS, 0, 2));
+        let m = option_match(&s, &l, l.value(), &r, r.value(), n, x, [6_000; 2]).expect("the match");
+        let p = m.position;
+        let pos = OLive { s: p.clone(), value: p.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x62; 32])), op: coin(xk(&f), 60).outpoint, daa: 6_000 };
+        let pe = entry(&pos, &lib, OptionObj::Position(p.clone()));
+        let t0 = 8_000;
+        let ran = |sg: &OSigned, what: &str| assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "{what} runs");
+
+        let _ = (&pe, t0);
+        use kpf_protocol::side;
+        let both = |k: [u8; 32], n: usize| Payer { funds: &funds[n], change_to: k, rate: kpf_protocol::tx::MIN_FEE_RATE };
+        for (i, behind) in [1i64, 2].into_iter().enumerate() {
+            let mut q = p.clone();
+            if behind == 1 {
+                (q.sid_a, q.x.a_margin, q.x.count) = ([0x42; 32], 0, q.x.count + kpf_protocol::either::K_A);
+            } else {
+                (q.sid_b, q.x.b_margin, q.x.count) = ([0x42; 32], 0, q.x.count + kpf_protocol::either::K_B);
+            }
+            let inside = 3 - behind;
+            let pos = OLive { s: q.clone(), value: (q.pot() + KAS) as u64, ..pos.clone() };
+            let pe = entry(&pos, &lib, OptionObj::Position(q.clone()));
+            let (bh, next) = side::hand_over(&lib, &pos, &script("KpfBiHandOver"), inside, xk(&c), KAS, both(xk(&f), 1 + 5 * i)).expect("a hand-over");
+            let sh = bh.sign(&keys).expect("signed");
+            ran(&sh, "the hand-over");
+            assert_eq!(made_of(&sh.tx, &pe), Ok(vec![(0, OptionObj::Position(next))]), "side {inside} handed over");
+            let o = side::offered(&q, inside, 2 * KAS, 0, [0; 32], 9_000).expect("offered");
+            let note = OLive { s: o, value: KAS as u64, id: pos.id, op: coin(xk(&f), 90 + i as u32).outpoint, daa: 6_100 };
+            let (bt, next) = side::offer_take(&lib, &pos, &note, &script("KpfOfferTakeBilateral"), xk(&c), KAS, both(xk(&f), 2 + 5 * i)).expect("a taking");
+            let st = bt.sign(&keys).expect("signed");
+            ran(&st, "the taking");
+            assert_eq!(made_of(&st.tx, &pe), Ok(vec![(0, OptionObj::Position(next))]), "side {inside} taken");
+            let held = pos.value as i64;
+            let to = KAS / 5;
+            let (to_a, to_b) = if inside == 1 { (to, 0) } else { (0, to) };
+            let (bb, n) = side::close_both_behind(&lib, &pos, &script("KpfBiCloseBothBehind"), held - to, to_a, to_b, both(xk(&f), 3 + 5 * i)).expect("a close by both");
+            let sb = bb.sign(&keys).expect("signed");
+            ran(&sb, "the close by both");
+            assert_eq!(made_of(&sb.tx, &pe), Ok(vec![]), "no option object");
+            let made = beside_of(&sb.tx, &pe.l);
+            assert_eq!(made.len(), 1);
+            match &made[0].1 {
+                OMade::WrittenNote(0, m, l) => assert!(behind == 2 && *m == n && *l == q.legs[0]),
+                OMade::Either(0, kpf_protocol::either::EitherObj::Note { n: m, legs, .. }, _) => assert!(behind == 1 && *m == n && legs.is_empty()),
+                _ => panic!("the note of the side behind"),
+            }
+        }
     }
 
     /// Decision 50: a match of a series' book rebuilt from its copy's arguments (`match_made`, what a bilateral registry's

@@ -43,7 +43,6 @@ fn a24f_3_key_sign_signs_no_act_that_spends_no_position() {
     let mut w = W::new("a24f-offer", 4);
     let (a, b, c) = (w.a.clone(), w.b.clone(), w.c.clone());
     let (pos, x) = sound(&mut w, 0);
-    let staked = committee(&mut w);
     let lib = lib_bytes(&pos);
     let af = file(&w.lib.anchors[2].clone());
     let anchor = OLive { s: (), value: af.amount, id: Some(af.covenant_id), op: af.op, daa: 30_050 };
@@ -254,7 +253,7 @@ fn a24f_8_a_side_facing_a_reserve_is_judged_before_it_is_bought() {
     let called = reserve_as(&w, &r, "called", |r| r.called = 1);
     let short = reserve_as(&w, &r, "short", |r| r.held = 6 * KAS as i64);
     let other = moved(&w, &r, "other-reserve");
-    let (ts, hs) = (w.s("KpfOfferTakeBehind"), w.s("KpfBiHandOverBehind"));
+    let (ts, hs) = (w.s("KpfOfferTakeBilateral"), w.s("KpfBiHandOver"));
     let part = w.h.p("hand249.json");
     let take = ["offer", "take", "--offer", &note, "--position", &epos, "--daa", "31500", "--script", &ts, "--lib", &g, "--registry", &reg];
     let hand = ["position", "hand-over", "--position", &epos, "--side", "b", "--to", &c, "--margin", "1", "--daa", "31500", "--script", &hs, "--lib", &g, "--registry", &reg, "--partial", &part, "--key", &c];
@@ -265,7 +264,7 @@ fn a24f_8_a_side_facing_a_reserve_is_judged_before_it_is_bought() {
             (&["--committee", &staked, "--facing", &r], "how the side stands is judged at the market", true),
             (&["--committee", &staked, at, "10"], "it was not read: give --facing FILE", true),
             (&["--committee", &staked, at, "10", "--facing", &other], "is not the reserve behind the other side", false),
-            (&["--committee", &staked, at, "10", "--facing", &called], "that reserve is called", true),
+            (&["--committee", &staked, at, "10", "--facing", &called], "the reserve you would face is called", true),
             (&["--committee", &staked, at, "9", "--facing", &short], "the side has gained 10 KAS", true),
             (&["--committee", &staked, at, "14", "--facing", &r], "the side you buy stands below its line", true),
         ];

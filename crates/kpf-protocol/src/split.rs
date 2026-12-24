@@ -37,7 +37,7 @@ const fn case(name: &'static str, source: &'static str, case: i64) -> Part {
 /// an object's place): each asks that every input is an object of its own id, a copy of the library or a plain coin
 /// (review A24B-3, decision A24C-F5), so that no other script of the transaction asks the same output.
 /// `KpfStmtDisputePoint.dispute` and `KpfStmtHold.freeze` pay nobody and do not ask it.
-pub const ALONE: [&str; 44] = [
+pub const ALONE: [&str; 43] = [
     "KpfBiAnswerClose",
     "KpfBiAnswerCloseBehind",
     "KpfBiAnswerCloseLegsBehind",
@@ -69,7 +69,6 @@ pub const ALONE: [&str; 44] = [
     "KpfBiMergeHoldingFeeBehind",
     "KpfBiNet",
     "KpfBiNetHoldingFee",
-    "KpfOfferTakeBehind",
     "KpfOfferTakeBilateral",
     "KpfResApplyLeftBilateral",
     "KpfResApplyLeftFeeBilateral",
@@ -90,7 +89,7 @@ pub fn alone(name: &'static str, entry: &str) -> bool {
 }
 
 /// The parts, in the order a library's genesis writes them. The parts of one source stand together, its cases from 1.
-pub const PARTS: [Part; 59] = [
+pub const PARTS: [Part; 63] = [
     entry("KpfOfferPlaceOne", "KpfOfferPlaceBilateral", &["place"]),
     entry("KpfOfferPlaceMany", "KpfOfferPlaceBilateral", &["placeMany"]),
     entry("KpfOfferReplaceNotes", "KpfOfferPlaceBilateral", &["replace"]),
@@ -148,6 +147,11 @@ pub const PARTS: [Part; 59] = [
     case("KpfBiStateNoPriceLegs", "KpfBiStateNoPrice", 2),
     case("KpfBiStateNoPriceOneBehind", "KpfBiStateNoPriceBehind", 1),
     case("KpfBiStateNoPriceLegsBehind", "KpfBiStateNoPriceBehind", 2),
+    // (A token position of both margins: what cuts nothing, and a part or a step; the vault's two payments.)
+    case("KpfBiStateTokenTake", "KpfBiStateTokenWithdraw", 1),
+    case("KpfBiStateTokenCut", "KpfBiStateTokenWithdraw", 2),
+    case("KpfBiPayVaultWhole", "KpfBiPayVaultNote", 1),
+    case("KpfBiPayVaultPart", "KpfBiPayVaultNote", 2),
     // (The firm end of an order that names a reserve, of a market's one book and of a series' book: one source, told
     // apart by the length of the terms and by the match and the take whose copies it shows.)
     entry("KpfOrderEndFirmBehind", "KpfOrderEndBehind", &[]),
@@ -213,6 +217,7 @@ fn state_case(source: &str, kind: i64, said: &[u8], ticket: bool, writer_behind:
         "KpfBiStateBehind" if ticket => if kind == 4 { 4 } else { 3 },
         "KpfBiStateLegsBehind" | "KpfBiStateOption" if ticket => 3,
         "KpfBiStateBehind" | "KpfBiStateLegsBehind" | "KpfBiStateOption" => if step || kind == 2 { 1 } else { 2 },
+        "KpfBiStateTokenWithdraw" => if kind == 3 || cut != 0 { 2 } else { 1 },
         "KpfBiStateOptionBehind" => (if step || kind == 2 { 1 } else { 2 }) + if writer_behind { 2 } else { 0 },
         _ => return None,
     })
@@ -275,6 +280,9 @@ pub fn part_of(name: &'static str, entry: &str, args: &[Arg]) -> Option<&'static
             let writer = bytes("moving").get(217..249).is_some_and(|b| b != [0; 32]);
             state_case(name, int("kind"), &bytes("said"), ticket, writer)?
         }
+        "KpfBiStateTokenWithdraw" => state_case(name, int("kind"), &bytes("said"), false, false)?,
+        // (A part's note has no owner: its call shows the vault's id there, the last of the token leg.)
+        "KpfBiPayVaultNote" => if bytes("leg").get(112..144).is_some_and(|v| v == bytes("owner")) { 2 } else { 1 },
         "KpfStmtApply" => return Some(apply_part(&bytes("outs"))),
         "KpfBiRiskOption" | "KpfBiRiskOptionLegs" => return Some(risk_part(name, int("kind"), &bytes("said"), !bytes("proof").is_empty())),
         "KpfBiStateNoPrice" | "KpfBiStateNoPriceBehind" => if legs_in(&bytes("moving")) == 1 { 1 } else { 2 },

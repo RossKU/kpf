@@ -137,7 +137,7 @@ position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), 
   behind, and the firm end of an order that names a reserve); each match writes the resting order's fee.
 - **Ends:** `KpfBiStateBehind` and `KpfBiStateLegsBehind` (state a liquidation or a close); `KpfBiAnswerCloseBehind` and
   `KpfBiAnswerCloseLegsBehind` (answer its end); `KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind` and
-  `KpfBiAnswerPriceHoldingFeeBehind` (answer a price); `KpfBiCloseBothBehind` and `KpfBiCloseBothLegsBehind` (close by
+  `KpfBiAnswerPriceHoldingFeeBehind` (answer a price); `KpfBiCloseBothBehind` (close by
   both).
 - **The position's other operations:** `KpfBiDepositBehind`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind`,
   `KpfBiNetBehind`, `KpfBiNetHoldingFeeBehind`, `KpfBiHandOverBehind` and `KpfOfferTakeBehind` (an offered side taken).

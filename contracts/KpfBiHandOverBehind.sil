@@ -1,25 +1,24 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer
-// in the position, the leaver in the position or behind a reserve of its own.
-// The key at the side's place becomes `to`, the side's time is written
-// again, and the side's reserve becomes nothing. The margins of the side that
-// stays, the legs, the counter margins, the count and the position cooldown
-// are as they were. A newcomer behind a reserve does not take a side by
-// hand-over: that took a leg into a new reserve at the leg's old entry, so
-// the leaver closes and the newcomer enters by a match
+// KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in
+// the position, the leaver behind a reserve of its own. A leaver in the
+// position has KpfBiHandOver. The key at the side's place becomes `to`, the
+// side's time is written again, and the side's reserve becomes nothing. The
+// margins of the side that stays, the legs, the counter margins, the count and
+// the position cooldown are as they were. A newcomer behind a reserve does not
+// take a side by hand-over: that took a leg into a new reserve at the leg's old
+// entry, so the leaver closes and the newcomer enters by a match
 // (docs/DESIGN-RESERVE-SOUND.md, 4.6).
 //
 // Entries:
 //   handOver(who, ageb, slotLen, form, moving, side, to, margin, paid, f,
 //            res, s, t, u)
-//       The leaver's key signs (s), and so does the newcomer (t). Where the
-//       side's backing changes, a leaver behind a reserve, the side that stays
-//       signs too (u): it is asked whom it faces after, and with what. `form`
-//       is the terms and the root of the legs. A newcomer after a side behind
-//       brings `margin`. Input f landed at or after the side's time. A leaver
-//       behind shows its reserve at the second place, `res` its terms, rows,
-//       ledger and moving part (750 bytes). Otherwise `res` is nothing.
+//       The leaver's key signs (s), and so does the newcomer (t). The side
+//       that stays signs too (u): the side's backing changes, so it is asked
+//       whom it faces after, and with what. `form` is the terms and the root
+//       of the legs. The newcomer brings `margin`. Input f landed at or after
+//       the side's time. The leaver shows its reserve at the second place,
+//       `res` its terms, rows, ledger and moving part (750 bytes).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -142,7 +141,7 @@ contract KpfBiHandOverBehind(int init_version) {
         require(int(ageb) >= 0);
 
         // The position at the first place. The second and third name one
-        // input: the position, or the leaver's reserve where it is behind.
+        // input, the leaver's reserve.
         int j = int(byte[8](who.slice(0, 8)));
         int jr = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
@@ -169,8 +168,7 @@ contract KpfBiHandOverBehind(int init_version) {
         int oAt = 250 - 33 * side;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
-        int lb = 0;
-        if (mv.slice(sAt, sAt + 32) != z32) { lb = 1; }
+        require(mv.slice(sAt, sAt + 32) != z32);
         int m = iAt(mv, mAt);
 
         // The newcomer. It is neither key of the position, and it is in the
@@ -179,25 +177,16 @@ contract KpfBiHandOverBehind(int init_version) {
         require(byte[](to) != mv.slice(34, 66));
         require(mv.slice(oAt, oAt + 32) != z32);
 
-        // The margin. A newcomer after a side behind brings the counter
-        // margin the other side asked of the side, or more. After a side in
-        // the position, the margin stays. What the newcomer pays is said
-        // only where the leaver is behind.
-        int nm = m;
-        if (lb == 1) {
-            require(margin >= iAt(mv, 139 - 9 * side));
-            require(margin <= MARGIN_MAX);
-            nm = margin;
-        }
+        // The margin. The newcomer brings the counter margin the other side
+        // asked of the side, or more. What it pays is said.
+        require(margin >= iAt(mv, 139 - 9 * side));
+        require(margin <= MARGIN_MAX);
         require(paid >= 0);
         require(paid <= MARGIN_MAX);
-        if (lb == 0) { require(paid == 0); }
 
-        // What it holds. The position holds at least its margins and a
-        // side's least for each side behind.
-        int pot = iAt(mv, 67) + iAt(mv, 76) + BEHIND_LEAST;
-        if (mv.slice(184, 216) != z32 && mv.slice(217, 249) != z32) { pot = pot + BEHIND_LEAST; }
-        require(tx.inputs[j].value >= pot);
+        // What it holds. Both sides are behind here, so the position holds at
+        // least its margins and a side's least for each.
+        require(tx.inputs[j].value >= iAt(mv, 67) + iAt(mv, 76) + BEHIND_LEAST + BEHIND_LEAST);
 
         // The time. It is the side's own. Input f landed at or after it. The
         // time written there is the later of it and the landing of the
@@ -211,47 +200,41 @@ contract KpfBiHandOverBehind(int init_version) {
         if (w > wt) { wt = w; }
         if ((wt - iAt(mv, tAt)) % 2 != 0) { wt = wt + 1; }
 
-        // Who signs. The leaver's key signs, and so does the newcomer. Where
-        // the side's backing changes, the side that stays signs too: a new
+        // Who signs. The leaver's key signs, and so does the newcomer. The
+        // side's backing changes, so the side that stays signs too: a new
         // backing is measured at the leg's entry here, not at the market, and
         // what the leaver owes since the entry is settled by nobody else.
         signedBy(s, mv.slice(at, at + 32));
         signedBy(t, byte[](to));
-        if (lb == 1) { signedBy(u, mv.slice(35 - at, 67 - at)); }
+        signedBy(u, mv.slice(35 - at, 67 - at));
 
-        // The objects of the id. In: the position, and the leaver's reserve
-        // where the leaver is behind. Out: the position, then the leaver's
-        // note and its reserve again where the leaver is behind.
+        // The objects of the id. In: the position and the leaver's reserve.
+        // Out: the position, then the leaver's note and its reserve again.
         byte[32] id = OpInputCovenantId(j);
-        require(OpCovInputCount(id) == 1 + lb);
-        require(OpCovOutputCount(id) == 1 + lb + lb);
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 3);
 
-        // The leaver's reserve, where the leaver is behind: of the side's id,
+        // The leaver's reserve: of the side's id,
         // under the position's id, written again as it was, the id's third
         // output. It is not called, it owes nothing, and it holds what its
         // owner's withdrawal keeps: its basis (what its legs were entered at
         // and the bounds of the fees it pays) and each row's short units worth
         // at the market's limit. The side's legs are still in its rows.
-        if (lb == 1) {
-            require(jr != j);
-            keeps(jr, slotLen, id, res, mv.slice(sAt - 1, sAt + 32));
-        } else {
-            require(jr == j);
-        }
+        require(jr != j);
+        keeps(jr, slotLen, id, res, mv.slice(sAt - 1, sAt + 32));
 
         // The position goes on, with `to` at the side's place, its margin,
         // its time and nothing for its reserve written. It holds what it
-        // held, less the leaver's margin or least, and the newcomer's more.
+        // held, less the leaver's least, and the newcomer's margin more.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(fixed + mv.slice(0, at) + byte[](to) + mv.slice(at + 32, mAt) + byte[](nm as byte[8]) + mv.slice(mAt + 8, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, sAt) + z32 + mv.slice(sAt + 32, 249))) + rs.slice(STATE_AT + 32, slotLen))));
-        require(tx.outputs[c].value >= tx.inputs[j].value - m + nm - BEHIND_LEAST * lb);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(fixed + mv.slice(0, at) + byte[](to) + mv.slice(at + 32, mAt) + byte[](margin as byte[8]) + mv.slice(mAt + 8, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, sAt) + z32 + mv.slice(sAt + 32, 249))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value - m + margin - BEHIND_LEAST);
 
-        // The leaver. Behind a reserve, it is paid into it: the id's second
-        // output is its reserve's note of the position's legs and its side,
-        // to no reserve, asking nothing, holding the side's least and what
-        // the newcomer pays. In the position, what the two pay each other is
-        // theirs.
-        if (lb == 1) {
+        // The leaver. It is paid into its reserve: the id's second output is
+        // its reserve's note of the position's legs and its side, to no
+        // reserve, asking nothing, holding the side's least and what the
+        // newcomer pays.
+        {
             int c1 = OpCovOutputIdx(id, 1);
             require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(sAt - 1, sAt + 32) + i9(NOTE_BEHIND) + p33(byte[32](fm.slice(90, 122))) + i9(side) + p33(byte[32](z32)) + mv.slice(at - 1, at + 32) + i9(0))) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c1].value >= BEHIND_LEAST + paid);

@@ -343,7 +343,7 @@ fn a_token_side_handed_over_by_two_people() {
     let s = w.s("KpfBiDepositTokenBehind");
     let (d, _) = w.h.build(&b, &["position", "deposit-token", "--position", &pos, "--tokens", &mine, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--script", &s]);
     let tp = w.h.obj(&d, "token-position", 31_000);
-    let s = w.s("KpfBiHandOverTokenBehind");
+    let s = w.s("KpfBiHandOver");
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
     let (f, out) = w.partial(&c, "pass.json", &["position", "hand-over", "--position", &tp, "--side", "b", "--to", &c, "--price", "30", "--script", &s, "--lib", &genesis, "--registry", &reg]);
     assert!(out.contains("you own 100 tokens"), "{out}");

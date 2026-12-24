@@ -755,7 +755,7 @@ fn birth_kept_by_every_carrier_in(w: &W) {
     let added = find(w, &ok(w, "an addition on 249", &b), &added.hash(), added.clone(), 6_100);
     assert_eq!(added.s.x.birth, birth, "an addition carries them");
     let f = vec![fund_at(xk(&w.c), 431, 6_100)];
-    let (b, h) = eb::hand_over_behind(&w.lib, &added, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over on 249");
+    let (b, h) = eb::hand_over_behind(&w.lib, &added, &w.script(added.s.hand_over_by(SIDE_A)), SIDE_A, xk(&w.c), None, 0, 0, 0, w.payer(&w.c, &f)).expect("a hand-over on 249");
     let forged = Either { x: Bilateral { birth: off(birth, 12), ..h.position.x.clone() }, ..h.position.clone() };
     assert!(refused(w, &set_out(w, &b, 0, &forged.hash())).contains(&1), "KpfBiHandOverBehind: B's birth a byte off");
     let handed = find(w, &ok(w, "A's side handed to C on 249", &b), &h.position.hash(), h.position.clone(), 6_200);

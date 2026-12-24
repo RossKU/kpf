@@ -21,8 +21,8 @@ pragma silverscript ^0.1.0;
 //       holding the rest.
 //   back(who, ageb, slotLen, terms, rh, gbook, moving, at)
 //       Anyone, signing nothing, of a called reserve, in two steps. The first
-//       writes `at`, when the call began. The second, the wait after it, takes a
-//       reserve holding at least what its claims are still owed and its
+//       writes `at`, when the call began. The second, the wait after it, takes
+//       a reserve holding at least what its claims are still owed and its
 //       floors. Every claim of it then counts whole (4.4). Where no share of
 //       the call was paid, it is not called again. Where one was, it stays
 //       called until its claims are paid whole.

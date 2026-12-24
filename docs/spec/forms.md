@@ -799,8 +799,8 @@ Design: `docs/DESIGN-TOKEN-LIVE.md` (2, 4 and "As built, T2"); the scripts' page
 behind its reserve, with no token leg and no holding fee, the token the margin of the side in the position (its
 reserve's id 32 zero bytes); `KpfBiStateTokenBehind` states its end, `KpfBiAnswerCloseTokenBehind` answers the end and
 `KpfBiAnswerPriceToken` every price and the token row; `KpfBiPayVaultNote` pays its vault note;
-`KpfBiHandOverTokenBehind` (step T3.3) hands its side in the position to a newcomer in the position, shown the `form` of
-266 bytes, the key and that side's time written. The moving part is the 249 bytes, its count one leg more. No reserve
+`KpfBiHandOver` hands its side in the position to a newcomer in the position and `KpfOfferTakeBilateral` takes it from an
+offer, the fixed part by its hash (`docs/DESIGN-H3-H4.md`, 2), the key and that side's time written. The moving part is the 249 bytes, its count one leg more. No reserve
 is spent by the deposit.
 
 **The fixed part** is the token's mark as on the 183 form, `blake2b(push8(35) + terms(90) + push(root))`, `root` the
@@ -830,6 +830,27 @@ is something, then `f` to the other side's key where a part pays it, then, where
 (flag 2, `u` 0, holding 1 KAS). The position as it goes on is the marked one, its root the token row's second chain;
 where the token leg leaves, the plain one, `blake2b(terms + push(row n - 1's h))`, its count one leg less, holding the
 amount and the vault note's coins less. The bond is `KpfBiStateToken`'s.
+
+## A step of a position of both margins with a token leg (`docs/DESIGN-H3-H4.md`, 3)
+
+`KpfBiStateTokenCut` (the second part of `KpfBiStateTokenWithdraw`) states it, a part of kind 2 too;
+`KpfBiAnswerWithdrawToken` answers its point 0, `KpfBiAnswerPriceToken` its token row, `KpfStmtAnswerRow` its futures rows.
+
+**`said`** of kind 3: 16..24 nothing, 91..99 the leg's scale, 100..108 the leg k (1 to the row before the token row),
+108..116 the cut, as a part's; and **25..33 the units of the token that go**, 0 to all but one (the first eight bytes of the
+market's place, read of no other statement).
+
+**The token row's second chain** has the token leg with those units fewer at 85..93, all else as it was.
+
+**`outs`**, held whole by the statement: the position as it goes on (flag 0), the other side's time `t0 + max delay + dispute
+period + 1` made odd; one payment to the other side's key, `f` and the fee's coins, where together 0.1 KAS or more; and
+where units go the note of that part of the vault (flag 2, holding 0.2 KAS).
+
+**The note of a part** (under the registry's id):
+`blake2b(push8(12) + push8(40) + push(blake2b(32 zero bytes + the token leg as it was)) + push(to) + push8(v))`, `to` the other
+side's key. `KpfBiPayVaultPart` (the second part of `KpfBiPayVaultNote`) pays it out of the vault at the leg's own amount: `v`
+units to `to`, the vault and its tokens going on with the rest. So a vault's notes are paid in the order they were written.
+In a file (`token`): kind 6, the leg (144), the key, the units.
 
 ## A position of both margins with an option leg (step O1)
 
