@@ -724,6 +724,10 @@ name = "auditA24A_statements"
 path = "tests/auditA24A_statements.rs"
 
 [[test]]
+name = "auditA24B_positions"
+path = "tests/auditA24B_positions.rs"
+
+[[test]]
 name = "auditSC_struck"
 path = "tests/auditSC_struck.rs"
 
