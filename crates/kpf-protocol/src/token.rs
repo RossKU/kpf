@@ -1434,7 +1434,7 @@ impl TokenPosition {
     /// input's landing, `f_landed` the input shown's, `held` what the position holds): the key at the side's place `to`,
     /// its time written as a hand-over writes it, the rest as it was; the side goes with its tokens (the vault note of the
     /// end pays the key at the side's place). On the form of both margins `KpfBiHandOver` takes it as any position of
-    /// that form (2.5), either side; on the 249 form `KpfBiHandOverTokenBehind`, of the side in the position alone, the
+    /// that form (2.5), either side; on the 249 form of the side in the position alone, the
     /// token's, to a newcomer in the position.
     pub fn handed(&self, side: i64, to: [u8; 32], landed: i64, f_landed: i64, held: i64) -> Result<TokenPosition> {
         let coins = held.checked_sub(VAULT_VALUE).ok_or_else(|| Error::Invalid("what the position holds overflows".into()))?;

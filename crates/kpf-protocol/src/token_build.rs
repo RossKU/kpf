@@ -386,8 +386,8 @@ pub fn token_answer_take(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositio
 }
 
 /// The hand-over of `side` of the token position (input 0) to `to` (step T3.3), the leaver's key and the newcomer's
-/// signing, the newcomer paying the leaver `price` in the same transaction: on the form of both margins `KpfBiHandOver`
-/// (its fixed part unopened, 2.5), on the 249 form `KpfBiHandOverTokenBehind` (the side in the position, the token's).
+/// signing, the newcomer paying the leaver `price` in the same transaction: `KpfBiHandOver`, its fixed part unopened, on
+/// the 249 form of the side in the position, the token's (docs/DESIGN-H3-H4.md, 2.1).
 /// Input 1 the copy, inputs 2 on the funding (one landed at or after the side's time, else the position); output 0 the
 /// token position, its key and time written; output 1 the copy. Returns the position after (`TokenPosition::handed`).
 #[allow(clippy::too_many_arguments)]
@@ -403,13 +403,8 @@ pub fn token_hand_over(lib: &[u8; 32], position: &OLive<TokenPosition>, script: 
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
     let mut args = head(0);
-    let name = hand_over_of(a);
-    if a.on_249() {
-        args.extend([bv(a.form()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
-    } else {
-        args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
-    }
-    let (_, lid) = copy_in(&mut d, lib, script, name, "handOver", args)?;
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiHandOver", "handOver", args)?;
     d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "token position", None);
     keep_out(&mut d, script, 1, lid)?;
     if price > 0 {
@@ -428,22 +423,12 @@ pub fn token_hand_over_as(lib: &[u8; 32], position: &OLive<TokenPosition>, scrip
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
     let mut args = head(0);
-    let first = if a.on_249() { bv(a.form()) } else { bv(a.fixed_hash().to_vec()) };
-    args.extend([first, bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(signers[0]), Arg::Sig(signers[1])]);
-    let (_, lid) = copy_in(&mut d, lib, script, hand_over_of(a), "handOver", args)?;
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(signers[0]), Arg::Sig(signers[1])]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiHandOver", "handOver", args)?;
     d.out(position.value, hash_spk(lib, &next_hash), Some((0, id)), "token position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
-}
-
-/// The script that hands over a side of `on`: `KpfBiHandOver`, or `KpfBiHandOverTokenBehind` on the 249 form.
-pub fn hand_over_of(on: &TokenPosition) -> &'static str {
-    if on.on_249() {
-        "KpfBiHandOverTokenBehind"
-    } else {
-        "KpfBiHandOver"
-    }
 }
 
 /// The script that answers the point 0 of a statement of `kind` on `on`: a withdrawal's (`KpfBiAnswerWithdrawToken`), or

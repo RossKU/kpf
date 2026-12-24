@@ -32,11 +32,6 @@ pub const TOKEN_BEHIND: [&str; 3] = ["KpfBiDepositTokenBehind", "KpfBiStateToken
 /// end's answer. A library written before them (T2's, of 64) has none: a token position in it is not withdrawn from.
 pub const TOKEN_WITHDRAW: [&str; 2] = ["KpfBiStateTokenWithdraw", "KpfBiAnswerWithdrawToken"];
 
-/// The hand-over of the side in the position of a token position of the 249 form, the token's side (step T3.3, "T3
-/// design" and "As built, T3"), after the two. A library written before it (of 66) has it not: a token position of the
-/// 249 form in it is not handed over.
-pub const TOKEN_HAND: [&str; 1] = ["KpfBiHandOverTokenBehind"];
-
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/token/manifest.json");
 const TEXTS: [(&str, &str); 11] = [
     ("KpfBiDepositToken", include_str!("../../../contracts/artifacts/token/KpfBiDepositToken.json")),
@@ -83,5 +78,5 @@ pub fn script(name: &str) -> Option<&'static [u8]> {
 
 /// The name of one of the eleven, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
-    TOKEN.into_iter().chain(TOKEN_BEHIND).chain(TOKEN_WITHDRAW).chain(TOKEN_HAND).find(|n| *n == name)
+    TOKEN.into_iter().chain(TOKEN_BEHIND).chain(TOKEN_WITHDRAW).find(|n| *n == name)
 }

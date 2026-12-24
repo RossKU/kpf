@@ -241,11 +241,13 @@ impl Either {
 
     /// Its fixed part: of one leg, its terms and its leg's chain (as a bilateral position's); of several, the mark more.
     pub fn fixed(&self) -> [u8; 32] {
-        if self.x.legs.len() >= 2 {
-            blake2b(&[self.x.terms(), p33(&self.x.legs_root()), i9(LEGS_TAG)].concat())
-        } else {
-            self.x.fixed_hash()
-        }
+        blake2b(&self.fixed_shown())
+    }
+
+    /// What the fixed part is the hash of (123 bytes, 132 of several legs): a close by both shows it.
+    pub fn fixed_shown(&self) -> Vec<u8> {
+        let mark = if self.x.legs.len() >= 2 { i9(LEGS_TAG) } else { vec![] };
+        [self.x.terms(), p33(&self.x.legs_root()), mark].concat()
     }
 
     pub fn hash(&self) -> [u8; 32] {
@@ -3950,7 +3952,6 @@ impl Either {
             "KpfBiStateBehind" => "KpfBiStateLegsBehind",
             "KpfBiAnswerCloseBehind" => "KpfBiAnswerCloseLegsBehind",
             "KpfBiAnswerPriceBehind" => "KpfBiAnswerPriceLegsBehind",
-            "KpfBiCloseBothBehind" => "KpfBiCloseBothLegsBehind",
             _ => base,
         }
     }
@@ -4079,6 +4080,17 @@ pub struct Handed {
 }
 
 impl Either {
+    /// The script that hands `side` over: a leaver behind's own (`KpfBiHandOverBehind`, its reserve shown and the side that
+    /// stays signing), or the one of both forms, which takes the fixed part by its hash (docs/DESIGN-H3-H4.md, 2.1).
+    pub fn hand_over_by(&self, side: i64) -> &'static str {
+        if self.behind(side) { "KpfBiHandOverBehind" } else { "KpfBiHandOver" }
+    }
+
+    /// The script that takes `side` where it stands offered (`hand_over_by`; 2.2).
+    pub fn offer_take_by(&self, side: i64) -> &'static str {
+        if self.behind(side) { "KpfOfferTakeBehind" } else { "KpfOfferTakeBilateral" }
+    }
+
     /// The counter margin the other side asked of `side` (in sompi at the match): what a newcomer in the position after a
     /// side behind brings at the least.
     pub fn ask_of(&self, side: i64) -> i64 {

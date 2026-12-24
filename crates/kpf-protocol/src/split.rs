@@ -37,7 +37,7 @@ const fn case(name: &'static str, source: &'static str, case: i64) -> Part {
 /// an object's place): each asks that every input is an object of its own id, a copy of the library or a plain coin
 /// (review A24B-3, decision A24C-F5), so that no other script of the transaction asks the same output.
 /// `KpfStmtDisputePoint.dispute` and `KpfStmtHold.freeze` pay nobody and do not ask it.
-pub const ALONE: [&str; 44] = [
+pub const ALONE: [&str; 43] = [
     "KpfBiAnswerClose",
     "KpfBiAnswerCloseBehind",
     "KpfBiAnswerCloseLegsBehind",
@@ -69,7 +69,6 @@ pub const ALONE: [&str; 44] = [
     "KpfBiMergeHoldingFeeBehind",
     "KpfBiNet",
     "KpfBiNetHoldingFee",
-    "KpfOfferTakeBehind",
     "KpfOfferTakeBilateral",
     "KpfResApplyLeftBilateral",
     "KpfResApplyLeftFeeBilateral",
