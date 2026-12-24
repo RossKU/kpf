@@ -1610,3 +1610,50 @@ live forms is the same with the feature or without it, review IR10-8). `cargo ru
 file, and `cargo run -p kpf-artifacts -- check` says the pinned artifacts match a fresh compile. The whole default
 workspace: 1,942 tests in 223 results, all pass (1,922 in one run; the twenty of ten `kpf-cli` files that failed in it
 ran while the build directory's `kpf` binary was another branch's, and pass, 39 of 39, run again alone).
+
+## Decisions 380 to 389 (the fixes of review A24F, 24 December 2026)
+
+`docs/audit/REVIEW-A24F-payment-fixes.md` holds the findings, the bytes and the tests.
+
+380. **A ticket that cuts brings its whole fee where both sides are behind** (A24F-1; `KpfBiStateBehind`,
+     `KpfBiStateLegsBehind`). The review's rule, "the position's surplus only where the ticket cannot pay its fee itself",
+     does not close the hole: a ticket has two levels, so one holding a fee and a note's least cuts at one with its own coins
+     and, short now, at the other with the other side's. A close ends the position, so it takes nothing from a next execution
+     of anyone's, and it keeps the surplus first. With one side in the position nobody else's ticket reads the surplus, and
+     nothing changes. What stays: with both behind, a ticket that cuts loses a fee at each failure, so it is dead after as
+     many as it holds; each costs whoever causes it a quarter of its bond.
+381. **A call stands 3,600 DAA, counted from when the called reserve landed** (A24F-2; `KpfResWithdrawBilateral.back`). The
+     four payers write 1 at 130, and only where the reserve was not called. `back` takes two steps: the first, by anyone,
+     writes in its place when the reserve's output landed; the second, 3,600 DAA after that, is `back` as it was. Not the
+     landing of the calling note, as first decided: whoever closes first applies its own note when it likes. It would let it
+     lie for six minutes, unseen, for the reserve is not called yet, and then call the reserve and undo the call in one
+     block: the same race. A claim of an earlier call calls again too, and its landing is older still. The first step
+     cannot be put before the call, and is written once a call, so spending the reserve again puts nothing off. No lock: the
+     first step asks nothing of the reserve, no signature, and the wait holds only `back`; shares, ends by a claim's key,
+     closes and additions go on in it. After a `back` that leaves the reserve called (a part was paid) the time stays.
+     What stays: a leg nobody closes in the wait is counted at its floor.
+382. **Who reads the field at 130** (the ledger of 381): nothing or not, by the four payers, `KpfResCallPayBilateral`,
+     `KpfResSettleBilateral`, `KpfResTakeLeg`, `KpfResTakeOption`, the three applies of a mark, the hand-over and the taking
+     of a side behind, the owner's withdrawal, and the four state scripts that show a reserve to a stranger; written by the
+     payers (1), `back` (the time, or nothing) and `KpfResCallPayBilateral` (nothing, at the last claim). Eight bytes hold any
+     DAA. The model, the builders, the loops and the Indexer compare it with nothing. The time is an argument of `back`,
+     so a reader of the chain needs no landing. The owner's loop writes the time once the reserve holds what its claims
+     are owed, and brings it back when the wait is over; `reserve back` does the next step of the two.
+383. **`key sign` signs an act it can name** (A24F-3, A24F-4): a side handed over or taken, tokens deposited, a merge, a net,
+     a close by both. Each asks that the signer's key signs inside one copy of that act's script and nowhere else, futures
+     too. One that spends no position is refused. A close by both asks `--price` of futures too; a side behind counts what
+     the note brings its reserve.
+384. **The depth of `--accept-token` is the token's, not a deposit's** (A24F-5): the loop counts what stands against its keys
+     in the folder, a frozen or stated position too, each leg at its cap, and what it signed in the round.
+385. **A token leg's committee is the first leg's where a side is bought** (A24F-6): `offer take`, the newcomer's
+     `position hand-over`, `key sign` of a newcomer. `--force` does not take it.
+386. **The buyer of a side of 249 bytes gives the committee and the market's price, and reads the reserve that answers for the
+     other side** (A24F-8): refused where a side stands below its line, or that reserve is called, or holds less free than
+     the side has gained. `--force` takes all but the committee. The reserve is held to the position's own registry and
+     library: a seller could hand one of the same id under another.
+387. **Who made a position is read of one's own too** (A24F-7): always where coins go in (`position deposit` of each form); at a
+     bond (a dispute, a freeze, an execution) but where the file lies in a folder `registry sync` or the loop keeps.
+388. **The hand-over says the market's price by `--mark`**, for `--price` is what the leaver is paid. It is asked of the newcomer
+     that does not hold the leaver's key.
+389. **A small payment is filled up to what the whole transaction needs** (A24F-9), out of the sender's coin, by half a cent
+     of a KAS at a time to 0.1 KAS at the most, in the two builders that pay a floor beside a claim.

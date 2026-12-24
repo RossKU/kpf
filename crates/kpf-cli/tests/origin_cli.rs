@@ -302,7 +302,8 @@ fn every_command_on_a_strangers_object() {
     let (a, b, c, funder, m1) = (w.a.clone(), w.b.clone(), w.c.clone(), w.funder.clone(), w.m1.clone());
     let lib = l(&w);
     let pos = one_183(&mut w.h, &lib, &m1, &a, &b, &funder, 3);
-    let (epos, _) = {
+    let staked = committee(&mut w);
+    let (epos, facing) = {
         let v = w.facing(&[(&m1, "long", "10", "10", &[])]);
         (v.0[0].clone(), v.1)
     };
@@ -315,7 +316,8 @@ fn every_command_on_a_strangers_object() {
         x.iter().map(String::as_str).collect()
     }
     asks_both(&mut w, &c, "deposit 183", &v(&dep(&pos, &s)), &v(&dep(&mpos, &s)));
-    w.h.build(&a, &v(&dep(&pos, &s)));
+    // (Its own side too: a key at a side's place proves nothing of the file, review A24F-7.)
+    asks_both(&mut w, &a, "deposit 183 by its own side", &v(&dep(&pos, &s)), &v(&dep(&mpos, &s)));
     let s = w.s("KpfBiDepositBehind");
     asks_both(&mut w, &c, "deposit 249", &v(&dep(&epos, &s)), &v(&dep(&mepos, &s)));
     // A side of a 249 position bought.
@@ -323,7 +325,7 @@ fn every_command_on_a_strangers_object() {
     let note = w.h.obj(&d, "offered-side", 31_400);
     let mnote = moved(&w, &note, "enote");
     let s = w.s("KpfOfferTakeBilateral");
-    let take = |n: &str, p: &str| -> Vec<String> { ["offer", "take", "--offer", n, "--position", p, "--daa", "31500", "--script", &s].iter().map(|x| x.to_string()).collect() };
+    let take = |n: &str, p: &str| -> Vec<String> { ["offer", "take", "--offer", n, "--position", p, "--daa", "31500", "--script", &s, "--committee", &staked, "--price", "10", "--facing", &facing].iter().map(|x| x.to_string()).collect() };
     asks_both(&mut w, &c, "offer take 249", &v(&take(&note, &epos)), &v(&take(&mnote, &mepos)));
     // A ticket executed, 183 and 249: the stranger posts the bond.
     for (p, mp, script, side, stop, at) in [(&pos, &mpos, "KpfBiState", "a", "9", "8.9"), (&epos, &mepos, "KpfBiStateBehind", "b", "11", "11.1")] {

@@ -155,7 +155,7 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let stater_key = b32(&p[9])?;
     let noted = p[0].len() == 24 && p[0][16..24] != p[0][8..16];
     let fee = p.get(15).filter(|xn| noted && xn.len() >= 64).map_or(0, |xn| kpf_protocol::state::int8(&xn[32..40]));
-    let held = if noted { held + x.ticket_brings(tk.side, fee, held) } else { held };
+    let held = if noted { held + x.ticket_brings(tk.side, fee, held, kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE) } else { held };
     let on = x.bound_stated(kind, tk.side, t0, &stater_key, noted);
     // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
     // than that reserve holds where the statement shows it, review IR4-5.)
@@ -283,7 +283,7 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 }
             }
         }
-        "KpfResWithdrawBilateral" if p.len() >= 8 => {
+        "KpfResWithdrawBilateral" if p.len() >= 8 && p[4].len() != 32 => {
             if let (Some(rs), Some(amount)) = (ei::reserve_of_parts(&p[3], &p[4], &p[5], &p[6]), num(&p[7])) {
                 if let Ok(after) = ei::withdrawn(&rs, amount) {
                     v.push(either(EitherObj::Reserve { r: after, seed: seed_of(&rs.sid, items) }));
@@ -508,8 +508,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                 }
                 v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
             }
-            if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
-                v.extend(ei::brought_back(r).ok().map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
+            // (`back`, its rows shown by their hash: its call's time written, which its last argument says, or brought back.)
+            if let Some(p) = args_of("KpfResWithdrawBilateral").filter(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
+                let after = if r.called == ei::CALLED { p.get(7).and_then(|b| num(b)).and_then(|at| ei::call_dated(r, at).ok()) } else { ei::brought_back(r).ok() };
+                v.extend(after.map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
             }
             for n in ["KpfResTakeLeg", "KpfResWithdrawBilateral"] {
                 if let Some(p) = args_of(n) {
@@ -1589,10 +1591,14 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
     for en in all {
         let BilateralObj::Either(o) = &en.l.obj else { continue };
         let r = match o {
-            EitherObj::Reserve { r, seed } if r.called != 0 && w.me.contains(&r.owner) && ei::brought_back(r).is_ok() => coin_of(w, pool).and_then(|coin| {
+            EitherObj::Reserve { r, seed } if r.called != 0 && w.me.contains(&r.owner) && now > ei::back_from(r) && en.l.f.daa.is_some_and(|d| ei::back_next(r, d as i64).is_ok()) => coin_of(w, pool).and_then(|coin| {
                 let s = script(w, &en.l.lib, "KpfResWithdrawUncall", node)?;
                 let (b, next) = eb::back_behind(&en.l.lib, &live(&en.l, *r), &s, payer(w, &coin)).map_err(e)?;
-                println!("back: reserve {} holds what its claims are owed and its floors: every claim counts whole{}", &to_hex(&r.sid)[..16], if next.called == 0 { ", not called again" } else { "; a share was paid, so the call ends with the last of them paid" });
+                if r.called == ei::CALLED {
+                    println!("back: reserve {} holds what its claims are owed and its floors: its call's time is written, and every claim counts whole from DAA {}", &to_hex(&r.sid)[..16], ei::back_from(&next));
+                } else {
+                    println!("back: reserve {} holds what its claims are owed and its floors: every claim counts whole{}", &to_hex(&r.sid)[..16], if next.called == 0 { ", not called again" } else { "; a share was paid, so the call ends with the last of them paid" });
+                }
                 send(w, node, "reserve back", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: next, seed: *seed }), None), Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
             }),
             EitherObj::Position(p) => {
@@ -3453,6 +3459,14 @@ mod tests {
         // Brought back: the same reserve with its owner's 40 KAS more (written by hand), not called again by anyone.
         let rich = Reserve { held: cr.held + 40 * KAS, ..cr };
         let rich_on = OLive { value: (rich.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: rich, id: Some(id), op: op(706), daa: 6_000 };
+        // (First its call's time written, which the script's last argument says: decision 381.)
+        let (b3, dated) = eb::back_behind(&lib, &rich_on, &script("KpfResWithdrawBilateral"), payer(xk(&f), &[coin(xk(&f), 6)])).expect("the call's time");
+        let s3 = b3.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&s3.tx, &s3.entries).is_ok() && dated.called == 6_000, "the call's time written");
+        let lb = file(&BilateralObj::Either(EitherObj::Reserve { r: rich, seed: [0x31; 32] }), rich_on.op, rich_on.value, rich.hash());
+        let made = made_of(&s3.tx, &lb, &[], &[]).expect("its spender is read");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Reserve { r, .. }) if *r == dated)), "the reserve with its call's time: {made:?}");
+        let (rich, rich_on) = (dated, OLive { s: dated, value: rich_on.value, id: rich_on.id, op: op(707), daa: 6_100 });
         let (b4, back) = eb::back_behind(&lib, &rich_on, &script("KpfResWithdrawBilateral"), payer(xk(&f), &[coin(xk(&f), 5)])).expect("brought back");
         let s4 = b4.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&s4.tx, &s4.entries).is_ok(), "the reserve brought back");

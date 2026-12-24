@@ -492,7 +492,14 @@ fn an_addition_to_a_called_reserve() {
     let called = |x: &str| x.split("called: ").nth(1).and_then(|t| t.split(',').next()).map(String::from);
     let owed = |x: &str| x.split("owed: ").nth(1).and_then(|t| t.split(',').next()).map(String::from);
     assert!(called(&now).is_some_and(|t| t != "0") && called(&now) == called(&was) && owed(&now) == owed(&was), "still called, its claim as it was:\n{was}\n{now}");
-    let (_, out) = h.build(&c, &["reserve", "back", "--reserve", &rc2, "--script", &back]);
+    // (Two steps, review A24F-2: when it was called is written, and 3,600 DAA later its claims count whole.)
+    let (d, out) = h.build(&c, &["reserve", "back", "--reserve", &rc2, "--script", &back]);
+    assert!(out.contains("from DAA 34900 `reserve back` again counts its claims whole"), "{out}");
+    let rc3 = h.obj(&d, "either-reserve", 31_310);
+    assert_eq!(called(read(&rc3)["state"].as_str().unwrap()).as_deref(), Some("31300"), "the landing of the reserve called");
+    let err = h.refused(&c, &["reserve", "back", "--reserve", &rc3, "--script", &back, "--daa", "34900"]);
+    assert!(err.contains("a call stands 3600 DAA"), "{err}");
+    let (_, out) = h.build(&c, &["reserve", "back", "--reserve", &rc3, "--script", &back, "--daa", "34901"]);
     assert!(out.contains("is brought back: not called") && out.contains("its claims (still owed 25 KAS)"), "{out}");
 }
 
@@ -549,13 +556,19 @@ fn a_hand_over_and_an_offer_from_files() {
     let (d, _) = h.build(&c, &["offer", "place", "--position", &p1, "--side", "b", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     let coffer = h.obj(&d, "offered-side", 31_500);
     let ts = s(&h, "KpfOfferTakeBehind");
+    // (The market's committee, a member of it staked: whoever buys a side gives it, review A24F-8.)
+    let com = std::fs::read_dir(&h.dir).unwrap().flatten().filter_map(|d| std::fs::read_dir(d.path().join("dry-run")).ok()).flat_map(|r| r.flatten()).map(|f| f.path().display().to_string()).find(|p| p.ends_with("-committee.json")).expect("the committee's object");
+    let com = h.obj(&std::path::Path::new(&com).parent().unwrap().display().to_string(), "committee", 30_000);
+    let (member, genesis) = (h.key("member0"), h.p("committee.json"));
+    let (d, _) = h.build(&funder, &["member", "join", "--committee", &com, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &member]);
+    let staked = h.obj(&d, "committee", 30_010);
     let err = h.refused(&b, &["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", coffer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--key", a.as_str(), "--leaver-reserve", rc2.as_str()]);
     assert!(err.contains("what its owner's withdrawal keeps"), "{err}");
     // A offers its side for 2 KAS; B takes it in the position with 20 KAS: A is paid into its reserve.
     let (d, out) = h.build(&a, &["offer", "place", "--position", &p1, "--side", "a", "--price", "2", "--daa", "31500", "--anchor", &lib.anchors[6], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     assert!(out.contains("into your reserve, by its note"), "{out}");
     let offer = h.obj(&d, "offered-side", 31_500);
-    let ta = ["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str()];
+    let ta = ["offer", "take", "--lib-unchecked", "--registry-unchecked", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", ts.as_str(), "--committee", staked.as_str(), "--price", "10", "--facing", rc2.as_str()];
     // A taker behind its reserve is refused, as a hand-over's newcomer is.
     let err = h.refused(&b, &[&ta[..], &["--key", c.as_str(), "--reserve", rc2.as_str(), "--take", takes[1].as_str()]].concat());
     assert!(err.contains("REFUSED: a newcomer behind a reserve does not take a side by hand-over or offer"), "{err}");

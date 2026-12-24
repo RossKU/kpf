@@ -579,7 +579,7 @@ fn e4_one_share_from_the_first_short_note() {
         rl = after;
     }
     assert_eq!((rl.s.owed, rl.s.held, rl.s.floors()), (16 * KAS, gate + 4 * 80_000_000 - 20 * KAS, 0), "R owes 16 KAS and holds 17.72; its rows empty, no floor");
-    assert!(brought_back(&rl.s).is_ok(), "R holds what its claims ask and no share was paid: anyone may bring it back");
+    assert!(brought_back(&Reserve { called: 5_000, ..rl.s }).is_ok(), "R holds what its claims ask and no share was paid: anyone may bring it back");
     let mut shares = vec![];
     for (i, c) in claims.iter().enumerate() {
         let (_, sp, after) = share(&w, &rl, c, 9_190 + i as u32);

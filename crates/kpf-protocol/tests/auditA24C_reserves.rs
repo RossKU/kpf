@@ -540,6 +540,20 @@ fn a24c_2_a_reserve_is_opened_empty_byte_for_byte() {
     assert_eq!(tried, 171 - 32 - 8 - 8 - 8 - 32);
 }
 
+/// The first step of `back` on the called reserve `r`: when its output landed written in the call's place, by anyone,
+/// whatever it holds. Another time than that is refused.
+fn dated(w: &W, r: &OLive<Reserve>, k: u32) -> OLive<Reserve> {
+    let s = w.script("KpfResWithdrawBilateral");
+    let next = call_dated(&r.s, r.daa as i64).expect("a call with no time yet");
+    let f = coin(&w.f, k);
+    let b = eb::back_behind_as(&w.lib, r, &s, &next, w.payer(&w.f, &f)).expect("built");
+    let wrong = r.daa as i64 - 1;
+    let early = eb::back_behind_as(&w.lib, r, &s, &Reserve { called: wrong, ..next }, w.payer(&w.f, &f)).expect("built");
+    refused_at("the call's time a DAA earlier", &with_arg(&early, 1, 7, iv(wrong)), &w.keys, 1);
+    let sg = ok("the call's time written", &b, &w.keys);
+    find(w, &sg, &next.hash(), next, r.daa + 10)
+}
+
 /// Two claims of a called reserve, `parts` of which take a part of the level, then every claim counted whole by anyone
 /// (`back`), then both paid whole, the first claim first or last. Returns what each key was paid and the reserve left.
 fn claims_in_order(parts: [bool; 2], first_first: bool) -> ([i64; 2], Reserve) {
@@ -598,9 +612,10 @@ fn claims_in_order(parts: [bool; 2], first_first: bool) -> ([i64; 2], Reserve) {
     }
     // Anyone counts every claim whole.
     let begun = parts[0] || parts[1];
+    r = dated(&w, &r, 149);
     let f = coin(&w.f, 150);
     let (b, next) = eb::back_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
-    assert_eq!((next.called, next.cr(), next.eu()), (begun as i64, r.s.owed, 0));
+    assert_eq!((next.called, next.cr(), next.eu()), (if begun { r.s.called } else { 0 }, r.s.owed, 0));
     let sg = ok("every claim counted whole", &b, &w.keys);
     r = find(&w, &sg, &next.hash(), next, 7_200);
     if begun {
@@ -665,14 +680,14 @@ fn a24c_3_a_reserve_short_by_a_sompi_is_not_brought_back() {
         let need = 100 * KAS - paid1 - paid2 + rb.r.s.floors();
         let full = book(need, paid1, paid2);
         let f = coin(&w.f, 101);
-        let (b, next) = eb::back_behind(&w.lib, &full, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("holds it to the sompi");
+        let (b, next) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..full.s }, ..full.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("holds it to the sompi");
         ok("brought back", &b, &w.keys);
-        assert_eq!((next.called, next.cr()), ((paid1 + paid2 > 0) as i64, 100 * KAS - paid2));
+        assert_eq!((next.called, next.cr()), ((paid1 + paid2 > 0) as i64 * 5_000, 100 * KAS - paid2));
         let short = book(need - 1, paid1, paid2);
-        assert!(brought_back(&short.s).is_err());
+        assert!(brought_back(&Reserve { called: 5_000, ..short.s }).is_err());
         let next = Reserve { held: need - 1, ..next };
         let f = coin(&w.f, 102);
-        refused_at("a sompi short", &eb::back_behind_as(&w.lib, &short, &w.script("KpfResWithdrawBilateral"), &next, w.payer(&w.f, &f)).expect("built"), &w.keys, 1);
+        refused_at("a sompi short", &eb::back_behind_as(&w.lib, &OLive { s: Reserve { called: 5_000, ..short.s }, ..short.clone() }, &w.script("KpfResWithdrawBilateral"), &next, w.payer(&w.f, &f)).expect("built"), &w.keys, 1);
     }
 }
 
@@ -714,7 +729,9 @@ fn a24c_3_what_a_later_close_is_left_by_back() {
                 r = find(&w, &sg, &a.reserve.hash(), a.reserve, 7_000);
                 let (cn, _) = a.claim.unwrap();
                 claims.push((find(&w, &sg, &cn.hash(), cn, 7_000), false));
-            } else if let Ok(next) = brought_back(&r.s) {
+            } else if back_next(&r.s, r.daa as i64).is_ok() {
+                r = dated(&w, &r, 128);
+                let next = brought_back(&r.s).expect("the call's wait over");
                 let f = coin(&w.f, n);
                 let (b, _) = eb::back_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
                 let sg = ok("brought back", &b, &w.keys);
@@ -1148,7 +1165,8 @@ impl Walk {
     fn ticket_kept(&self, b: &OBuilt, p: &OLive<Either>, st: &Statement, nt: &OLive<kpf_protocol::exit::ExitNote>, side: i64, fee: i64) {
         let spk = hash_spk(&self.w.lib, &nt.s.hash());
         let left = b.tx.outputs.iter().find(|o| o.script_public_key == spk).expect("the ticket again").value as i64;
-        let over = p.value as i64 - p.s.pot();
+        // (A cut with both sides behind brings its whole fee: decision 380.)
+        let over = if st.kind != KIND_POSITION_CLOSE && p.s.nb() == 2 { 0 } else { p.value as i64 - p.s.pot() };
         let took = if p.s.behind(side) { (fee - over).max(0) } else { 0 };
         assert_eq!(nt.value as i64 - left, took, "what the ticket gives");
         assert_eq!((st.held, b.tx.outputs[0].value as i64), (p.value as i64 + took, p.value as i64 + took + st.bond));
@@ -1350,9 +1368,8 @@ impl Walk {
         let f = self.coin(&self.w.f.clone());
         let n = &self.notes[i];
         let built = eb::apply_behind_fees(&self.w.lib, &self.rs[ri].r, &n.n, &n.legs, &n.fees, &self.w.script(eb::payer_of_fees(n.legs.len(), &n.fees)), self.w.payer(&self.w.f, &f));
-        // (Review A24F-9: a payment too small for its storage mass is topped up by the funder, as the tool does not.)
-        let topped = built.as_ref().is_err_and(|e| e.to_string().contains("too small to be mined"));
-        let (b, a) = if topped { a24f::topped_up(&self.w, &self.rs[ri].r, n, self.w.payer(&self.w.f, &f)) } else { built.unwrap_or_else(|e| panic!("a note that no reserve takes: {e}")) };
+        let (b, a) = built.unwrap_or_else(|e| panic!("a note that no reserve takes: {e}"));
+        let topped = n.n.s.key != NONE && a.to_key > 0 && paid(&run(&b, &self.w.keys).expect("a note applied"), &n.n.s.key) > a.to_key;
         let was = self.rs[ri].r.s;
         let sg = self.took("a note applied", &b);
         let n = self.notes.swap_remove(i);
@@ -1371,7 +1388,7 @@ impl Walk {
         }
         self.did("a note applied");
         if topped {
-            self.did("a note too small for the tool");
+            self.did("a small payment filled up by its sender");
         }
     }
 
@@ -1414,11 +1431,18 @@ impl Walk {
     }
 
     fn back(&mut self, ri: usize) {
+        // (Before the call's wait is over nothing is sent: the lock time is the engine's to hold, on a node.)
+        let from = back_from(&self.rs[ri].r.s);
+        if (self.now as i64) < from {
+            return self.did("a call's wait not over");
+        }
+        let dates = self.rs[ri].r.s.called == CALLED;
         let f = self.coin(&self.w.f.clone());
         if let Ok((b, r)) = eb::back_behind(&self.w.lib, &self.rs[ri].r, &self.w.script("KpfResWithdrawBilateral"), self.w.payer(&self.w.f, &f)) {
             let sg = self.took("brought back", &b);
+            assert_eq!(sg.tx.lock_time as i64, from, "taken from the end of the wait");
             self.set_r(&sg, r);
-            self.did("a reserve brought back");
+            self.did(if dates { "a call's time written" } else { "a reserve brought back" });
         }
     }
 
@@ -1626,7 +1650,7 @@ impl Walk {
                     while !self.notes.is_empty() { self.apply_note(0); self.check("drain, coins"); }
                 }
                 for k in 0..3 {
-                    if self.rs[k].r.s.called != 0 { let d = 50 * KAS; self.add(k, d); self.back(k); }
+                    if self.rs[k].r.s.called != 0 { let d = 50 * KAS; self.add(k, d); self.back(k); self.now += CALL_WAIT_DAA as u64; self.back(k); }
                 }
             }
             self.check("drain");

@@ -1064,7 +1064,7 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
         write_json(&k, &v)?;
         println!("kept for the next rebuild: {}", k.display());
     }
-    println!("the counterparty's loop signs it within its terms (job close-both); by hand it signs last and lands it: `kpf key sign --tx {} --lib GENESIS-tx.json --key KEY --node URL --submit`", file.display());
+    println!("the counterparty's loop signs it within its terms (job close-both); by hand it signs last and lands it: `kpf key sign --tx {} --lib GENESIS-tx.json --key KEY --price KAS --node URL --submit` (the least it is paid)", file.display());
     Ok(())
 }
 

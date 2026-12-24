@@ -889,8 +889,13 @@ pub fn apply_written_tx(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>
     Ok((apply_written_as(lib, reserve, note, leg, &a, script, p)?, a))
 }
 
-/// The same with what is written as given (a test's forgeries).
+/// The same with what is written as given (a test's forgeries). A small payoff is filled up out of the sender's coin.
 pub fn apply_written_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::either::EitherNote>, leg: &crate::options::Leg, a: &crate::either::Applied, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    crate::oracle_build::filled_up(a.to_key, |pay| apply_written_paying(lib, reserve, note, leg, a, pay, script, &p))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_written_paying(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::either::EitherNote>, leg: &crate::options::Leg, a: &crate::either::Applied, pay: i64, script: &LibScript, p: &Payer) -> Result<OBuilt> {
     let s = &reserve.s;
     let n = &note.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -906,8 +911,8 @@ pub fn apply_written_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>
         d.out(*cv as u64, hash_spk(lib, &c.hash()), Some((0, id)), "a claim", None);
     }
     d.fund(p.funds, &p.change_to);
-    if a.to_key > 0 {
-        d.last(a.to_key, &n.key, "the holder's payoff", &p.change_to);
+    if pay > 0 {
+        d.last(pay, &n.key, "the holder's payoff", &p.change_to);
     }
     d.finish()
 }

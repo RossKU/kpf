@@ -337,7 +337,7 @@ impl Either {
                 return no(why);
             }
         }
-        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held, false));
         let (k, sc) = if u != 0 { (k, self.x.legs[k as usize - 1].scale) } else { (0, 0) };
         let rows = self.x.trace_cut_at(a, t0, k, u);
         let tk = PosWithdraw::of_cut(side, amount, rows, k, sc, u);
@@ -397,7 +397,7 @@ impl Either {
         if a.len() != self.x.legs.len() {
             return no("a leg out of several legs states one price a leg");
         }
-        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held, false));
         let rows = self.x.trace_without_at(a, k, t0);
         let tk = PosWithdraw::of_leg_out(side, amount, rows, k, &self.x.legs[k as usize - 1]);
         let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);

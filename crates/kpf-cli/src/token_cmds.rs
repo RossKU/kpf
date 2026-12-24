@@ -426,7 +426,7 @@ fn add_cmd(a: &Args) -> R<()> {
     let name = tkb::add_of(&t);
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    crate::partial::stranger_checked(a, &keys, [t.x.a_key, t.x.b_key], &l.lib, l.f.covenant_id)?;
+    crate::partial::coins_in_checked(a, &l.lib, l.f.covenant_id)?;
     let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
     let (b, next) = tkb::token_add(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("{} KAS added to side {}'s margin of the token position; its token leg stays", fmt_kas(amount as i128), word(side));
@@ -614,7 +614,7 @@ pub(crate) fn withdraw_cmd(a: &Args) -> R<()> {
 /// transaction. The side goes with its tokens. On the form of both margins either side (`KpfBiHandOver`); on the 249 form
 /// the side in the position alone, the token's, to a newcomer in the position.
 pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "side", "to", "price", "script", "partial", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
+    let net = opts(a, &["position", "side", "to", "price", "mark", "token-price", "token-feed", "t0", "committee", "dir", "judge-stake", "facing", "script", "partial", "force", "lib", "lib-unchecked", "registry", "registry-unchecked"])?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
@@ -629,9 +629,16 @@ pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
     let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) {
         // (The newcomer's own tool: the side is another's to sell.)
+        crate::partial::token_committee_held(&t.x, &t.tl)?;
         crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
         crate::side_cmds::vault_seen(a, &mut node, net, &l, &t)?;
-        crate::either_cmds::faced(a, &t.sid_of(3 - side), None, &mut node, net)?;
+        if t.on_249() {
+            // (Review A24F-8: the other side is behind a reserve: judged as a taking is.)
+            let free = crate::side_cmds::facing(a, &t, side, t.sid_of(3 - side), (&l.lib, l.f.covenant_id), &mut node, net)?;
+            let j = crate::side_cmds::marked(a);
+            let at = crate::side_cmds::token_prices(&j, &t, &mut node)?;
+            crate::side_cmds::newcomer_judged(&j, &t, side, &at, free, &mut node, net)?;
+        }
     }
     if !a.has("partial") {
         for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {

@@ -260,8 +260,9 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
         // after it what every row it keeps on the leg's side would ask at the
         // note's own move beyond those rows' floors. Otherwise the rest is a
         // claim counted in what the reserve owes and in its basis, and the
-        // reserve is called: a mark at 130, not a time. No price is read. The
-        // note is the fact (docs/DESIGN-RESERVE-SOUND.md, 4.2). A claim is
+        // reserve is called: 1 at 130, written only where it was not called,
+        // which KpfResWithdrawBilateral.back makes a time. No price is read.
+        // The note is the fact (docs/DESIGN-RESERVE-SOUND.md, 4.2). A claim is
         // paid while the reserve is not called, whole where it holds that
         // beyond its floors, because every claim then counts whole. What it
         // pays is owed no more and leaves the asks counted whole (45). A claim
@@ -366,7 +367,7 @@ contract KpfResApplyLeftBilateral(int CASE, int init_version) {
                 }
             }
         }
-        if (rest > 0) { called = 1; }
+        if (rest > 0 && called == 0) { called = 1; }
         held = held - pay;
         v = v - pay;
 

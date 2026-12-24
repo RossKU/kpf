@@ -1051,7 +1051,7 @@ pub fn apply_written(rs: &Reserve, n: &EitherNote, l: &Leg, value: i64) -> Resul
         let o = s.eu() + el + fl;
         let capped = rest <= level_share(s.held - pay - fl + s.claims.paid1 - s.cr(), el, o);
         s = if capped { s.with_level(s.eu(), s.cr() + rest, s.calls()) } else { s.with_level(s.eu() + el, s.cr(), s.calls()) };
-        s.called = CALLED;
+        s.called = if rs.called == 0 { CALLED } else { rs.called };
         claim = Some((EitherNote { sid: rs.sid, root: claim_root(el, capped, s.calls()), side: 0, payee: [0; 32], key: n.key, asked: rest }, crate::reserve::NOTE_MIN));
     }
     s.held -= pay;

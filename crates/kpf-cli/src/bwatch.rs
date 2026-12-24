@@ -5084,6 +5084,8 @@ fn close_both(w: &Watch, node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 }
                 b.set("lib", &to_hex(&en.l.lib));
                 b.set("lib-unchecked", "");
+                // (`key sign` asks a price of every close by both; what this one pays was held to the side's due above.)
+                b.set("price", "0");
                 if node.is_none() {
                     b.set("inputs-unchecked", "");
                 }
@@ -5105,7 +5107,9 @@ fn close_both(w: &Watch, node: &mut N, all: &[Entry], now: i64) -> R<()> {
 /// it in the folder) is signed and landed where it is within one `--accept-token` its owner named: that token, no higher
 /// cap, no lower haircut, no more units than are worth its depth at the cap, that scale. Every other check is `key
 /// sign`'s own (`partial::terms_held`): the position as the folder holds it now, one script, the reference program, the
-/// position's own committee, and no coin of the owner's.
+/// position's own committee, and no coin of the owner's. The depth is what the token's market sells, so it is one for all
+/// the owner's positions: what already stands against its keys in the folder, each leg at its cap, is counted with it
+/// (review A24F-5).
 fn token_deposits(w: &Watch, node: &mut N, all: &[Entry]) -> R<()> {
     let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
     let positions: Vec<(&Entry, [u8; 32], [u8; 32])> = all
@@ -5138,6 +5142,16 @@ fn token_deposits(w: &Watch, node: &mut N, all: &[Entry]) -> R<()> {
     files.sort();
     let accepted: Vec<crate::partial::Accepted> = w.a.all("accept-token").iter().map(|s| crate::partial::Accepted::parse(s)).collect::<R<Vec<_>>>()?;
     let mut took: Vec<TransactionOutpoint> = vec![];
+    // (By the token's market, in KAS at each leg's cap: those of the folder, and those signed in this round.)
+    let at_cap = |tl: &kpf_protocol::token::TokenLeg| kpf_protocol::bilateral::worth(tl.amount, tl.cap, tl.scale);
+    let mut stands: HashMap<[u8; 32], i64> = HashMap::new();
+    for en in &token::folder(w).0 {
+        let Some(t) = token::position_of(&en.l.obj) else { continue };
+        if t.x.key_of(3 - t.tl.side).is_some_and(|k| w.me.contains(&k)) {
+            let v = stands.entry(t.tl.market).or_default();
+            *v = v.saturating_add(at_cap(&t.tl));
+        }
+    }
     for f in files {
         let path = f.display().to_string();
         let Ok(v) = read_json(&path) else { continue };
@@ -5182,6 +5196,11 @@ fn token_deposits(w: &Watch, node: &mut N, all: &[Entry]) -> R<()> {
             not_signed(&why);
             continue;
         };
+        let (new, had) = (at_cap(&tl), stands.get(&tl.market).copied().unwrap_or(0));
+        if new.saturating_add(had) > t.depth {
+            not_signed(&format!("its units are worth {} KAS at the cap, and {} KAS of that token stand against you already: above the {} KAS its market sells (the depth of --accept-token, one for all your positions)", fmt_kas(new as i128), fmt_kas(had as i128), fmt_kas(t.depth as i128)));
+            continue;
+        }
         println!("deposit-token: {path}, of {}: within the terms named for its token: signed last (`key sign`, sent with --submit)", en.path);
         let mut b = w.a.with_only(&["node", "network", "submit", "out-dir", "no-save"]);
         b.command = "key sign".into();
@@ -5205,6 +5224,7 @@ fn token_deposits(w: &Watch, node: &mut N, all: &[Entry]) -> R<()> {
         match crate::bilateral_cmds::cosign_cmd(&b) {
             Ok(()) => {
                 took.push(en.l.f.op);
+                stands.insert(tl.market, had.saturating_add(new));
                 if w.a.has("submit") {
                     if let Some(name) = f.file_name() {
                         let _ = std::fs::rename(&f, w.dir.join("spent").join(name));

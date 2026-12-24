@@ -113,7 +113,8 @@ to the stater, paid when the close is applied (`KpfBiAnswerCloseBehind`), or a p
 level that keeps units, its amount the fee, paid at the apply. A side in
 the position pays the fee out of its due or its margin. A side behind pays it out of the ticket's own coins, which the
 statement holds beside what the position held (`held` counts it), less what the position holds beyond its margins and
-its leasts, a fee a failed execution left there; no reserve pays one (review A24C-4, decision A24C-F1). The note is
+its leasts, a fee a failed execution left there; no reserve pays one (review A24C-4, decision A24C-F1). A part
+where both sides are behind brings the whole fee, whatever the position holds (review A24F-1, decision 380). The note is
 written again under the id, holding no less but for that, after a reserve shown. Of kind 4 it is also anyone's where
 that side is behind a called reserve, shown by its fixed hash and moving part (`rfixed`, `rmoving`) and written again as
 it was. Of kind 3 it is the other side's key, the side said being in the position. A side's own key writes its own time,
