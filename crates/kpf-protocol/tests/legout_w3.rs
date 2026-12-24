@@ -852,9 +852,9 @@ fn applied_behind(w: &W, s: &Stated) -> After {
 /// The reserve a leg out writes, computed apart from `either_legs`: each leg's row entered again at its price (`F` its
 /// floor out at its entry, rounded down, and in at its price, rounded up), the held and basis by the side's gains, a fee
 /// leg's fee to `t0` in the held alone; leg `k` whole out as a payer takes a leg out at the new entry (`leave_fee`), its
-/// floor (`floor_out`) off `F`; the ticket's fee `fa` out of the held.
+/// floor (`floor_out`) off `F`.
 #[allow(clippy::too_many_arguments)]
-fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &[i64], t0: i64, k: i64, fa: i64) -> Reserve {
+fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &[i64], t0: i64, k: i64) -> Reserve {
     let mut r = *r0;
     let mut f = r0.floors();
     for (i, l) in legs.iter().enumerate() {
@@ -873,7 +873,6 @@ fn expected(r0: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], a:
             r = leave_fee(&r, q, &moved, fee.as_ref()).unwrap().0;
         }
     }
-    r.held -= fa;
     r.with_floors(f.max(0))
 }
 
@@ -907,20 +906,20 @@ fn legs_out_behind_applied() {
                 for (k, by) in [(1i64, 0usize), (n as i64, 1), (1, 2), (n as i64, 3)] {
                     let x = &pos.s;
                     let t0 = T0;
-                    let (s, fa) = match by {
+                    let s = match by {
                         0 => {
                             let most = x.legs_mark_max_out(pin, &a, t0, k);
-                            (out_behind(&w, &pos, &r.r, pin, if most >= PAY_MIN { most } else { 0 }, k, &a, t0, None), 0)
+                            out_behind(&w, &pos, &r.r, pin, if most >= PAY_MIN { most } else { 0 }, k, &a, t0, None)
                         }
-                        1 => (out_behind(&w, &pos, &r.r, back, 0, k, &a, t0, None), 0),
+                        1 => out_behind(&w, &pos, &r.r, back, 0, k, &a, t0, None),
                         2 => {
                             // (A low level a hundredth above row k's price fires: a level that keeps nothing.)
                             let nt = note_behind(&w, x, pin, k, a[k as usize - 1] + a[k as usize - 1] / 100, 0, 0);
-                            (out_behind(&w, &pos, &r.r, pin, 0, k, &a, t0, Some((&nt, &w.f))), 0)
+                            out_behind(&w, &pos, &r.r, pin, 0, k, &a, t0, Some((&nt, &w.f)))
                         }
                         _ => {
                             let nt = note_behind(&w, x, back, k, 0, a[k as usize - 1] - a[k as usize - 1] / 100, 0);
-                            (out_behind(&w, &pos, &r.r, back, 0, k, &a, t0, Some((&nt, &w.f))), FEE)
+                            out_behind(&w, &pos, &r.r, back, 0, k, &a, t0, Some((&nt, &w.f)))
                         }
                     };
                     assert_eq!((s.tk.leg_out(), s.tk.out_units()), (k, x.x.legs[k as usize - 1].size));
@@ -943,7 +942,7 @@ fn legs_out_behind_applied() {
                         heaviest = (n, af.sg.mass.size);
                     }
                     let fees: Vec<Option<HoldingFee>> = (0..n).map(|i| x.x.fee_of(i)).collect();
-                    let want = expected(&r.r.s, back, &x.x.legs, &fees, &a, t0, k, fa);
+                    let want = expected(&r.r.s, back, &x.x.legs, &fees, &a, t0, k);
                     assert_eq!(af.r.s, want, "R as computed apart: {n} legs, cell b {cell_b}, fee {fee}, leg {k}, by {by}");
                     floors_kept(&af.r.s);
                     let after = &af.pos.s;
@@ -1045,7 +1044,7 @@ fn no_leg_out_where_none_is_built() {
     let shown = None;
     let (b, stb, tkb, _) = eb::exit_behind(&w.lib, &both, &nt, &script, SIDE_A, &a, T0, xk(&w.f), shown, w.payer(&w.f, &f)).expect("the ticket's close with both behind");
     let sb = ok(&w, "both behind: the ticket closes the whole", &b);
-    // Its end, the fee out of the side's own share (review IR14-1), answered RIGHT by KpfBiAnswerCloseLegsBehind.
+    // Its end, the fee out of the ticket's coins (review A24C-4), answered RIGHT by KpfBiAnswerCloseLegsBehind.
     let q = disputed(&w, &stb, sb.tx.outputs[0].value, 0);
     let onb = both.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.f));
     let fa = coin(&w.d, w.k());
@@ -1123,7 +1122,7 @@ fn random_books_of_legs_out() {
         let at: Vec<usize> = (0..n).collect();
         let prices: Vec<i64> = legs.iter().map(|l| l.entry + (next(40) as i64 - 20) * l.entry / 200).collect();
         let k = 1 + next(n as u64) as i64;
-        let fa = if next(2) == 0 { 0 } else { FEE };
+        let _ = next(2);
         // (A's gain over the rows and the second chain the legs that stay at their new entries, as the rows write them.)
         let mut ga = 0;
         let mut h = [0u8; 32];
@@ -1137,11 +1136,11 @@ fn random_books_of_legs_out() {
             }
         }
         let size_k = legs[k as usize - 1].size;
-        match el::mark_test_legs_piece(&rs, q, &legs, &fees, T0, &at, &prices, ga, &h, k, size_k, true, fa) {
+        match el::mark_test_legs_piece(&rs, q, &legs, &fees, T0, &at, &prices, ga, &h, k, size_k, true) {
             Ok((after, _)) => {
                 applied_n += 1;
                 floors_kept(&after);
-                let want = expected(&rs, q, &legs, &fees, &prices, T0, k, fa);
+                let want = expected(&rs, q, &legs, &fees, &prices, T0, k);
                 assert_eq!(after, want, "book {book}: R as computed apart");
             }
             Err(el::LegsRefused::Back(_)) => {}

@@ -12,11 +12,12 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   pay(who, ageb, slotLen, rid, token, tpl, pre, suf, ext, leg, to, u, owner,
-//       ti, po, qo)
+//       ti, po, qo, payer)
 //       Anyone pays it, and no key signs. The first place of `who` is the
 //       vault the leg names and the second the vault note, an input under
 //       the id the vault says. `ti` is the vault's tokens' input, `po` the
-//       output of the units to `to` and `qo` the output of the rest.
+//       output of the units to `to` and `qo` the output of the rest. The
+//       inputs are five, and the last is a coin of the key `payer`.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -73,7 +74,7 @@ contract KpfBiPayVaultNote(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, byte[144] leg, byte[32] to, int u, byte[32] owner, int ti, int po, int qo) {
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, byte[144] leg, byte[32] to, int u, byte[32] owner, int ti, int po, int qo, byte[32] payer) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -133,6 +134,13 @@ contract KpfBiPayVaultNote(int init_version) {
         require(tin.slice(42, 46) == byte[](0x01040100));
         require(byte[32](tin.slice(80, 112)) == ext);
         require(int(byte[8](tin.slice(1, 9))) == amount);
+
+        // Alone. The inputs are the vault, the vault note, the tokens, this copy
+        // and a coin of the key `payer`, which asks nothing of the outputs. An
+        // output that another script of the transaction asked for the same key,
+        // another vault's or an order's for the token, would answer both.
+        require(tx.inputs.length == 5);
+        require(tx.inputs[4].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(payer))));
 
         // The payments. Output `po` is the token's, holding u owned by `to`
         // (scheme 0), with borrowing off, where u is something. Output `qo` is

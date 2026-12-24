@@ -1309,13 +1309,13 @@ fn l_a_strangers_part_given_back_writes_no_time() {
 }
 
 /// A side parts through its ticket in every cell (docs/DESIGN-LAYOUT-W3.md, 4.1), the fee out of its margin where it is
-/// in the position, out of its reserve at the apply where it is behind. Cell a: A in the position, long 10 at 10 with 10
+/// in the position, out of its ticket's coins where it is behind (review A24C-4). Cell a: A in the position, long 10 at 10 with 10
 /// KAS, B behind R of 100 KAS; A's ticket keeps 5 at 10.50; a stranger parts at 10.53: applied, the stranger paid the fee
 /// and its bond, A's time as it was, the ticket standing. Cell b: B short behind R of 100 KAS, A long 10 at 10 with 10 KAS in the position; B's ticket keeps 5 at 9.50
-/// (its take-profit, the low level); a stranger parts at 9.47: R is paid A's 5.3 KAS loss less the 0.2 fee, A its margin
+/// (its take-profit, the low level); a stranger parts at 9.47: R is paid A's 5.3 KAS loss, A its margin
 /// on the cut units (2.35 KAS), the stranger the fee and its bond; the ticket stands. Cell c: both behind 100 KAS; A's
 /// ticket keeps 5 at 10.50; a stranger parts at 10.53: A's reserve, the receiving one, written by the companion, has the
-/// 5.3 gain less the fee.
+/// 5.3 gain.
 #[test]
 fn l_a_side_behind_parts_through_its_ticket() {
     let w = world();
@@ -1341,7 +1341,8 @@ fn l_a_side_behind_parts_through_its_ticket() {
     assert_eq!((s.tk.amount, s.tk.cut(), s.m.paid), (L_FEE, 5 * SC, 235_000_000), "the fee the amount; A paid its margin on the cut units");
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
-    assert_eq!(af.ma.moved, 530_000_000 - L_FEE, "R: A's loss less the fee it pays");
+    assert_eq!(af.ma.moved, 530_000_000, "R: A's loss whole, the fee the ticket's (review A24C-4)");
+    assert_eq!(nt2.value, nt.value - L_FEE as u64, "the ticket holds its fee less");
     assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "the stranger: the fee and its bond");
     assert_eq!(paid_to(&af.sg, &xk(&w.a)), 235_000_000, "A: its margin on the cut units");
     floors_kept(&af.r(SIDE_B).s);
@@ -1353,7 +1354,8 @@ fn l_a_side_behind_parts_through_its_ticket() {
     let (s, nt2) = ticket_part(&w, &pos, &[&ra.r, &rb.r], &nt, x, T0, &w.c);
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
-    assert_eq!(af.settled_moved, 530_000_000 - L_FEE, "A's reserve, the receiving one: its gain less the fee, by the companion");
+    assert_eq!(af.settled_moved, 530_000_000, "A's reserve, the receiving one: its gain whole, by the companion");
+    assert_eq!(nt2.value, nt.value - L_FEE as u64, "the ticket holds its fee less");
     assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "the stranger: the fee and its bond");
     assert!(nt2.s.of_249(&af.pos.s), "the ticket stands after the part");
 }

@@ -4760,7 +4760,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 }
                 let Ok(hu) = pos.ticket_h(side, k, keep_lo, keep_hi) else { continue };
                 // (The fee the levels keep, within the tool's bound of this position's bond: review IR14-1.)
-                let cap = if pos.behind(side) { kpf_protocol::exit::fee_cap(x.bond_of(side)).min(kpf_protocol::exit::BEHIND_FEE_MAX) } else { kpf_protocol::exit::fee_cap(x.bond_of(side)) };
+                let cap = kpf_protocol::exit::fee_cap(x.bond_of(side));
                 let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap), k, keep_lo, keep_hi };
                 crate::exit_cmds::ticket_known(&n);
                 if n.check(lv.coins).is_err() {

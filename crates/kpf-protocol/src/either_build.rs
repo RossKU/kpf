@@ -393,7 +393,8 @@ pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &Lib
 
 /// `state_behind_shown` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3, with the corrections of review IR14): the side's exit
 /// note `note` spent at the third place of `who` (the input after the reserve shown, or after the copy), its `xn`
-/// shown, and written again as it was, the id's last output; the statement holds the position's coins alone. An exit's
+/// shown, and written again as it was, the id's last output. The statement holds what `st` says beside its bond: the
+/// position's coins, and what the ticket of a side behind brings of its fee, which its output holds less. An exit's
 /// fee pays every mass the mempool ranks it by (`FeeMode::Priority`: review IR14-5).
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, shown: Option<&OLive<Reserve>>, note: Option<&OLive<crate::exit::ExitNote>>, p: Payer) -> Result<OBuilt> {
@@ -423,13 +424,16 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
         slot_in(&mut d, lib, n, &n.s.hash(), 1, 2, "the side's exit note", 0)?;
     }
     d.lock(st.t0 as u64);
-    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
+    // (Review A24C-4: the fee of a side behind is its ticket's coins.)
+    let own = if note.is_some() { (st.held as u64).checked_sub(position.value).ok_or_else(|| Error::Invalid("the statement says less than the position holds".into()))? } else { 0 };
+    d.out(position.value + own + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
     keep_out(&mut d, script, 1, lid)?;
     if let Some(r) = shown {
         d.out(r.value, hash_spk(lib, &r.s.hash()), Some((0, id)), "the called reserve, as it is", None);
     }
     if let Some(n) = note {
-        d.out(n.value, hash_spk(lib, &n.s.hash()), Some((0, id)), "the side's exit note, again", None);
+        let left = n.value.checked_sub(own).filter(|v| *v >= crate::bilateral::PAY_MIN as u64).ok_or_else(|| Error::Invalid("the ticket's coins do not pay its fee and stay a payment (0.1 KAS): its owner replaces it".into()))?;
+        d.out(left, hash_spk(lib, &n.s.hash()), Some((0, id)), "the side's exit note, again", None);
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
