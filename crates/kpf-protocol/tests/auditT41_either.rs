@@ -555,7 +555,7 @@ fn t41_5_what_is_owed_to_a_reserve_stays_counted_once_paid() {
     let rx = find(&w, &sd, &next.hash(), next, 6_950);
     assert_eq!((a1.paid, rx.s.called), (5 * KAS, CALLED));
     let fb = coin(&w.f, 5_413);
-    let (bb, back) = eb::back_behind(&w.lib, &rx, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
+    let (bb, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..rx.s }, ..rx.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
     let sb = ok("R brought back", &bb, &w.keys);
     let rx = find(&w, &sb, &back.hash(), back, 6_960);
     let (s2, a2, _) = apply_e(&w, &rx, &cl, &[], 5_409);

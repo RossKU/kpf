@@ -2144,7 +2144,7 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
-        crate::partial::stranger_checked(a, &keys, [x.a_key, x.b_key], &l.lib, l.f.covenant_id)?;
+        crate::partial::coins_in_checked(a, &l.lib, l.f.covenant_id)?;
         let (b, next) = tb::bilateral_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         println!("{} KAS added to side {}; the position cooldown is DAA {}", fmt_kas(amount as i128), crate::tcmds::word(side), next.cooldown);
         let sg = b.sign(&keys).map_err(e)?;
@@ -4314,7 +4314,7 @@ pub(crate) fn warnings_43(late: i64, period: i64, which: &[usize], next_end: Opt
 /// The prices of the legs of `x` to judge a side's maintenance by (4.3, review T33's Q8): `--price` (a price a market),
 /// or with `--feed-log FILE` every reading of a time of the members' grid of the last max delay before the feed's
 /// newest, and that newest (the feed's present), of a position whose legs are of one market. Each set one a leg.
-fn maintenance_prices(a: &Args, x: &Bilateral) -> R<Vec<(String, Vec<i64>)>> {
+pub(crate) fn maintenance_prices(a: &Args, x: &Bilateral) -> R<Vec<(String, Vec<i64>)>> {
     if a.has("price") {
         let p = price(a, "price")?;
         return Ok(vec![("the price given".into(), market_prices(a, x, p)?)]);

@@ -118,7 +118,7 @@ pub(crate) fn option_deposit_cmd(a: &Args) -> R<()> {
     let name = ob::deposit_of(&p);
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    partial::stranger_checked(a, &keys, [p.x.a_key, p.x.b_key], &l.lib, l.f.covenant_id)?;
+    partial::coins_in_checked(a, &l.lib, l.f.covenant_id)?;
     let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p) };
     let (b, next) = ob::option_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     println!("{} KAS added to side {}'s margin of the option position: {} KAS; its legs and the base of its bonds stay", fmt_kas(amount as i128), word(side), fmt_kas(next.x.margin_of(side) as i128));
@@ -349,6 +349,7 @@ pub(crate) fn token_offer_take_cmd(a: &Args) -> R<()> {
     let net = crate::option_cmds::opts(a, TAKE)?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
+    partial::token_committee_held(&t.x, &t.tl)?;
     if t.on_249() {
         return Err("REFUSED: a side of a token position facing a reserve is not taken by a note: no script of the library does it (docs/GOAL-COVERAGE.md, H3)".into());
     }

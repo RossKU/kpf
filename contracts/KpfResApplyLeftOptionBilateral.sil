@@ -229,7 +229,8 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
         // ask at the note's own move beyond those rows' floors, as
         // KpfResApplyLeftBilateral counts it. Otherwise the rest is a claim
         // counted in what the reserve owes and in its basis, and the reserve
-        // is called. Under a call, claims are KpfResCallPayBilateral's.
+        // is called (1, where it was not). Under a call, claims are
+        // KpfResCallPayBilateral's.
         int called = iAt(mv, 130);
         int eu = iAt(gb, 37);
         int cr = iAt(gb, 45);
@@ -284,7 +285,7 @@ contract KpfResApplyLeftOptionBilateral(int init_version) {
                 eu = eu + el;
             }
             croot = byte[](el as byte[8]) + byte[](cap as byte[8]) + gb.slice(61, 69) + z8;
-            called = 1;
+            if (called == 0) { called = 1; }
         }
         held = held - pay;
         v = v - pay;

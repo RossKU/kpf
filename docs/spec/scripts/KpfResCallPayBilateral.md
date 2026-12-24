@@ -60,7 +60,8 @@ every claim, its legs never leaving the rows; and an end note of the payee passe
 
 **Brought back** (`KpfResWithdrawBilateral.back`). Anyone, signing nothing: a called reserve holding its floors and at
 least what its claims are still owed has every claim count whole (45..53 what they ask less what they wrote off, 37..45
-nothing, the call count at 61..69 one more). Where nothing of the call was paid or written off it is not called again,
+nothing, the call count at 61..69 one more), 3,600 DAA after the call's time, which a first step of the same entry
+writes at 130 (decision 381). Where nothing of the call was paid or written off it is not called again,
 and the payer pays them. Where something was, it stays called, this script pays each whole, in any order, and the last
 ends the call (review A24C-3, decision A24C-F4).
 

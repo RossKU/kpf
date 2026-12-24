@@ -421,7 +421,7 @@ fn add_cmd(a: &Args) -> R<()> {
     let name = tkb::add_of(&t);
     let script = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    crate::partial::stranger_checked(a, &keys, [t.x.a_key, t.x.b_key], &l.lib, l.f.covenant_id)?;
+    crate::partial::coins_in_checked(a, &l.lib, l.f.covenant_id)?;
     let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
     let (b, next) = tkb::token_add(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("{} KAS added to side {}'s margin of the token position; its token leg stays", fmt_kas(amount as i128), word(side));
@@ -591,6 +591,7 @@ pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
     let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) {
         // (The newcomer's own tool: the side is another's to sell.)
+        crate::partial::token_committee_held(&t.x, &t.tl)?;
         crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
         crate::side_cmds::vault_seen(&mut node, net, &l, &t)?;
     }

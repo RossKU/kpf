@@ -14,7 +14,7 @@ use crate::bilateral_build::{copy_in, head, keep_out, point_args, point_ends, sl
 use crate::cross::XLeg;
 use crate::either::*;
 use crate::error::{invalid, Error, Result};
-use crate::oracle_build::{OBuilt, ODraft, OLive};
+use crate::oracle_build::{filled_up, OBuilt, ODraft, OLive};
 use crate::reserve::Reserve;
 use crate::state::sm8;
 use crate::thin::leg_bytes;
@@ -988,9 +988,14 @@ pub fn apply_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<Ei
 }
 
 /// `apply_behind_as` of legs with their fees: `KpfResApplyLeftFeeBilateral` (its mask of 129-byte legs) where a leg
-/// carries one.
+/// carries one. A small payment is filled up out of the sender's coin (`filled_up`).
 #[allow(clippy::too_many_arguments)]
 pub fn apply_behind_fees_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &Applied, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    filled_up(a.to_key, |pay| apply_behind_paying(lib, reserve, note, legs, fees, a, pay, script, &p))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_behind_paying(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], fees: &[Option<HoldingFee>], a: &Applied, pay: i64, script: &LibScript, p: &Payer) -> Result<OBuilt> {
     let s = &reserve.s;
     let n = &note.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -1016,8 +1021,8 @@ pub fn apply_behind_fees_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLi
         d.out(*cv as u64, hash_spk(lib, &c.hash()), Some((0, id)), "a claim", None);
     }
     d.fund(p.funds, &p.change_to);
-    if a.to_key > 0 {
-        d.last(a.to_key, &n.key, "what the reserve pays", &p.change_to);
+    if pay > 0 {
+        d.last(pay, &n.key, "what the reserve pays", &p.change_to);
     }
     d.finish()
 }
@@ -1044,10 +1049,10 @@ pub fn withdraw_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &Lib
     d.finish()
 }
 
-/// `KpfResWithdrawBilateral.back`: a called reserve (input 0) brought back by anyone (the model's `brought_back`);
-/// output 0 the reserve, 1 the copy.
+/// `KpfResWithdrawBilateral.back`: a called reserve (input 0) brought back by anyone, or its call given its time (the
+/// model's `back_next`: the reserve returned is called still, and `called` its landing); output 0 the reserve, 1 the copy.
 pub fn back_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, p: Payer) -> Result<(OBuilt, Reserve)> {
-    let next = brought_back(&reserve.s)?;
+    let next = back_next(&reserve.s, reserve.daa as i64)?;
     Ok((back_behind_as(lib, reserve, script, &next, p)?, next))
 }
 
@@ -1057,7 +1062,8 @@ pub fn back_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScri
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
     let mut args = head(0);
-    args.extend([bv(s.terms()), bv(crate::committee::blake2b(&s.rows_bytes()).to_vec()), bv(s.books_head()), bv(s.moving())]);
+    args.extend([bv(s.terms()), bv(crate::committee::blake2b(&s.rows_bytes()).to_vec()), bv(s.books_head()), bv(s.moving()), iv(if s.called == CALLED { reserve.daa as i64 } else { 0 })]);
+    d.lock(back_from(s) as u64);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfResWithdrawBilateral", "back", args)?;
     d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "reserve", None);
     keep_out(&mut d, script, 1, lid)?;

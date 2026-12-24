@@ -259,9 +259,10 @@ contract KpfResApplyLeftManyBilateral(int CASE, int init_version) {
         // the note's own move beyond those rows' floors (as
         // KpfResApplyLeftBilateral, the note's notional the sum of its
         // legs'). Otherwise the rest is a claim, counted in what the reserve
-        // owes and in its basis, and the reserve is called: a mark at 130, not
-        // a time. No price is read. The note is the fact
-        // (docs/DESIGN-RESERVE-SOUND.md, 4.2).
+        // owes and in its basis, and the reserve is called: 1 at 130, written
+        // only where it was not called, as KpfResApplyLeftBilateral does. No
+        // price is read. The note is the fact (docs/DESIGN-RESERVE-SOUND.md,
+        // 4.2).
         int owedTo = iAt(mv, 85);
         int called = iAt(mv, 130);
         int eu = iAt(gb, 37);
@@ -329,7 +330,7 @@ contract KpfResApplyLeftManyBilateral(int CASE, int init_version) {
                 croot = byte[](el as byte[8]) + byte[](cap as byte[8]) + gb.slice(61, 69) + z8;
             }
         }
-        if (rest > 0) { called = 1; }
+        if (rest > 0 && called == 0) { called = 1; }
         owed = owed + rest;
         basis = basis + rest;
         held = held - pay;

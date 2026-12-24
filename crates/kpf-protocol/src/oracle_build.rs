@@ -504,6 +504,19 @@ impl ODraft {
     }
 }
 
+/// A payment `pay` built by `build` with what the whole transaction needs of it (review A24F-9): an output's storage
+/// mass is counted with the others', so a payment a block takes alone may be too small beside a claim's output. The
+/// scripts bound a payment from below only, so it is filled up out of the sender's coin, half a cent of a KAS at a
+/// time, to 0.1 KAS at the most. An error is the first one, of the payment as it is due.
+pub(crate) fn filled_up(pay: i64, build: impl Fn(i64) -> Result<OBuilt>) -> Result<OBuilt> {
+    let first = match build(pay) {
+        Err(x) if pay > 0 && pay < crate::bilateral::PAY_MIN => x,
+        r => return r,
+    };
+    let from = pay.max(VIABLE_OUTPUT_MIN as i64);
+    (1..).map(|k| (from + k * 500_000).min(crate::bilateral::PAY_MIN)).take_while(|v| *v < crate::bilateral::PAY_MIN).chain([crate::bilateral::PAY_MIN]).find_map(|v| build(v).ok()).ok_or(first)
+}
+
 /// A storage refusal of the premium's own output, with what to do instead.
 fn premium_advice(e: Error, prem: i64) -> Error {
     match e {

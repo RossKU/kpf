@@ -86,7 +86,9 @@ alone spends most of its seconds starting).
 **Whose object it is.** Before you pay into, or post a bond on, an object no key of yours is a side of, the tool reads who
 made it: `--lib GENESIS-tx.json` and `--registry REGISTRY-tx.json`, the genesis files you trust. It asks both of `offer
 take`, of a hand-over you buy by, of `position deposit`, `statement dispute`, `statement freeze`, `position exit --execute`
-and anyone's close of a side behind a called reserve, where you are a stranger there; and `key sign` asks `--registry` of
+and anyone's close of a side behind a called reserve, where you are a stranger there. Of your own position it asks both
+where you add coins (`position deposit`), and where you post a bond on one whose file is in no folder that `registry sync`
+or your loop keeps: a file of a forged registry can name your key. `key sign` asks `--registry` of
 whoever takes a side or pays. A registry's genesis writes whatever its maker likes: beside a sound position for sale, a
 second one that already names your key at an entry far from the market, which anyone then merges into the one you bought
 (tests/origin_cli.rs). `--lib-unchecked` and `--registry-unchecked` waive them, said each time: only for files you made. An
@@ -176,7 +178,9 @@ note (`kpf reserve apply-note --note FILE --reserve FILE [--counter FILE]`), the
 a claim, and every claim is then paid one share (`reserve apply-note --note CLAIM --reserve FILE`; its key ends a claim at
 once with `--end`). Once it is called anyone closes the side behind it: `kpf position close --position FILE --side a|b
 (--price KAS | --prices X,Y,...) --reserve R` (the funder states it and holds its bond). `kpf reserve back --reserve FILE`,
-by anyone, writes it not called where it holds what its claims ask, after its owner's `reserve deposit`.
+by anyone, brings it back where it holds what its claims are owed, after its owner's `reserve deposit`, in two steps: the
+first writes when it was called, the second, run 3,600 DAA (six minutes) later, counts every claim whole. The owner's loop
+does both. Whoever faces a called reserve closes within that wait: a leg closed after it may be left its floor.
 
 **Walking away.** Close or hand on your sides (section 1), let the notes be applied, then `reserve withdraw`; their gains
 wait as claims where the reserve could not pay. No command ends the reserve's output itself (none in the HELP:
@@ -249,7 +253,7 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
 - One exit: `kpf position exit --position FILE --side a|b` is every way out of a position of any kind, the form read from
   the file: by default your own close at the last grid time (`--now`; coins about 75 s after its time, its bond held
   meanwhile); `--units N [--leg K] [--amount KAS | --leave KAS]` a part; `--ask-counterparty [--pay-bps 5]` a close by both,
-  written partly signed, which the counterparty's loop signs (job `close-both`) or `key sign` does; `--at PRICE` a sale at a
+  written partly signed, which the counterparty's loop signs (job `close-both`) or `key sign --price KAS` does (the least it is paid); `--at PRICE` a sale at a
   limit (`offer place`). A stop and a take-profit nobody has to watch, a ticket: `--stop X --take Y [--stop-keep N]
   [--take-keep N] [--after DAA | --anyone] [--leg K | --market MARKET] [--fee KAS] [--ticket-coins KAS] [--dir DIR]
   --registry R-tx.json` places an offer note addressed to the exit's mark, with your own coins in it (1 KAS) and a fee for
@@ -284,7 +288,10 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   T29-5). With a side behind its reserve the side that stays signs too where the leaver is the one behind: the newcomer
   writes the file (`--partial`, with `--lib` and `--registry`: it reads whose library and registry it buys in), the
   leaver signs it on (`key sign --price KAS --out NEXT.json`), the side that stays lands it (`key sign --least-margin KAS`,
-  the least the newcomer brings beside what the leaver owes). It waits for your side cooldown; additions can hold it (T29-8). Or offer the side by a note, which additions
+  the least the newcomer brings beside what the leaver owes). Whoever buys a side with a side behind a reserve gives the
+  committee and the market's price (`--committee FILE`; `offer take --price KAS`, `position hand-over --mark KAS`), and the
+  reserve that answers for the other side is read (`--facing FILE`, or its file beside the position's): refused where that
+  is called or holds less free than the side has gained, `--force` apart. It waits for your side cooldown; additions can hold it (T29-8). Or offer the side by a note, which additions
   do not end: `kpf offer place --position FILE --price KAS [--gift KAS] [--to KEY]`, taken by `offer take --offer FILE
   --position FILE --committee FILE ...`, ended by `offer cancel` (you) or `offer refund` (anyone, after its expiry).
 - Apply what stood its period: `kpf statement apply --statement FILE` (anyone).

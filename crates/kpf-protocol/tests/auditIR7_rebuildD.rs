@@ -765,7 +765,7 @@ fn d_claim_path_keeps_f() {
     let a1 = run.close(&p1, 1_600_000_000, T0);
     assert_eq!((a1.paid, run.r.s.called, run.r.s.owed, run.r.s.floors()), (5 * KAS, CALLED, 55 * KAS, 5 * KAS));
     let f = coin(&w.f, 1_120);
-    let (b, back) = eb::back_behind(&w.lib, &run.r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
+    let (b, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..run.r.s }, ..run.r.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
     let sg = ok("R brought back", &b, &w.keys);
     w.stack_of("KpfResWithdrawBilateral", &sg);
     assert_eq!((back.called, back.cr(), back.eu(), back.calls()), (0, 55 * KAS, 0, 1), "back: every claim counted whole");
@@ -1044,13 +1044,13 @@ fn d_back_counts_f() {
     assert_eq!((c.called, c.owed, c.floors()), (CALLED, 55 * KAS, 5 * KAS));
     let short = Reserve { held: 60 * KAS - 1, ..c };
     let rl = OLive { s: short, ..run.r.clone() };
-    assert!(brought_back(&short).is_err());
+    assert!(brought_back(&Reserve { called: 5_000, ..short }).is_err());
     let f = coin(&w.f, 4_020);
-    let b = eb::back_behind_as(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), &Reserve { called: 0, ..short }.with_level(0, 55 * KAS, 1), w.payer(&w.f, &f)).expect("built");
+    let b = eb::back_behind_as(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), &Reserve { called: 0, ..short }.with_level(0, 55 * KAS, 1), w.payer(&w.f, &f)).expect("built");
     refused("back a sompi short of what it owes and its floors", &b, &w.keys, 1);
     let at = Reserve { held: 60 * KAS, ..c };
     let rl = OLive { s: at, ..run.r.clone() };
-    let (b, back) = eb::back_behind(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("back at owed and floors");
+    let (b, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("back at owed and floors");
     ok("back at what it owes and its floors", &b, &w.keys);
     assert_eq!((back.called, back.cr(), back.eu(), back.calls()), (0, 55 * KAS, 0, 1));
 }
@@ -1068,7 +1068,7 @@ fn d_old_claim_counts_whole_under_a_new_call() {
     let mut run = Run { w: &w, r: r3.r.clone(), claims: vec![], k: 4_110 };
     run.close(&p1, 1_600_000_000, T0);
     let f = coin(&w.f, 4_120);
-    let (b, back) = eb::back_behind(&w.lib, &run.r, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
+    let (b, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..run.r.s }, ..run.r.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
     let sg = ok("R brought back", &b, &w.keys);
     run.r = find(&w, &sg, &back.hash(), back, 6_000);
     let a2 = run.close(&p2, 2 * P10, T0);

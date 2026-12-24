@@ -44,6 +44,10 @@ pub const LEGS_MAX: usize = 6;
 /// What a payer writes at a reserve's call place where a note asks more than it holds free of its claims: a mark, not
 /// a time ("The call, written again", 1).
 pub const CALLED: i64 = 1;
+/// How long a call stands before `KpfResWithdrawBilateral.back` counts its claims whole, in DAA (review A24F-2): a close
+/// stated at the call, one dispute of it and its answer. Counted from when the reserve called landed, which the first
+/// step of `back` writes in place of `CALLED` (`call_dated`).
+pub const CALL_WAIT_DAA: i64 = 3_600;
 
 fn p33(h: &[u8; 32]) -> Vec<u8> {
     [&[0x20][..], h].concat()
@@ -1210,7 +1214,8 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
     s.held -= paid;
     let rest = n.asked - paid;
     if rest > 0 {
-        s.called = CALLED;
+        // (Written where it was not called: a later claim puts no wait of the call off, review A24F-2.)
+        s.called = if rs.called == 0 { CALLED } else { rs.called };
     }
     if with_leg {
         // (The rest a claim, counted in what the reserve owes and in its basis, so that a call counts it; its floor
@@ -1499,10 +1504,14 @@ fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool, age: i64
 /// and at least what its claims are still owed (`Cr` what they ask less what they wrote off, `Eu` nothing, the call count
 /// one more). Where nothing of the call was paid nor written off it is uncalled, and the payer pays its claims (rebuild
 /// D, 4.4). Where something was, it stays called: `KpfResCallPayBilateral` pays each claim whole, in any order, and the
-/// last ends the call (review A24C-3, decision A24C-F4).
+/// last ends the call (review A24C-3, decision A24C-F4). From `back_from` on alone: a call stands `CALL_WAIT_DAA`, so
+/// that whoever closes beside the first claim is counted with it (review A24F-2).
 pub fn brought_back(rs: &Reserve) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.called == 0 {
         return no("a called reserve of a bilateral registry is brought back");
+    }
+    if rs.called == CALLED {
+        return no("its call's wait has not begun: the first step of `back` writes when it was called");
     }
     let due = rs.owed - rs.claims.paid2;
     if rs.held - rs.floors() < due - rs.claims.paid1 {
@@ -1513,6 +1522,31 @@ pub fn brought_back(rs: &Reserve) -> Result<Reserve> {
         return no("every claim of it counts whole already: each is paid whole (reserve call-pay), and the last ends the call");
     }
     Ok(Reserve { called: if begun { rs.called } else { 0 }, ..*rs }.with_level(0, due, rs.calls() + 1))
+}
+
+/// The first step of `KpfResWithdrawBilateral.back`: the reserve called, its output landed at `landed`, with that written
+/// where the payer wrote `CALLED`. Once a call, by anyone.
+pub fn call_dated(rs: &Reserve, landed: i64) -> Result<Reserve> {
+    if rs.dispute_period != 0 || rs.called != CALLED || landed <= CALLED {
+        return no("a reserve of a bilateral registry whose call has no time yet is given it");
+    }
+    Ok(Reserve { called: landed, ..*rs })
+}
+
+/// The step of `KpfResWithdrawBilateral.back` next for `rs`, landed at `landed`, where it holds what its claims are still
+/// owed: the call's time written, or every claim counted whole.
+pub fn back_next(rs: &Reserve, landed: i64) -> Result<Reserve> {
+    if rs.called == CALLED {
+        let dated = call_dated(rs, landed)?;
+        brought_back(&dated)?;
+        return Ok(dated);
+    }
+    brought_back(rs)
+}
+
+/// From when the next step of `back` is taken: at once where the call has no time yet, else the wait after it.
+pub fn back_from(rs: &Reserve) -> i64 {
+    if rs.called > CALLED { rs.called.saturating_add(CALL_WAIT_DAA) } else { 0 }
 }
 
 // ---------------------------------------------------------------- the end
@@ -1638,10 +1672,18 @@ impl Either {
 
     /// What a ticket of `side` brings of its fee `fee` at an execution, of a position holding `held` (review A24C-4,
     /// decision A24C-F1): nothing where the side is in the position, whose margin or due pays it; of a side behind the
-    /// fee, less what the position holds beyond its margins and its leasts (a fee a failed execution left there). The
-    /// statement holds it beside `held`, and the ticket written again holds it less.
-    pub fn ticket_brings(&self, side: i64, fee: i64, held: i64) -> i64 {
-        if self.behind(side) { fee.saturating_sub(held.saturating_sub(self.pot()).max(0)).max(0) } else { 0 }
+    /// fee, less what the position holds beyond its margins and its leasts (a fee a failed execution left there). One that
+    /// cuts (not `closes`) brings its whole fee where both sides are behind: the position goes on after it, and the other
+    /// side's cuts would be paid with what this side's failures left (review A24F-1). The statement holds it beside
+    /// `held`, and the ticket written again holds it less.
+    pub fn ticket_brings(&self, side: i64, fee: i64, held: i64, closes: bool) -> i64 {
+        if !self.behind(side) {
+            0
+        } else if closes || !self.behind(3 - side) {
+            fee.saturating_sub(held.saturating_sub(self.pot()).max(0)).max(0)
+        } else {
+            fee
+        }
     }
 
     /// The end `e` of a close of `side` through its exit note whose fee is `fee`, as the close answers compute it
@@ -1950,7 +1992,7 @@ impl Either {
         if a.len() != self.x.legs.len() {
             return no("an end states one price a leg");
         }
-        let held = held + self.ticket_brings(side, n.fee, held);
+        let held = held + self.ticket_brings(side, n.fee, held, true);
         let named = (self.x.legs.len() == 1) as i64;
         let rows = self.x.trace_without_at(a, named, t0);
         let b = self.bound_by(KIND_POSITION_CLOSE, side, t0, &stater_key);
@@ -2354,7 +2396,7 @@ impl Either {
                 return no(why);
             }
         }
-        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held));
+        let held = held + note.map_or(0, |n| self.ticket_brings(side, n.fee, held, false));
         let rows = self.x.trace_cut_at(&[a], t0, 1, u);
         let tk = PosWithdraw::of_cut(side, amount, rows, 1, self.x.legs[0].scale, u);
         let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);

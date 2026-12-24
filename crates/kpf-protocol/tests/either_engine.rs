@@ -781,7 +781,7 @@ fn payee_rule() {
             let rich = Reserve { held: a.reserve.held + 100 * KAS, ..a.reserve };
             let rl = OLive { s: rich, value: (rich.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, id: Some(w.oid), op: op(k + 8), daa: 6_000 };
             let f = coin(&w.f, k + 13);
-            let (bb, back) = eb::back_behind(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
+            let (bb, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
             let sb = ok("B's reserve brought back", &bb, &w.keys);
             w.note_stack("KpfResWithdrawBilateral", &sb, 1);
             let rl = find(&w, &sb, &back.hash(), back, 6_000);
@@ -990,7 +990,7 @@ fn sizes_and_masses() {
     // nothing); the corrections of review IR24: KpfBiStateBehind 4,531 to 4,546 and KpfBiStateLegsBehind 4,773 to 4,789 (the
     // scale said and the cut held); the corrections of review IR25: KpfBiAnswerCloseBehind 3,819 to 3,823,
     // KpfBiAnswerCloseLegsBehind 5,204 to 5,200 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).)
-    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_362), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_461), ("KpfResApplyLeftNoLeg", 1_244), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 514), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_963), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_850), ("KpfResApplyLeftMoreLegs", 4_302), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_600), ("KpfResApplyLeftFeeLegs", 4_978), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
+    let sizes = [("KpfResOpenBilateral", 567), ("KpfResTakeLeg", 2_408), ("KpfOrderMatchBehind", 2_830), ("KpfBiStateMarkBehind", 1_838), ("KpfBiStateCloseBehind", 1_511), ("KpfBiStateTicketMarkBehind", 2_364), ("KpfBiStateTicketCloseBehind", 2_080), ("KpfBiAnswerCloseBehind", 2_287), ("KpfBiAnswerPriceBehind", 1_357), ("KpfResApplyLeftOneLeg", 2_465), ("KpfResApplyLeftNoLeg", 1_248), ("KpfResWithdrawOwner", 985), ("KpfResWithdrawUncall", 564), ("KpfBiDepositBehind", 422), ("KpfBiCloseBothBehind", 542), ("KpfBiStateMarkLegsBehind", 1_963), ("KpfBiStateCloseLegsBehind", 1_515), ("KpfBiStateTicketLegsBehind", 2_972), ("KpfBiAnswerCloseLegsBehind", 3_021), ("KpfBiAnswerPriceLegsBehind", 1_365), ("KpfBiCloseBothLegsBehind", 550), ("KpfResApplyLeftTwoLegs", 2_854), ("KpfResApplyLeftMoreLegs", 4_306), ("KpfBiMergeBehind", 2_789), ("KpfBiNetBehind", 1_722), ("KpfBiAnswerPriceHoldingFeeBehind", 1_383), ("KpfResApplyLeftFeeOneLeg", 2_604), ("KpfResApplyLeftFeeLegs", 4_982), ("KpfBiMergeHoldingFeeBehind", 2_911), ("KpfBiNetHoldingFeeBehind", 2_672), ("KpfBiHandOverBehind", 1_648), ("KpfOfferTakeBehind", 1_973), ("KpfResCallPayBilateral", 1_915), ("KpfBiAnswerWithdrawBehind", 2_670), ("KpfResSettleBilateral", 1_708), ("KpfBiApplyWithdrawBehind", 3_361), ("KpfBiApplyWithdrawTwoLegsBehind", 4_956), ("KpfBiApplyWithdrawMoreLegsBehind", 7_614)];
     assert!(kpf_protocol::either_artifacts::EITHER.iter().all(|n| sizes.iter().any(|(m, _)| m == n)), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(kpf_protocol::split::most_len(name), len, "{name}'s size as pinned");
@@ -1078,12 +1078,12 @@ fn the_library_of_the_live_forms() {
 // (Taken with the split, docs/DESIGN-SPLIT.md, and the compiler's change 6, vendor/silverscript/UPSTREAM.md.)
 // (Finding 3 of docs/REVIEW-COMPILER-6.md moved the split's and the default library's manifests and the code below.)
 const EITHER_MANIFEST: &str = "c8bf3882939938544e002f393732c9d9012779c1d7ee258cb3c883ad38d99c6e";
-const SPLIT_MANIFEST: &str = "8adc8ba0eeff41be084b5f111814ae8b1d39b0f0fd2b4523853dc47ebe77eaf9";
-const LIB_ALL: &str = "1c5b1592765743b0e0686717f309770178530f2b833d50876a60c5ddf97c446d";
-const LIB_GENESIS: &str = "08a8efb2c978b1cfdd099032bc5d9762f58dc69a446cea58263629c58a2316bb";
+const SPLIT_MANIFEST: &str = "dd9d51e70609136924d9cc22bd9e821948cd68a963b29fcd460d7d74c13d8708";
+const LIB_ALL: &str = "7f7b0fce7654ccbe8d0a9443db54879a34cf514af92aeb04e3d54af63c27d23e";
+const LIB_GENESIS: &str = "e26ec8fe1e43b7f850d40ae107fb59ee43bd5f2369337b3b42ba861461b2779d";
 const LIB_GENESIS_SIZE: u64 = 12_794;
 const LIB_GENESIS_STORAGE: u64 = 443_017;
-const REGISTRY_GENESIS: &str = "3f829fcc53fd6888940ff9f453803d251d28e6db6385448b0741bd0cd99a4911";
+const REGISTRY_GENESIS: &str = "9b3f7f62d101ba56e37033f52b7f1963024131b0201ad8749370cc832502bef1";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -2230,7 +2230,7 @@ fn a_short_reserve_is_called_by_its_note() {
     let claim = find(&w, &sg, &c.hash(), c, 6_700);
     // Not brought back while it holds less than its claims ask (the script refuses it).
     let f = coin(&w.f, 9_507);
-    let b = eb::back_behind_as(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), &Reserve { called: 0, ..rl.s }, w.payer(&w.f, &f)).unwrap();
+    let b = eb::back_behind_as(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), &Reserve { called: 0, ..rl.s }, w.payer(&w.f, &f)).unwrap();
     refused_at("a reserve holding less than its claims ask, brought back", &b, &w.keys, 1);
     // Its owner adds 20 KAS; brought back by anyone; the claim paid whole by the payer; R owes nothing.
     let fa = coin(&w.a, 9_508);
@@ -2239,7 +2239,7 @@ fn a_short_reserve_is_called_by_its_note() {
     let rl = find(&w, &sd, &added.hash(), added, 6_800);
     assert_eq!(rl.s.called, CALLED, "an addition does not uncall it: the fact is read by `back`");
     let f = coin(&w.f, 9_509);
-    let (bb, back) = eb::back_behind(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
+    let (bb, back) = eb::back_behind(&w.lib, &OLive { s: Reserve { called: 5_000, ..rl.s }, ..rl.clone() }, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &f)).expect("brought back");
     let sb = ok("R brought back by anyone", &bb, &w.keys);
     w.note_stack("KpfResWithdrawBilateral", &sb, 1);
     let rl = find(&w, &sb, &back.hash(), back, 6_900);

@@ -356,6 +356,15 @@ fn a_token_side_handed_over_by_two_people() {
     assert_eq!(t.x.b_key, public(&c));
 }
 
+fn committee(w: &mut W) -> String {
+    let (funder, genesis) = (w.funder.clone(), w.h.p("committee.json"));
+    // (The market's committee was made by `H::market`; its object is the first of its transaction.)
+    let c = std::fs::read_dir(&w.h.dir).unwrap().flatten().filter_map(|d| std::fs::read_dir(d.path().join("dry-run")).ok()).flat_map(|r| r.flatten()).map(|f| f.path().display().to_string()).find(|p| p.ends_with("-committee.json")).expect("the committee's object");
+    let dir = std::path::Path::new(&c).parent().unwrap().display().to_string();
+    let c = w.h.obj(&dir, "committee", 30_000);
+    staked(&mut w.h, &funder, &genesis, &c)
+}
+
 #[test]
 fn a_side_behind_handed_over_by_three_people() {
     let mut w = W::new("h2-pass-3", 4);
@@ -363,8 +372,9 @@ fn a_side_behind_handed_over_by_three_people() {
     let (p0, r) = both_behind(&mut w);
     let pos = [p0];
     let s = w.s("KpfBiHandOverBehind");
+    let staked = committee(&mut w);
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
-    let args = ["position", "hand-over", "--position", &pos[0], "--side", "a", "--to", &c, "--margin", "20", "--paid", "3", "--leaver-reserve", &r, "--script", &s, "--daa", "31500", "--lib", &genesis, "--registry", &reg];
+    let args = ["position", "hand-over", "--position", &pos[0], "--side", "a", "--to", &c, "--margin", "20", "--paid", "3", "--leaver-reserve", &r, "--script", &s, "--daa", "31500", "--lib", &genesis, "--registry", &reg, "--committee", &staked, "--mark", "10"];
     let (f, out) = w.partial(&c, "three.json", &args);
     assert_eq!(out.matches("waits for the signature of").count(), 2, "{out}");
     let od = w.h.p("three-out");
@@ -397,8 +407,9 @@ fn a_side_behind_taken_by_two_people() {
     let (d, _) = w.h.build(&a, &["offer", "place", "--position", &pos[0], "--side", "a", "--price", "2", "--daa", "31400", "--anchor", &w.lib.anchors[4], "--registry", &w.lib.registry, "--script", &s]);
     let offer = w.h.obj(&d, "offered-side", 31_400);
     let s = w.s("KpfOfferTakeBehind");
+    let staked = committee(&mut w);
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
-    let args = ["offer", "take", "--offer", &offer, "--position", &pos[0], "--delta", "20", "--leaver-reserve", &r, "--script", &s, "--daa", "31500", "--lib", &genesis, "--registry", &reg];
+    let args = ["offer", "take", "--offer", &offer, "--position", &pos[0], "--delta", "20", "--leaver-reserve", &r, "--script", &s, "--daa", "31500", "--lib", &genesis, "--registry", &reg, "--committee", &staked, "--price", "10"];
     let (f, _) = w.partial(&c, "take.json", &args);
     let od = w.h.p("take-out");
     let (ok, _, err) = w.sign(&f, &b, &od, &["--least-margin", "21"]);

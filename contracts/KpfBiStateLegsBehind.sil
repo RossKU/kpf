@@ -351,17 +351,22 @@ contract KpfBiStateLegsBehind(int CASE, int init_version) {
 
         // The ticket's fee of a side behind. It is the owner's own coins: the
         // ticket's, and no reserve pays it. The object holds it beside what
-        // the position held, `own` of it out of the ticket. The rest is what
-        // the position holds beyond its margins and its leasts, coins an
-        // execution that failed left there. An end that stands pays the fee to
-        // the stater, and one that fails leaves it in the position, for the
-        // ticket's next execution. The fee of a side in the position is its
-        // margin's.
+        // the position held, `own` of it out of the ticket. An end that stands
+        // pays the fee to the stater, and one that fails leaves it in the
+        // position, for the ticket's next execution: what the position holds
+        // beyond its margins and its leasts is taken first. A ticket that cuts
+        // brings its whole fee where both sides are behind. The position goes
+        // on after a cut, so the other side's cuts would else be paid with
+        // what this side's failed executions left. The fee of a side in the
+        // position is its margin's.
         int own = 0;
         if (CASE == TICKET) {
             if (mv.slice(151 + 33 * side, 183 + 33 * side) != z32) {
                 own = held - iAt(mv, AMARGIN_AT) - iAt(mv, BMARGIN_AT) - BEHIND_LEAST;
-                if (mv.slice(151 + 33 * (3 - side), 183 + 33 * (3 - side)) != z32) { own = own - BEHIND_LEAST; }
+                if (mv.slice(151 + 33 * (3 - side), 183 + 33 * (3 - side)) != z32) {
+                    own = own - BEHIND_LEAST;
+                    if (kind != 4) { own = 0; }
+                }
                 if (own < 0) { own = 0; }
                 own = fee - own;
                 if (own < 0) { own = 0; }
