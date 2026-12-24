@@ -1384,8 +1384,8 @@ impl Walk {
         // (Review A24H-1: what no liar asked is counted whole, paid or a claim.)
         if !n.legs.is_empty() && n.n.s.key != NONE && !a24h::is_lie(&n.n.s) {
             assert_eq!(a.paid + a.claim.as_ref().map(|c| c.0.asked).unwrap_or(0), n.n.s.asked, "an honest ask is never cut");
-            if was.owed > 1_000_000 * KAS {
-                self.did("an honest ask beside a lie's claim");
+            if was.called != 0 {
+                self.did("an honest ask of a called reserve");
             }
         }
         if a.reserve.called != 0 && was.called == 0 {

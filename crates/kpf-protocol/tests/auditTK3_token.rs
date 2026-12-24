@@ -651,7 +651,7 @@ fn no_coin_leaves_on_the_token() {
 fn sizes_and_masses() {
     let sizes: Vec<(&str, usize)> = ["KpfBiStateTokenTake", "KpfBiStateTokenCut", "KpfBiAnswerWithdrawToken"].into_iter().map(|n| (n, tb::code_of(n).expect("pinned").len())).collect();
     println!("the scripts' bytes: {sizes:?}");
-    assert_eq!(sizes, vec![("KpfBiStateTokenTake", 1_379), ("KpfBiStateTokenCut", 1_793), ("KpfBiAnswerWithdrawToken", 2_997)]);
+    assert_eq!(sizes, vec![("KpfBiStateTokenTake", 1_379), ("KpfBiStateTokenCut", 1_800), ("KpfBiAnswerWithdrawToken", 2_997)]);
     let w = world();
     let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
     let fa = w.coin(&w.a);

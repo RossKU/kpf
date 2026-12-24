@@ -108,7 +108,7 @@
     },
     "KpfOrderMatchBehind": {
       "artifact": "KpfOrderMatchBehind.json",
-      "artifact_sha256": "eb7be7b01f204bfd0961b525cc5f633831ecbc9a3dcf9fd25dc2f2e0d80c058e",
+      "artifact_sha256": "159d32330abcab9005098aa92e781ff99b85737f0bad278c7f6a40df983db27d",
       "script_len": 2830,
       "source": "contracts/KpfOrderMatchBehind.sil",
       "source_sha256": "7f3e14287b9f05b99c5f9c073c743832a70d33efd9a492bd9d0f5a449b0b3717"
@@ -136,10 +136,10 @@
     },
     "KpfResTakeLeg": {
       "artifact": "KpfResTakeLeg.json",
-      "artifact_sha256": "d8254539c3775e6c8fe39a21e4dddb960a4c2bdf2a01428e7dca26ec04279e6a",
-      "script_len": 2408,
+      "artifact_sha256": "ca007b5b1eecc217a2511758bcb1867b09584e7bae4efc9cc117b072692b8f6b",
+      "script_len": 2562,
       "source": "contracts/KpfResTakeLeg.sil",
-      "source_sha256": "60bea187aee4a1ca94a5ad9d96528f21c0f389d000b765e1d3b465d0d324df8e"
+      "source_sha256": "3f4d7d82a21af3f0e6f9953756965abfe472adedb8e29d7b31cda8f1f2e78ae5"
     }
   },
   "format": "kpf-artifacts/either-1",

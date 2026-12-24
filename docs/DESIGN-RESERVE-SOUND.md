@@ -1657,3 +1657,28 @@ ran while the build directory's `kpf` binary was another branch's, and pass, 39 
      that does not hold the leaver's key.
 389. **A small payment is filled up to what the whole transaction needs** (A24F-9), out of the sender's coin, by half a cent
      of a KAS at a time to 0.1 KAS at the most, in the two builders that pay a floor beside a claim.
+
+## Decisions 430 to 434 (the fixes of review A24H, 25 December 2026)
+
+`docs/audit/REVIEW-A24H-colluding-sides.md`, "Fixed", holds the bytes, the ledgers and the tests.
+
+430. **The sort's out carries no byte that nobody checked** (A24H-2; `KpfBiOut`). It holds the three push bytes of P's leg it
+     passed over, and that neither ask R carries is below nothing: X's, which stands in P, and Y's piece, which stands in Q,
+     for either of P and Q may be the liar's. The loop says loudly where it cannot read what became of a position of its own
+     key, and what to do.
+431. **What a note asks is bounded where it is counted** (A24H-1). A payer counts an ask no higher than its legs could come to:
+     once their worth at their markets' limits, or eight times it where a leg carries a holding fee. It cuts the ask and does
+     not refuse the note, so a leg never stays in a reserve because of what its end asked. A take holds the sum: what the
+     reserve owes or is owed on claims, the greater, and eight times every row's units at their limits, rounded up to a whole
+     unit, come to 4 x 10^18 sompi at the most, forty billion KAS, above every coin there will be. The two together keep
+     every sum of a payer within 64 bits, whatever is asked, by however many. A bound on the sum alone was turned down: what
+     a liar asked first would leave another's claim no room. Eight, because a gain by the price is once the worth at the
+     limit, a fee is a 200th of it a day and is counted for 1,000 days (five times), and a net counts one leg's fee to the
+     other's clock and both from there: sixteen for two legs. The bound is reached exactly and never passed. What it
+     refuses: a reserve whose legs would be worth five billion KAS together at their limits takes no more.
+432. **A cut's piece is no more than the notional the last row says, which is above nothing** (A24H-3), in the four scripts that
+     lacked it and, so that all six say the same, in the two of options.
+433. **`KpfBiStateBehind` takes a form of 122 bytes alone** (A24H-4).
+434. **Two leftovers of 386 to 388.** The newcomer of a side of the 183 form (`position hand-over` without the leaver's key) gives
+     `--committee` and the market's price, `--mark` or `--feed-log`; `--force` passes the price alone. `reserve deposit` reads the
+     library and the registry of one's own reserve, as `position deposit` does.

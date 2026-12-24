@@ -119,13 +119,13 @@ type Shape = (&'static str, &'static [(usize, i64, i64)], bool);
 /// more. C's two are closed by lies asking `ask`; then A closes at the true price. A's note is taken, its legs' floors are
 /// paid at once and all the rest of its gain is a claim.
 fn payer_of_shape((name, legs, both): Shape, ask: i64) {
-    let mut k = Walk::new(1, [2_000 * KAS, 3_000 * KAS, 2_000 * KAS], false);
+    let mut k = Walk::new(1, [900 * KAS; 3], false);
     let (a, b, c) = (0usize, 1usize, 2usize);
     let mut one = |k: &mut Walk, who: usize| -> usize {
         let from = k.pos.len();
         for (m, way, fee) in legs {
             let x = k.px[*m];
-            let n = 10 * SC;
+            let n = 3 * SC;
             let mg = worth(n, x) * 60 / 100;
             // `fee` is what R's side pays: the long's order carries what the long pays.
             let (own, back, f) = if *way == 1 { ([who, b], [both, true], -fee) } else { ([b, who], [true, both], *fee) };
@@ -203,7 +203,7 @@ fn auditA24H_1_every_payer_pays_a_floor_beside_any_lie() {
 /// day by lies.
 #[test]
 fn auditA24H_1_the_option_payer_too() {
-    let mut k = Walk::new(0xA24_0110, [3_000 * KAS; 3], false);
+    let mut k = Walk::new(0xA24_0110, [900 * KAS; 3], false);
     for _ in 0..200 {
         if k.ex.count() < 7 {
             k.opt_enter(true);
@@ -351,7 +351,7 @@ fn auditA24H_walk_with_liars() {
                 }
                 2 | 3 => {
                     // The liar's key writes its claim off, so that the reserve goes on.
-                    if let Some(i) = k.claims.iter().position(|c| c.s.asked > 1_000_000 * KAS && c.s.payee == NONE) {
+                    if let Some(i) = k.claims.iter().position(|c| c.s.asked > 60 * KAS && c.s.payee == NONE) {
                         k.claim(i, true);
                         k.check("a claim ended by its key");
                     }
@@ -386,5 +386,5 @@ fn auditA24H_walk_with_liars() {
         }
     }
     println!("{seeds} walks of {acts} acts: {all:?}");
-    assert!(all["a lie"] >= 40 && all["an honest ask beside a lie's claim"] >= 1);
+    assert!(all["a lie"] >= 40 && all["an honest ask of a called reserve"] >= 10);
 }

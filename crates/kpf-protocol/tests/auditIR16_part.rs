@@ -602,7 +602,7 @@ fn ir16_sizes_and_stacks() {
 /// 3,698 before build STEP (docs/DESIGN-LAYOUT-W3.md, 2); 3,858 before build OUT (docs/DESIGN-LEG-OUT.md); 4,049 before the
 /// corrections of review IR23; 4,052 before those of review IR24 (the scale said and the cut held); 4,081 before the
 /// library compiled for size (docs/SIZE-V23.md).
-const AFTER_STATE: usize = 2_202;
+const AFTER_STATE: usize = 2_209;
 /// `KpfBiAnswerWithdraw`'s bytes with the stater's line (review IR16-1; 2,820 before it, 2,894 after) and the part's
 /// payment and least (review IR19-2, IR19-3); 2,861 before build STEP; 3,858 before build OUT; 3,948 before the
 /// corrections of review IR23; 3,964 before those of review IR25 (a trace not the position's read no further); 3,972

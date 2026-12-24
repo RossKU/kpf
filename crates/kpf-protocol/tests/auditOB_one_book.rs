@@ -607,7 +607,7 @@ fn ob_8_sizes_and_stacks() {
     // birth of its order's seed and landing, chained into what rests, in place of the prices promised and of the
     // sentinels: KpfOrderPlace 1,000 to 1,018, KpfOrderCancel 1,603 to 1,647, KpfOrderMatch 3,029 to 3,022,
     // KpfOrderMatchBehind 4,530 to 4,594; KpfResTakeLeg reads the twelve numbers in the same 3,771.)
-    let sizes = [("KpfOrderPlace", 626), ("KpfOrderCancelOwner", 549), ("KpfOrderCancelRefund", 620), ("KpfOrderMatch", 2_362), ("KpfOrderMatchBehind", 2_830), ("KpfResTakeLeg", 2_408)];
+    let sizes = [("KpfOrderPlace", 626), ("KpfOrderCancelOwner", 549), ("KpfOrderCancelRefund", 620), ("KpfOrderMatch", 2_362), ("KpfOrderMatchBehind", 2_830), ("KpfResTakeLeg", 2_562)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }

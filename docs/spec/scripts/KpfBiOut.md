@@ -37,6 +37,9 @@ which the rest reads anyway, holds what `f` held) and with each position's one l
 - **The pot rule** (2.2). Y's margin in R is what R holds beyond X's margin: at least Y's piece less `diff` (Y is worth
   what it was at every price), at least K's margin in P (i), at most `MARGIN_MAX`. X's margin less `diff` is at least
   K's piece of Q, rounded up (ii). K may add coins to Y's margin; the tool proposes none.
+- **The leg's bytes** (review A24H-2, decision 430). R keeps P's leg byte for byte, and P's root is what a statement nobody
+  disputed may have written. Bytes 0..84 are Q's; the pushes at 84, 93 and 102 are `0x08`; the size, the direction and the
+  entry are held as numbers. So no leg enters R that a reader does not open. Neither ask that R carries is below nothing.
 - **The asks** (12.3, review IR21-1). Each stayer is held to no more counter margin than before, or than the floor a
   withdrawal asks of it at its own entry on the piece. X's ask, which binds Y in R, is at most K's ask of Y on the
   piece, or Y's floor at Q's entry where that is more (the maintenance and the tolerance of `quoteAt(u, e_Q)`, rounded
@@ -69,7 +72,7 @@ prices each, the least payment in): X short by at most 0.0995 KAS of its due, Y 
 piece's due under 0.1 KAS where its whole was above), K above its two lines' worth by 0.0995. Never more than the least
 payment a position.
 
-**Sizes and stack.** 3,165 bytes compiled (3,027 before review IR21), 11 arguments. An out of equal sizes is 5,124 bytes (compute mass 8,524,
+**Sizes and stack.** 2,227 bytes compiled (2,171 before review A24H, 3,165 before the library compiled for size), 11 arguments. An out of equal sizes is 5,124 bytes (compute mass 8,524,
 transient 20,496, storage 5,195; 0.0102 KAS at the relay floor), a split 5,211 (9,081, 20,844, 6,918; 0.0104 KAS). The
 most stack a run asked: 183 of 244 (the budget 230).
 

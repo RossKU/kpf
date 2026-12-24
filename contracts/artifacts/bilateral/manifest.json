@@ -87,10 +87,10 @@
     },
     "KpfBiOut": {
       "artifact": "KpfBiOut.json",
-      "artifact_sha256": "74c9d6d7766d7b96fd15e5648d18b9dd1ecfaf076f6562b6d0051176345aa649",
-      "script_len": 2171,
+      "artifact_sha256": "266a4b1f99b9e2a952107b4cbade257dbb5561349abcac767c08e476552c6d90",
+      "script_len": 2227,
       "source": "contracts/KpfBiOut.sil",
-      "source_sha256": "2c88289f65311a4a953508157e2c775ed09d31daebfb4d72ca2e874c770b74f6"
+      "source_sha256": "e692cf7abf646dbf27a31548065875247b2087f95dd00c61df2ba6a7bebc63ab"
     },
     "KpfOfferTakeBilateral": {
       "artifact": "KpfOfferTakeBilateral.json",
