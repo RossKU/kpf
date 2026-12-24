@@ -186,3 +186,28 @@ delay. That `read` makes every copy young again for a fee each is written there,
   with a fee beside an option. By the argument of `DESIGN-STAKE-CAP.md` (the first wrong row) they hold; read, not run.
 - The model counts no fees and no failed sends, and takes the rows as true; four to six prices are not run.
 - The option and token loops were read for E1 and E2 and not run. `KpfBiApplyWithdraw*Behind` was not read.
+
+## Fixed (24 December 2026)
+
+In the tool; no script is changed. Decisions 370 to 377: `docs/DESIGN-STAKE-CAP.md`, "What a send with a deadline meets on a
+busy node". The code: `bwatch_ladder.rs` (one ladder for the four families), `fees.rs` (`answer_bound`, `dispute_bound`).
+Tests in `auditA24E_loops_cli.rs`, on a node that replaces as rusty-kaspa does: one waiting transaction, at a higher rate.
+
+| # | What was done | Decision | Test |
+|---|---|---|---|
+| E1 | every send of a deadline goes on another copy, else replaces the hold over its rate; so do an epoch table's and a day note's. Four copies of `KpfPriceWrite` | 370, 376 | `a24e_1_a_held_copy_of_the_answer_is_replaced`, `a24e_1_held_copies_of_the_dispute_are_replaced`, `..._of_the_price_write_stop_no_note`, `..._of_the_freeze_and_the_lapse_are_replaced`; options and tokens: `a24e_1_and_2_on_the_option_and_token_loops` |
+| beside E1 | the same hold needs no copy: the liar's own slow answer WRONG, or dispute, on the object itself, which the loop left to land. Replaced where it pays less than what lands in time | 371 | `a24e_1_a_slow_transaction_on_the_point_is_replaced` |
+| E2 | bound to landed + `RIGHT_AGE`; an answer, a freeze and a price note that wait are raised, by a loop started again too | 372, 373 | `a24e_2_an_answer_wrong_is_priced_for_the_right_and_raised`, `a24e_2_a_price_note_that_waits_is_raised`, and the option and token one |
+| E3 | bound to landed + `freeze_age` while that is ahead, and raised against it | 374 | `a24e_3_a_second_dispute_is_priced_before_the_freeze` |
+| E4 | the reason kept, the next leg judged | 375 | `a24e_4_a_price_with_no_reading_hides_no_lie_at_a_later_leg` |
+| E5 | 30 KAS, a purse for the days, an alarm at a tenth left | 377 | `a24d_4_...` (the purses), `posts::purse_tests` |
+
+The commands by hand take the same bounds; they have no ladder (a hand sees the refusal, and `--fee-rate`).
+
+**Open: two scripts held by two transactions.** A node replaces one waiting transaction at a time. Where a send spends copies of
+two scripts and every copy of both is held, each by its own transaction, nothing gets in and the loop alarms each round:
+an option's end (its answer and its companion, one copy each: two floor transactions), an answer by a citation (its script and
+two copies of `KpfPriceCite`: three), a price note (four and four epoch tables: eight). So **E1 stands, dearer by one floor
+transaction, for a false end behind a true price on a position with an option**; on futures and tokens the end is one script
+and it is closed. More copies raise the count and do not end it; what would is in the paper, and spends 13 KAS of the
+participant's a hold. Test: `a24e_1_open_two_scripts_held_by_two_transactions`.

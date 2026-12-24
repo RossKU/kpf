@@ -1011,7 +1011,7 @@ fn a24e_1_held_copies_of_the_freeze_and_the_lapse_are_replaced() {
     assert!(out.contains("the lapse is sent as its replacement") && w.submitted().len() == 1, "{out}");
 }
 
-/// B's withdrawal of an option position (a call A holds and B wrote), stated right but for its end, 1 KAS too much, its
+/// B's withdrawal of an option position (a call A holds and B wrote), stated right but for its end, a sompi off, its
 /// row 1 disputed by B's own key at `t0 + 30`; and B's close of a position with a token leg, the same.
 fn option_shield(w: &W) -> String {
     use kpf_protocol::option_stmt::OptionObj;
@@ -1048,11 +1048,15 @@ fn token_shield(w: &W) -> String {
     w.stands(&w.stmt, "token", "token", o.kind(), o.hash(), o.encode(), (held + 2 * st.bond) as u64, w.t0 + 30)
 }
 
-/// The outputs `o`, the first of them a sompi more.
+/// The outputs `o`, the first of them a sompi more, the second, where there is one, a sompi less.
 fn more_out(o: &Outs) -> Outs {
-    let mut v: Vec<Out> = o.bytes().chunks(41).map(|e| Out { key: e[0] == 1, to: e[1..33].try_into().unwrap(), value: i64::from_le_bytes(e[33..41].try_into().unwrap()) }).collect();
-    v[0].value += 1;
-    Outs::of(&v).unwrap()
+    // (A second or later output of no key is a note.)
+    let mut v: Vec<(Out, bool)> = o.list().iter().enumerate().map(|(i, x)| (*x, i > 0 && !x.key)).collect();
+    v[0].0.value += 1;
+    if let Some((x, _)) = v.get_mut(1) {
+        x.value -= 1;
+    }
+    Outs::with_notes(&v).unwrap()
 }
 
 /// The script the loop answers with, as a dry round says it.
@@ -1116,4 +1120,26 @@ fn a24e_1_open_two_scripts_held_by_two_transactions() {
     w.node.lock().unwrap().waiting.pop();
     let out = w.round(&w.a, &wa, 33_560, &["--submit"]);
     assert!(out.contains("the answer is sent as its replacement") && w.submitted().len() == 1, "with one of them gone: {out}");
+}
+
+/// Review A24E-5 (decision 377): a member's posts pay at most 30 KAS a day a market unless said; a post that leaves a tenth
+/// or less of its purse is followed by an alarm, and one its purse does not hold by another.
+#[test]
+fn a24e_5_the_members_purse_is_thirty_and_says_when_a_tenth_is_left() {
+    let mut w = world("purse", "10", 33_500);
+    let a = w.a.clone();
+    w.disputed(&a);
+    for m in &w.members {
+        w.sign(m, 33_520);
+    }
+    let out = w.answer(&w.members[0], 33_540, &[]);
+    assert!(out.contains("at most 30 KAS of posts a day") && out.contains("price post: 1 record(s)") && !out.contains("a tenth or less is left"), "{out}");
+    let j = std::fs::read_to_string(format!("{}.posted.jsonl", w.members[0])).unwrap();
+    let fee = serde_json::from_str::<Value>(j.lines().next().unwrap()).unwrap()["fee"].as_u64().unwrap();
+    let max = |x: f64| format!("{:.8}", fee as f64 * x / 1e8);
+    // (Three quarters of 1.4 fees: one post and a twentieth more.)
+    let out = w.answer(&w.members[1], 33_540, &["--post-max", &max(1.4)]);
+    assert!(out.contains("price post: 1 record(s)") && out.contains("ALARM: a tenth or less is left of what the member posts for the disputes"), "{out}");
+    let out = w.answer(&w.members[2], 33_540, &["--post-max", &max(1.3)]);
+    assert!(!out.contains("price post: 1 record(s)") && out.contains("ALARM: NOT POSTED"), "{out}");
 }

@@ -1911,3 +1911,25 @@ pub(crate) fn silence_said(members: &[(usize, [u8; 32])], committee: &[u8; 32], 
         println!("  member {i:>2}  posted for {} of {}: {}   not for: {}", yes.len(), disputed.len(), list(&yes), list(&no));
     }
 }
+
+#[cfg(test)]
+mod purse_tests {
+    use super::*;
+
+    /// Review A24E-5 (decision 377 of docs/DESIGN-STAKE-CAP.md): the three purses are the whole of `--post-max` and no more;
+    /// the default's pays a dispute at every time of the grid of a day at live run 61's 0.00256 KAS a post; the days' one
+    /// is its own, and pays its day's post several times over at twice the members' highest rate of that run.
+    #[test]
+    fn the_purses_share_the_most_and_the_disputes_one_is_not_used_up() {
+        let all = [Purse::Disputes, Purse::Silence, Purse::Days];
+        for max in [1u64, 59, 100_000_000, POST_MAX as u64] {
+            assert_eq!(all.iter().map(|p| p.of(max)).sum::<u64>(), max);
+        }
+        assert!(Purse::Disputes.of(POST_MAX as u64) >= 8_640 * 256_000);
+        assert!(Purse::Days.of(POST_MAX as u64) >= 20 * 1_813 * 1_000);
+        for p in all {
+            assert_eq!(Purse::of_line(&json!({ "for": p.word() })), p);
+        }
+        assert_eq!(Purse::of_line(&json!({})), Purse::Disputes, "a line written before the purses");
+    }
+}
