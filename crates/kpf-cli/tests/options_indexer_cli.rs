@@ -361,6 +361,125 @@ fn the_indexer_keeps_an_option_from_its_orders_to_its_close() {
     drop(h);
 }
 
+/// Sides sold, in the Indexer (docs/GOAL-COVERAGE.md, H1): the writer's side of an option position offered and taken by C,
+/// the holder's handed to D, the position closed by both; and a futures position whose A deposits tokens (a token position,
+/// its vault and its tokens, from the deposit alone), A's side of it offered and taken by C. Each state after is the
+/// command's own; a ticket on the token position is LIVE in the listing; nothing is left unrebuilt.
+#[test]
+fn the_indexer_keeps_the_sides_sold() {
+    let mut h = H::new("sold-indexer");
+    let (funder, a, b, c, dd) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("d"));
+    let m0 = h.key("member0");
+    let genesis = h.p("committee.json");
+    let (cd, _) = h.build(&funder, &["committee", "create", "--days", "--daa", "30000", "--out", &genesis]);
+    let empty = h.obj(&cd, "committee", 30_000);
+    let (cd, _) = h.build(&funder, &["member", "join", "--committee", &empty, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &m0]);
+    let staked = h.obj(&cd, "committee", 30_010);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
+    let lib = h.lib(&funder, 8, &["--no-copies"]);
+    let sf = h.p("series.json");
+    h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "40000", "--out", &sf]);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let mut ch = Chain { txs: genesis_txs, chain: BTreeMap::new(), blocks: BTreeMap::new(), accepted: vec![], k: 0 };
+    let dir = h.p("registry");
+    let sync: Vec<String> = ["registry", "sync", "--dir", &dir, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
+    run_args(sync.clone(), ch.node(30_060)).unwrap();
+    // One transaction after the other, each on the copy the one before it left: its folder, its landing.
+    let mut copies: BTreeMap<String, String> = BTreeMap::new();
+    let mut daa = 30_050;
+    let mut step = |h: &mut H, ch: &mut Chain, who: &str, script: &str, args: &[&str]| -> (String, u64) {
+        daa += 200;
+        let s = copies.get(script).cloned().unwrap_or_else(|| h.obj(&lib.dir, &format!("script-{script}"), 30_050));
+        let mut v = args.to_vec();
+        v.extend(["--script", &s]);
+        let (d, _) = h.build(who, &v);
+        copies.insert(script.to_string(), h.obj(&d, &format!("script-{script}"), daa));
+        ch.block(daa, vec![tx_in(&d)]);
+        (d, daa)
+    };
+    let mut anchors = lib.anchors.iter();
+    let reg = lib.registry.clone();
+    let mut order = |h: &mut H, ch: &mut Chain, who: &str, way: &str, more: &[&str]| -> String {
+        let an = anchors.next().unwrap().clone();
+        let mut v = vec!["order", "place", "--market", &market, "--direction", way, "--units", "10", "--anchor", &an, "--registry", &reg];
+        v.extend_from_slice(more);
+        let (d, at) = step(h, ch, who, "KpfOrderPlace", &v);
+        h.obj(&d, if more.contains(&"--series") { "series order" } else { "bilateral-order" }, at)
+    };
+    let last = (read(&sf)["day"].as_i64().unwrap() - 2_500).to_string();
+    let long = order(&mut h, &mut ch, &a, "long", &["--series", &sf, "--price", "0.5", "--margin", "5.2", "--expiry", &last]);
+    let short = order(&mut h, &mut ch, &b, "short", &["--series", &sf, "--price", "0.5", "--margin", "10", "--expiry", &last]);
+    let flong = order(&mut h, &mut ch, &a, "long", &["--price", "10", "--margin", "20"]);
+    let fshort = order(&mut h, &mut ch, &b, "short", &["--price", "10", "--margin", "20"]);
+    let (d, at) = step(&mut h, &mut ch, &funder, "KpfOrderMatchOption", &["order", "match", "--series", &sf, "--long", &long, "--short", &short]);
+    let pos = h.obj(&d, "option position", at);
+    let (d, at) = step(&mut h, &mut ch, &funder, "KpfOrderMatch", &["order", "match", "--long", &flong, "--short", &fshort, "--daa", "32000"]);
+    let fpos = h.obj(&d, "bilateral-position", at);
+    // The writer's side: offered, taken by C.
+    let (an1, an2, an3) = (lib.anchors[4].clone(), lib.anchors[5].clone(), lib.anchors[6].clone());
+    let (d, at) = step(&mut h, &mut ch, &b, "KpfOfferPlaceBilateral", &["offer", "place", "--position", &pos, "--price", "12", "--anchor", &an1, "--registry", &reg, "--daa", "32000"]);
+    let note = h.obj(&d, "offered side", at);
+    let buy = ["--daa", "33000", "--committee", &staked, "--lib", &lib.genesis, "--registry", &reg];
+    let mut v = vec!["offer", "take", "--offer", &note, "--position", &pos, "--price", "9"];
+    v.extend(buy);
+    let (d, at) = step(&mut h, &mut ch, &c, "KpfOfferTakeBilateral", &v);
+    let taken = h.obj(&d, "option position", at);
+    // The token position, from A's deposit.
+    let ka = kpf_cli::keys::load(std::path::Path::new(&a)).unwrap().public;
+    let held = kpf_protocol::kob::TokenState::p2pk(150, ka, Hash::from_bytes([0; 32]));
+    let f = kpf_cli::files::ObjFile { op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x71; 32]), index: 0 }, amount: KAS, daa: Some(30_000), covenant_id: Hash::from_bytes([0x7c; 32]), redeem: held.redeem() };
+    let toks = h.p("tokens.json");
+    std::fs::write(&toks, serde_json::to_string_pretty(&f.to_json(Network::Testnet10)).unwrap()).unwrap();
+    let (d, at) = step(&mut h, &mut ch, &funder, "KpfBiDepositToken", &["position", "deposit-token", "--position", &fpos, "--tokens", &toks, "--amount", "100", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &a, "--key", &b]);
+    let tpos = h.obj(&d, "token-position", at);
+    let (d, at) = step(&mut h, &mut ch, &b, "KpfOfferPlaceBilateral", &["position", "exit", "--position", &tpos, "--side", "b", "--stop", "12", "--anchor", &an3, "--registry", &reg, "--daa", "33000"]);
+    h.obj(&d, "offered side", at);
+    run_args(sync.clone(), ch.node(at + 10)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    let same = |dir: &str, kind: &str, f: &str| {
+        let made = files(dir, kind);
+        assert_eq!(made.len(), 1, "{kind}: {made:?}");
+        assert_eq!(read(&made[0])["redeem"], read(f)["redeem"], "{kind}: as its command wrote it");
+    };
+    same(&dir, "option-position", &taken);
+    same(&dir, "token-position", &tpos);
+    assert_eq!((files(&dir, "vault").len(), files(&dir, "tokens").len()), (1, 1), "the vault born, and its tokens");
+    let listing = read(&format!("{dir}/listing.json"));
+    assert_eq!(listing["tickets"][0]["state"], json!("live"), "{listing}");
+    // The token's side sold, the holder's handed on, the option ended by both.
+    let (d, at) = step(&mut h, &mut ch, &a, "KpfOfferPlaceBilateral", &["offer", "place", "--position", &tpos, "--price", "20", "--anchor", &an2, "--registry", &reg, "--daa", "34000"]);
+    let note = h.obj(&d, "offered side", at);
+    let mut v = vec!["offer", "take", "--offer", &note, "--position", &tpos, "--price", "10", "--token-price", "0.5"];
+    v.extend(buy);
+    // (With a node the buyer's tool looks the vault up: tokens that are not there are not bought.)
+    let fund = h.funding_at(1_000, at);
+    let od = h.p("vault-out");
+    let mut w: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+    w.extend(["--node", "ws://fake:1", "--funder", &c, "--funding", &fund, "--out-dir", &od].iter().map(|x| x.to_string()));
+    let robbed = ch.node(at + 10);
+    let own = to_hex(&[0x7c; 32]);
+    for l in robbed.borrow_mut().outputs.values_mut() {
+        l.retain(|e| e["utxoEntry"]["covenantId"].as_str() != Some(own.as_str()));
+    }
+    let err = run_args(w.clone(), robbed).unwrap_err();
+    assert!(err.contains("does not hold 100 units of the leg's token at the node"), "{err}");
+    run_args(w, ch.node(at + 10)).expect("the vault holds them");
+    let (d, at) = step(&mut h, &mut ch, &c, "KpfOfferTakeBilateral", &v);
+    let ttaken = h.obj(&d, "token-position", at);
+    let (d, at) = step(&mut h, &mut ch, &dd, "KpfBiHandOver", &["position", "hand-over", "--position", &taken, "--side", "a", "--to", &dd, "--price", "1", "--key", &a, "--daa", "34000"]);
+    let passed = h.obj(&d, "option position", at);
+    run_args(sync.clone(), ch.node(at + 10)).unwrap();
+    assert!(unrebuilt(&dir).is_empty(), "{:?}", unrebuilt(&dir));
+    same(&dir, "option-position", &passed);
+    same(&dir, "token-position", &ttaken);
+    let (_, at) = step(&mut h, &mut ch, &c, "KpfBiCloseBoth", &["position", "close", "--both", "--position", &passed, "--to-a", "5", "--to-b", "10.2", "--key", &dd]);
+    run_args(sync.clone(), ch.node(at + 10)).unwrap();
+    assert!(unrebuilt(&dir).is_empty() && files(&dir, "option-position").is_empty(), "ended by both");
+}
+
 /// The committee's silence in the Indexer (docs/DESIGN-SILENCE.md, decisions 185 and 186): B's statement of no price
 /// on an option position at 31,000, rebuilt from its state transaction, a line `no price stated`; answered by the day
 /// note of the option's day, later than t0 + 1,800 (the silence ended), the position again, a line `no price answered`;

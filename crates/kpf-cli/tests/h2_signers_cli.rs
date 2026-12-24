@@ -110,7 +110,7 @@ impl W {
         let fund = self.h.funding_at(1_000, 31_500);
         let od = self.h.p(&format!("{name}-out"));
         let mut v = args.to_vec();
-        v.extend(["--funder", who, "--funding", &fund, "--partial", &f, "--out-dir", &od]);
+        v.extend(["--funder", who, "--key", who, "--funding", &fund, "--partial", &f, "--out-dir", &od]);
         let out = self.h.ok(&v);
         let text = std::fs::read_to_string(&f).unwrap();
         for k in [&self.a, &self.b, &self.c, &self.funder] {
@@ -145,6 +145,25 @@ impl W {
         }
         (pos, r)
     }
+}
+
+/// A behind its reserve long 10 at 10 against B behind its own: the position and A's reserve after the match.
+fn both_behind(w: &mut W) -> (String, String) {
+    let (a, b, funder, m1) = (w.a.clone(), w.b.clone(), w.funder.clone(), w.m1.clone());
+    let (open, place, mat) = (w.s("KpfResOpenBilateral"), w.s("KpfOrderPlace"), w.s("KpfOrderMatchBehind"));
+    let (l, h) = (Lib { dir: w.lib.dir.clone(), genesis: w.lib.genesis.clone(), registry: w.lib.registry.clone(), anchors: w.lib.anchors.clone() }, &mut w.h);
+    let (mut rs, mut orders) = (vec![], vec![]);
+    for (k, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
+        let (d, _) = h.build(who, &["reserve", "open", "--form", "bilateral", "--market", &m1, "--held", "300", "--lib", &l.genesis, "--anchor", &l.anchors[2 * k], "--registry", &l.registry, "--script", &open]);
+        rs.push(h.obj(&d, "either-reserve", 30_100));
+        let (d, _) = h.build(who, &["order", "place", "--reserve", &rs[k], "--direction", way, "--market", &m1, "--units", "10", "--price", "10", "--anchor", &l.anchors[2 * k + 1], "--registry", &l.registry, "--script", &place]);
+        orders.push(h.obj(&d, "either-order", 30_200));
+    }
+    let takes = h.objs(&l.dir, "script-KpfResTakeLeg", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &orders[0], "--short", &orders[1], "--reserve", &rs[0], "--reserve", &rs[1], "--take", &takes[0], "--take", &takes[1], "--script", &mat]);
+    let after = h.objs(&d, "either-reserve", 30_300);
+    let ra = after.iter().find(|r| read(r)["sid"] == read(&rs[0])["sid"]).expect("A's reserve").clone();
+    (h.obj(&d, "either-position", 30_300), ra)
 }
 
 /// The tokens' id as `key sign --token` takes it.
@@ -343,8 +362,8 @@ fn a_token_side_handed_over_by_two_people() {
 fn a_side_behind_handed_over_by_three_people() {
     let mut w = W::new("h2-pass-3", 4);
     let (a, b, c) = (w.a.clone(), w.b.clone(), w.c.clone());
-    let m1 = w.m1.clone();
-    let (pos, r) = w.facing(&[(&m1, "long", "10", "10", &[])]);
+    let (p0, r) = both_behind(&mut w);
+    let pos = [p0];
     let s = w.s("KpfBiHandOverBehind");
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
     let args = ["position", "hand-over", "--position", &pos[0], "--side", "a", "--to", &c, "--margin", "20", "--paid", "3", "--leaver-reserve", &r, "--script", &s, "--daa", "31500", "--lib", &genesis, "--registry", &reg];
@@ -367,17 +386,17 @@ fn a_side_behind_handed_over_by_three_people() {
     assert!(ok, "{err}");
     assert!(out.contains("YOU STAY, and what backs the side against you changes") && out.contains("backed by the reserve") && out.contains("the reserve it shows"), "{out}");
     let p = either_of(&w.h.obj(&format!("{od}/dry-run"), "either-position", 31_600));
-    assert_eq!((p.x.a_key, p.x.a_margin, p.nb()), (public(&c), 20 * KAS as i64, 0));
+    assert_eq!((p.x.a_key, p.x.a_margin, p.nb()), (public(&c), 20 * KAS as i64, 1));
 }
 
 #[test]
 fn a_side_behind_taken_by_two_people() {
-    let mut w = W::new("h2-take-2", 4);
+    let mut w = W::new("h2-take-2", 6);
     let (a, b, c) = (w.a.clone(), w.b.clone(), w.c.clone());
-    let m1 = w.m1.clone();
-    let (pos, r) = w.facing(&[(&m1, "long", "10", "10", &[])]);
+    let (p0, r) = both_behind(&mut w);
+    let pos = [p0];
     let s = w.s("KpfOfferPlaceBilateral");
-    let (d, _) = w.h.build(&a, &["offer", "place", "--position", &pos[0], "--side", "a", "--price", "2", "--daa", "31400", "--anchor", &w.lib.anchors[3], "--registry", &w.lib.registry, "--script", &s]);
+    let (d, _) = w.h.build(&a, &["offer", "place", "--position", &pos[0], "--side", "a", "--price", "2", "--daa", "31400", "--anchor", &w.lib.anchors[4], "--registry", &w.lib.registry, "--script", &s]);
     let offer = w.h.obj(&d, "offered-side", 31_400);
     let s = w.s("KpfOfferTakeBehind");
     let (genesis, reg) = (w.lib.genesis.clone(), w.lib.registry.clone());
@@ -451,12 +470,13 @@ fn the_loop_merges_positions_facing_a_reserve() {
     assert_eq!((p.x.legs.len(), p.x.legs[0].size), (1, 6 * KAS as i64), "four of ten units set off");
     // A ticket the loop would not place again (no levels kept) holds its position back.
     let place = w.s("KpfOfferPlaceBilateral");
-    let (d, _) = w.h.build(&b, &["position", "exit", "--position", &pos[1], "--side", "b", "--stop", "18", "--daa", "30900", "--anchor", &w.lib.anchors[10], "--registry", &w.lib.registry, "--script", &place]);
+    let (d, _) = w.h.build(&b, &["position", "exit", "--position", &pos[1], "--side", "a", "--stop", "18", "--daa", "30900", "--anchor", &w.lib.anchors[10], "--registry", &w.lib.registry, "--script", &place]);
     let t = w.h.obj(&d, "offered-side", 30_900);
     let (o1, m_a, _) = run(&mut w, "ticket", &[&pos[0], &pos[1], &t], &[]);
     let (o2, m_b, _) = run(&mut w, "ticket2", &[&pos[1], &pos[0], &t], &[]);
     // (Of the two inputs, a merge keeps one's birth and time a side: whichever way, a merge made keeps the ticket.)
     for (out, made) in [(o1, m_a), (o2, m_b)] {
+        assert!(made.len() == 1 || out.contains("is one the loop would not place again"), "{out}");
         let kept = made.iter().all(|f| ticket_live(&t, f));
         assert!(kept, "a merge ended a ticket the loop does not place again: {out}");
     }
@@ -524,7 +544,7 @@ fn folder(h: &H, name: &str, files: &[&str]) -> String {
 
 /// One round of the loop of the key `key` over `dir` at `daa`: no transaction of it is refused by the engine.
 fn looped(h: &mut H, scripts: &str, funder: &str, key: &str, dir: &str, daa: i64, more: &[&str]) -> (bool, String, String) {
-    let coins = h.funding_at(1_000, 30_000);
+    let coins = h.funding_at(1_000, daa as u64 - 10);
     let d = daa.to_string();
     let mut args: Vec<&str> = vec!["executor", "run", "--dir", dir, "--keys", key, "--scripts", scripts, "--daa", &d, "--rounds", "1", "--funder", funder, "--funding", &coins, "--out-dir", dir];
     args.extend_from_slice(more);

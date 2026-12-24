@@ -1866,6 +1866,7 @@ pub(super) fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[Key
                         sent = Some((Join::Merge(e1, e2, by), c));
                         break 'merge;
                     }
+                    say_held(format!("merge: {} and {} wait for a coin of the funder that landed after both (a position that carries a time asks one two max delays after it; the funder's next send writes one)", e1.path, e2.path));
                 }
             }
         }

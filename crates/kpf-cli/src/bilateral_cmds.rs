@@ -411,8 +411,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    the token at its log's reading of that time;
                    the other side's deposit of tokens (job deposit-token, off unless named, with --accept-token: the
                    token's id, the most KAS a unit counts, the least haircut in basis points, the most KAS its market
-                   pays for the units, and the units its price is of, 1): what `position deposit-token
-                   --ask-counterparty` carried on chain, or a file of it in DIR, signed last and landed within one of
+                   pays for the units, and the units its price is of, 1): what
+                   `position deposit-token --ask-counterparty` carried on chain, or a file of it in DIR, signed last and landed within one of
                    the terms named; any other left in DIR and said once;
                    the jobs liquidate and days are on by default where the loop holds a watched key: the other side
                    of a position of yours stepped or liquidated, by your key alone (never a position of strangers; a

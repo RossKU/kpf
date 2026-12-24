@@ -217,6 +217,9 @@ pub(crate) fn written(a: &Args, title: &str, mk: &dyn Fn(thb::Swap) -> R<OBuilt>
 /// The transaction `mk` builds signed by `keys` alone, what it waits for said.
 pub(crate) fn apart(title: &str, mk: &dyn Fn(thb::Swap) -> R<OBuilt>, keys: &KeySet, net: Network) -> R<OPartial> {
     let (part, size) = thb::sign_apart(&|f| mk(f).map_err(kpf_protocol::Error::Invalid), keys).map_err(e)?;
+    if part.open.iter().any(|(_, k)| part.open_sigs.iter().any(|(_, _, s)| s == k)) {
+        println!("NOTE: the coins that fund it wait for a signature too: with --partial, --funder says whose coins they are, and --key FILE signs");
+    }
     println!("== {title} (partly signed)");
     println!("txid {}  bytes {size} when whole", part.tx.id());
     for (i, k) in part.open.iter().map(|(i, k)| (*i, *k)).chain(part.open_sigs.iter().map(|(i, _, k)| (*i, *k))) {

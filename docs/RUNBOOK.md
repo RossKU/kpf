@@ -266,7 +266,7 @@ market (`--prices X,Y,...`, one a leg, or one log a market).
   nothing is merged but by hand, and both sign: `--both --partial FILE`, the other last (`key sign --agree-merge`). Both keys sign for a merge with a holding fee or with both sides behind; a holding fee is netted by
   `KpfBiNetHoldingFee`.
 - Hand your side on: the newcomer `kpf position hand-over --position FILE --side a|b --to KEY --price KAS --partial FILE`,
-  you `kpf key sign --tx FILE --lib GENESIS --key YOURS --price KAS --node URL --submit` (refused below the price:
+  its key by `--funder KEY` (whose coins) and by `--key KEY` (who signs), you `kpf key sign --tx FILE --lib GENESIS --key YOURS --price KAS --node URL --submit` (refused below the price:
   T29-5). With a side behind its reserve the side that stays signs too where the leaver is the one behind: the newcomer
   writes the file (`--partial`, with `--lib` and `--registry`: it reads whose library and registry it buys in), the
   leaver signs it on (`key sign --price KAS --out NEXT.json`), the side that stays lands it (`key sign --least-margin KAS`,

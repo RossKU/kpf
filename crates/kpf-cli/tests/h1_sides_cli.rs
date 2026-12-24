@@ -225,7 +225,7 @@ fn an_option_side_handed_over_by_two_people() {
     let partial = w.h.p("pass.json");
     let fund = w.h.funding_at(1_000, 31_000);
     let od = w.h.p("pass-out");
-    let base = ["position", "hand-over", "--position", &w.pos, "--side", "a", "--to", &c, "--price", "3", "--script", &s, "--funder", &c, "--funding", &fund, "--partial", &partial, "--daa", "31000", "--out-dir", &od];
+    let base = ["position", "hand-over", "--position", &w.pos, "--side", "a", "--to", &c, "--price", "3", "--script", &s, "--funder", &c, "--key", &c, "--funding", &fund, "--partial", &partial, "--daa", "31000", "--out-dir", &od];
     let err = w.h.run(&base).2;
     assert!(err.contains("give --lib GENESIS-tx.json"), "C buys of another: {err}");
     let mut v = base.to_vec();
@@ -266,7 +266,7 @@ fn an_option_closed_by_both_people() {
     let partial = w.h.p("both.json");
     let fund = w.h.funding_at(1_000, 31_000);
     let od = w.h.p("both-out");
-    w.h.ok(&["position", "close", "--both", "--position", &w.pos, "--to-a", "4", "--to-b", "11.2", "--script", &s, "--funder", &b, "--funding", &fund, "--partial", &partial, "--out-dir", &od]);
+    w.h.ok(&["position", "close", "--both", "--position", &w.pos, "--to-a", "4", "--to-b", "11.2", "--script", &s, "--funder", &b, "--key", &b, "--funding", &fund, "--partial", &partial, "--out-dir", &od]);
     assert!(!std::fs::read_to_string(&partial).unwrap().contains(&secret(&b)));
     let sign = |w: &O, more: &[&str]| {
         let mut v = vec!["key", "sign", "--tx", &partial, "--lib", &w.lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &od];
@@ -435,7 +435,7 @@ fn folder(h: &H, name: &str, files: &[&str]) -> String {
 
 /// One round of the loop of the key `key` over `dir` at `daa`: no transaction of it is refused by the engine.
 fn looped(h: &mut H, scripts: &str, funder: &str, key: &str, dir: &str, daa: i64, more: &[&str]) -> (bool, String, String) {
-    let coins = h.funding_at(1_000, 30_000);
+    let coins = h.funding_at(1_000, daa as u64 - 10);
     let d = daa.to_string();
     let mut args: Vec<&str> = vec!["executor", "run", "--dir", dir, "--keys", key, "--scripts", scripts, "--daa", &d, "--rounds", "1", "--funder", funder, "--funding", &coins, "--out-dir", dir];
     args.extend_from_slice(more);

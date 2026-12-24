@@ -55,7 +55,7 @@ its reserve (the 249 form, step T2):
                    other program is refused) enter its margin (--side, a by default) as a token leg, the last leg, and a
                    vault is born that owns them. Both sides sign, for the token, the amount, the cap, the haircut and the
                    committee (the first leg's): --key twice; or two people: the token's side writes it signed
-                   (--partial FILE to pass on, --ask-counterparty carried on chain to the other side's loop, which
+                   (--partial FILE to pass on, its own key by --key too; --ask-counterparty carried on chain to the other side's loop, which
                    takes two coins), and the other side signs last, held to its own terms (`key sign --token ID --cap
                    KAS --haircut BP --depth KAS`, or its loop's job deposit-token). The leg counts its worth at min(the stated
                    price, --cap) less --haircut basis points (at least the liquidation rate and twice the tolerance) in its
