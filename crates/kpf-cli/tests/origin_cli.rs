@@ -459,6 +459,7 @@ fn a_taker_signing_last_reads_the_registry() {
     let mut w = W::new("origin-last", 4);
     let (a, b, c, funder, m1, lib) = (w.a.clone(), w.b.clone(), w.c.clone(), w.funder.clone(), w.m1.clone(), l(&w));
     let pos = one_183(&mut w.h, &lib, &m1, &a, &b, &funder, 0);
+    let staked = committee(&mut w);
     let s = w.s("KpfBiHandOver");
     let f = w.h.p("last.json");
     let fund = w.h.funding_at(1_000, 31_000);
@@ -468,7 +469,14 @@ fn a_taker_signing_last_reads_the_registry() {
     assert!(!ok && err.contains("above --spend 2 KAS"), "{err}");
     let (ok, _, err) = w.sign(&f, &c, &od, &["--spend", "4"]);
     assert!(!ok && err.contains("give --registry REGISTRY-tx.json"), "{err}");
-    let (ok, out, err) = w.sign(&f, &c, &od, &["--spend", "4", "--registry", &lib.registry]);
+    // (And what a buyer by its own command is asked: decision 452 of docs/DESIGN-STAKE-CAP.md, review A24I-2.)
+    let (ok, _, err) = w.sign(&f, &c, &od, &["--spend", "4", "--registry", &lib.registry]);
+    assert!(!ok && err.contains("that a leg names is not given (--committee FILE"), "{err}");
+    let (ok, _, err) = w.sign(&f, &c, &od, &["--spend", "4", "--registry", &lib.registry, "--committee", &staked]);
+    assert!(!ok && err.contains("give --mark KAS"), "{err}");
+    let (ok, _, err) = w.sign(&f, &c, &od, &["--spend", "4", "--registry", &lib.registry, "--committee", &staked, "--mark", "1"]);
+    assert!(!ok && err.contains("stands below its maintenance"), "{err}");
+    let (ok, out, err) = w.sign(&f, &c, &od, &["--spend", "4", "--registry", &lib.registry, "--committee", &staked, "--mark", "10"]);
     assert!(ok && out.contains("YOU TAKE THE SIDE"), "{err}\n{out}");
 }
 

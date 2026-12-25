@@ -680,7 +680,9 @@ impl W {
         v["covenantId"] = json!(t.outputs[at].covenant.unwrap().covenant_id.to_string());
         v["redeem"] = json!(to(redeem));
         v["address"] = json!(spk_address(&t.outputs[at].script_public_key, Network::Testnet10).unwrap());
-        v.as_object_mut().unwrap().remove("bilateral");
+        for k in ["bilateral", "either"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
         v[field] = json!(to(bytes));
         v["kind"] = json!(kind);
         v["daa"] = json!(daa);
