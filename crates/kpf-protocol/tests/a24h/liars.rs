@@ -18,7 +18,7 @@ pub fn is_lie(n: &EitherNote) -> bool {
 impl Walk {
     /// The close of the side `ns`, behind its reserve, by its owner's own key, at the market's price, its note asking `ask` of
     /// that reserve. Nobody disputes it. Whether it was stated (a side states no sooner than its time).
-    fn lie(&mut self, i: usize, ns: i64, ask: i64) -> bool {
+    pub(super) fn lie(&mut self, i: usize, ns: i64, ask: i64) -> bool {
         let p = self.pos[i].clone();
         let key = p.s.x.key_of(ns).unwrap();
         let (a, t0, held) = (self.prices(&p.s), self.t0(), p.value as i64);
@@ -50,7 +50,7 @@ impl Walk {
     }
 
     /// The same of a written option at its day: its row says the holder gained `ask`.
-    fn opt_lie(&mut self, i: usize, ask: i64) -> bool {
+    pub(super) fn opt_lie(&mut self, i: usize, ask: i64) -> bool {
         let p = self.ex.opts[i].clone();
         let l = p.s.legs[0];
         if !p.s.writer_behind() {

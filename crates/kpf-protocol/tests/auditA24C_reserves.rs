@@ -2111,3 +2111,5 @@ fn a24c_1_a_vault_note_is_paid_alone() {
 mod a24f;
 #[path = "a24h/liars.rs"]
 mod a24h;
+#[path = "a24i/walk.rs"]
+mod a24i;

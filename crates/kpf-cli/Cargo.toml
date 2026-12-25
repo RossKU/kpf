@@ -430,3 +430,7 @@ path = "tests/auditA24D_loops_cli.rs"
 [[test]]
 name = "auditA24E_loops_cli"
 path = "tests/auditA24E_loops_cli.rs"
+
+[[test]]
+name = "auditA24I_ladder_cli"
+path = "tests/auditA24I_ladder_cli.rs"
