@@ -770,3 +770,11 @@ path = "tests/auditA24G_h3h4.rs"
 [[test]]
 name = "auditA24H_colluding"
 path = "tests/auditA24H_colluding.rs"
+
+[[test]]
+name = "auditA24J_options"
+path = "tests/auditA24J_options.rs"
+
+[[test]]
+name = "auditA24J_tokens"
+path = "tests/auditA24J_tokens.rs"
