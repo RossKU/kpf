@@ -322,7 +322,7 @@ fn say(side: i64) -> &'static str {
 
 /// What the transaction does to whoever signs it here, said in plain words, and held to the terms given: `Err` where a
 /// term is missing or not met, and nothing is signed.
-pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<()> {
+pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network, node: &mut N) -> R<()> {
     let (spent, written) = (Read::faces(&r.spent), Read::faces(&r.written));
     // (Nobody but whoever funds it pays: a coin of the signer's among the inputs is said, and signed for by --spend.)
     let mut mine: Vec<[u8; 32]> = r.part.open.iter().map(|(_, k)| *k).chain(r.part.open_sigs.iter().map(|(_, _, k)| *k)).filter(|k| keys.has(k)).collect();
@@ -381,7 +381,7 @@ pub(crate) fn terms_held(a: &Args, r: &Read, keys: &KeySet, net: Network) -> R<(
         // ---- one position to another: a side sold, tokens deposited, or an act of the same two.
         ([(i, x)], [(j, y)]) => {
             if let Some(s) = left(x, y) {
-                return side_sold(a, r, keys, net, (*i, x), (*j, y), s, &signs_inside);
+                return side_sold(a, r, keys, net, node, (*i, x), (*j, y), s, &signs_inside);
             }
             if x.tl.is_none() && y.tl.is_some() {
                 signs_inside(&["KpfBiDepositToken", "KpfBiDepositTokenBehind"])?;
@@ -463,7 +463,7 @@ fn paid_held(a: &Args, got: i128, k: &[u8; 32], net: Network, what: &str) -> R<(
 
 /// A side handed over or taken, to whoever of its three signs here.
 #[allow(clippy::too_many_arguments)]
-fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &Face), (_, y): (usize, &Face), s: i64, signs_inside: &dyn Fn(&[&str]) -> R<()>) -> R<()> {
+fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, node: &mut N, (i, x): (usize, &Face), (_, y): (usize, &Face), s: i64, signs_inside: &dyn Fn(&[&str]) -> R<()>) -> R<()> {
     let key = |f: &Face, s: i64| f.x.key_of(s).expect("a side");
     let (leaver, newcomer, stayer) = (key(x, s), key(y, s), key(x, 3 - s));
     println!("side {} of the position at input {i} goes from {} to {}; {} stays. That side:", say(s), p2pk_address(&leaver, net), p2pk_address(&newcomer, net), p2pk_address(&stayer, net));
@@ -508,9 +508,12 @@ fn side_sold(a: &Args, r: &Read, keys: &KeySet, net: Network, (i, x): (usize, &F
         println!("the newcomer brings {} KAS: --least-margin is {} KAS", fmt_kas(had as i128), fmt_kas(want as i128));
     }
     if keys.has(&newcomer) {
-        if let Some(t) = &y.tl {
-            token_committee_held(&y.x, t)?;
-        }
+        // (Whoever wrote the file, whichever command: what a buyer is asked by its own tool is asked here: review A24I-2.)
+        let seen = r.spent.iter().find(|(j, _)| *j == i).map(|(_, o)| o.clone()).ok_or("a position spent")?;
+        let en = &r.part.entries[i];
+        let f = crate::files::ObjFile { op: r.part.tx.inputs[i].previous_outpoint, amount: en.amount, daa: Some(en.block_daa_score), covenant_id: en.covenant_id.unwrap_or_default(), redeem: vec![] };
+        let b = crate::side_cmds::Bought { side: s, after: y.margin(s), word: "mark" };
+        crate::side_cmds::side_bought(a, &seen, (&r.lib, &f), &b, node, net)?;
         println!("YOU TAKE THE SIDE: every loss of it from its entries on is yours, and every gain. You watch it from the moment it lands");
     }
     Ok(())
@@ -631,7 +634,9 @@ pub(crate) fn origin_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consensus
     } else {
         return Err("REFUSED: the object is another's: give --lib GENESIS-tx.json, the genesis of the library you trust, which is read (or --lib-unchecked, if you know its library): one nobody read may run its maker's own scripts on what you pay in. Nothing is signed".into());
     }
-    registry_checked(a, lib, registry)
+    registry_checked(a, lib, registry)?;
+    record_read(a, lib, &registry);
+    Ok(())
 }
 
 /// The second of `origin_checked`'s two, of an object whose library is checked already.
@@ -654,11 +659,11 @@ pub(crate) fn registry_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consens
 /// filled (`registry sync`, or the loop's). A key at a side's place proves nothing of the file: whoever writes a registry's
 /// genesis, or a library's, names any key it likes there (review A24F-7).
 pub(crate) fn stranger_checked(a: &Args, keys: &KeySet, sides: [[u8; 32]; 2], lib: &[u8; 32], registry: kaspa_consensus_core::Hash) -> R<()> {
-    if OWN_FOLDER.with(|c| c.get()) || (sides.iter().any(|k| keys.has(k)) && in_own_folder(a)) {
+    if OWN_FOLDER.with(|c| c.get()) || (sides.iter().any(|k| keys.has(k)) && in_own_folder(a, lib, &registry)) {
         return Ok(());
     }
     if sides.iter().any(|k| keys.has(k)) && !a.has("lib") && !a.has("registry") {
-        println!("a side of it is yours, and its file is in no folder of your own tool: who made its library and its registry is read (a file of either names your key where its maker likes)");
+        println!("a side of it is yours, and its file is in no folder of your own tool that this key read the registry of: who made its library and its registry is read (a file of either names your key where its maker likes)");
     }
     origin_checked(a, lib, registry)
 }
@@ -672,10 +677,49 @@ pub(crate) fn coins_in_checked(a: &Args, lib: &[u8; 32], registry: kaspa_consens
     origin_checked(a, lib, registry)
 }
 
-/// Whether the object's file, `--position` or `--statement`, lies in a folder that `registry sync` (`place.json`) or the
-/// loop (`watch-state.json`) keeps.
-fn in_own_folder(a: &Args) -> bool {
-    ["statement", "position"].iter().find_map(|f| a.get(f)).and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf())).is_some_and(|d| ["place.json", "watch-state.json"].iter().any(|n| d.join(n).is_file()))
+/// Whether the object's file, `--position` or `--statement`, lies in a folder `registry sync` keeps of the object's own
+/// library and registry: its `place.json` names both (review A24I-4, decision 453 of docs/DESIGN-STAKE-CAP.md). Whoever
+/// sends a folder can write that file as well, names and all; so the two genesis files were also read before with one of
+/// the keys given here (`read_before`), which nobody else writes.
+fn in_own_folder(a: &Args, lib: &[u8; 32], registry: &kaspa_consensus_core::Hash) -> bool {
+    let place = ["statement", "position"].iter().find_map(|f| a.get(f)).and_then(|p| std::path::Path::new(p).parent().map(|d| d.join("place.json")));
+    let Some(v) = place.and_then(|p| crate::files::read_json(&p.display().to_string()).ok()) else { return false };
+    v["library"].as_str() == Some(&to_hex(lib)) && v["registry"].as_str() == Some(&to_hex(&registry.as_bytes())) && read_before(a, lib, registry)
+}
+
+/// The record beside each key file given (`--key`, `--funder`) of the libraries and registries whose genesis files were
+/// read with it, as a member's journal of posts is kept beside its key.
+fn records_of(a: &Args) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<std::path::PathBuf> = ["key", "keys", "funder"].iter().flat_map(|f| a.all(f)).filter(|p| std::path::Path::new(p).is_file()).map(|p| std::path::PathBuf::from(format!("{p}.registries.jsonl"))).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn record_line(lib: &[u8; 32], registry: &kaspa_consensus_core::Hash) -> String {
+    serde_json::json!({ "library": to_hex(lib), "registry": to_hex(&registry.as_bytes()) }).to_string()
+}
+
+fn read_before(a: &Args, lib: &[u8; 32], registry: &kaspa_consensus_core::Hash) -> bool {
+    let line = record_line(lib, registry);
+    records_of(a).iter().any(|p| std::fs::read_to_string(p).is_ok_and(|t| t.lines().any(|l| l == line)))
+}
+
+/// Both genesis files read and right: kept beside the keys given. (A record not written asks for the files again.)
+fn record_read(a: &Args, lib: &[u8; 32], registry: &kaspa_consensus_core::Hash) {
+    use std::io::Write as _;
+    if a.has("lib-unchecked") || !a.has("lib") || !a.has("registry") {
+        return;
+    }
+    let line = record_line(lib, registry);
+    for p in records_of(a) {
+        if std::fs::read_to_string(&p).is_ok_and(|t| t.lines().any(|l| l == line)) {
+            continue;
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
 }
 
 /// Review A24F-6: whoever buys a side of a position with a token margin is held to its token's price as to its legs', and

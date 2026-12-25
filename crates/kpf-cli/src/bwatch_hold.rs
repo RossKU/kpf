@@ -621,7 +621,13 @@ pub(super) fn sent_c(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64,
             let mut b2 = off_replaced(b.clone(), &id, &coins).map_err(|y| format!("{x}: not sent as the replacement of the loop's own transaction {}: {y}", &id[..16]))?;
             b2.rate = b2.rate.max(paid.saturating_mul(2) + 1);
             b2.mode = kpf_protocol::tx::FeeMode::Priority;
-            let sg2 = b2.sign(&w.keys).map_err(e)?;
+            let mut sg2 = b2.sign(&w.keys).map_err(e)?;
+            // (Twice it or as much as --fee-max lets it, where that is more than it: decision 450.)
+            let most = crate::fees::most_rate(&send_args(w), sg2.mass.priority_mass)?;
+            if b2.rate > most && most > paid {
+                b2.rate = most;
+                sg2 = b2.sign(&w.keys).map_err(e)?;
+            }
             let sa = {
                 let mut sa = send_args(w);
                 sa.set("replace", "");

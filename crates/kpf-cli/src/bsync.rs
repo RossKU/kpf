@@ -1145,6 +1145,9 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         owes.keep.push(format!("the output {}:{} under the registry was not rebuilt: whoever holds its file has it", o.transaction_id, o.index));
     }
     st.read_at(daa);
+    // (Whose folder it is: `partial::in_own_folder`, decision 453 of docs/DESIGN-STAKE-CAP.md.)
+    st.rest.insert("library".into(), json!(to_hex(&f.lib)));
+    st.rest.insert("registry".into(), json!(to_hex(&f.id)));
     st.save()?;
     f.reload();
     // (The day notes of the days passed that the folder lacks, found on chain as the loop finds them, where the epoch

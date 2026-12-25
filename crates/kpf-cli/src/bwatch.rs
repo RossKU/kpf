@@ -259,6 +259,9 @@ struct State {
     /// The loop's sends of a deadline that wait, with what each is signed again from at a higher rate (`ladder::Kept`,
     /// as JSON).
     raised: Vec<Value>,
+    /// What letting held copies go paid for each send of a deadline, by the object it spends, and the copy left standing
+    /// for it (`Runtime::let_go`, decision 451).
+    let_go: Vec<(TransactionOutpoint, u64, Option<TransactionOutpoint>)>,
     /// What the loop judged WRONG, by the statement's hash, and why (review T36-6 b): held across rounds, so that a
     /// round that cannot judge it again never applies it.
     wrong: Vec<(String, String)>,
@@ -327,6 +330,7 @@ impl State {
             known: strs("known").iter().filter_map(|x| x.as_str().map(String::from)).collect(),
             unwaited: strs("unwaited"),
             raised: strs("raised"),
+            let_go: strs("letGo").iter().filter_map(|x| Some((crate::files::outpoint_from(x.get("object")?).ok()?, x.get("spent")?.as_u64()?, x.get("stood").and_then(|o| crate::files::outpoint_from(o).ok())))).collect(),
             wrong: strs("wrong").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("why")?.as_str()?.to_string()))).collect(),
             served: v.get("served").and_then(Value::as_str).map(String::from),
             voided: strs("voided").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("first")?.as_i64()?, x.get("rounds")?.as_u64()? as u32))).collect(),
@@ -370,6 +374,7 @@ impl State {
                 "known": known,
                 "unwaited": self.unwaited,
                 "raised": self.raised,
+                "letGo": self.let_go.iter().map(|(o, s, c)| json!({"object": op_json(o), "spent": s, "stood": c.as_ref().map(op_json)})).collect::<Vec<_>>(),
                 "wrong": self.wrong.iter().map(|(s, why)| json!({"statement": s, "why": why})).collect::<Vec<_>>(),
                 "served": self.served,
                 "voided": self.voided.iter().map(|(s, f, r)| json!({"statement": s, "first": f, "rounds": r})).collect::<Vec<_>>(),
@@ -402,6 +407,10 @@ impl State {
     fn c(&self) -> Option<f64> {
         self.cited.iter().rev().take(20).copied().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))))
     }
+}
+
+fn op_json(o: &TransactionOutpoint) -> Value {
+    json!({ "txid": o.transaction_id.to_string(), "index": o.index })
 }
 
 /// A position's identity for the stop (3.3): its two keys and its fixed part, which a statement on it does not change.
@@ -629,9 +638,14 @@ struct Runtime {
     /// disputes of its state that wait: a transaction of either is the loop's own, of a loop started again too.
     kept: RefCell<Vec<ladder::Kept>>,
     mine: RefCell<HashSet<TransactionId>>,
-    /// What the loop's sends kept to be raised spent and lost: gone from the node unlanded, another transaction in their
-    /// place. The rate each paid: the next on the same output pays twice that (decision 379).
-    lost: RefCell<HashMap<TransactionOutpoint, u64>>,
+    /// The object each send of the loop's kept to be raised spent and lost: the send gone from the node unlanded, another
+    /// transaction in its place. The rate it paid, and the DAA it was seen gone: the next send on that object pays twice
+    /// that (decision 379), within `ladder::LOST_DAA`, and until one waits a round out in its place (decision 450).
+    lost: RefCell<HashMap<TransactionOutpoint, (u64, i64)>>,
+    /// What letting held copies go paid (decision 451): in this round, with its number; and by the object of the send it was
+    /// for, with the copy the ladder left standing for it (`State::let_go`).
+    let_go_round: std::cell::Cell<(u64, u64)>,
+    let_go: RefCell<Vec<(TransactionOutpoint, u64, Option<TransactionOutpoint>)>>,
 }
 
 impl Watch {
@@ -2629,6 +2643,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // killed; one still in its time is looked at again after it.
     if w.rt.round.get() == 1 {
         *w.rt.kept.borrow_mut() = state.raised.iter().filter_map(ladder::Kept::from_json).collect();
+        *w.rt.let_go.borrow_mut() = state.let_go.clone();
     }
     ladder::raise_pass(w, node, &kept, now, &mut alarms, &mut retry);
     if node.is_some() && !state.unwaited.is_empty() {
@@ -3505,6 +3520,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     state.wrong.retain(|(s, _)| here.contains(s));
     state.voided.retain(|(s, _, _)| here.contains(s));
     state.raised = w.rt.kept.borrow().iter().map(ladder::Kept::to_json).collect();
+    // (The newest: an object is spent for good a few minutes after it is answered or applied.)
+    let mut paid = w.rt.let_go.borrow().clone();
+    let old = paid.len().saturating_sub(200);
+    state.let_go = paid.split_off(old);
     state.write(&w.dir)?;
     Ok(retry)
 }

@@ -1644,7 +1644,6 @@ fn answer_of<'a>(a: &'a Args, m: &'a CMarket, market: [u8; 32], key_path: &'a st
     Ok(crate::posts::Member { a, net, key_path, keys, key, m, market, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]), days, told: std::cell::RefCell::new(std::collections::HashSet::new()), notes: a.has("day-notes"), defender, epoch_ends: std::cell::Cell::new(None), behind: Default::default() })
 }
 
-const KAS_ONE: i64 = 100_000_000;
 
 /// The dispute scripts' addresses listened to (`UtxosChanged`), where the member answers and the node notifies them.
 fn dispute_listen(answer: bool, node: &mut N, net: Network) -> Option<Vec<String>> {

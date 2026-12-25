@@ -629,16 +629,8 @@ pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
     let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) {
         // (The newcomer's own tool: the side is another's to sell.)
-        crate::partial::token_committee_held(&t.x, &t.tl)?;
-        crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
-        crate::side_cmds::vault_seen(a, &mut node, net, &l, &t)?;
-        if t.on_249() {
-            // (Review A24F-8: the other side is behind a reserve: judged as a taking is.)
-            let free = crate::side_cmds::facing(a, &t, side, t.sid_of(3 - side), (&l.lib, l.f.covenant_id), &mut node, net)?;
-            let j = crate::side_cmds::marked(a);
-            let at = crate::side_cmds::token_prices(&j, &t, &mut node)?;
-            crate::side_cmds::newcomer_judged(&j, &t, side, &at, free, &mut node, net)?;
-        }
+        let b = crate::side_cmds::Bought { side, after: t.x.margin_of(side), word: "mark" };
+        crate::side_cmds::side_bought(a, &crate::partial::Seen::Tok(TokenObj::Position(t.clone())), (&l.lib, &l.f), &b, &mut node, net)?;
     }
     if !a.has("partial") {
         for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {

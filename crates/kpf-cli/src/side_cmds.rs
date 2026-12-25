@@ -273,11 +273,48 @@ pub(crate) fn marked(a: &Args) -> Args {
     j
 }
 
-/// What the newcomer of a hand-over is held to where the other side is behind a reserve (review A24F-8): a taking's checks.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn newcomer_judged<T: Sold>(a: &Args, p: &T, side: i64, at: &Option<Prices>, free: Option<i64>, node: &mut N, net: Network) -> R<()> {
-    committee_held(a, p, at, 0, node, net)?;
-    standing_held(a, p, side, 0, at, free, "mark")
+/// The committee and the standing of a side bought of an option or a token position.
+fn judged<T: Sold>(a: &Args, p: &T, b: &Bought, at: &Option<Prices>, free: Option<i64>, node: &mut N, net: Network) -> R<()> {
+    let delta = b.after - p.bilateral().margin_of(b.side);
+    committee_held(a, p, at, delta, node, net)?;
+    standing_held(a, p, b.side, delta, at, free, b.word)
+}
+
+/// What a side is bought with: the side, what its margin is once it is bought, and the flag that says the market's price
+/// (`price` where a note is taken, `mark` where `price` is what the leaver is paid).
+pub(crate) struct Bought {
+    pub(crate) side: i64,
+    pub(crate) after: i64,
+    pub(crate) word: &'static str,
+}
+
+/// What whoever buys a side of a position is held to before its key signs, whatever the position's form and whatever the
+/// command (decision 452 of docs/DESIGN-STAKE-CAP.md, review A24I-2; decisions 386, 388 and 434 asked it form by form):
+/// the library and the registry of the position read; the committee of every leg, the token's among them; how the side and
+/// the one against it stand at the market's price; the reserve that would owe its gains; the tokens in their vault. A
+/// taking, a hand-over of a side whose leaver's key is not here, and the last signature of a newcomer (`key sign`) all ask
+/// it here. An order asks none of it: its owner names the market, and with it the committee, itself.
+pub(crate) fn side_bought(a: &Args, p: &Seen, of: (&[u8; 32], &crate::files::ObjFile), b: &Bought, node: &mut N, net: Network) -> R<()> {
+    let (lib, f) = of;
+    partial::origin_checked(a, lib, f.covenant_id)?;
+    let j = if b.word == "mark" { marked(a) } else { a.clone() };
+    match p {
+        Seen::Bil(BilateralObj::Position(x)) => bc::newcomer_judged(&j, x, b, node, net),
+        Seen::Bil(BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p))) => crate::either_cmds::newcomer_judged(&j, (lib, f.covenant_id), p, b, node, net),
+        Seen::Opt(OptionObj::Position(p)) => {
+            let free = facing(a, p, b.side, if b.side == SIDE_A { p.sid_b } else { p.sid_a }, (lib, f.covenant_id), node, net)?;
+            let at = option_prices(&j, p, node, net)?;
+            judged(&j, p, b, &at, free, node, net)
+        }
+        Seen::Tok(TokenObj::Position(t)) => {
+            partial::token_committee_held(&t.x, &t.tl)?;
+            vault_seen(a, node, net, &TLoaded { f: f.clone(), lib: *lib, obj: TokenObj::Position(t.clone()), v: serde_json::Value::Null }, t)?;
+            let free = facing(a, t, b.side, t.sid_of(3 - b.side), (lib, f.covenant_id), node, net)?;
+            let at = token_prices(&j, t, node)?;
+            judged(&j, t, b, &at, free, node, net)
+        }
+        o => Err(format!("REFUSED: a side of an {} is not bought", o.kind())),
+    }
 }
 
 /// The committee's line, as of a futures side: of the legs' markets and committees. --force does not pass it.
@@ -355,13 +392,7 @@ pub(crate) fn option_hand_over_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) {
-        partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
-        if p.behind() {
-            let free = facing(a, &p, side, if side == SIDE_A { p.sid_b } else { p.sid_a }, (&l.lib, l.f.covenant_id), &mut node, net)?;
-            let j = marked(a);
-            let at = option_prices(&j, &p, &mut node, net)?;
-            newcomer_judged(&j, &p, side, &at, free, &mut node, net)?;
-        }
+        side_bought(a, &p.seen(), (&l.lib, &l.f), &Bought { side, after: p.x.margin_of(side), word: "mark" }, &mut node, net)?;
     }
     let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p.clone()) };
     let (r, lib) = (rate(a)?, l.lib);
@@ -507,11 +538,8 @@ pub(crate) fn option_offer_take_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, p) = position_at(a, &mut node, net)?;
     day_come(a, &p, &mut node)?;
-    let side = if p.holder_behind() { SIDE_B } else { SIDE_A };
-    let free = if p.behind() { facing(a, &p, side, if side == SIDE_A { p.sid_b } else { p.sid_a }, (&l.lib, l.f.covenant_id), &mut node, net)? } else { None };
-    let at = option_prices(a, &p, &mut node, net)?;
     let pos = OLive { daa: l.f.known_daa()?, ..olive(&l, p) };
-    take(a, net, &mut node, &l.lib, pos, at, free)
+    take(a, net, &mut node, &l.lib, &l.f, pos)
 }
 
 /// `offer take` of a token position's side: with a node, the vault is looked up and held to the tokens the leg says.
@@ -519,12 +547,8 @@ pub(crate) fn token_offer_take_cmd(a: &Args) -> R<()> {
     let net = crate::option_cmds::opts(a, TAKE)?;
     let mut node = connect(a)?;
     let (l, t) = token_position_at(a, &mut node, net)?;
-    partial::token_committee_held(&t.x, &t.tl)?;
-    let free = if t.on_249() { facing(a, &t, t.tl.side, t.sid_of(3 - t.tl.side), (&l.lib, l.f.covenant_id), &mut node, net)? } else { None };
-    let at = token_prices(a, &t, &mut node)?;
-    vault_seen(a, &mut node, net, &l, &t)?;
     let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
-    take(a, net, &mut node, &l.lib, pos, at, free)
+    take(a, net, &mut node, &l.lib, &l.f, pos)
 }
 
 /// The tokens of the position's vault at the node: whoever buys either side counts on them. The vault is recomputed from
@@ -603,7 +627,7 @@ fn judged_at(a: &Args, node: &mut N) -> R<i64> {
     Ok((now(a, node)? as i64).div_euclid(GRID) * GRID)
 }
 
-fn take<T: Sold>(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], pos: OLive<T>, at: Option<Prices>, free: Option<i64>) -> R<()> {
+fn take<T: Sold>(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], f: &crate::files::ObjFile, pos: OLive<T>) -> R<()> {
     let p = &pos.s;
     let x = p.bilateral();
     let ol = bc::load(a.need("offer")?, node, net)?;
@@ -618,17 +642,15 @@ fn take<T: Sold>(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], pos: OLiv
     if !side::is_offer_of(p, &o) {
         return Err("REFUSED: the note is not of this position as it stands: another option, other tokens, or a change since it was offered (a statement of the leaver's, a merge or a hand-over)".into());
     }
-    partial::origin_checked(a, lib, ol.f.covenant_id)?;
     if x.t.late_daa < OFFER_MAX_DELAY_MIN {
         return Err(format!("REFUSED: the position's max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}: no statement lands in time. No such side is taken, and --force does not take it", x.t.late_daa));
     }
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
-    committee_held(a, p, &at, delta, node, net)?;
+    side_bought(a, &p.seen(), (lib, f), &Bought { side: o.side, after: x.margin_of(o.side) + delta, word: "price" }, node, net)?;
     shown(p, o.side, pos.value as i64);
     let paid = kpf_protocol::bilateral::offer_paid_least(x, &o, ol.f.amount as i64).ok_or("REFUSED: the side's margin is below what the note read when it was placed")?;
     let m = x.margin_of(o.side);
     println!("THE PRICE ASKED: {} KAS, for a side whose margin is {} KAS. You pay {} KAS out of your coins{}: the price{}, less the note's gift of {} KAS to you", fmt_kas(o.price as i128), fmt_kas(m as i128), fmt_kas((paid - ol.f.amount as i64 + delta) as i128), if delta > 0 { format!(", {} KAS of it into the side's margin", fmt_kas(delta as i128)) } else { String::new() }, if m > o.base { format!(", {} KAS of margin added since the offer (it is yours)", fmt_kas((m - o.base) as i128)) } else { String::new() }, fmt_kas(o.gift as i128));
-    standing_held(a, p, o.side, delta, &at, free, "price")?;
     println!("your watch starts before you sign: a false statement right after the taking takes your margin unless it is disputed within the dispute period ({} DAA)", x.dispute_period);
     watch(x);
     let script = script_in(a, lib, "KpfOfferTakeBilateral", node, net)?;

@@ -514,7 +514,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    end; --least-margin what a newcomer brings where the side against you changes what backs it;
                    --agree-merge two positions of yours facing a reserve made one; --token, --cap, --haircut and --depth
                    the token you take as a margin against you, the most a unit counts, the least taken off, the most its
-                   market pays for the units; --spend the most it takes of your own coins (nothing unless said)
+                   market pays for the units; --spend the most it takes of your own coins (nothing unless said).
+                   Whoever takes a side is asked what a buyer is: --committee FILE of each leg and --mark KAS, the
+                   market's price (--token-price or --token-feed, --day-note, --facing FILE, --dir, --t0, --daa as
+                   `position hand-over`); --force passes the price, not the committee
   offer place      --position FILE --price KAS [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS]
                    (--anchor FILE --registry REGISTRY-tx.json | --registry REGISTRY-tx.json --node URL) [--dir DIR]
                    [--committee FILE [--judge-stake FILE]] [--small] [--force]   your side offered by a note beside the
@@ -3015,8 +3018,8 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !x.key_of(side).is_some_and(|k| keys.has(&k)) {
         // (The newcomer's own tool: the side is another's to sell.)
-        crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
-        newcomer_judged(a, &x, side, &mut node, net)?;
+        let b = crate::side_cmds::Bought { side, after: x.margin_of(side), word: "mark" };
+        crate::side_cmds::side_bought(a, &Seen::Bil(BilateralObj::Position(x.clone())), (&l.lib, &l.f), &b, &mut node, net)?;
     }
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let r = rate(a)?;
@@ -3077,7 +3080,7 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
 /// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
 /// bilateral object whose state the file gives; anything else is refused. The inputs are looked up at the node.
 pub fn cosign_cmd(a: &Args) -> R<()> {
-    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price", "spend", "registry", "registry-unchecked", "least-margin", "agree-merge", "token", "cap", "haircut", "depth", "scale"])?;
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price", "spend", "registry", "registry-unchecked", "least-margin", "agree-merge", "token", "cap", "haircut", "depth", "scale", "committee", "dir", "judge-stake", "mark", "token-price", "token-feed", "day-note", "feed-log", "t0", "facing", "force"])?;
     let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
@@ -3191,7 +3194,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     }
     // (Review T29-5, and docs/GOAL-COVERAGE.md, H2: what it does said to whoever signs here, and held to its terms: the one
     // that leaves a side to the price agreed, the others each to its own.)
-    crate::partial::terms_held(a, &crate::partial::Read { lib, part: &part, spent, written: written.clone(), scripts }, &keys, net)?;
+    crate::partial::terms_held(a, &crate::partial::Read { lib, part: &part, spent, written: written.clone(), scripts }, &keys, net, &mut node)?;
     let more = part.sign_more(&keys).map_err(e)?;
     if !more.open.is_empty() || !more.open_sigs.is_empty() {
         let out = a.get("out").ok_or("signatures are still missing: give --out FILE for the file to pass on")?;
@@ -4314,39 +4317,42 @@ pub(crate) fn warnings_43(late: i64, period: i64, which: &[usize], next_end: Opt
     which.iter().filter_map(|n| all.get(n - 1).map(|w| format!("WARNING (4.3, {n}): {w}"))).collect()
 }
 
-/// What the newcomer of a hand-over of the 183 form is held to before it signs (decision 434, as 386 and 388 of the 249
-/// form): the legs' committees and how the side stands at the market's price, `--mark` (or `--feed-log`), for `--price` is
-/// what the leaver is paid. `--force` passes the price, not the committee.
-fn newcomer_judged(a: &Args, x: &Bilateral, side: i64, node: &mut N, net: Network) -> R<()> {
-    let j = crate::side_cmds::marked(a);
-    let sets = maintenance_prices(&j, x)?;
+/// What whoever buys a side of a futures position of the 183 form is held to (decisions 434 and 452): the legs' committees
+/// and how the side stands at the market's price, `a`'s --price (or --feed-log). --force passes the price, not the
+/// committee. (`side_cmds::side_bought` alone calls it.)
+pub(crate) fn newcomer_judged(a: &Args, x: &Bilateral, b: &crate::side_cmds::Bought, node: &mut N, net: Network) -> R<()> {
+    let (side, delta, taken) = (b.side, b.after - x.margin_of(b.side), b.word == "price");
+    let sets = maintenance_prices(a, x)?;
     let under = match a.get("dir") {
         Some(d) => positions_in(d, node, net)?,
         None => vec![],
     };
-    match committee_line(&j, x, &under, sets.first().map(|s| s.1.as_slice()), 0, node, net)? {
+    match committee_line(a, x, &under, sets.first().map(|s| s.1.as_slice()), delta, node, net)? {
         Ok(said) => said.iter().for_each(|s| println!("{s}")),
-        Err(why) => return Err(format!("REFUSED: {why}. No side under it is taken, and --force does not take it")),
+        Err(why) => return Err(format!("REFUSED: {why}. No offer or side under it is taken, and --force does not take it")),
     }
     if sets.is_empty() {
         if !a.has("force") {
-            return Err("REFUSED: how the side stands is judged at the market's price before it is bought: give --mark KAS (--price is what the leaver is paid) or --feed-log FILE; or --force".into());
+            return Err(if taken { "REFUSED: the side's maintenance is judged at the price before it is taken (the stayer may liquidate it at a grid time up to a max delay before): give --feed-log FILE or --price KAS, or --force".into() } else { "REFUSED: how the side stands is judged at the market's price before it is bought: give --mark KAS (--price is what the leaver is paid) or --feed-log FILE; or --force".to_string() });
         }
         println!("WARNING: the side was judged at no price (--force)");
     }
-    if x.has_fee() && node.is_none() && !a.has("force") {
-        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --node URL, or --force. Nothing is sent".into());
+    // (Review T38a-4: of a position with a holding fee what is owed is counted at the present, so it is known.)
+    let known = a.has("daa") || node.is_some();
+    if x.has_fee() && !known && (taken || !a.has("force")) {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is sent".into());
     }
-    let t = if node.is_some() { now(a, node)? as i64 } else { 0 };
+    let t = if known { now(a, node)? as i64 } else { 0 };
     for (what, p) in &sets {
-        if x.short_of_maintenance_at(side, 0, p, t).unwrap_or(true) {
+        if x.short_of_maintenance_at(side, delta, p, t).unwrap_or(true) {
+            let at = p.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", ");
             if !a.has("force") {
-                return Err(format!("REFUSED: at {what} ({}) the side stands below its maintenance and the tolerance: the stayer may liquidate it at once. --force takes it", p.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", ")));
+                return Err(if taken { format!("REFUSED: at {what} ({at}) the side with your {} KAS stands below its maintenance and the tolerance: the stayer may liquidate it at a grid time up to a max delay before the taking. Take it with more --delta, or --force", fmt_kas(delta as i128)) } else { format!("REFUSED: at {what} ({at}) the side stands below its maintenance and the tolerance: the stayer may liquidate it at once. --force takes it") });
             }
-            println!("WARNING: at {what} the side stands below its maintenance and the tolerance (--force)");
+            println!("WARNING: at {what} the side {}stands below its maintenance and the tolerance (--force)", if taken { "with your delta " } else { "" });
         }
     }
-    if let Some((what, p)) = sets.first() {
+    if let Some((what, p)) = sets.first().filter(|_| !taken) {
         println!("the side's equity at {what}: {} KAS", fmt_kas(kpf_protocol::bilateral::due_at_t(x, side, p, t) as i128));
     }
     Ok(())
@@ -4552,40 +4558,18 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     if !o.of_position(&x) {
         return Err("REFUSED: the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's cooldown, and nothing else (the position changed since it was offered: a statement of the leaver's, a withdrawal applied at a price off an entry, a merge, a net or a hand-over)".into());
     }
-    crate::partial::origin_checked(a, &l.lib, l.f.covenant_id)?;
     if x.t.late_daa < OFFER_MAX_DELAY_MIN {
         return Err(format!("REFUSED: the position's max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}: no statement lands in time, and additions respend the position every block. No such side is taken, and --force does not take it", x.t.late_daa));
     }
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
+    let bought = crate::side_cmds::Bought { side: o.side, after: x.margin_of(o.side) + delta, word: "price" };
+    crate::side_cmds::side_bought(a, &Seen::Bil(BilateralObj::Position(x.clone())), (&l.lib, &l.f), &bought, &mut node, net)?;
     let sets = maintenance_prices(a, &x)?;
-    let under: Vec<Bilateral> = match a.get("dir") {
-        Some(dir) => positions_in(dir, &mut node, net)?,
-        None => vec![],
-    };
-    match committee_line(a, &x, &under, sets.first().map(|s| s.1.as_slice()), delta, &mut node, net)? {
-        Ok(shown) => shown.iter().for_each(|s| println!("{s}")),
-        Err(why) => return Err(format!("REFUSED: {why}. No offer under it is taken, and --force does not take it")),
-    }
-    if sets.is_empty() && !a.has("force") {
-        return Err("REFUSED: the side's maintenance is judged at the price before it is taken (the stayer may liquidate it at a grid time up to a max delay before): give --feed-log FILE or --price KAS, or --force".into());
-    }
-    // (Review T38a-4: of a position with a holding fee what is owed is counted at the present, so it is known.)
-    if x.has_fee() && !a.has("daa") && node.is_none() {
-        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is sent".into());
-    }
     let now_t = if a.has("daa") || node.is_some() { now(a, &mut node)? as i64 } else { 0 };
     for (i, l) in x.legs.iter().enumerate() {
         if let Some(f) = x.fee_of(i) {
             let taker_pays = (o.side == SIDE_A) == f.a_pays(l);
             println!("you take over a holding fee of leg {}: you {} {} sompi a unit a day ({} KAS a day); {} KAS owed to DAA {now_t} is yours{} (docs/DESIGN-SWITCHES.md, B.7 row 8)", i + 1, if taker_pays { "pay" } else { "are paid" }, f.fee.abs(), fmt_kas(f.day(l) as i128), fmt_kas(f.paid_to(l, now_t).0 as i128), if taker_pays { " to pay" } else { " to be paid" });
-        }
-    }
-    for (what, p) in &sets {
-        if x.short_of_maintenance_at(o.side, delta, p, now_t).unwrap_or(true) {
-            if !a.has("force") {
-                return Err(format!("REFUSED: at {what} ({}) the side with your {} KAS stands below its maintenance and the tolerance: the stayer may liquidate it at a grid time up to a max delay before the taking. Take it with more --delta, or --force", p.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", "), fmt_kas(delta as i128)));
-            }
-            println!("WARNING: at {what} the side with your delta stands below its maintenance and the tolerance (--force)");
         }
     }
     let landed = l.f.known_daa()?;

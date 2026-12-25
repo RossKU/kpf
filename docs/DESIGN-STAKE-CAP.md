@@ -1922,3 +1922,33 @@ copy again for a fee, nothing put away. The mempool takes it: an output that wai
   number, so with k = 0 each entry passes beside `copy` as beside any other operation; today none does.
 
 With 378 as built the scripts, the library's 132 names and its bytes are as they were.
+
+### After review A24I (25 December 2026)
+
+450. **What a send wishes to pay for what it lost is held to `--fee-max`, and is forgotten** (review A24I-1). Twice the lost
+     rate (379) is a wish: a send of any bound, a dispute too, pays it as far as `--fee-max` lets it, and is never refused for
+     it. The node's estimate and the rate of what it replaces are refused above `--fee-max` as before. What was lost is kept by
+     the object alone, not by the copies, which are everybody's; it ends when a send stays in its place from one round to
+     the next, and 300 DAA after the loss. The two other factors kept so, twice the rate of a charge's own waiting send (238)
+     and four times an answer's to a charge, now stop at `--fee-max` too instead of being refused past it.
+451. **A copy taken again twice in a round is not let go a third time** (review A24I-3). The `library copy` that takes it stays, at
+     the fastest, and the answer goes on the copy it wrote, which nobody could hold before it is known. That is a copy more in
+     the library, 13 KAS, once an answer. What letting go pays in fees is held to one `--fee-max` a round and four a
+     send, kept over a loop's restart, and said each time.
+452. **Whoever buys a side is asked the same, whatever the form and the command** (review A24I-2): `side_cmds::side_bought`, one
+     function. The library and the registry read; the committee of every leg, a token's among them; how the side and the one
+     against it stand at the market's price; the reserve that would owe its gains; the tokens in their vault.
+
+     | How a person comes to a position | Asked |
+     |---|---|
+     | `offer take`, of the four families; `buy` and `sell` where they take an offered side (they run it) | `side_bought`, the price by `--price` |
+     | `position hand-over` without the leaver's key, of the four families | `side_bought`, the price by `--mark` |
+     | `key sign` as the newcomer of a side, whoever wrote the file | `side_bought`, the price by `--mark` |
+     | `key sign` as the side that stays, or against a deposit of tokens | its own terms: `--least-margin`; `--token`, `--cap`, `--haircut`, `--depth` |
+     | `order place`, `buy`, `sell`, an order that a match fills | the market is its owner's own `--market`, and the committee with it: shown with `--committee`, else a note |
+
+453. **A folder is one's own where its `place.json` names the object's library and registry, and both genesis files were read with a
+     key at hand** (review A24I-4). `registry sync` writes the two names. Names alone do not do: whoever sends a folder writes
+     that file as well. So a command that reads both files writes a line beside each key file given (`KEY.registries.jsonl`),
+     as a member's journal of posts stands beside its key. The first command on a registry asks `--lib` and `--registry`,
+     the next do not. A loop's `watch-state.json` no longer counts.

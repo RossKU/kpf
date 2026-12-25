@@ -248,13 +248,19 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
 /// price note), which is sent at the most it may pay and not left out. `None`: `p` keeps to it, or the floor does not.
 pub fn within_cap(a: &Args, p: &Priced, fee: u64, mass: u64) -> R<Option<Priced>> {
     let cap = fee_max(a)?;
-    // (A hundredth less: the mass moves by a few grams with the change.)
-    let rate = (cap - cap / 100) / mass.max(1);
+    let rate = most_rate(a, mass)?;
     Ok((fee > cap && rate >= MIN_FEE_RATE).then(|| Priced { rate, why: format!("{}, which is above --fee-max {} KAS: {rate} sompi a gram, the most it lets it pay", p.why, fmt_kas(cap as i128)) }))
 }
 
+/// The most sompi a gram `--fee-max` lets a transaction of `mass` grams pay, a hundredth less: the mass moves by a few
+/// grams with the change.
+pub fn most_rate(a: &Args, mass: u64) -> R<u64> {
+    let cap = fee_max(a)?;
+    Ok((cap - cap / 100) / mass.max(1))
+}
+
 /// `--fee-max`, in sompi.
-fn fee_max(a: &Args) -> R<u64> {
+pub fn fee_max(a: &Args) -> R<u64> {
     Ok(match a.get("fee-max") {
         Some(_) => crate::cmds::price(a, "fee-max")?.max(0) as u64,
         None => FEE_MAX_DEFAULT,
@@ -285,18 +291,25 @@ pub fn sign_bound(a: &Args, node: &mut Option<Node<WsTransport>>, b: OBuilt, key
 }
 
 /// `sign_bound` at `least` sompi a gram or more, a replacement, which pays a higher rate than what it replaces; and at
-/// `want` where `--fee-max` lets it.
+/// `want`, or as much of it as `--fee-max` lets it, whatever the bound: what a send wishes to pay for what it lost before
+/// never refuses it (decision 450 of docs/DESIGN-STAKE-CAP.md, review A24I-1). The estimate and `least` do.
 pub fn sign_over(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound, least: u64, want: u64) -> R<OSigned> {
     let Some(n) = node.as_mut() else { return b.sign(keys).map_err(e) };
     // (A statement is a transaction with a lock time: the tool writes its time as its lock time.)
     let mut p = priced_as(a, n, bound, b.tx.lock_time > 0)?;
-    if p.rate < least.max(want) {
-        let rate = least.max(want);
-        p = Priced { rate, why: format!("{}; {rate} sompi a gram, over what holds or held its place", p.why) };
+    if p.rate < least {
+        p = Priced { rate: least, why: format!("{}; {least} sompi a gram, over what holds its place", p.why) };
     }
     b.rate = p.rate;
     b.mode = FeeMode::Priority;
     let mut sg = b.sign(keys).map_err(e)?;
+    let wished = want.min(most_rate(a, sg.mass.priority_mass)?);
+    if wished > p.rate {
+        p = Priced { rate: wished, why: format!("{}; {wished} sompi a gram, for what took its place before", p.why) };
+        println!("network fee: {}", p.why);
+        b.rate = p.rate;
+        sg = b.sign(keys).map_err(e)?;
+    }
     if matches!(bound, Bound::Before(_) | Bound::Race) {
         if let Some(q) = within_cap(a, &p, sg.fee, sg.mass.priority_mass)?.filter(|q| q.rate >= least) {
             println!("network fee: {}", q.why);

@@ -2640,11 +2640,13 @@ fn fees_told(p: &Either, side: i64, now: i64) {
 /// at the market (`word`: the flag that says it), and of an other side behind a reserve that reserve: read (--facing FILE,
 /// or its file beside the position's), not called, and holding free what the side would gain. --force takes a side whose
 /// standing or reserve is refused, never one of a committee below the line or not given.
-#[allow(clippy::too_many_arguments)]
-fn newcomer_judged(a: &Args, g: &Got, p: &Either, side: i64, after: i64, word: &str, now: i64, node: &mut N, net: Network) -> R<()> {
-    let mut j = a.with_only(&["node", "network", "daa", "committee", "dir", "judge-stake", "feed-log", "force"]);
-    for v in a.all(word) {
-        j.add("price", v);
+/// (`a`'s --price is the market's here: `side_cmds::side_bought`, which alone calls it.)
+pub(crate) fn newcomer_judged(a: &Args, of: (&[u8; 32], kaspa_consensus_core::Hash), p: &Either, b: &crate::side_cmds::Bought, node: &mut N, net: Network) -> R<()> {
+    let (side, after, word) = (b.side, b.after, b.word);
+    let j = a.with_only(&["node", "network", "daa", "committee", "dir", "judge-stake", "feed-log", "force", "price"]);
+    let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, node)? as i64 } else { 0 };
+    if p.x.has_fee() && now == 0 {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is signed".into());
     }
     let held = |why: String| forced(a, why);
     let sets = bc::maintenance_prices(&j, &p.x)?;
@@ -2659,7 +2661,7 @@ fn newcomer_judged(a: &Args, g: &Got, p: &Either, side: i64, after: i64, word: &
     let other = 3 - side;
     // (What a close of this side is paid at once and whole: the legs' own floor beside what is free.)
     let floor = floors_out(&p.x.t, other, &p.x.legs, &p.fees()).unwrap_or(0);
-    let free = faced(a, &p.sid_of(other), (&g.lib, g.f.covenant_id), a.get("facing"), node, net)?.map(|r| r.free() + floor);
+    let free = faced(a, &p.sid_of(other), of, a.get("facing"), node, net)?.map(|r| r.free() + floor);
     if sets.is_empty() {
         held(format!("how the side stands is judged at the market before it is bought: give --{word} KAS (once a market, in the order the legs name them){}", if word == "price" { ", or --feed-log FILE" } else { "" }))?;
     }
@@ -2732,9 +2734,6 @@ fn hand_over(a: &Args) -> R<()> {
     if !apart && (!keys.has(&leaver) || !keys.has(&to)) {
         return Err("REFUSED: a hand-over is signed by the side's key and the newcomer's: give each (--funder, --key), or --partial FILE for the others to sign after you".into());
     }
-    if !keys.has(&leaver) {
-        crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
-    }
     let stayer = p.x.key_of(3 - side).ok_or("a side is a or b")?;
     if p.backing_changes(side, false) {
         if !keys.has(&stayer) && !apart {
@@ -2754,7 +2753,8 @@ fn hand_over(a: &Args) -> R<()> {
     };
     let (b, h) = build(&|k| k)?;
     if !keys.has(&leaver) {
-        newcomer_judged(a, &g, &p, side, h.position.margin_of(side), "mark", now, &mut node, net)?;
+        let b = crate::side_cmds::Bought { side, after: h.position.margin_of(side), word: "mark" };
+        crate::side_cmds::side_bought(a, &Seen::Bil(BilateralObj::Either(EitherObj::Position(p.clone()))), (&g.lib, &g.f), &b, &mut node, net)?;
     }
     println!("side {} handed to {}: in the position with {} KAS; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, &to_hex(&to)[..16], fmt_kas(h.position.margin_of(side) as i128), fmt_kas(h.value as i128));
     if let Some((n, v)) = h.note {
@@ -3040,7 +3040,6 @@ fn offer_take(a: &Args) -> R<()> {
             return Err("REFUSED: --partial is of a taking the side that stays signs too (its leaver behind a reserve): this one you sign alone".into());
         }
     }
-    crate::partial::origin_checked(a, &g.lib, g.f.covenant_id)?;
     if p.backing_changes(o.side, false) {
         if !keys.has(&p.x.key_of(3 - o.side).ok_or("a side is a or b")?) && !a.has("partial") {
             return Err(plain_form(o.side, "taking of an offered side"));
@@ -3060,7 +3059,8 @@ fn offer_take(a: &Args) -> R<()> {
         eb::offer_take_behind(&g.lib, &g.live(pf), &OLive { s: of, ..note.clone() }, &s, f(fk), lr_live.as_ref(), delta, Payer { funds: &funds, change_to: f(fk), rate: rt }).map_err(|x| format!("REFUSED: {x}"))
     };
     let (b, h) = build(&|k| k)?;
-    newcomer_judged(a, &g, &p, o.side, h.position.margin_of(o.side), "price", now, &mut node, net)?;
+    let bought = crate::side_cmds::Bought { side: o.side, after: h.position.margin_of(o.side), word: "price" };
+    crate::side_cmds::side_bought(a, &Seen::Bil(BilateralObj::Either(EitherObj::Position(p.clone()))), (&g.lib, &g.f), &bought, &mut node, net)?;
     let pay = p.offer_pay(&o, l.f.amount as i64).unwrap_or(0);
     println!("taken: side {} is yours, in the position with {} KAS; the leaver is paid {} KAS {}", if o.side == SIDE_A { "A" } else { "B" }, fmt_kas(h.position.margin_of(o.side) as i128), fmt_kas(pay as i128), if h.note.is_some() { "into its reserve, by its note (apply it with `reserve apply-note`)" } else { "at its key" });
     let mut states = sold_states(&p, &h, lr.as_ref());

@@ -135,3 +135,15 @@ After each act every reserve's rows, floors, basis, what it owes and is owed, an
 Nothing was run on a node: how long a displaced dispute or a copy let go really stands is not measured, and A24I-1 and A24I-3 turn on it. `KpfBiOut`, the
 token root and the ticket were read and not attacked again at the engine. Marks of several legs were not lied about in the walk. The token hand-over and
 `key sign` of A24I-2 were not run. The members' purses (377) were read only.
+
+## Fixed (25 December 2026)
+
+In the tool; no script is changed. Decisions 450 to 453: `docs/DESIGN-STAKE-CAP.md`, "After review A24I". Tests in
+`auditA24I_ladder_cli.rs`, the review's own, turned.
+
+| # | What was done | Decision | Test |
+|---|---|---|---|
+| A24I-1 | the wished rate held to `--fee-max` for every bound, kept by the object alone, and forgotten once a send keeps its place a round or after 300 DAA; two other growing rates stop at `--fee-max` instead of being refused | 450 | `auditA24I_1_a_dispute_outbid_is_sent_to_the_end_of_its_window`, `auditA24I_1_what_was_lost_is_forgotten_once_the_place_is_kept` |
+| A24I-2 | one function asks every buyer of a side, of the four families, first or last to sign | 452 | `auditA24I_2_a_newcomer_is_asked_the_committee_whatever_the_form_and_the_command` |
+| A24I-3 | after two retakings the copy that takes stays and the answer goes on it; fees of letting go held a round and a send | 451 | `auditA24I_3_a_copy_taken_again_twice_is_left_standing` |
+| A24I-4 | `place.json` must name the object's library and registry. Beyond the fix proposed: whoever sends a folder can write the names too, so both genesis files must have been read before with the key at hand | 453 | `auditA24I_4_a_folder_made_for_it_is_not_ones_own` |

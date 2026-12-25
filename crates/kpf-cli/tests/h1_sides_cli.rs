@@ -230,6 +230,13 @@ fn an_option_side_handed_over_by_two_people() {
     assert!(err.contains("give --lib GENESIS-tx.json"), "C buys of another: {err}");
     let mut v = base.to_vec();
     v.extend(["--lib", &w.lib.genesis, "--registry", &w.lib.registry]);
+    // (A buyer by hand-over is asked what a taker is: decision 452 of docs/DESIGN-STAKE-CAP.md, review A24I-2.)
+    let err = w.h.run(&v).2;
+    assert!(err.contains("that a leg names is not given (--committee FILE"), "{err}");
+    v.extend(["--committee", &w.committee]);
+    let err = w.h.run(&v).2;
+    assert!(err.contains("give --mark KAS (the market's)"), "{err}");
+    v.extend(["--mark", "10"]);
     let out = w.h.ok(&v);
     assert!(out.contains("you HOLD 10 units of a call") && out.contains("waits for the signature of"), "{out}");
     let text = std::fs::read_to_string(&partial).unwrap();

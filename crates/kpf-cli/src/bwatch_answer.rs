@@ -302,8 +302,15 @@ fn answer_sent(w: &Watch, node: &mut N, title: &str, b: &OBuilt, now: i64, retry
     sa.set("replace", "");
     let mut last = x;
     for _ in 0..6 {
+        let before = b2.rate;
         b2.rate = b2.rate.saturating_mul(4);
-        let sg = b2.sign(&w.keys).map_err(e)?;
+        let mut sg = b2.sign(&w.keys).map_err(e)?;
+        // (Or as much as --fee-max lets it, where that is more than the try before: decision 450.)
+        let most = crate::fees::most_rate(&sa, sg.mass.priority_mass)?;
+        if b2.rate > most && most > before {
+            b2.rate = most;
+            sg = b2.sign(&w.keys).map_err(e)?;
+        }
         let p = crate::fees::Priced { rate: b2.rate, why: format!("an answer in the place of another's transaction that waits on the same dispute, {} sompi a gram", b2.rate) };
         crate::fees::held_to_cap(&sa, &p, sg.fee).map_err(|y| format!("{last}; {y}"))?;
         match crate::ocmds::finish_signed(&sa, &format!("{title} (a replacement)"), &sg, w.net, node, w.a.has("submit")) {
