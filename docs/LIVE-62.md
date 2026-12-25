@@ -32,6 +32,7 @@ script was mended as it went (the list is at the end).
 | `g5-late` | 12.275; 0.825; 0.1 | a future **12.275**, **0.825** back; an option 11.1, 0.3 back; both voided by a stranger | as planned |
 | `g5-sides`, `g5-behind` | 8; 4 and 10; 10; the note | **8**; a price of 3.5 for 3 refused; **4** and **10**; **10**; 1 and 6.5, the note applied | as planned |
 | `g7` | 2.5; 27.5 each; 10 | **2.5** each at once; `back`'s second step refused by the tool, and by the node's engine; **28.3** each, whoever closed first ((57.6 - 1) / 2: the reserve held a little more than the plan's 60); after 20.5 from the owner **9.4** each (9.2 and the claim's own 0.2), the call ended, the rest withdrawn | equal shares, as designed |
+| `g5-day0`, `day` | the loop alone; the holder 7, the writer 6 at 12 | the loop stated the close at the day's price 203 DAA after the day, applied it 618 DAA later: **7** and **6**; 2,697 and 1,847 bytes | as planned |
 
 ## The attacks
 
@@ -135,7 +136,7 @@ No script took what it must refuse or refused what it must take.
 
 ## Not run
 
-- `day`: the option's day is DAA **658,404,000**; its loop, four members and the feed run. `silence`: from DAA **659,121,188**.
+- `silence`: from DAA **659,121,188**.
 - `g2-old`: applied before the run. Two **independent** holds (finding 2). `g8-4` in its full order with the loop up all the time: the liar never came first.
 - What section 6 of the plan leaves out.
 
@@ -152,5 +153,4 @@ The twenty-five keys held 3,377.62 KAS and hold 4,472.66, with 5,000 asked of th
 
 The rest, some 145 KAS: 27 slashed, some 60 in fees (the run pays eight times the estimate), price notes and objects not counted here.
 
-Running, for `day` alone: the option's loop, the four members on its market, the scripted feed. Every other process of the run was
-stopped by its own process id. The node was not touched.
+Every process of the run was stopped by its own process id. The node was not touched.
