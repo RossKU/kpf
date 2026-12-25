@@ -2113,3 +2113,5 @@ mod a24f;
 mod a24h;
 #[path = "a24i/walk.rs"]
 mod a24i;
+#[path = "a24j/called.rs"]
+mod a24j;
